@@ -6,6 +6,7 @@ namespace CRS.Plugins.XueqiuWatch.Core;
 
 public enum Stance { Pending, Bullish, Bearish, Neutral }
 public enum Attribution { Author, Mention, Repost }
+public enum StockListSort { Default, RecentMention, MostMentions }
 
 public sealed record Author(string Account, string Name, string Note = "", bool Active = true,
     bool Archived = false, long Revision = 0);
@@ -13,6 +14,14 @@ public sealed record Author(string Account, string Name, string Note = "", bool 
 public sealed record Security(string Market, string Code, string Name, string Industry)
 {
     public string Key => $"{Market}:{Code}";
+    public string DisplayCode => Market switch
+    {
+        "沪市" => $"{Code}.SH",
+        "深市" => $"{Code}.SZ",
+        "北交所" => $"{Code}.BJ",
+        "港股" => $"{Code}.HK",
+        _ => Code
+    };
 }
 
 public sealed record Opinion(Guid Id, string Account, Security? Security, DateTimeOffset PublishedAt,
@@ -25,6 +34,8 @@ public sealed record ReviewFilter(int Days = 30, string? Account = null, string?
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SortByActivity { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public StockListSort StockSort { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int MentionPageSize { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -44,13 +55,19 @@ public sealed record WatchOverview(StockSummary[] Stocks, string[] Industries, i
     public int? HiddenStockCount { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StockVisibilitySupported { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StockSortSupported { get; init; }
 }
 public sealed record HiddenStockPage(Security[] Rows, int Total);
 public sealed record StockVisibilityChange(Security Security, bool Hidden);
 public sealed record StockVisibilityPage(StockVisibilityChange[] Rows, int Total);
 public sealed record OpinionDetail(Opinion[] Rows, int Total);
 public sealed record StockMention(string Account, string Url, DateTimeOffset FirstSeen, DateTimeOffset? PublishedAt,
-    string Excerpt);
+    string Excerpt)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Stance? RecordedStance { get; init; }
+}
 public sealed record AuthorMentionCount(string Account, int Count);
 public sealed record StockMentionPage(StockMention[] Rows, int Total)
 {

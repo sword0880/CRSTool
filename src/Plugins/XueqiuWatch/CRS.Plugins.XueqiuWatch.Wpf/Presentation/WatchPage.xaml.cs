@@ -14,15 +14,24 @@ namespace CRS.Plugins.XueqiuWatch.Wpf;
 
 public partial class WatchPage : UserControl
 {
+    private const double MinimumStockWidth = 254;
+    private const double MinimumDetailWidth = 440;
+    private const double SplitterWidth = 10;
     private readonly WorkerWatchClient client;
     private readonly CancellationToken lifetime;
-    private readonly MarketStockSection[] marketSections;
     private Author[] authors = [];
     private StockSummary? selected;
     private bool loaded;
     private bool updating;
+    private bool stockPaneOpen = true;
+    private bool compactStockPaneOpen;
+    private bool compactLayout;
+    private double stockPaneWidth = 280;
+    private string appliedStockSearch = "";
     private int detailOffset;
     private int detailPageSize = WatchProtocol.DetailRowsPerPage;
+
+    private sealed record ReviewPeriod(int Days, string Label);
 
     internal WatchPage(WorkerWatchClient client, CancellationToken lifetime)
     {
@@ -33,19 +42,27 @@ public partial class WatchPage : UserControl
             StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round, Stretch = Stretch.Uniform };
         eye.SetResourceReference(EyePath.StrokeProperty, "BrandTextPrimaryBrush");
         StockVisibilityButton.Content = eye;
-        Details.RowHeight = double.NaN;
-        PeriodFilter.ItemsSource = new[] { "近 30 天", "近 7 天" };
-        PeriodFilter.SelectedIndex = 0;
-        marketSections = WatchProtocol.MarketGroups.Select(market => new MarketStockSection { Market = market }).ToArray();
-        foreach (var market in marketSections)
+        PeriodFilter.DisplayMemberPath = nameof(ReviewPeriod.Label);
+        PeriodFilter.ItemsSource = new ReviewPeriod[]
         {
-            MarketTabs.Items.Add(new TabItem { Header = market.Market, Content = market });
-            market.PageRequested += async offset => await RunAsync(() => RefreshStocksAsync(requestedOffset: offset));
-            market.StockSelected += async stock => await SelectStockAsync(market, stock);
+            new(30, "近 30 天"), new(7, "近 7 天"), new(90, "近 90 天"), new(365, "近 1 年")
+        };
+        PeriodFilter.SelectedIndex = 0;
+        SortFilter.ItemsSource = new[] { "最近提及", "提及篇数最多" };
+        SortFilter.SelectedIndex = 0;
+        foreach (var name in WatchProtocol.MarketGroups)
+        {
+            var market = new MarketStockSection { Market = name };
+            MarketTabs.Items.Add(new TabItem { Header = market.Market, Tag = market });
+            market.MoreRequested += async () => await RunAsync(LoadMoreStocksAsync);
+            market.StockSelected += async stock => await SelectStockAsync(stock);
             market.StockHidden += async stock => await HideStockAsync(stock);
         }
         MarketTabs.SelectedIndex = 0;
+        StockListHost.Content = ActiveMarket;
+        StockAndDetails.SizeChanged += (_, args) => UpdateStockPaneLayout(args.NewSize.Width);
         Loaded += OnLoaded;
+        Unloaded += (_, _) => CancelPostBodyReads();
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -78,11 +95,44 @@ public partial class WatchPage : UserControl
         Status.Text = $"{message} {Status.Text}";
     }
 
-    private MarketStockSection ActiveMarket => (MarketStockSection)((TabItem)MarketTabs.SelectedItem).Content;
+    private MarketStockSection ActiveMarket => (MarketStockSection)((TabItem)MarketTabs.SelectedItem).Tag;
 
-    private ReviewFilter Filters() => new(PeriodFilter.SelectedIndex == 1 ? 7 : 30,
+    private ReviewFilter Filters() => new((PeriodFilter.SelectedItem as ReviewPeriod)?.Days ?? 30,
         (AuthorFilter.SelectedItem as Author)?.Account is { Length: > 0 } account ? account : null,
-        ActiveMarket.Market, Search: StockSearch.Text) { WatchlistOnly = true };
+        ActiveMarket.Market, Search: appliedStockSearch) { WatchlistOnly = true };
+
+    private ReviewFilter StockFilters() => Filters() with
+    {
+        SortByActivity = true,
+        StockSort = SortFilter.SelectedIndex == 1 ? StockListSort.MostMentions : StockListSort.RecentMention
+    };
+
+    private void ToggleStocks(object sender, RoutedEventArgs e)
+    {
+        if (compactLayout) compactStockPaneOpen = !compactStockPaneOpen;
+        else stockPaneOpen = !stockPaneOpen;
+        UpdateStockPaneLayout(StockAndDetails.ActualWidth);
+        if (StockPane.Visibility == Visibility.Visible) StockSearch.Focus();
+    }
+
+    private void UpdateStockPaneLayout(double availableWidth)
+    {
+        if (availableWidth <= 0) return;
+        if (StockColumn.Width.IsAbsolute && StockColumn.Width.Value > 0) stockPaneWidth = StockColumn.Width.Value;
+
+        compactLayout = availableWidth < MinimumStockWidth + MinimumDetailWidth + SplitterWidth;
+        var showStockPane = compactLayout ? compactStockPaneOpen : stockPaneOpen;
+        var showBoth = showStockPane && !compactLayout;
+        StockColumn.MinWidth = showBoth ? MinimumStockWidth : 0;
+        StockColumn.MaxWidth = showBoth ? availableWidth - MinimumDetailWidth - SplitterWidth : double.PositiveInfinity;
+        StockColumn.Width = new(showBoth ? stockPaneWidth : 0);
+        SplitterColumn.Width = new(showBoth ? SplitterWidth : 0);
+        Grid.SetColumnSpan(StockPane, compactLayout ? 3 : 1);
+        StockPane.Visibility = showStockPane ? Visibility.Visible : Visibility.Collapsed;
+        StockSplitter.Visibility = showBoth ? Visibility.Visible : Visibility.Collapsed;
+        DetailPane.Visibility = compactLayout && showStockPane ? Visibility.Collapsed : Visibility.Visible;
+        ToggleStocksButton.Content = showStockPane ? "收起股票清单" : "展开股票清单";
+    }
 
     private async Task RunAsync(Func<Task> action)
     {
@@ -125,11 +175,7 @@ public partial class WatchPage : UserControl
         var options = new[] { new Author("", "全部作者") }.Concat(authors.Where(author => !author.Archived)).ToArray();
         AuthorFilter.ItemsSource = options;
         AuthorFilter.SelectedItem = options.FirstOrDefault(x => x.Account == account) ?? options[0];
-        if (changed)
-        {
-            detailOffset = 0;
-            foreach (var market in marketSections) market.ResetPage();
-        }
+        if (changed) detailOffset = 0;
         return changed;
     }
 
@@ -156,26 +202,32 @@ public partial class WatchPage : UserControl
         AutomationProperties.SetName(LeadsButton, label);
     }
 
-    private async Task RefreshStocksAsync(Opinion? recordedFromLead = null, int? requestedOffset = null)
+    private async Task RefreshStocksAsync(Opinion? recordedFromLead = null, bool resetPosition = false)
     {
         var market = ActiveMarket;
-        var offset = requestedOffset ?? market.Offset;
-        var filter = Filters() with { SortByActivity = true };
-        var overview = (await client.AskAsync(new("overview", filter with { Offset = offset }), lifetime)).Overview
-            ?? throw new InvalidDataException("缺少股票汇总。");
-        if (offset >= overview.StockCount && offset > 0)
+        var filter = StockFilters();
+        var overview = await ReadOverviewAsync(filter);
+        var preferred = recordedFromLead?.Security?.Key ?? market.SelectedKey;
+        var rows = overview.Stocks.ToList();
+        var consumed = rows.Count;
+        var preferredStock = rows.Find(stock => stock.Security.Key == preferred);
+        // Refresh the earlier batches only when needed to keep the current selection visible.
+        while (!resetPosition && preferredStock is null && consumed <= market.SelectedIndex && consumed < overview.StockCount)
         {
-            offset = Math.Max(0, (overview.StockCount - 1) / WatchProtocol.StocksPerPage * WatchProtocol.StocksPerPage);
-            overview = (await client.AskAsync(new("overview", filter with { Offset = offset }), lifetime)).Overview
-                ?? throw new InvalidDataException("缺少股票汇总。");
+            var next = await ReadOverviewAsync(filter with { Offset = consumed });
+            if (next.Stocks.Length == 0) break;
+            rows.AddRange(next.Stocks);
+            consumed += next.Stocks.Length;
+            preferredStock = Array.Find(next.Stocks, stock => stock.Security.Key == preferred);
         }
 
         var previous = selected?.Security.Key;
-        var preferred = recordedFromLead?.Security?.Key ?? market.SelectedKey;
-        selected = overview.Stocks.FirstOrDefault(x => x.Security.Key == preferred) ?? overview.Stocks.FirstOrDefault();
+        selected = preferredStock ?? rows.FirstOrDefault();
         if (selected?.Security.Key != previous || recordedFromLead is not null) detailOffset = 0;
 
-        market.ShowPage(overview, offset, selected?.Security.Key);
+        market.ShowStocks(rows.DistinctBy(stock => stock.Security.Key), consumed, overview, selected);
+        StockCount.Text = $"{overview.StockCount} 只";
+        SortFilter.Visibility = overview.StockSortSupported ? Visibility.Visible : Visibility.Collapsed;
         StockVisibilityButton.IsEnabled = overview.StockVisibilitySupported;
         StockVisibilityButton.ToolTip = overview.HiddenStockCount is > 0
             ? $"管理股票显示（已隐藏 {overview.HiddenStockCount} 只）" : "管理股票显示";
@@ -188,10 +240,21 @@ public partial class WatchPage : UserControl
         await RefreshDetailsAsync();
     }
 
-    private Task SelectStockAsync(MarketStockSection market, StockSummary stock) => RunAsync(async () =>
+    private async Task<WatchOverview> ReadOverviewAsync(ReviewFilter filter) =>
+        (await client.AskAsync(new("overview", filter), lifetime)).Overview
+        ?? throw new InvalidDataException("缺少股票汇总。");
+
+    private async Task LoadMoreStocksAsync()
+    {
+        var market = ActiveMarket;
+        var overview = await ReadOverviewAsync(StockFilters() with { Offset = market.LoadedCount });
+        market.AppendStocks(overview);
+        StockCount.Text = $"{overview.StockCount} 只";
+    }
+
+    private Task SelectStockAsync(StockSummary stock) => RunAsync(async () =>
     {
         selected = stock;
-        market.SelectStock(stock.Security.Key);
         detailOffset = 0;
         await RefreshDetailsAsync();
     });
@@ -212,15 +275,25 @@ public partial class WatchPage : UserControl
 
     private async Task RefreshDetailsAsync()
     {
+        CancelPostBodyReads();
+        Details.ItemsSource = null;
         MentionAuthorSummary.Visibility = Visibility.Collapsed;
+        DetailCode.Text = selected?.Security.DisplayCode ?? "";
         if (selected is not { } activeStock)
         {
-            Details.ItemsSource = null;
             DetailTitle.Text = "请选择股票";
+            StockStanceSummary.Visibility = Visibility.Collapsed;
             SetDetailsPage(0, 0, "请选择股票");
             return;
         }
 
+        PriorDetails.Visibility = NextDetails.Visibility = Visibility.Collapsed;
+        DetailPageText.Text = "";
+        DetailTitle.Text = activeStock.Security.Name;
+        MentionCount.Text = activeStock.Mentions.ToString();
+        BullishCount.Text = activeStock.Bullish.ToString();
+        BearishCount.Text = activeStock.Bearish.ToString();
+        StockStanceSummary.Visibility = Visibility.Visible;
         var request = Filters() with { Security = activeStock.Security, Offset = detailOffset,
             MentionPageSize = WatchProtocol.DetailRowsPerPage };
         var reply = await client.AskAsync(new("mentions", request), lifetime);
@@ -232,8 +305,8 @@ public partial class WatchPage : UserControl
                 ?? throw new InvalidDataException("缺少股票发言提及。");
         }
 
-        Details.ItemsSource = mentions.Rows.Select(x => new MentionRow(x, AuthorName(x.Account))).ToArray();
-        DetailTitle.Text = $"{activeStock.Security.Name} · 原帖提及";
+        Details.ItemsSource = mentions.Rows.Select(x => new MentionRow(x, AuthorName(x.Account), activeStock.Security.Key)).ToArray();
+        MentionCount.Text = mentions.Total.ToString();
         if (mentions.Total > 0)
         {
             MentionAuthorCounts.Text = mentions.AuthorCounts is { Length: > 0 } counts
@@ -258,17 +331,13 @@ public partial class WatchPage : UserControl
         NextDetails.IsEnabled = detailOffset + count < total;
     }
 
-    private abstract record SourceRow(string Author, PostBodyRequest Post, DateTimeOffset? PublishedAt)
+    private abstract class SourceRow(string author, PostBodyRequest post, DateTimeOffset? publishedAt)
     {
+        public string Author { get; } = author;
+        public PostBodyRequest Post { get; } = post;
+        public DateTimeOffset? PublishedAt { get; } = publishedAt;
         public string Time => PublishedAt?.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm") ?? "待核对";
         public bool HasLink => Post.Url.Length > 0;
-    }
-
-    private sealed record MentionRow(StockMention Mention, string Author)
-        : SourceRow(Author, new(Mention.Account, Mention.Url), Mention.PublishedAt)
-    {
-        public string Direction => "原帖提及";
-        public string Content => WatchInput.DisplayStockTags(Mention.Excerpt);
     }
 
     private async void FilterChanged(object sender, SelectionChangedEventArgs e)
@@ -283,7 +352,8 @@ public partial class WatchPage : UserControl
         {
             selected = null;
             detailOffset = 0;
-            Details.ItemsSource = null;
+            StockListHost.Content = ActiveMarket;
+            await RefreshDetailsAsync();
             await RefreshStocksAsync();
         });
     }
@@ -291,15 +361,20 @@ public partial class WatchPage : UserControl
     private Task ReloadFiltersAsync() => RunAsync(async () =>
     {
         detailOffset = 0;
-        foreach (var market in marketSections) market.ResetPage();
-        await RefreshStocksAsync();
+        await RefreshStocksAsync(resetPosition: true);
     });
 
     private async void RefreshClicked(object sender, RoutedEventArgs e) => await RunAsync(RefreshAsync);
-    private async void Search(object sender, RoutedEventArgs e) => await ReloadFiltersAsync();
+    private async void Search(object sender, RoutedEventArgs e) => await ApplySearchAsync();
     private async void SearchKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter) { e.Handled = true; await ReloadFiltersAsync(); }
+        if (e.Key == Key.Enter) { e.Handled = true; await ApplySearchAsync(); }
+    }
+
+    private Task ApplySearchAsync()
+    {
+        appliedStockSearch = StockSearch.Text;
+        return ReloadFiltersAsync();
     }
 
     private async void PriorDetailPage(object sender, RoutedEventArgs e) => await MoveDetailsAsync(-detailPageSize);

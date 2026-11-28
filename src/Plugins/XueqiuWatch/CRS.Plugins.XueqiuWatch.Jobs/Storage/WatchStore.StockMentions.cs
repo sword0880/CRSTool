@@ -126,17 +126,23 @@ internal sealed partial class WatchStore
                 authors.Add(new(countsReader.GetString(0), countsReader.GetInt32(1)));
 
         using var command = Command($"""
-            SELECT m.account,m.url,p.first_seen,{MentionPublished},m.excerpt
+            SELECT m.account,m.url,p.first_seen,{MentionPublished},m.excerpt,
+                (SELECT json_extract(v.body,'$.stance') FROM opinions v
+                 WHERE v.account=m.account AND v.source=m.url AND v.market=m.market AND v.code=m.code
+                    AND json_extract(v.body,'$.attribution')=$authorAttribution)
             {query}
             ORDER BY {MentionDate} DESC,m.account,m.url LIMIT $limit OFFSET $offset
             """, transaction, [.. args,
                 ("$limit", filter.MentionPageSize == 0 ? WatchProtocol.OpinionsPerPage : filter.MentionPageSize),
-                ("$offset", filter.Offset)]);
+                ("$offset", filter.Offset), ("$authorAttribution", (int)Attribution.Author)]);
         using var rows = command.ExecuteReader();
         var results = new List<StockMention>();
         while (rows.Read())
             results.Add(new(rows.GetString(0), rows.GetString(1), BeijingTime(rows.GetInt64(2)),
-                rows.IsDBNull(3) ? null : BeijingTime(rows.GetInt64(3)), rows.GetString(4)));
+                rows.IsDBNull(3) ? null : BeijingTime(rows.GetInt64(3)), rows.GetString(4))
+            {
+                RecordedStance = rows.IsDBNull(5) ? null : (Stance)rows.GetInt32(5)
+            });
         return new(results.ToArray(), authors.Sum(author => author.Count)) { AuthorCounts = authors.ToArray() };
     }
 }

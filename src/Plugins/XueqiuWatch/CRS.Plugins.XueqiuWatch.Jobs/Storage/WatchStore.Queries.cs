@@ -7,8 +7,9 @@ internal sealed partial class WatchStore
     private static ReviewFilter ValidateFilter(ReviewFilter? input)
     {
         var filter = input ?? new();
-        if (filter.Days is not (0 or 7 or 30) || filter.Offset is < 0 or > 1_000_000 ||
+        if (filter.Days is not (0 or 7 or 30 or 90 or 365) || filter.Offset is < 0 or > 1_000_000 ||
             filter.MentionPageSize is < 0 or > WatchProtocol.DetailRowsPerPage ||
+            !Enum.IsDefined(filter.StockSort) ||
             filter.Mode is not ("latest" or "timeline" or "pending" or "questions" or "other"))
             throw new ArgumentException("筛选条件无效。");
         return filter with
@@ -45,7 +46,7 @@ internal sealed partial class WatchStore
 
     private static bool Matches(Security security, string search) => search.Length == 0 ||
         security.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-        security.Code.Contains(search, StringComparison.OrdinalIgnoreCase);
+        security.DisplayCode.Contains(search, StringComparison.OrdinalIgnoreCase);
 
     private sealed record Stored(Opinion Opinion, string Source);
 
@@ -103,7 +104,8 @@ internal sealed partial class WatchStore
                         .DistinctBy(x => (x.Opinion.Account, x.Source)).Count(),
                     group.Count(x => x.Opinion.Stance == Stance.Pending), group.First().Opinion.PublishedAt);
             }).ToDictionary(stock => stock.Security.Key, StringComparer.Ordinal);
-        foreach (var mention in MentionSummaries(filter, token))
+        var mentions = MentionSummaries(filter, token).ToDictionary(stock => stock.Security.Key, StringComparer.Ordinal);
+        foreach (var mention in mentions.Values)
             stocks[mention.Security.Key] = stocks.TryGetValue(mention.Security.Key, out var stock)
                 ? stock with { Mentions = mention.Mentions, LatestAt = stock.LatestAt > mention.LatestAt ? stock.LatestAt : mention.LatestAt }
                 : mention;
@@ -112,20 +114,26 @@ internal sealed partial class WatchStore
         var industries = visible.Select(x => x.Security.Industry).Where(x => x.Length > 0).Distinct().Order().Take(80).ToArray();
         var filtered = visible.Where(x => (filter.Industry is "" or null || x.Security.Industry ==
                 (filter.Industry == "未分类" ? "" : filter.Industry))
-            && Matches(x.Security, filter.Search ?? ""))
-            .OrderBy(x => !filter.SortByActivity && x.Security.Industry.Length == 0)
-            .ThenBy(x => filter.SortByActivity ? "" : x.Security.Industry)
-            .ThenByDescending(x => x.Discussions).ThenByDescending(x => x.Mentions)
-            .ThenByDescending(x => x.LatestAt)
-            .ThenBy(x => x.Security.Key).ToArray();
-        return new(filtered.Skip(filter.Offset).Take(WatchProtocol.StocksPerPage).ToArray(), industries, filtered.Length,
+            && Matches(x.Security, filter.Search ?? ""));
+        DateTimeOffset? LatestMention(StockSummary stock) => mentions.GetValueOrDefault(stock.Security.Key)?.LatestAt;
+        var sorted = filter.StockSort switch
+        {
+            StockListSort.RecentMention => filtered.OrderByDescending(LatestMention).ThenByDescending(x => x.Mentions),
+            StockListSort.MostMentions => filtered.OrderByDescending(x => x.Mentions).ThenByDescending(LatestMention),
+            _ => filtered.OrderBy(x => !filter.SortByActivity && x.Security.Industry.Length == 0)
+                .ThenBy(x => filter.SortByActivity ? "" : x.Security.Industry)
+                .ThenByDescending(x => x.Discussions).ThenByDescending(x => x.Mentions)
+        };
+        var results = sorted.ThenByDescending(x => x.LatestAt).ThenBy(x => x.Security.Key).ToArray();
+        return new(results.Skip(filter.Offset).Take(WatchProtocol.StocksPerPage).ToArray(), industries, results.Length,
             rows.Count(x => x.Opinion.Security is null),
             rows.Length == 0 ? null : rows.Min(x => x.Opinion.PublishedAt),
             rows.Length == 0 ? null : rows.Max(x => x.Opinion.PublishedAt),
             rows.Length == 0 ? null : rows.Max(x => x.Opinion.RecordedAt))
         {
             HiddenStockCount = hidden.Count,
-            StockVisibilitySupported = true
+            StockVisibilitySupported = true,
+            StockSortSupported = true
         };
     }
 

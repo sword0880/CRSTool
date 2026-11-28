@@ -124,6 +124,9 @@ internal static class XueqiuTimelineChecks
         Check(verified.Single(stock => stock.Security == rongjie) is { Mentions: 1, Bullish: 0 } &&
             verified.Single(stock => stock.Security == tencent) is { Mentions: 1, Bullish: 1 },
             "多空只汇总各股票已核对的方向");
+        Check((await Ask(new("mentions", new(Security: rongjie)))).Mentions!.Rows.Single().RecordedStance == Stance.Neutral &&
+            (await Ask(new("mentions", new(Security: tencent)))).Mentions!.Rows.Single().RecordedStance == Stance.Bullish,
+            "同一原帖按股票展示分别核对的方向");
 
         var hide = new WatchRequest("stock-visibility-save", ChangeId: Guid.NewGuid()) { StockVisibility = new(rongjie, true) };
         Check((await Ask(hide)).Error is null && (await Ask(hide)).Error is null, "按市场与代码隐藏股票并允许安全重试");
@@ -167,7 +170,7 @@ internal static class XueqiuTimelineChecks
         using (var store = new WatchStore(directory, context.OpenDataKey()))
         {
             store.SaveTimeline(ApiOnly, new("Read", time,
-                [new("891", "", "", "$样例北交(BJ835185)$ $微软(US:MSFT)$", time)], 1), token);
+                [new("891", "", "", "$样例北交(BJ835185)$ $微软(US:MSFT)$", time.AddSeconds(1))], 1), token);
         }
         var aSharesFilter = new ReviewFilter(Market: WatchProtocol.AShareMarket) { SortByActivity = true };
         var aShares = (await Ask(new("overview", aSharesFilter))).Overview!;
@@ -175,6 +178,8 @@ internal static class XueqiuTimelineChecks
             .SetEquals(["沪市", "深市", "北交所"]) && aShares.Stocks.First().Security == rongjie &&
             aShares.Stocks.Single(stock => stock.Security == shanghai) is { Bullish: 1, Mentions: 0 },
             "A 股合并沪深与北交所的观点和发言，按讨论与提及排序");
+        Check((await Ask(new("overview", aSharesFilter with { Search = "601899.sh" }))).Overview!
+            .Stocks.Single().Security == shanghai, "支持用清单显示的完整代码搜索");
         Check((await Ask(new("overview", new(Market: "港股")))).Overview!.Stocks.Single().Security == tencent &&
             (await Ask(new("overview", new(Market: "美股")))).Overview!.Stocks.Single().Security.Code == "MSFT" &&
             (await Ask(new("overview", new(Market: "深市")))).Overview!.Stocks.Single().Security == rongjie &&
@@ -209,6 +214,15 @@ internal static class XueqiuTimelineChecks
             leader == new AuthorMentionCount(Primary, 20) &&
             other == new AuthorMentionCount(ApiOnly, 1) &&
             firstMentions.AuthorCounts.SequenceEqual(moreMentions.AuthorCounts!), "按作者统计跨页汇总、按篇数排序且同帖去重");
+        Check(firstMentions.Rows.Concat(moreMentions.Rows).All(row =>
+            row.RecordedStance == (row.Url == mentionUrl ? Stance.Neutral : (Stance?)null)),
+            "原帖明细只展示该作者在该原帖登记的方向，其余原帖仅标记为提及");
+        var recent = (await Ask(new("overview", aSharesFilter with { StockSort = StockListSort.RecentMention }))).Overview!;
+        var byCount = (await Ask(new("overview", aSharesFilter with { StockSort = StockListSort.MostMentions }))).Overview!;
+        Check(recent.StockSortSupported && recent.Stocks[0].Security.Market == "北交所" &&
+            byCount.Stocks[0].Security == rongjie && byCount.Stocks[0].Mentions == 22 &&
+            recent.Stocks[^1].Security == shanghai && byCount.Stocks[^1].Security == shanghai,
+            "最近提及与提及篇数独立排序，仅录入观点的股票排在有原帖提及的股票之后");
         var authorMentions = (await Ask(new("mentions", mentionFilter with { Days = 30, Account = Primary }))).Mentions!;
         Check(authorMentions.Total == 21 &&
             authorMentions.AuthorCounts is [{ } authorCount] &&
@@ -233,6 +247,38 @@ internal static class XueqiuTimelineChecks
         await Save(removed with { Revision = removed.Revision + 1 });
         Check((await Ask(new("mentions", watchlistFilter))).Mentions!.Total == 21,
             "恢复作者后其历史提及重新纳入当前观察名单");
+
+        var now = WatchProtocol.BeijingNow;
+        var today = new DateTimeOffset(now.Date, now.Offset);
+        var start90 = today.AddDays(-89);
+        var start365 = today.AddDays(-364);
+        var periodStock = new Security("沪市", "600519", "贵州茅台", "");
+        const string periodText = "$贵州茅台(SH600519)$ 日期边界样例";
+        TimelinePost[] boundaryPosts =
+        [
+            new("1101", "", "", periodText, start90),
+            new("1102", "", "", periodText, start90.AddSeconds(-1)),
+            new("1103", "", "", periodText, start365),
+            new("1104", "", "", periodText, start365.AddSeconds(-1))
+        ];
+        using (var store = new WatchStore(directory, context.OpenDataKey()))
+            store.SaveTimeline(ApiOnly, new("Read", now, boundaryPosts, 1), token);
+        var periodOpinion = new Opinion(Guid.NewGuid(), ApiOnly, periodStock, start90.AddSeconds(-1),
+            Stance.Bullish, Attribution.Author, "样例已核对观点", "", $"https://xueqiu.com/{ApiOnly}/1102");
+        Check((await Ask(new("opinion-save", Opinion: periodOpinion, ChangeId: Guid.NewGuid()))).Error is null,
+            "为日期边界验证保存近 1 年内的观点");
+        foreach (var (days, expectedMentions, expectedOpinions) in new[] { (90, 1, 0), (365, 3, 1) })
+        {
+            var periodFilter = new ReviewFilter(Days: days, Security: periodStock, Account: ApiOnly);
+            var periodOverview = (await Ask(new("overview", periodFilter))).Overview!.Stocks.Single();
+            var periodMentions = (await Ask(new("mentions", periodFilter))).Mentions!;
+            var expectedDates = boundaryPosts.Take(expectedMentions).Select(post => (DateTimeOffset?)post.Published);
+            Check(periodOverview.Mentions == expectedMentions && periodOverview.Bullish == expectedOpinions &&
+                periodMentions is { AuthorCounts: [{ } periodAuthor] } &&
+                periodAuthor == new AuthorMentionCount(ApiOnly, expectedMentions) && periodMentions.Total == expectedMentions &&
+                periodMentions.Rows.Select(row => row.PublishedAt).SequenceEqual(expectedDates),
+                $"近 {days} 天按北京时间午夜统计，清单、观点、原帖和作者篇数使用同一边界");
+        }
 
         async Task CheckMentions()
         {
