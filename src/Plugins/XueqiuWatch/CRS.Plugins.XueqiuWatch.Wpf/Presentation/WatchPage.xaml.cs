@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
@@ -9,6 +8,8 @@ using System.Windows.Media;
 using CRS.Plugins.XueqiuWatch.Core;
 using CRS.Worker.Ipc;
 using EyePath = System.Windows.Shapes.Path;
+using SymbolIcon = Wpf.Ui.Controls.SymbolIcon;
+using SymbolRegular = Wpf.Ui.Controls.SymbolRegular;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
 
@@ -16,6 +17,7 @@ public partial class WatchPage : UserControl
 {
     private const double MinimumStockWidth = 254;
     private const double MinimumDetailWidth = 440;
+    private const double CollapsedStockWidth = 54;
     private const double SplitterWidth = 10;
     private readonly WorkerWatchClient client;
     private readonly CancellationToken lifetime;
@@ -38,6 +40,7 @@ public partial class WatchPage : UserControl
         this.client = client;
         this.lifetime = lifetime;
         InitializeComponent();
+        Details.Configure(client, lifetime, RunAsync);
         var eye = new EyePath { Data = StockVisibilityIcons.Visible, Width = 16, Height = 16,
             StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round, Stretch = Stretch.Uniform };
         eye.SetResourceReference(EyePath.StrokeProperty, "BrandTextPrimaryBrush");
@@ -62,7 +65,6 @@ public partial class WatchPage : UserControl
         StockListHost.Content = ActiveMarket;
         StockAndDetails.SizeChanged += (_, args) => UpdateStockPaneLayout(args.NewSize.Width);
         Loaded += OnLoaded;
-        Unloaded += (_, _) => CancelPostBodyReads();
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -112,26 +114,31 @@ public partial class WatchPage : UserControl
         if (compactLayout) compactStockPaneOpen = !compactStockPaneOpen;
         else stockPaneOpen = !stockPaneOpen;
         UpdateStockPaneLayout(StockAndDetails.ActualWidth);
-        if (StockPane.Visibility == Visibility.Visible) StockSearch.Focus();
+        if (StockPaneContent.Visibility == Visibility.Visible) StockSearch.Focus();
     }
 
     private void UpdateStockPaneLayout(double availableWidth)
     {
         if (availableWidth <= 0) return;
-        if (StockColumn.Width.IsAbsolute && StockColumn.Width.Value > 0) stockPaneWidth = StockColumn.Width.Value;
+        if (StockSplitter.Visibility == Visibility.Visible && StockColumn.Width.IsAbsolute) stockPaneWidth = StockColumn.Width.Value;
 
         compactLayout = availableWidth < MinimumStockWidth + MinimumDetailWidth + SplitterWidth;
         var showStockPane = compactLayout ? compactStockPaneOpen : stockPaneOpen;
         var showBoth = showStockPane && !compactLayout;
+        var stockOnly = showStockPane && compactLayout;
         StockColumn.MinWidth = showBoth ? MinimumStockWidth : 0;
         StockColumn.MaxWidth = showBoth ? availableWidth - MinimumDetailWidth - SplitterWidth : double.PositiveInfinity;
-        StockColumn.Width = new(showBoth ? stockPaneWidth : 0);
-        SplitterColumn.Width = new(showBoth ? SplitterWidth : 0);
-        Grid.SetColumnSpan(StockPane, compactLayout ? 3 : 1);
-        StockPane.Visibility = showStockPane ? Visibility.Visible : Visibility.Collapsed;
+        StockColumn.Width = new(showBoth ? stockPaneWidth : stockOnly ? 0 : CollapsedStockWidth);
+        SplitterColumn.Width = new(stockOnly ? 0 : SplitterWidth);
+        Grid.SetColumnSpan(StockPane, stockOnly ? 3 : 1);
+        StockPaneTitle.Visibility = StockHeaderActions.Visibility = StockPaneContent.Visibility =
+            showStockPane ? Visibility.Visible : Visibility.Collapsed;
         StockSplitter.Visibility = showBoth ? Visibility.Visible : Visibility.Collapsed;
-        DetailPane.Visibility = compactLayout && showStockPane ? Visibility.Collapsed : Visibility.Visible;
-        ToggleStocksButton.Content = showStockPane ? "收起股票清单" : "展开股票清单";
+        DetailPane.Visibility = stockOnly ? Visibility.Collapsed : Visibility.Visible;
+        ((SymbolIcon)ToggleStocksButton.Content).Symbol = showStockPane ? SymbolRegular.PanelLeftContract20 : SymbolRegular.PanelLeftExpand20;
+        var label = showStockPane ? "收起股票清单" : "展开股票清单";
+        ToggleStocksButton.ToolTip = label;
+        AutomationProperties.SetName(ToggleStocksButton, label);
     }
 
     private async Task RunAsync(Func<Task> action)
@@ -195,7 +202,7 @@ public partial class WatchPage : UserControl
 
     private void SetLeadCount(int count)
     {
-        var label = count > 0 ? $"发言线索（{count}）" : "发言线索";
+        var label = count > 0 ? $"最近抓取消息（{count}）" : "最近抓取消息";
         LeadsBadge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
         LeadsCount.Text = count.ToString();
         LeadsButton.ToolTip = label;
@@ -235,7 +242,7 @@ public partial class WatchPage : UserControl
             ? "当前范围内没有可显示的股票。可通过眼睛图标管理股票显示。"
             : overview.Earliest is { } from && overview.Latest is { } to
             ? $"资料覆盖 {from:yyyy-MM-dd} 至 {to:yyyy-MM-dd} · 最近录入 {overview.LastRecorded:MM-dd HH:mm}"
-            : overview.StockCount == 0 ? "可在「发言线索」查看已采集的原帖。" : "";
+            : overview.StockCount == 0 ? "可通过右上角的消息图标查看已抓取的原帖。" : "";
         Status.Text = coverage;
         await RefreshDetailsAsync();
     }
@@ -275,8 +282,7 @@ public partial class WatchPage : UserControl
 
     private async Task RefreshDetailsAsync()
     {
-        CancelPostBodyReads();
-        Details.ItemsSource = null;
+        Details.ShowRows(null);
         MentionAuthorSummary.Visibility = Visibility.Collapsed;
         DetailCode.Text = selected?.Security.DisplayCode ?? "";
         if (selected is not { } activeStock)
@@ -305,7 +311,7 @@ public partial class WatchPage : UserControl
                 ?? throw new InvalidDataException("缺少股票发言提及。");
         }
 
-        Details.ItemsSource = mentions.Rows.Select(x => new MentionRow(x, AuthorName(x.Account), activeStock.Security.Key)).ToArray();
+        Details.ShowRows(mentions.Rows.Select(x => new MentionRow(x, AuthorName(x.Account), activeStock.Security.Key)).ToArray());
         MentionCount.Text = mentions.Total.ToString();
         if (mentions.Total > 0)
         {
@@ -331,14 +337,15 @@ public partial class WatchPage : UserControl
         NextDetails.IsEnabled = detailOffset + count < total;
     }
 
-    private abstract class SourceRow(string author, PostBodyRequest post, DateTimeOffset? publishedAt)
-    {
-        public string Author { get; } = author;
-        public PostBodyRequest Post { get; } = post;
-        public DateTimeOffset? PublishedAt { get; } = publishedAt;
-        public string Time => PublishedAt?.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm") ?? "待核对";
-        public bool HasLink => Post.Url.Length > 0;
-    }
+    private sealed class MentionRow(StockMention mention, string author, string selectedKey)
+        : PostRow(author, new(mention.Account, mention.Url), mention.PublishedAt, mention.Excerpt, selectedKey,
+            mention.RecordedStance switch
+            {
+                Stance.Bullish => "看多",
+                Stance.Bearish => "看空",
+                Stance.Neutral => "中性",
+                _ => "原帖提及"
+            });
 
     private async void FilterChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -394,39 +401,4 @@ public partial class WatchPage : UserControl
         await RefreshAsync();
     });
 
-    private void OpenPostFromMenu(object sender, RoutedEventArgs e)
-    {
-        if (sender is MenuItem { DataContext: SourceRow { HasLink: true } row }) OpenSource(row);
-    }
-
-    private async void ShowPostBody(object sender, RoutedEventArgs e) => await RunAsync(async () =>
-    {
-        if (sender is MenuItem { DataContext: SourceRow { HasLink: true } row })
-            await PostBodyViewer.OpenAsync(Window.GetWindow(this), client, row.Post, row.PublishedAt, lifetime);
-    });
-
-    private void ContentMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ClickCount == 2 && sender is TextBlock { DataContext: SourceRow { HasLink: true } row })
-        {
-            e.Handled = true;
-            OpenSource(row);
-        }
-    }
-
-    private void ContentKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter && sender is TextBlock { DataContext: SourceRow { HasLink: true } row })
-        {
-            e.Handled = true;
-            if (!e.IsRepeat) OpenSource(row);
-        }
-    }
-
-    private void OpenSource(SourceRow row)
-    {
-        try { Process.Start(new ProcessStartInfo(WatchInput.SourceLink(row.Post.Url)) { UseShellExecute = true }); }
-        catch (Exception error) when (error is ArgumentException or System.ComponentModel.Win32Exception)
-        { Status.Text = "无法打开雪球原帖，请检查浏览器或链接。"; }
-    }
 }

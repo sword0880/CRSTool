@@ -38,7 +38,7 @@ internal static class XueqiuLegacyMigrationChecks
         {
             using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version";
-            Require(Convert.ToInt32(command.ExecuteScalar()) == 18, "旧版数据库升级到 v18");
+            Require(Convert.ToInt32(command.ExecuteScalar()) == 19, "旧版数据库升级到 v19");
             command.CommandText = """
                 SELECT count(*) FROM sqlite_schema
                 WHERE type='table' AND name IN
@@ -57,7 +57,7 @@ internal static class XueqiuLegacyMigrationChecks
                 "旧作者 JSON 中的 Google / RSS 配置已清除");
         }
 
-        Console.WriteLine("PASS 雪球观点追踪：v17 数据库升级到 v18，保留作者资料并清理 Google / RSS 配置。");
+        Console.WriteLine("PASS 雪球观点追踪：v17 数据库升级到 v19，保留作者资料并清理 Google / RSS 配置。");
         return Task.CompletedTask;
     }
 

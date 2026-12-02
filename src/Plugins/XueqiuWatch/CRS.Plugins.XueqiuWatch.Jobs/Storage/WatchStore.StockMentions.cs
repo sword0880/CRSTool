@@ -47,10 +47,10 @@ internal sealed partial class WatchStore
         using var row = command.ExecuteReader();
         if (!row.Read()) return;
         Execute("DELETE FROM lead_stocks WHERE account=$a AND url=$u", transaction, ("$a", account), ("$u", url));
-        IndexStockMentions(row, transaction);
+        IndexStockMentions(row, transaction, stockNames);
     }
 
-    private void IndexStockMentions(SqliteDataReader row, SqliteTransaction transaction)
+    private void IndexStockMentions(SqliteDataReader row, SqliteTransaction transaction, StockNameMatcher? matcher = null)
     {
         var account = row.GetString(0);
         var url = row.GetString(1);
@@ -60,9 +60,13 @@ internal sealed partial class WatchStore
             ? new[] { row.GetString(4), row.GetString(3), title }
             : new[] { Encoding.UTF8.GetString((byte[])row.GetValue(5)), title };
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var text in sources)
+        foreach (var text in sources) Add(text, WatchInput.StockTags(text));
+        if (matcher is not null)
+            foreach (var text in sources) Add(text, matcher.Find(text));
+
+        void Add(string text, IEnumerable<(Security Security, int Start, int Length)> mentions)
         {
-            foreach (var (security, start, length) in WatchInput.StockTags(text))
+            foreach (var (security, start, length) in mentions)
             {
                 if (!seen.Add(security.Key)) continue;
                 var excerptStart = Math.Max(0, start - 70);

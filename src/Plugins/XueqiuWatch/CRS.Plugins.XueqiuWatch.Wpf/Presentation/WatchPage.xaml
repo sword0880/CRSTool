@@ -5,21 +5,12 @@
  xmlns:local="clr-namespace:CRS.Plugins.XueqiuWatch.Wpf"
  Style="{DynamicResource UiPageRoot}">
  <UserControl.Resources>
-  <SolidColorBrush x:Key="StockPostHighlightBrush" Color="#EDE8E1"/>
   <Style x:Key="WatchIconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="Height" Value="36"/>
    <Setter Property="MinHeight" Value="0"/>
    <Setter Property="MinWidth" Value="36"/>
    <Setter Property="Padding" Value="8,0"/>
   </Style>
-  <ContextMenu x:Key="PostMenu" DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-   <MenuItem Header="打开原帖" Click="OpenPostFromMenu" IsEnabled="{Binding HasLink, FallbackValue=False}">
-    <MenuItem.Icon><ui:SymbolIcon Symbol="Open20" FontSize="16"/></MenuItem.Icon>
-   </MenuItem>
-   <MenuItem Header="查看抓取后的正文" Click="ShowPostBody" IsEnabled="{Binding HasLink, FallbackValue=False}">
-    <MenuItem.Icon><ui:SymbolIcon Symbol="Document20" FontSize="16"/></MenuItem.Icon>
-   </MenuItem>
-  </ContextMenu>
  </UserControl.Resources>
  <Grid Margin="20">
   <Grid.RowDefinitions>
@@ -28,8 +19,6 @@
   </Grid.RowDefinitions>
   <DockPanel LastChildFill="True" Margin="0,0,0,10">
    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-    <Button x:Name="ToggleStocksButton" Click="ToggleStocks" Margin="0,0,8,0" Style="{StaticResource WatchIconButton}"
-            Content="收起股票清单"/>
     <Button Click="RefreshClicked" Margin="0,0,8,0" Style="{StaticResource WatchIconButton}"
             ToolTip="刷新" AutomationProperties.Name="刷新">
      <ui:SymbolIcon Symbol="ArrowClockwise24" FontSize="18"/>
@@ -39,7 +28,7 @@
      <ui:SymbolIcon Symbol="Person24" FontSize="19"/>
     </Button>
     <Button x:Name="LeadsButton" Click="ShowLeads" Style="{StaticResource WatchIconButton}"
-            ToolTip="发言线索" AutomationProperties.Name="发言线索">
+            ToolTip="最近抓取消息" AutomationProperties.Name="最近抓取消息">
      <StackPanel Orientation="Horizontal">
       <ui:SymbolIcon Symbol="Chat24" FontSize="19" VerticalAlignment="Center"/>
       <Border x:Name="LeadsBadge" Visibility="Collapsed" Margin="5,0,0,0" Padding="5,1" CornerRadius="8"
@@ -78,42 +67,54 @@
    </Grid.ColumnDefinitions>
    <Border x:Name="StockPane" Style="{DynamicResource UiSurfaceCard}" Padding="10">
     <Grid>
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-      <RowDefinition Height="*"/></Grid.RowDefinitions>
-     <DockPanel LastChildFill="True" Margin="0,0,0,8">
-      <Button x:Name="StockVisibilityButton" DockPanel.Dock="Right" Click="ShowStockVisibility" IsEnabled="False"
-              Width="29" Height="29" MinWidth="0" MinHeight="0" Padding="5" Margin="6,0,0,0"
-              ToolTip="管理股票显示" AutomationProperties.Name="管理股票显示"/>
-      <TextBlock x:Name="StockCount" DockPanel.Dock="Right" Style="{DynamicResource UiHintText}" VerticalAlignment="Center"/>
-      <TextBlock Text="股票清单" Style="{DynamicResource UiSectionTitle}" VerticalAlignment="Center"/>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <DockPanel LastChildFill="True">
+      <StackPanel x:Name="StockHeaderActions" DockPanel.Dock="Right" Orientation="Horizontal">
+       <TextBlock x:Name="StockCount" Style="{DynamicResource UiHintText}" VerticalAlignment="Center"/>
+       <Button x:Name="StockVisibilityButton" Click="ShowStockVisibility" IsEnabled="False"
+               Width="29" Height="29" MinWidth="0" MinHeight="0" Padding="5" Margin="6,0,0,0"
+               ToolTip="管理股票显示" AutomationProperties.Name="管理股票显示"/>
+      </StackPanel>
+      <StackPanel Orientation="Horizontal">
+       <Button x:Name="ToggleStocksButton" Click="ToggleStocks" Style="{DynamicResource UiGhostButton}"
+               Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0"
+               ToolTip="收起股票清单" AutomationProperties.Name="收起股票清单">
+        <ui:SymbolIcon Symbol="PanelLeftContract20" FontSize="20"/>
+       </Button>
+       <TextBlock x:Name="StockPaneTitle" Text="股票清单" Style="{DynamicResource UiSectionTitle}"
+                  VerticalAlignment="Center" Margin="7,0,0,0"/>
+      </StackPanel>
      </DockPanel>
-     <DockPanel Grid.Row="1" Margin="0,0,0,6">
-      <ComboBox x:Name="SortFilter" DockPanel.Dock="Right" MinWidth="112" Margin="6,0,0,0"
-                SelectionChanged="FilterChanged" AutomationProperties.Name="股票排序" Visibility="Collapsed"/>
-      <Grid>
-      <TextBox x:Name="StockSearch" MaxLength="80" MinHeight="36" Padding="10,0,38,0"
-               VerticalContentAlignment="Center" KeyDown="SearchKeyDown" AutomationProperties.Name="股票名称或代码"/>
-      <TextBlock Text="名称或代码" Margin="9,0,34,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                 Foreground="{DynamicResource BrandTextHintBrush}" IsHitTestVisible="False">
-       <TextBlock.Style>
-        <Style TargetType="TextBlock">
-         <Setter Property="Visibility" Value="Collapsed"/>
-         <Style.Triggers>
-          <DataTrigger Binding="{Binding Text, ElementName=StockSearch}" Value="">
-           <Setter Property="Visibility" Value="Visible"/>
-          </DataTrigger>
-         </Style.Triggers>
-        </Style>
-       </TextBlock.Style>
-      </TextBlock>
-      <Button Click="Search" Style="{StaticResource WatchIconButton}" Width="31" Height="29" MinWidth="0"
-              Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Right"
-              VerticalAlignment="Center" Margin="0,0,3,0" ToolTip="搜索股票" AutomationProperties.Name="搜索股票">
-       <ui:SymbolIcon Symbol="Search20" FontSize="17"/>
-      </Button>
-      </Grid>
-     </DockPanel>
-     <ContentControl x:Name="StockListHost" Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+     <Grid x:Name="StockPaneContent" Grid.Row="1" Margin="0,8,0,0">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <DockPanel Margin="0,0,0,6">
+       <ComboBox x:Name="SortFilter" DockPanel.Dock="Right" MinWidth="112" Margin="6,0,0,0"
+                 SelectionChanged="FilterChanged" AutomationProperties.Name="股票排序" Visibility="Collapsed"/>
+       <Grid>
+        <TextBox x:Name="StockSearch" MaxLength="80" MinHeight="36" Padding="10,0,38,0"
+                 VerticalContentAlignment="Center" KeyDown="SearchKeyDown" AutomationProperties.Name="股票名称或代码"/>
+        <TextBlock Text="名称或代码" Margin="9,0,34,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource BrandTextHintBrush}" IsHitTestVisible="False">
+         <TextBlock.Style>
+          <Style TargetType="TextBlock">
+           <Setter Property="Visibility" Value="Collapsed"/>
+           <Style.Triggers>
+            <DataTrigger Binding="{Binding Text, ElementName=StockSearch}" Value="">
+             <Setter Property="Visibility" Value="Visible"/>
+            </DataTrigger>
+           </Style.Triggers>
+          </Style>
+         </TextBlock.Style>
+        </TextBlock>
+        <Button Click="Search" Style="{StaticResource WatchIconButton}" Width="31" Height="29" MinWidth="0"
+                Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Right"
+                VerticalAlignment="Center" Margin="0,0,3,0" ToolTip="搜索股票" AutomationProperties.Name="搜索股票">
+         <ui:SymbolIcon Symbol="Search20" FontSize="17"/>
+        </Button>
+       </Grid>
+      </DockPanel>
+      <ContentControl x:Name="StockListHost" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+     </Grid>
     </Grid>
    </Border>
    <GridSplitter x:Name="StockSplitter" Grid.Column="1" Width="10" HorizontalAlignment="Stretch"
@@ -157,50 +158,7 @@
                 AutomationProperties.LiveSetting="Polite"/>
     </ScrollViewer>
     <TextBlock Grid.Row="2" Text="原帖明细" Style="{DynamicResource UiSectionTitle}" Margin="0,3,0,6"/>
-    <ListBox Grid.Row="3" x:Name="Details" BorderThickness="0" Background="Transparent"
-             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
-             ScrollViewer.CanContentScroll="True" VirtualizingPanel.VirtualizationMode="Recycling"
-             VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="0" AutomationProperties.Name="原帖明细">
-     <ListBox.ItemContainerStyle>
-      <Style TargetType="ListBoxItem">
-       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-       <Setter Property="Padding" Value="0"/>
-       <Setter Property="ContextMenu" Value="{StaticResource PostMenu}"/>
-      </Style>
-     </ListBox.ItemContainerStyle>
-     <ListBox.ItemTemplate>
-      <DataTemplate>
-       <Border Padding="8,10,16,10" BorderBrush="{DynamicResource BrandBorderSubtleBrush}" BorderThickness="0,0,0,1"
-               Loaded="PostRowLoaded" DataContextChanged="PostRowChanged">
-        <StackPanel>
-         <local:StockPostTextBlock Runs="{Binding ContentRuns}" LineHeight="22" Background="Transparent"
-                    MouseLeftButtonDown="ContentMouseDown" Focusable="{Binding HasLink}" KeyDown="ContentKeyDown">
-          <local:StockPostTextBlock.Style>
-           <Style TargetType="TextBlock" BasedOn="{StaticResource UiBodyText}">
-            <Style.Triggers>
-             <DataTrigger Binding="{Binding HasLink}" Value="True">
-              <Setter Property="Cursor" Value="Hand"/>
-              <Setter Property="ToolTip" Value="双击打开原帖，右键查看原帖选项"/>
-             </DataTrigger>
-            </Style.Triggers>
-           </Style>
-          </local:StockPostTextBlock.Style>
-         </local:StockPostTextBlock>
-         <WrapPanel Margin="0,5,0,0">
-          <TextBlock Text="{Binding Time}" Style="{DynamicResource UiHintText}" Margin="0,0,14,0" VerticalAlignment="Center" ToolTip="北京时间"/>
-          <TextBlock Text="{Binding Author}" Style="{DynamicResource UiHintText}" Margin="0,0,14,0" VerticalAlignment="Center"/>
-          <TextBlock Text="{Binding Direction}" Style="{DynamicResource UiHintText}" VerticalAlignment="Center"/>
-          <TextBlock Text="原帖片段" Style="{DynamicResource UiHintText}" Margin="14,0,0,0" VerticalAlignment="Center"
-                     Visibility="{Binding FragmentVisibility}"/>
-          <Button Content="{Binding ToggleLabel}" Click="TogglePostBody" Style="{DynamicResource UiGhostButton}"
-                  Margin="10,0,0,0" Padding="4,0" MinHeight="0" MinWidth="0" FontSize="12" Height="22"
-                  Visibility="{Binding ToggleVisibility}"/>
-         </WrapPanel>
-        </StackPanel>
-       </Border>
-      </DataTemplate>
-     </ListBox.ItemTemplate>
-    </ListBox>
+    <local:PostList Grid.Row="3" x:Name="Details" AutomationProperties.Name="原帖明细"/>
     <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
      <TextBlock x:Name="DetailPageText" VerticalAlignment="Center" Margin="0,0,8,0" Style="{DynamicResource UiHintText}"/>
      <Button x:Name="PriorDetails" Content="上一页" Click="PriorDetailPage" Margin="0,0,6,0" Visibility="Collapsed"/>

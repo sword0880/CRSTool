@@ -28,22 +28,39 @@ internal sealed class StockPostText
         if (!IsLong) return FullText();
 
         var first = Array.Find(tags, tag => tag.Security.Key == selectedKey);
+        if (first.Security is null)
+        {
+            var end = Math.Min(PreviewLength, text.Length);
+            var lines = 0;
+            for (var i = 0; i < end; i++)
+            {
+                if (text[i] != '\n' || ++lines != PreviewLines) continue;
+                end = i;
+                break;
+            }
+            return FormatPreview(0, end, 0, text.Length);
+        }
+
         var lineStart = text.LastIndexOf('\n', first.Start) + 1;
         var lineEnd = text.IndexOf('\n', first.Start);
         if (lineEnd < 0) lineEnd = text.Length;
         if (lineEnd - lineStart <= PreviewLength) return Format(lineStart, lineEnd);
 
         var start = Math.Max(lineStart, first.Start - PreviewLength / 3);
-        var end = Math.Min(lineEnd, start + PreviewLength);
+        return FormatPreview(start, Math.Min(lineEnd, start + PreviewLength), lineStart, lineEnd);
+    }
+
+    private StockPostRun[] FormatPreview(int start, int end, int sectionStart, int sectionEnd)
+    {
         foreach (var tag in tags)
         {
             var tagEnd = tag.Start + tag.Length;
             if (tag.Start < start && start < tagEnd) start = tag.Start;
             if (tag.Start < end && end < tagEnd) end = tagEnd;
         }
-        if (char.IsLowSurrogate(text[start])) start--;
+        if (start > 0 && char.IsLowSurrogate(text[start])) start--;
         if (end < text.Length && char.IsLowSurrogate(text[end])) end++;
-        return Format(start, end, start > lineStart, end < lineEnd);
+        return Format(start, end, start > sectionStart, end < sectionEnd);
     }
 
     private StockPostRun[] Format(int start, int end, bool cutStart = false, bool cutEnd = false)

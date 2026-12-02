@@ -7,17 +7,24 @@ namespace CRS.Plugins.XueqiuWatch.Jobs;
 
 public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginEntry
 {
+    internal const string StockDirectoryJobId = "refresh-stock-directory";
+
     public IBackgroundPluginSession CreateSession() => throw new InvalidOperationException("观点追踪需要独立存储上下文。");
 
     public IBackgroundPluginSession CreateSession(IBackgroundHostContext context) =>
-        new Session(context, XueqiuPostApi.Open);
+        new Session(context, XueqiuPostApi.Open, StockDirectorySource.ReadAsync);
 
     internal IBackgroundPluginSession CreateSession(IBackgroundHostContext context,
         Func<System.Net.IWebProxy?, IOriginalPageReader>? openOriginalPages) =>
-        new Session(context, openOriginalPages);
+        new Session(context, openOriginalPages, null);
+
+    internal IBackgroundPluginSession CreateSession(IBackgroundHostContext context,
+        Func<System.Net.IWebProxy?, IOriginalPageReader>? openOriginalPages, Func<CancellationToken, Task<Security[]>> readStockDirectory) =>
+        new Session(context, openOriginalPages, readStockDirectory);
 
     private sealed partial class Session(IBackgroundHostContext context,
-        Func<System.Net.IWebProxy?, IOriginalPageReader>? openOriginalPages)
+        Func<System.Net.IWebProxy?, IOriginalPageReader>? openOriginalPages,
+        Func<CancellationToken, Task<Security[]>>? readStockDirectory)
         : IBackgroundPluginSession, IBackgroundPrivateDataSession, IProxyBackgroundSession
     {
         private readonly SemaphoreSlim gate = new(1);
@@ -25,7 +32,8 @@ public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginE
 
         public IReadOnlyList<BackgroundJobDescriptor> DescribeJobs() =>
             [new(WatchProtocol.LeadJobId, "发现雪球发言线索", "0 15 9 * * ?", "China Standard Time", false)
-                { RequiresPlanCreation = true, SupportsVpn = true }];
+                { RequiresPlanCreation = true, SupportsVpn = true },
+             new(StockDirectoryJobId, "更新雪球股票识别目录", "0 15 7 ? * MON-FRI", "China Standard Time", true, RunOnStartup: true)];
 
         public ValueTask StartAsync(CancellationToken cancellationToken)
         {

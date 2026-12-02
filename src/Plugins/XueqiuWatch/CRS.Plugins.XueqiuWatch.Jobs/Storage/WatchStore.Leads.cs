@@ -1,5 +1,4 @@
 using System.Text.Json;
-using CRS.Common.Text;
 using CRS.Plugins.XueqiuWatch.Core;
 using Microsoft.Data.Sqlite;
 
@@ -91,8 +90,8 @@ internal sealed partial class WatchStore
         var account = lead.Account;
         var url = lead.Url;
         var title = PlainText(lead.Title, 240);
-        var summary = PlainText(lead.Summary, 1200);
-        var content = PlainText(lead.Content, 3000);
+        var summary = PlainText(lead.Summary, 1200, preserveLineBreaks: true);
+        var content = PlainText(lead.Content, 3000, preserveLineBreaks: true);
         var published = WatchInput.PostTime(lead.PublishedAt, lead.FirstSeen)?.ToUnixTimeSeconds();
         var existed = Scalar("SELECT 1 FROM post_leads WHERE account=$account AND url=$url",
             transaction, ("$account", account), ("$url", url)) is not null;
@@ -115,9 +114,9 @@ internal sealed partial class WatchStore
         return !existed;
     }
 
-    private static string PlainText(string? value, int maximum)
+    private static string PlainText(string? value, int maximum, bool preserveLineBreaks = false)
     {
-        var text = HtmlText.ToPlainText(value);
+        var text = XueqiuStockLinks.ToPlainText(value, preserveLineBreaks);
         return LimitText(text, maximum);
     }
 

@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CRS.Common.Net;
-using CRS.Common.Text;
 using CRS.Plugins.XueqiuWatch.Core;
 
 namespace CRS.Plugins.XueqiuWatch.Jobs;
@@ -168,7 +167,7 @@ internal sealed class XueqiuPostApi : IOriginalPageReader, IAuthorTimelineReader
             PublishedTime(status, WatchProtocol.BeijingNow) is not { } published)
             return new("BodyUnavailable");
         // 只读取该帖的正文，避免把转发原帖写成当前作者发言。
-        var body = HtmlText.ToPlainText(StringProperty(status, "text"), preserveLineBreaks: true);
+        var body = XueqiuStockLinks.ToPlainText(StringProperty(status, "text"), preserveLineBreaks: true);
         var truncated = Property(status, "truncated");
         if (body.Length == 0 || Encoding.UTF8.GetByteCount(body) > PostBody.MaximumBytes ||
             truncated.ValueKind == JsonValueKind.True || Scalar(truncated) is "1" or "true" ||

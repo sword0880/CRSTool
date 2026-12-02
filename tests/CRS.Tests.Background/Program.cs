@@ -109,6 +109,8 @@ if(args is ["--xueqiu-private-data",var xueqiuPackage]){await PipeCompatibilityC
 if(args is ["--feed-engine"]){await FeedEngineChecks.RunAsync();return;}
 if(args is ["--xueqiu-timeline"]){await XueqiuLegacyMigrationChecks.RunAsync();await XueqiuTimelineChecks.RunAsync();return;}
 if(args is ["--xueqiu-backfill"]){await XueqiuTimelineChecks.RunBackfillAsync();return;}
+if(args is ["--xueqiu-stock-directory"]){await XueqiuStockDirectoryChecks.RunAsync();return;}
+if(args is ["--xueqiu-stock-directory-sample",var mainlandSample,var hongKongSample]){XueqiuStockDirectoryChecks.VerifySamples(mainlandSample,hongKongSample);return;}
 if(args is ["--xueqiu-original-page-live"]){await XueqiuOriginalPageChecks.RunLiveAsync();return;}
 if(args is ["--xueqiu-original-page-fixture"]){await XueqiuOriginalPageChecks.RunFixtureAsync();return;}
 if(args is ["--xueqiu-original-page-runner",var pagePackage]){await PipeCompatibilityChecks.RunAsync(pagePackage,includePlugins:true,checkOriginalPage:true);return;}

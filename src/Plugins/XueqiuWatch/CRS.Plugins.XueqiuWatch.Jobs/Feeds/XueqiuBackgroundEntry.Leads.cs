@@ -16,6 +16,7 @@ public sealed partial class XueqiuBackgroundEntry
 
         private async Task<BackgroundJobResult> ExecuteCoreAsync(string jobId, IWebProxy? proxy, CancellationToken token)
         {
+            if (jobId == StockDirectoryJobId) return await RefreshStockDirectoryAsync(token);
             if (jobId != WatchProtocol.LeadJobId) return new("Rejected");
 
             (Author Author, DateTimeOffset? LastComplete, AuthorBackfill? Backfill)[] sources;
