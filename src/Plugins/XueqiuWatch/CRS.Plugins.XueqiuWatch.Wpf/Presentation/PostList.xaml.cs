@@ -19,6 +19,8 @@ public partial class PostList : ListBox
     private CancellationToken lifetime;
     private CancellationTokenSource? readPage;
 
+    internal ContextMenu PostMenu => (ContextMenu)Resources["PostMenu"];
+
     public PostList()
     {
         InitializeComponent();

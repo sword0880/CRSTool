@@ -1,0 +1,62 @@
+<UserControl x:Class="CRS.Plugins.XueqiuWatch.Wpf.LeadCoverageDetails"
+ x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <Border Style="{DynamicResource UiSurfaceCard}" Padding="12,6" Margin="0,0,0,10">
+  <DockPanel>
+   <Button DockPanel.Dock="Bottom" Content="设置作者" Click="ConfigureAuthors" HorizontalAlignment="Right"
+           Style="{DynamicResource UiGhostButton}" MinHeight="28" Padding="8,2" Margin="0,3,0,0"/>
+   <TextBlock x:Name="Empty" Text="暂无作者采集记录" DockPanel.Dock="Top"
+              Style="{DynamicResource UiHintText}" Margin="4,8"/>
+   <ScrollViewer MaxHeight="168" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ItemsControl x:Name="Authors" AutomationProperties.Name="作者采集状态明细">
+     <ItemsControl.ItemTemplate>
+      <DataTemplate>
+       <Border BorderBrush="{DynamicResource BrandBorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="4,6">
+        <Grid>
+         <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+         </Grid.ColumnDefinitions>
+         <TextBlock Text="{Binding Author}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Author}"
+                    VerticalAlignment="Center" Margin="0,0,12,0"/>
+         <Border Grid.Column="1" CornerRadius="9" Padding="7,2" Margin="0,0,16,0" ToolTip="{Binding Status}">
+          <Border.Style>
+           <Style TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource BrandStatusInfoSurfaceBrush}"/>
+            <Style.Triggers>
+             <DataTrigger Binding="{Binding Tone}" Value="Success">
+              <Setter Property="Background" Value="{DynamicResource BrandStatusSuccessSurfaceBrush}"/>
+             </DataTrigger>
+             <DataTrigger Binding="{Binding Tone}" Value="Warning">
+              <Setter Property="Background" Value="{DynamicResource BrandStatusWarningSurfaceBrush}"/>
+             </DataTrigger>
+            </Style.Triggers>
+           </Style>
+          </Border.Style>
+          <TextBlock Text="{Binding Status}">
+           <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource UiHintText}">
+             <Setter Property="Foreground" Value="{DynamicResource BrandStatusInfoBrush}"/>
+             <Style.Triggers>
+              <DataTrigger Binding="{Binding Tone}" Value="Success">
+               <Setter Property="Foreground" Value="{DynamicResource BrandStatusSuccessBrush}"/>
+              </DataTrigger>
+              <DataTrigger Binding="{Binding Tone}" Value="Warning">
+               <Setter Property="Foreground" Value="{DynamicResource BrandStatusWarningBrush}"/>
+              </DataTrigger>
+             </Style.Triggers>
+            </Style>
+           </TextBlock.Style>
+          </TextBlock>
+         </Border>
+         <TextBlock Grid.Column="2" Text="{Binding Checked}" Width="88" TextAlignment="Right"
+                    Style="{DynamicResource UiHintText}" VerticalAlignment="Center" ToolTip="最近检查（北京时间）"/>
+        </Grid>
+       </Border>
+      </DataTemplate>
+     </ItemsControl.ItemTemplate>
+    </ItemsControl>
+   </ScrollViewer>
+  </DockPanel>
+ </Border>
+</UserControl>
