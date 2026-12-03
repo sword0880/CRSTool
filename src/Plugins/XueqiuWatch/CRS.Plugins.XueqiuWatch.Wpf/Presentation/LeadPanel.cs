@@ -301,7 +301,7 @@ internal sealed class LeadPanel : UserControl
 
     private sealed class LeadRow(string author, PostLead lead)
         : PostRow(author, new(lead.Account, lead.Url), WatchInput.PostTime(lead.PublishedAt, WatchProtocol.BeijingNow),
-            Excerpt(lead), collectedAt: lead.FirstSeen, canReadOriginal: lead.PostBodyRevision > 0, readBodyOnDemand: true)
+            Excerpt(lead), collectedAt: lead.FirstSeen, canReadOriginal: lead.PostBodyRevision > 0, showBodyInline: true)
     {
         public PostLead Lead { get; } = lead;
 

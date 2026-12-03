@@ -53,30 +53,37 @@ public partial class PostList : ListBox
 
     private async void ReadVisiblePost(object sender)
     {
-        if (client is null || lifetime.IsCancellationRequested ||
+        if (client is not { } watchClient || lifetime.IsCancellationRequested ||
             sender is not FrameworkElement
-            { IsLoaded: true, DataContext: PostRow { HasLink: true, CanReadOriginal: true, ReadBodyOnDemand: false } row }) return;
+            { IsLoaded: true, DataContext: PostRow { HasLink: true, CanReadOriginal: true } row }) return;
 
         readPage ??= CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         var token = readPage.Token;
         if (!row.BeginRead(token)) return;
 
-        try
-        {
-            await bodyReads.WaitAsync(token);
-            try
-            {
-                var document = await client.ReadPostBodyAsync(row.Post, token);
-                if (document is not null && !token.IsCancellationRequested) row.UseOriginal(document.Text);
-            }
-            finally { bodyReads.Release(); }
-        }
+        try { await ReadOriginalAsync(watchClient, row, token); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error) when (error is ArgumentException or IOException or JsonException or
+        catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or JsonException or
             InvalidOperationException or BackgroundServiceException or UnauthorizedAccessException)
         {
-            // Keep the excerpt available when the archived body cannot be read or verified.
+            // 存档读取或校验失败时保留已抓取片段，用户可手动重试。
         }
+    }
+
+    private async Task<bool> ReadOriginalAsync(WorkerWatchClient watchClient, PostRow row, CancellationToken token)
+    {
+        await bodyReads.WaitAsync(token);
+        try
+        {
+            // 可见行自动加载和手动展开共用队列，避免重复读取同一行。
+            if (row.HasOriginal) return true;
+            var document = await watchClient.ReadPostBodyAsync(row.Post, token);
+            token.ThrowIfCancellationRequested();
+            if (document is null) return false;
+            row.UseOriginal(document.Text);
+            return true;
+        }
+        finally { bodyReads.Release(); }
     }
 
     private async void TogglePostBody(object sender, RoutedEventArgs e)
@@ -92,7 +99,7 @@ public partial class PostList : ListBox
     private async void ShowPostBody(object sender, RoutedEventArgs e)
     {
         if (client is null || withFeedback is null || sender is not MenuItem { DataContext: PostRow { HasLink: true } row }) return;
-        if (row.ReadBodyOnDemand)
+        if (row.ShowBodyInline)
             await ToggleBodyAsync(row, expandOnly: true);
         else
             await withFeedback(() => PostBodyViewer.OpenAsync(Window.GetWindow(this), client, row.Post, row.PublishedAt, lifetime));
@@ -131,23 +138,24 @@ public partial class PostList : ListBox
 
     private Task ToggleBodyAsync(PostRow row, bool expandOnly = false)
     {
-        if (!row.ReadBodyOnDemand)
+        if (!row.ShowBodyInline)
         {
             row.ToggleBody();
             return Task.CompletedTask;
         }
-        if (client is null || withFeedback is null || expandOnly && row.IsExpanded) return Task.CompletedTask;
-        return withFeedback(async () =>
+        if (!row.CanToggleInlineBody)
+            return withFeedback?.Invoke(() => throw new ArgumentException("暂无已获取的全文。")) ?? Task.CompletedTask;
+        if (!expandOnly || !row.IsExpanded)
         {
-            if (!row.CanToggleInlineBody) throw new ArgumentException("暂无已获取的全文。");
-            if (row.CanReadOriginal && !row.HasOriginal)
-            {
-                var document = await client.ReadPostBodyAsync(row.Post, lifetime)
-                    ?? throw new ArgumentException("暂时无法读取已抓取的全文，请稍后重试。");
-                row.UseOriginal(document.Text);
-            }
             row.ToggleBody();
             if (ItemContainerGenerator.ContainerFromItem(row) is ListBoxItem item) item.BringIntoView(new Rect(0, 0, 1, 1));
+        }
+        if (!row.IsExpanded || !row.CanReadOriginal || row.HasOriginal || client is not { } watchClient || withFeedback is null)
+            return Task.CompletedTask;
+        return withFeedback(async () =>
+        {
+            if (!await ReadOriginalAsync(watchClient, row, lifetime))
+                throw new ArgumentException("暂时无法读取已抓取的全文，请稍后重试。");
         });
     }
 

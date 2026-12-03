@@ -123,7 +123,7 @@ public partial class WatchPage : UserControl
         StockColumn.Width = new(showBoth ? stockPaneWidth : stockOnly ? 0 : CollapsedStockWidth);
         SplitterColumn.Width = new(stockOnly ? 0 : SplitterWidth);
         Grid.SetColumnSpan(StockPane, stockOnly ? 3 : 1);
-        StockPaneTitle.Visibility = StockHeaderActions.Visibility = StockPaneContent.Visibility =
+        StockHeaderActions.Visibility = StockPaneContent.Visibility =
             showStockPane ? Visibility.Visible : Visibility.Collapsed;
         StockSplitter.Visibility = showBoth ? Visibility.Visible : Visibility.Collapsed;
         DetailPane.Visibility = stockOnly ? Visibility.Collapsed : Visibility.Visible;
@@ -143,8 +143,8 @@ public partial class WatchPage : UserControl
         if (inMessages) feedback.Text = "";
         try { await action(); }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-        catch (Exception error) when (error is ArgumentException or IOException or JsonException or InvalidOperationException or BackgroundServiceException or
-            UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or JsonException or
+            InvalidOperationException or BackgroundServiceException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             if (inMessages) feedback.SetResourceReference(TextBlock.ForegroundProperty, "BrandStatusErrorBrush");
             feedback.Text = error switch

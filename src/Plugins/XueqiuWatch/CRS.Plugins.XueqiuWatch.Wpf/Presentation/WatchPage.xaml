@@ -104,7 +104,7 @@
     <TabControl x:Name="ViewTabs" Grid.Column="1" Style="{StaticResource WatchTabStrip}"
                 ItemContainerStyle="{StaticResource WatchViewTabItem}"
                 AutomationProperties.Name="观点追踪视图" SelectionChanged="ViewChanged">
-     <TabItem Header="股票追踪"/>
+     <TabItem Header="标的跟踪"/>
      <TabItem x:Name="MessagesTab" AutomationProperties.Name="最近消息">
       <TabItem.Header>
        <StackPanel Orientation="Horizontal">
@@ -136,7 +136,7 @@
              SelectionChanged="FilterChanged" DisplayMemberPath="Name" AutomationProperties.Name="作者筛选"/>
    <Button x:Name="StockRefreshButton" Click="RefreshClicked" Style="{StaticResource UiGhostButton}"
            Width="30" Height="30" MinWidth="0" MinHeight="0" Padding="0"
-           ToolTip="刷新股票追踪" AutomationProperties.Name="刷新股票追踪">
+           ToolTip="刷新标的跟踪" AutomationProperties.Name="刷新标的跟踪">
     <ui:SymbolIcon Symbol="ArrowClockwise20" FontSize="17"/>
    </Button>
    <TextBlock x:Name="StockCoverage" VerticalAlignment="Center" Margin="8,0,0,0">
@@ -171,15 +171,11 @@
                Width="29" Height="29" MinWidth="0" MinHeight="0" Padding="5" Margin="6,0,0,0"
                ToolTip="管理股票显示" AutomationProperties.Name="管理股票显示"/>
       </StackPanel>
-      <StackPanel Orientation="Horizontal">
        <Button x:Name="ToggleStocksButton" Click="ToggleStocks" Style="{DynamicResource UiGhostButton}"
-               Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0"
+               Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0" HorizontalAlignment="Left"
                ToolTip="收起股票清单" AutomationProperties.Name="收起股票清单">
         <ui:SymbolIcon Symbol="PanelLeftContract20" FontSize="20"/>
        </Button>
-      <TextBlock x:Name="StockPaneTitle" Text="股票清单" Style="{DynamicResource UiSectionTitle}" FontSize="15"
-                  VerticalAlignment="Center" Margin="7,0,0,0"/>
-      </StackPanel>
      </DockPanel>
      <Grid x:Name="StockPaneContent" Grid.Row="1" Margin="0,8,0,0">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
