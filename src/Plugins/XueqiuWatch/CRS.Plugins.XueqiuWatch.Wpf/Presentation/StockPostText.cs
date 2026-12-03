@@ -6,20 +6,22 @@ public sealed record StockPostRun(string Text, bool IsStock = false, bool IsSele
 
 internal sealed class StockPostText
 {
-    private const int PreviewLength = 360;
-    private const int PreviewLines = 6;
     private readonly string text;
     private readonly string selectedKey;
+    private readonly int previewLength;
+    private readonly int previewLines;
     private readonly (Security Security, int Start, int Length)[] tags;
 
-    internal StockPostText(string text, string selectedKey)
+    internal StockPostText(string text, string selectedKey, int previewLength = 360, int previewLines = 6)
     {
         this.text = text.ReplaceLineEndings("\n").Trim();
         this.selectedKey = selectedKey;
+        this.previewLength = previewLength;
+        this.previewLines = previewLines;
         tags = WatchInput.StockTags(this.text).ToArray();
     }
 
-    internal bool IsLong => text.Length > PreviewLength || text.Count(c => c == '\n') >= PreviewLines;
+    internal bool IsLong => text.Length > previewLength || text.Count(c => c == '\n') >= previewLines;
 
     internal StockPostRun[] FullText() => Format(0, text.Length);
 
@@ -30,11 +32,11 @@ internal sealed class StockPostText
         var first = Array.Find(tags, tag => tag.Security.Key == selectedKey);
         if (first.Security is null)
         {
-            var end = Math.Min(PreviewLength, text.Length);
+            var end = Math.Min(previewLength, text.Length);
             var lines = 0;
             for (var i = 0; i < end; i++)
             {
-                if (text[i] != '\n' || ++lines != PreviewLines) continue;
+                if (text[i] != '\n' || ++lines != previewLines) continue;
                 end = i;
                 break;
             }
@@ -44,10 +46,10 @@ internal sealed class StockPostText
         var lineStart = text.LastIndexOf('\n', first.Start) + 1;
         var lineEnd = text.IndexOf('\n', first.Start);
         if (lineEnd < 0) lineEnd = text.Length;
-        if (lineEnd - lineStart <= PreviewLength) return Format(lineStart, lineEnd);
+        if (lineEnd - lineStart <= previewLength) return Format(lineStart, lineEnd);
 
-        var start = Math.Max(lineStart, first.Start - PreviewLength / 3);
-        return FormatPreview(start, Math.Min(lineEnd, start + PreviewLength), lineStart, lineEnd);
+        var start = Math.Max(lineStart, first.Start - previewLength / 3);
+        return FormatPreview(start, Math.Min(lineEnd, start + previewLength), lineStart, lineEnd);
     }
 
     private StockPostRun[] FormatPreview(int start, int end, int sectionStart, int sectionEnd)

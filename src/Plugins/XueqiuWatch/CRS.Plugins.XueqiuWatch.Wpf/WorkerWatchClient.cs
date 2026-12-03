@@ -47,16 +47,19 @@ internal sealed partial class WorkerWatchClient
     public Task SetStockHiddenAsync(Security stock, bool hidden, CancellationToken token) =>
         SaveAsync(new("stock-visibility-save") { StockVisibility = new(stock, hidden) }, token);
 
-    internal async Task<string> StartBackfillAsync(string account, CancellationToken token)
+    internal async Task<string> StartBackfillAsync(string account, bool isNew, CancellationToken token)
     {
-        var leads = (await AskAsync(new("leads", new(Account: account)), token)).Leads;
-        if (leads?.BackfillSupported != true) return "作者已保存。当前 Worker 版本尚未支持 30 天回补。";
-        if (!leads.Coverage.Any(row => row.Account == account && row.BackfillPending)) return "作者已保存。";
-
         var run = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "RunNow",
-            WatchProtocol.PluginId, WatchProtocol.LeadJobId);
+            WatchProtocol.PluginId, WatchProtocol.LeadJobId) { QueueIfRunning = true };
         try
         {
+            if (!isNew)
+            {
+                var leads = (await AskAsync(new("leads", new(Account: account)), token)).Leads;
+                if (leads?.BackfillSupported != true) return "作者已保存。当前 Worker 版本尚未支持 30 天回补。";
+                if (!leads.Coverage.Any(row => row.Account == account && row.BackfillPending)) return "作者已保存。";
+            }
+
             var response = await pipe.SendAsync(run, token);
             if (response.Code == "JobUnavailable")
             {
@@ -79,10 +82,10 @@ internal sealed partial class WorkerWatchClient
                     cursor = options.NextCursor;
                 } while (cursor is not null);
             }
-            if (response.Code is "Accepted" or "AlreadyRunning")
-                return "作者已保存。近 30 天回补已进入采集队列。";
+            if (response.Code is "Accepted" or "AlreadyQueued")
+                return "作者已保存。近 30 天下载已提交。";
         }
-        catch (BackgroundServiceException) when (!token.IsCancellationRequested)
+        catch (Exception error) when (!token.IsCancellationRequested && error is BackgroundServiceException or WatchAccessException)
         {
             return "作者已保存。回补已登记，等待 Worker 受理。";
         }

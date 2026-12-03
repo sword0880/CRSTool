@@ -145,8 +145,9 @@ internal sealed partial class WatchStore : IDisposable
 
         var name = WatchInput.Text(input.Name, 40, true);
         var note = WatchInput.Text(input.Note, 80);
+        var group = WatchInput.Text(input.Group ?? old?.Group, WatchProtocol.AuthorGroupMaxLength);
         var saved = new Author(account, name, note, input.Active && !input.Archived,
-            input.Archived, input.Revision + 1);
+            input.Archived, input.Revision + 1) { Group = group.Length == 0 ? null : group };
         Execute("""
             INSERT INTO authors(account,body) VALUES($account,$body)
             ON CONFLICT(account) DO UPDATE SET body=excluded.body

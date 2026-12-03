@@ -73,6 +73,31 @@ internal static class XueqiuTimelineChecks
         Check(dense.Rows.Length == WatchProtocol.LeadsPerPage && framed <= 120 * 1024,
             "长帖密集时预览适配双层管道，仍返回完整的一页线索");
 
+        var authorRows = (await Ask(new("authors"))).Authors!;
+        var groupedAuthor = authorRows.Single(author => author.Account == ApiOnly);
+        var groupedFilter = new ReviewFilter { AuthorGroup = "港股观察" };
+        await Save(groupedAuthor with { Group = " 港股观察 " });
+        await session.StopAsync(token);
+        await session.StartAsync(token);
+        var grouped = (await Ask(new("leads", groupedFilter))).Leads!;
+        var nextGrouped = (await Ask(new("leads", groupedFilter with { Offset = WatchProtocol.LeadsPerPage }))).Leads!;
+        var ungrouped = (await Ask(new("leads", new ReviewFilter { AuthorGroup = "" }))).Leads!;
+        Check(grouped.Total == dense.Total && grouped.Rows.Length == WatchProtocol.LeadsPerPage &&
+            nextGrouped.Total == grouped.Total && nextGrouped.Rows is [{ Account: ApiOnly }] &&
+            grouped.Rows.All(row => row.Account == ApiOnly) &&
+            ungrouped.Total == partial.Total && ungrouped.Rows.All(row => row.Account == Primary) &&
+            (await Ask(new("leads", groupedFilter with { Account = Primary }))).Leads?.Total == 0 &&
+            (await Ask(new("leads"))).Leads?.Total == dense.Total + partial.Total,
+            "分组可与作者组合筛选，先筛选再计数和分页，旧作者归入未分组");
+        var storedGroup = grouped.Authors.Single(author => author.Account == ApiOnly);
+        await Save(storedGroup with { Group = null, Note = "旧版客户端编辑" });
+        Check((await Ask(new("leads", groupedFilter))).Leads?.Total == dense.Total,
+            "省略分组字段的旧客户端编辑保留已有分组");
+        await Save(storedGroup with { Revision = storedGroup.Revision + 1, Group = "" });
+        Check((await Ask(new("leads", groupedFilter))).Leads?.Total == 0 &&
+            (await Ask(new("leads", new ReviewFilter { AuthorGroup = "" }))).Leads?.Total == dense.Total + partial.Total,
+            "清空分组后历史消息随作者移入未分组");
+
         var time = WatchProtocol.BeijingNow.AddHours(-1);
         const string mentionId = "890";
         var mentionUrl = $"https://xueqiu.com/{ApiOnly}/{mentionId}";

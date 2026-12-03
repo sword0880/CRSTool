@@ -9,7 +9,11 @@ public enum Attribution { Author, Mention, Repost }
 public enum StockListSort { Default, RecentMention, MostMentions }
 
 public sealed record Author(string Account, string Name, string Note = "", bool Active = true,
-    bool Archived = false, long Revision = 0);
+    bool Archived = false, long Revision = 0)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Group { get; init; }
+}
 
 public sealed record Security(string Market, string Code, string Name, string Industry)
 {
@@ -40,6 +44,8 @@ public sealed record ReviewFilter(int Days = 30, string? Account = null, string?
     public int MentionPageSize { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool WatchlistOnly { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AuthorGroup { get; init; }
 }
 
 public sealed record StockSummary(Security Security, int Bullish, int Bearish, int Discussions,
@@ -123,6 +129,7 @@ public static class WatchProtocol
     public const string PluginId = "crs.xueqiu-watch";
     public const string LeadJobId = "discover-post-leads";
     public const int NewAuthorHistoryDays = 30;
+    public const int AuthorGroupMaxLength = 30;
     public const int LeadsPerPage = 25;
     public const int MaximumPayload = 4096;
     public const int StocksPerPage = 40;

@@ -54,7 +54,8 @@ public partial class PostList : ListBox
     private async void ReadVisiblePost(object sender)
     {
         if (client is null || lifetime.IsCancellationRequested ||
-            sender is not FrameworkElement { IsLoaded: true, DataContext: PostRow { HasLink: true, CanReadOriginal: true } row }) return;
+            sender is not FrameworkElement
+            { IsLoaded: true, DataContext: PostRow { HasLink: true, CanReadOriginal: true, ReadBodyOnDemand: false } row }) return;
 
         readPage ??= CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         var token = readPage.Token;
@@ -78,9 +79,9 @@ public partial class PostList : ListBox
         }
     }
 
-    private void TogglePostBody(object sender, RoutedEventArgs e)
+    private async void TogglePostBody(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: PostRow row }) row.ToggleBody();
+        if (sender is FrameworkElement { DataContext: PostRow row }) await ToggleBodyAsync(row);
     }
 
     private async void OpenPostFromMenu(object sender, RoutedEventArgs e)
@@ -90,13 +91,23 @@ public partial class PostList : ListBox
 
     private async void ShowPostBody(object sender, RoutedEventArgs e)
     {
-        if (client is not null && withFeedback is not null && sender is MenuItem { DataContext: PostRow { HasLink: true } row })
+        if (client is null || withFeedback is null || sender is not MenuItem { DataContext: PostRow { HasLink: true } row }) return;
+        if (row.ReadBodyOnDemand)
+            await ToggleBodyAsync(row, expandOnly: true);
+        else
             await withFeedback(() => PostBodyViewer.OpenAsync(Window.GetWindow(this), client, row.Post, row.PublishedAt, lifetime));
     }
 
     private async void ContentMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount == 2 && sender is TextBlock { DataContext: PostRow { HasLink: true } row })
+        if (sender is not TextBlock { DataContext: PostRow { HasLink: true } row } content) return;
+        if (row.CanToggleInlineBody && e.ClickCount == 1)
+        {
+            e.Handled = true;
+            content.Focus();
+            await ToggleBodyAsync(row);
+        }
+        else if (e.ClickCount == 2 && !row.CanToggleInlineBody)
         {
             e.Handled = true;
             await OpenWithFeedbackAsync(row);
@@ -105,11 +116,39 @@ public partial class PostList : ListBox
 
     private async void ContentKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && sender is TextBlock { DataContext: PostRow { HasLink: true } row })
+        if (sender is not TextBlock { DataContext: PostRow { HasLink: true } row }) return;
+        if (row.CanToggleInlineBody && e.Key is Key.Enter or Key.Space)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) await ToggleBodyAsync(row);
+        }
+        else if (e.Key == Key.Enter)
         {
             e.Handled = true;
             if (!e.IsRepeat) await OpenWithFeedbackAsync(row);
         }
+    }
+
+    private Task ToggleBodyAsync(PostRow row, bool expandOnly = false)
+    {
+        if (!row.ReadBodyOnDemand)
+        {
+            row.ToggleBody();
+            return Task.CompletedTask;
+        }
+        if (client is null || withFeedback is null || expandOnly && row.IsExpanded) return Task.CompletedTask;
+        return withFeedback(async () =>
+        {
+            if (!row.CanToggleInlineBody) throw new ArgumentException("暂无已获取的全文。");
+            if (row.CanReadOriginal && !row.HasOriginal)
+            {
+                var document = await client.ReadPostBodyAsync(row.Post, lifetime)
+                    ?? throw new ArgumentException("暂时无法读取已抓取的全文，请稍后重试。");
+                row.UseOriginal(document.Text);
+            }
+            row.ToggleBody();
+            if (ItemContainerGenerator.ContainerFromItem(row) is ListBoxItem item) item.BringIntoView(new Rect(0, 0, 1, 1));
+        });
     }
 
     private Task OpenWithFeedbackAsync(PostRow row) => withFeedback?.Invoke(() =>

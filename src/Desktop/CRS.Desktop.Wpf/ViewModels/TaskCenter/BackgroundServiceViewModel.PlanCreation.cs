@@ -43,7 +43,7 @@ public partial class BackgroundServiceViewModel
             if (health is { Code: "Ok", Plugins: { } plugins } &&
                 plugins.Any(plugin => plugin is { PluginId: xueqiuPluginId, State: "Started" }))
             {
-                options.Insert(0, new("同步雪球发言", "雪球观点追踪", "待接入数据源", null,
+                options.Insert(0, new("同步雪球发言", "观点追踪", "待接入数据源", null,
                     "自动同步需要接入覆盖观察名单的授权数据源。"));
             }
         });

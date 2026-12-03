@@ -132,8 +132,13 @@ internal sealed partial class WatchStore
         var authors = Authors();
         var timelineCoverage = ReadTimelineCoverage();
         var backfill = PendingBackfillAccounts();
-        const string condition = "WHERE $a='' OR p.account=$a";
-        var total = Convert.ToInt32(Scalar("SELECT count(*) FROM post_leads p " + condition, null, ("$a", filter.Account!)));
+        const string condition = """
+            WHERE ($a='' OR p.account=$a) AND ($group IS NULL OR p.account IN (
+                SELECT account FROM authors WHERE COALESCE(json_extract(body,'$.group'),'')=$group
+            ))
+            """;
+        (string Name, object Value)[] scope = [("$a", filter.Account!), ("$group", (object?)filter.AuthorGroup ?? DBNull.Value)];
+        var total = Convert.ToInt32(Scalar("SELECT count(*) FROM post_leads p " + condition, null, scope));
         var query = """
             SELECT p.account,p.url,p.first_seen,p.title,p.summary,p.content,
                 COALESCE(b.published,s.published,p.timeline_published,p.published),
@@ -146,8 +151,8 @@ internal sealed partial class WatchStore
             )
             """ + " " + condition +
             " ORDER BY p.first_seen DESC,COALESCE(p.timeline_published,p.published) DESC,p.account,p.url LIMIT $limit OFFSET $offset";
-        using var leads = Command(query, null, ("$a", filter.Account!),
-            ("$limit", WatchProtocol.LeadsPerPage), ("$offset", filter.Offset));
+        using var leads = Command(query, null,
+            [.. scope, ("$limit", WatchProtocol.LeadsPerPage), ("$offset", filter.Offset)]);
         using var rows = leads.ExecuteReader();
         var items = new List<PostLead>();
         var now = WatchProtocol.BeijingNow;

@@ -8,31 +8,35 @@ internal sealed class AuthorDetailsEditor : WatchEditor
 {
     private readonly TextBox account = new() { MaxLength = 200 };
     private readonly TextBox name = new() { MaxLength = 40 };
+    private readonly ComboBox group = new() { IsEditable = true, IsTextSearchEnabled = false };
     private readonly TextBox note = new() { MaxLength = 80 };
     private readonly CheckBox active = new() { Content = "启用跟踪", Margin = new(0, 10, 0, 4) };
 
     public string SavedAccount { get; private set; } = "";
     public bool SavedActive { get; private set; }
 
-    public AuthorDetailsEditor(Window owner, Author? author, WorkerWatchClient client, CancellationToken lifetime)
+    public AuthorDetailsEditor(Window owner, Author? author, string[] groups, WorkerWatchClient client, CancellationToken lifetime)
         : base(owner, author is null ? "添加雪球作者" : "编辑雪球作者", 520)
     {
         ResizeMode = ResizeMode.NoResize;
         account.IsReadOnly = author is not null;
         account.Text = author?.Account ?? "";
         name.Text = author?.Name ?? "";
+        group.ItemsSource = groups;
+        group.Text = author?.Group ?? "";
         note.Text = author?.Note ?? "";
         active.IsChecked = author is null || author.Archived || author.Active;
 
         Field(author is null ? "雪球账号 ID 或主页链接" : "雪球账号 ID", account);
         Field("显示名称", name);
+        Field("分组（可选择已有分组或输入新名称）", group);
         Field("备注（选填）", note);
         Fields.Children.Add(active);
         if (author is null || author.Archived)
         {
             var hint = new TextBlock
             {
-                Text = author is null ? "启用后自动回补最近 30 天的公开动态。" :
+                Text = author is null ? "启用跟踪后，保存即提交最近 30 天的公开动态下载。" :
                     "保存后会将这位作者重新加入观察名单。",
                 Margin = new(0, 4, 0, 0)
             };
@@ -44,7 +48,10 @@ internal sealed class AuthorDetailsEditor : WatchEditor
         {
             var id = WatchInput.AccountId(account.Text);
             var draft = new Author(id, WatchInput.Text(name.Text, 40, true), note.Text,
-                active.IsChecked == true, Revision: author?.Revision ?? 0);
+                active.IsChecked == true, Revision: author?.Revision ?? 0)
+            {
+                Group = WatchInput.Text(group.Text, WatchProtocol.AuthorGroupMaxLength)
+            };
             await client.SaveAsync(new("author-save", Author: draft), lifetime);
             SavedAccount = id;
             SavedActive = draft.Active;

@@ -21,7 +21,7 @@
        <ControlTemplate TargetType="ListBoxItem">
         <Border x:Name="Row" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BrandBorderSubtleBrush}"
                 Background="Transparent" SnapsToDevicePixels="True">
-         <Border x:Name="SelectionMark" BorderThickness="3,0,0,0" BorderBrush="Transparent" Padding="8,5,16,5">
+         <Border x:Name="SelectionMark" BorderThickness="3,0,0,0" BorderBrush="Transparent" Padding="8,4,14,4">
           <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
          </Border>
         </Border>
@@ -52,7 +52,7 @@
      <Grid ToolTip="{Binding Security.Name}">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <StackPanel Margin="0,0,8,0">
-       <TextBlock Text="{Binding Security.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+       <TextBlock Text="{Binding Security.Name}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
        <TextBlock Text="{Binding Security.DisplayCode}" Style="{DynamicResource UiHintText}" TextTrimming="CharacterEllipsis"/>
       </StackPanel>
       <TextBlock Grid.Column="1" Text="{Binding Mentions, StringFormat={}{0} 篇}" VerticalAlignment="Center"

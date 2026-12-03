@@ -6,52 +6,148 @@
  Style="{DynamicResource UiPageRoot}">
  <UserControl.Resources>
   <Style x:Key="WatchIconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-   <Setter Property="Height" Value="36"/>
+   <Setter Property="Height" Value="32"/>
    <Setter Property="MinHeight" Value="0"/>
-   <Setter Property="MinWidth" Value="36"/>
+   <Setter Property="MinWidth" Value="32"/>
    <Setter Property="Padding" Value="8,0"/>
   </Style>
- </UserControl.Resources>
- <Grid Margin="20">
-  <Grid.RowDefinitions>
-   <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-   <RowDefinition Height="*"/>
-  </Grid.RowDefinitions>
-  <DockPanel LastChildFill="True" Margin="0,0,0,10">
-   <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-    <Button Click="RefreshClicked" Margin="0,0,8,0" Style="{StaticResource WatchIconButton}"
-            ToolTip="刷新" AutomationProperties.Name="刷新">
-     <ui:SymbolIcon Symbol="ArrowClockwise24" FontSize="18"/>
-    </Button>
-    <Button Click="ManageAuthors" Margin="0,0,8,0" Style="{StaticResource WatchIconButton}"
-            ToolTip="设置作者" AutomationProperties.Name="设置作者">
-     <ui:SymbolIcon Symbol="Person24" FontSize="19"/>
-    </Button>
-    <Button x:Name="LeadsButton" Click="ShowLeads" Style="{StaticResource WatchIconButton}"
-            ToolTip="最近抓取消息" AutomationProperties.Name="最近抓取消息">
-     <StackPanel Orientation="Horizontal">
-      <ui:SymbolIcon Symbol="Chat24" FontSize="19" VerticalAlignment="Center"/>
-      <Border x:Name="LeadsBadge" Visibility="Collapsed" Margin="5,0,0,0" Padding="5,1" CornerRadius="8"
-              Background="{DynamicResource BrandAccentPaleBrush}" VerticalAlignment="Center">
-       <TextBlock x:Name="LeadsCount" FontSize="11" FontWeight="SemiBold"
-                  Foreground="{DynamicResource BrandAccentDarkBrush}"/>
+  <!-- 标签栏保留原生选中和键盘导航，正文由页面统一承载。 -->
+  <Style x:Key="WatchTabStrip" TargetType="TabControl">
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="TabControl">
+      <TabPanel IsItemsHost="True" KeyboardNavigation.TabIndex="1"/>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <!-- 两级标签均直接切换视觉属性，避免加载时对冻结的主题画刷执行状态动画。 -->
+  <Style x:Key="WatchTabItem" TargetType="TabItem">
+   <Setter Property="MinHeight" Value="28"/>
+   <Setter Property="Padding" Value="8,4"/>
+   <Setter Property="FontSize" Value="13"/>
+   <Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="TabItem">
+      <Border x:Name="TabSurface" Background="Transparent" CornerRadius="5"
+              BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}">
+       <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
       </Border>
-     </StackPanel>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/>
+       </Trigger>
+       <Trigger Property="IsSelected" Value="True">
+        <Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource BrandAccentPaleBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource BrandAccentDarkBrush}"/>
+       </Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True">
+        <Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/>
+       </Trigger>
+       <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="TabSurface" Property="Opacity" Value="0.65"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="WatchViewTabItem" TargetType="TabItem" BasedOn="{StaticResource WatchTabItem}">
+   <Setter Property="MinHeight" Value="32"/>
+   <Setter Property="Padding" Value="9,4,9,6"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="TabItem">
+      <Grid x:Name="TabSurface" Background="Transparent">
+       <Border x:Name="TabFocus" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4"
+               Padding="{TemplateBinding Padding}">
+        <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       </Border>
+       <Border x:Name="TabUnderline" Height="2" Margin="9,0" VerticalAlignment="Bottom"
+               Background="{DynamicResource BrandAccentBrush}" Visibility="Hidden"/>
+      </Grid>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="TabFocus" Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/>
+       </Trigger>
+       <Trigger Property="IsSelected" Value="True">
+        <Setter Property="Foreground" Value="{DynamicResource BrandAccentDarkBrush}"/>
+        <Setter TargetName="TabUnderline" Property="Visibility" Value="Visible"/>
+       </Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True">
+        <Setter TargetName="TabFocus" Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/>
+       </Trigger>
+       <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="TabSurface" Property="Opacity" Value="0.65"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+ </UserControl.Resources>
+ <Grid Margin="16">
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+  </Grid.RowDefinitions>
+  <Border Margin="0,0,0,7" BorderThickness="0,0,0,1"
+          BorderBrush="{DynamicResource BrandBorderSubtleBrush}">
+   <Grid>
+    <Grid.ColumnDefinitions>
+     <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+    </Grid.ColumnDefinitions>
+    <TextBlock x:Name="WatchTitle" Text="观点追踪" Style="{DynamicResource UiPageTitle}" FontSize="16"
+               Margin="0,0,14,0" VerticalAlignment="Center"/>
+    <TabControl x:Name="ViewTabs" Grid.Column="1" Style="{StaticResource WatchTabStrip}"
+                ItemContainerStyle="{StaticResource WatchViewTabItem}"
+                AutomationProperties.Name="观点追踪视图" SelectionChanged="ViewChanged">
+     <TabItem Header="股票追踪"/>
+     <TabItem x:Name="MessagesTab" AutomationProperties.Name="最近消息">
+      <TabItem.Header>
+       <StackPanel Orientation="Horizontal">
+        <TextBlock Text="最近消息"/>
+        <TextBlock x:Name="LeadsCount" Visibility="Collapsed" Margin="6,0,0,0" FontSize="12"
+                   VerticalAlignment="Center"/>
+       </StackPanel>
+      </TabItem.Header>
+     </TabItem>
+    </TabControl>
+    <Button x:Name="AuthorsButton" Grid.Column="2" Click="ManageAuthors" Style="{StaticResource UiGhostButton}"
+            Width="30" Height="30" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center"
+            ToolTip="设置作者" AutomationProperties.Name="设置作者">
+     <ui:SymbolIcon Symbol="Person24" FontSize="18"/>
     </Button>
-   </StackPanel>
-   <TextBlock Text="雪球观点追踪" Style="{DynamicResource UiPageTitle}"/>
-  </DockPanel>
-  <DockPanel Grid.Row="1" Margin="0,0,0,8">
-   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-    <ComboBox x:Name="PeriodFilter" Width="100" MinHeight="36" Margin="0,0,8,0"
-              SelectionChanged="FilterChanged" AutomationProperties.Name="时间范围"/>
-    <ComboBox x:Name="AuthorFilter" Width="145" MinHeight="36" SelectionChanged="FilterChanged"
-              DisplayMemberPath="Name" AutomationProperties.Name="作者筛选"/>
-   </StackPanel>
-   <TabControl x:Name="MarketTabs" Padding="0" BorderThickness="0" Background="Transparent" Margin="0,0,14,0"
+   </Grid>
+  </Border>
+  <Grid x:Name="StockView" Grid.Row="1">
+   <Grid.RowDefinitions>
+    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+   </Grid.RowDefinitions>
+  <WrapPanel Margin="0,0,0,7">
+   <TabControl x:Name="MarketTabs" Style="{StaticResource WatchTabStrip}" Margin="0,0,10,0"
+               ItemContainerStyle="{StaticResource WatchTabItem}" VerticalAlignment="Center"
                AutomationProperties.Name="股票市场" SelectionChanged="MarketChanged"/>
-  </DockPanel>
-  <TextBlock x:Name="Status" Grid.Row="2" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
+   <ComboBox x:Name="PeriodFilter" Width="100" Height="30" FontSize="13" Margin="0,0,8,0" Padding="10,3,8,3"
+             SelectionChanged="FilterChanged" AutomationProperties.Name="时间范围"/>
+   <ComboBox x:Name="AuthorFilter" Width="145" Height="30" FontSize="13" Margin="0,0,8,0" Padding="10,3,8,3"
+             SelectionChanged="FilterChanged" DisplayMemberPath="Name" AutomationProperties.Name="作者筛选"/>
+   <Button x:Name="StockRefreshButton" Click="RefreshClicked" Style="{StaticResource UiGhostButton}"
+           Width="30" Height="30" MinWidth="0" MinHeight="0" Padding="0"
+           ToolTip="刷新股票追踪" AutomationProperties.Name="刷新股票追踪">
+    <ui:SymbolIcon Symbol="ArrowClockwise20" FontSize="17"/>
+   </Button>
+   <TextBlock x:Name="StockCoverage" VerticalAlignment="Center" Margin="8,0,0,0">
+    <TextBlock.Style>
+     <Style TargetType="TextBlock" BasedOn="{StaticResource UiHintText}">
+      <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+     </Style>
+    </TextBlock.Style>
+   </TextBlock>
+  </WrapPanel>
+  <TextBlock x:Name="Status" Grid.Row="1" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
    <TextBlock.Style>
     <Style TargetType="TextBlock" BasedOn="{StaticResource UiStatusText}">
      <Setter Property="Margin" Value="0,0,0,8"/>
@@ -59,7 +155,7 @@
     </Style>
    </TextBlock.Style>
   </TextBlock>
-  <Grid x:Name="StockAndDetails" Grid.Row="3">
+  <Grid x:Name="StockAndDetails" Grid.Row="2">
    <Grid.ColumnDefinitions>
     <ColumnDefinition x:Name="StockColumn" Width="280"/>
     <ColumnDefinition x:Name="SplitterColumn" Width="10"/>
@@ -81,19 +177,19 @@
                ToolTip="收起股票清单" AutomationProperties.Name="收起股票清单">
         <ui:SymbolIcon Symbol="PanelLeftContract20" FontSize="20"/>
        </Button>
-       <TextBlock x:Name="StockPaneTitle" Text="股票清单" Style="{DynamicResource UiSectionTitle}"
+      <TextBlock x:Name="StockPaneTitle" Text="股票清单" Style="{DynamicResource UiSectionTitle}" FontSize="15"
                   VerticalAlignment="Center" Margin="7,0,0,0"/>
       </StackPanel>
      </DockPanel>
      <Grid x:Name="StockPaneContent" Grid.Row="1" Margin="0,8,0,0">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
       <DockPanel Margin="0,0,0,6">
-       <ComboBox x:Name="SortFilter" DockPanel.Dock="Right" MinWidth="112" Margin="6,0,0,0"
+       <ComboBox x:Name="SortFilter" DockPanel.Dock="Right" MinWidth="112" MinHeight="30" FontSize="13" Margin="6,0,0,0"
                  SelectionChanged="FilterChanged" AutomationProperties.Name="股票排序" Visibility="Collapsed"/>
        <Grid>
-        <TextBox x:Name="StockSearch" MaxLength="80" MinHeight="36" Padding="10,0,38,0"
+        <TextBox x:Name="StockSearch" MaxLength="80" MinHeight="30" FontSize="13" Padding="10,0,38,0"
                  VerticalContentAlignment="Center" KeyDown="SearchKeyDown" AutomationProperties.Name="股票名称或代码"/>
-        <TextBlock Text="名称或代码" Margin="9,0,34,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+        <TextBlock Text="名称或代码" Margin="9,0,34,0" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                    Foreground="{DynamicResource BrandTextHintBrush}" IsHitTestVisible="False">
          <TextBlock.Style>
           <Style TargetType="TextBlock">
@@ -137,16 +233,16 @@
      </ControlTemplate>
     </GridSplitter.Template>
    </GridSplitter>
-   <Border x:Name="DetailPane" Grid.Column="2" Style="{DynamicResource UiSurfaceCard}" Padding="14">
+   <Border x:Name="DetailPane" Grid.Column="2" Style="{DynamicResource UiSurfaceCard}" Padding="12">
    <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
      <RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel Margin="0,0,0,7">
      <WrapPanel>
-      <TextBlock x:Name="DetailTitle" Text="请选择股票" Style="{DynamicResource UiSectionTitle}" FontSize="19" Margin="0,0,8,0"/>
+      <TextBlock x:Name="DetailTitle" Text="请选择股票" Style="{DynamicResource UiSectionTitle}" FontSize="16" Margin="0,0,8,0"/>
       <TextBlock x:Name="DetailCode" VerticalAlignment="Center" Style="{DynamicResource UiHintText}"/>
      </WrapPanel>
-     <TextBlock x:Name="StockStanceSummary" Margin="0,5,0,0" TextWrapping="Wrap" Visibility="Collapsed">
+     <TextBlock x:Name="StockStanceSummary" Margin="0,4,0,0" FontSize="13" TextWrapping="Wrap" Visibility="Collapsed">
       <Run Text="原帖提及 "/><Run x:Name="MentionCount" FontWeight="SemiBold" Foreground="{DynamicResource BrandAccentDarkBrush}"/><Run Text=" 篇"/>
       <Run Text="   ·   看多 "/><Run x:Name="BullishCount" FontWeight="SemiBold"/><Run Text=" 位"/>
       <Run Text="   ·   看空 "/><Run x:Name="BearishCount" FontWeight="SemiBold"/><Run Text=" 位"/>
@@ -157,15 +253,20 @@
      <TextBlock x:Name="MentionAuthorCounts" TextWrapping="Wrap" Style="{DynamicResource UiHintText}"
                 AutomationProperties.LiveSetting="Polite"/>
     </ScrollViewer>
-    <TextBlock Grid.Row="2" Text="原帖明细" Style="{DynamicResource UiSectionTitle}" Margin="0,3,0,6"/>
+    <TextBlock Grid.Row="2" Text="原帖明细" Style="{DynamicResource UiSectionTitle}" FontSize="15" Margin="0,2,0,5"/>
     <local:PostList Grid.Row="3" x:Name="Details" AutomationProperties.Name="原帖明细"/>
     <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
      <TextBlock x:Name="DetailPageText" VerticalAlignment="Center" Margin="0,0,8,0" Style="{DynamicResource UiHintText}"/>
-     <Button x:Name="PriorDetails" Content="上一页" Click="PriorDetailPage" Margin="0,0,6,0" Visibility="Collapsed"/>
-     <Button x:Name="NextDetails" Content="下一页" Click="NextDetailPage" Visibility="Collapsed"/>
+     <Button x:Name="PriorDetails" Content="上一页" Click="PriorDetailPage" MinHeight="28" FontSize="13" Padding="8,3"
+             Margin="0,0,6,0" Visibility="Collapsed"/>
+     <Button x:Name="NextDetails" Content="下一页" Click="NextDetailPage" MinHeight="28" FontSize="13" Padding="8,3"
+             Visibility="Collapsed"/>
     </StackPanel>
    </Grid>
    </Border>
   </Grid>
+  </Grid>
+  <ContentControl x:Name="MessagesHost" Grid.Row="1" Visibility="Collapsed"
+                  HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
  </Grid>
 </UserControl>

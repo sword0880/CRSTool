@@ -21,6 +21,7 @@ public partial class WatchPage : UserControl
     private const double SplitterWidth = 10;
     private readonly WorkerWatchClient client;
     private readonly CancellationToken lifetime;
+    private readonly LeadPanel messages;
     private Author[] authors = [];
     private StockSummary? selected;
     private bool loaded;
@@ -41,6 +42,10 @@ public partial class WatchPage : UserControl
         this.lifetime = lifetime;
         InitializeComponent();
         Details.Configure(client, lifetime, RunAsync);
+        messages = new(client, lifetime, RunAsync, EditAuthorsAsync, () => RefreshStocksAsync());
+        messages.UnfilteredCountChanged += SetLeadCount;
+        MessagesHost.Content = messages;
+        ViewTabs.SelectedIndex = 0;
         var eye = new EyePath { Data = StockVisibilityIcons.Visible, Width = 16, Height = 16,
             StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round, Stretch = Stretch.Uniform };
         eye.SetResourceReference(EyePath.StrokeProperty, "BrandTextPrimaryBrush");
@@ -74,27 +79,14 @@ public partial class WatchPage : UserControl
         await RunAsync(RefreshAsync);
     }
 
-    private async void ShowLeads(object sender, RoutedEventArgs e)
+    private async void ViewChanged(object sender, SelectionChangedEventArgs e)
     {
-        var dialog = new LeadWindow(Window.GetWindow(this), client, lifetime);
-        dialog.ShowDialog();
-        await RunAsync(async () =>
-        {
-            var authorsChanged = await RefreshAuthorsAsync();
-            if (dialog.SavedOpinion is { } saved)
-                await RefreshSavedOpinionAsync(saved);
-            else if (authorsChanged)
-                await RefreshStocksAsync();
-            await RefreshLeadCountAsync();
-        });
-    }
-
-    private async Task RefreshSavedOpinionAsync(Opinion saved)
-    {
-        await RefreshStocksAsync(saved);
-        var message = saved.Security is null || selected?.Security.Key == saved.Security.Key
-            ? "线索已录入为观点。" : "线索已录入为观点。当前股票页未显示对应股票，请核对筛选范围。";
-        Status.Text = $"{message} {Status.Text}";
+        if (!loaded || e.Source != ViewTabs) return;
+        var showMessages = ViewTabs.SelectedItem == MessagesTab;
+        // 切换可见性来保留两个页面的筛选、页码和阅读位置。
+        StockView.Visibility = showMessages ? Visibility.Collapsed : Visibility.Visible;
+        MessagesHost.Visibility = showMessages ? Visibility.Visible : Visibility.Collapsed;
+        if (showMessages) await RunAsync(messages.OpenAsync);
     }
 
     private MarketStockSection ActiveMarket => (MarketStockSection)((TabItem)MarketTabs.SelectedItem).Tag;
@@ -146,16 +138,20 @@ public partial class WatchPage : UserControl
         if (updating || lifetime.IsCancellationRequested) return;
         updating = true;
         IsEnabled = false;
+        var inMessages = MessagesHost.Visibility == Visibility.Visible;
+        var feedback = inMessages ? messages.Feedback : Status;
+        if (inMessages) feedback.Text = "";
         try { await action(); }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception error) when (error is ArgumentException or IOException or JsonException or InvalidOperationException or BackgroundServiceException or
             UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            Status.Text = error switch
+            if (inMessages) feedback.SetResourceReference(TextBlock.ForegroundProperty, "BrandStatusErrorBrush");
+            feedback.Text = error switch
             {
                 WatchAccessException { Code: "Forbidden" } => "此页面保存私人研究资料，请以 Windows 管理员权限打开 CRS。",
                 WatchAccessException { Code: "UnknownCommand" or "UnknownQuery" } =>
-                    "配套 Worker 尚未加载雪球观点追踪插件。请使用包含该插件的 Worker 版本。",
+                    "配套 Worker 尚未加载观点追踪插件。请使用包含该插件的 Worker 版本。",
                 WatchAccessException { Code: "PluginBusy" } => "后台正在处理观点资料，请稍后刷新。",
                 WatchAccessException service => $"后台未能读取或保存观点资料（{service.Code}）。",
                 BackgroundServiceException transport => transport.Message,
@@ -202,19 +198,20 @@ public partial class WatchPage : UserControl
 
     private void SetLeadCount(int count)
     {
-        var label = count > 0 ? $"最近抓取消息（{count}）" : "最近抓取消息";
-        LeadsBadge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        // 页签显示全部已抓取消息的数量，筛选后的数量在列表底部显示。
+        var label = count > 0 ? $"最近消息（{count} 条）" : "最近消息";
+        LeadsCount.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
         LeadsCount.Text = count.ToString();
-        LeadsButton.ToolTip = label;
-        AutomationProperties.SetName(LeadsButton, label);
+        MessagesTab.ToolTip = label;
+        AutomationProperties.SetName(MessagesTab, label);
     }
 
-    private async Task RefreshStocksAsync(Opinion? recordedFromLead = null, bool resetPosition = false)
+    private async Task RefreshStocksAsync(bool resetPosition = false)
     {
         var market = ActiveMarket;
         var filter = StockFilters();
         var overview = await ReadOverviewAsync(filter);
-        var preferred = recordedFromLead?.Security?.Key ?? market.SelectedKey;
+        var preferred = market.SelectedKey;
         var rows = overview.Stocks.ToList();
         var consumed = rows.Count;
         var preferredStock = rows.Find(stock => stock.Security.Key == preferred);
@@ -230,7 +227,7 @@ public partial class WatchPage : UserControl
 
         var previous = selected?.Security.Key;
         selected = preferredStock ?? rows.FirstOrDefault();
-        if (selected?.Security.Key != previous || recordedFromLead is not null) detailOffset = 0;
+        if (selected?.Security.Key != previous) detailOffset = 0;
 
         market.ShowStocks(rows.DistinctBy(stock => stock.Security.Key), consumed, overview, selected);
         StockCount.Text = $"{overview.StockCount} 只";
@@ -238,12 +235,13 @@ public partial class WatchPage : UserControl
         StockVisibilityButton.IsEnabled = overview.StockVisibilitySupported;
         StockVisibilityButton.ToolTip = overview.HiddenStockCount is > 0
             ? $"管理股票显示（已隐藏 {overview.HiddenStockCount} 只）" : "管理股票显示";
-        var coverage = overview.StockCount == 0 && overview.HiddenStockCount is > 0
-            ? "当前范围内没有可显示的股票。可通过眼睛图标管理股票显示。"
-            : overview.Earliest is { } from && overview.Latest is { } to
+        var allStocksHidden = overview.StockCount == 0 && overview.HiddenStockCount is > 0;
+        StockCoverage.Text = !allStocksHidden && overview.Earliest is { } from && overview.Latest is { } to
             ? $"资料覆盖 {from:yyyy-MM-dd} 至 {to:yyyy-MM-dd} · 最近录入 {overview.LastRecorded:MM-dd HH:mm}"
-            : overview.StockCount == 0 ? "可通过右上角的消息图标查看已抓取的原帖。" : "";
-        Status.Text = coverage;
+            : "";
+        Status.Text = allStocksHidden
+            ? "当前范围内没有可显示的股票。可通过眼睛图标管理股票显示。"
+            : overview.StockCount == 0 && StockCoverage.Text.Length == 0 ? "可切换到「最近消息」查看已抓取的原帖。" : "";
         await RefreshDetailsAsync();
     }
 
@@ -393,12 +391,19 @@ public partial class WatchPage : UserControl
         await RefreshDetailsAsync();
     });
 
-    private async void ManageAuthors(object sender, RoutedEventArgs e) => await RunAsync(async () =>
+    private async void ManageAuthors(object sender, RoutedEventArgs e) => await RunAsync(EditAuthorsAsync);
+
+    private async Task EditAuthorsAsync()
     {
         var current = (await client.AskAsync(new("authors"), lifetime)).Authors ?? [];
         var dialog = new AuthorEditor(Window.GetWindow(this), current, client, lifetime);
         dialog.ShowDialog();
-        await RefreshAsync();
-    });
+        if (await RefreshAuthorsAsync())
+        {
+            await messages.RefreshIfLoadedAsync();
+            await RefreshStocksAsync();
+        }
+        await RefreshLeadCountAsync();
+    }
 
 }

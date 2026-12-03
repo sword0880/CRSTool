@@ -10,49 +10,62 @@ using SymbolRegular = Wpf.Ui.Controls.SymbolRegular;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
 
-internal sealed class LeadWindow : WatchEditor
+internal sealed class LeadPanel : UserControl
 {
     private static readonly Author AllAuthors = new("", "全部作者");
+    private static readonly GroupChoice AllGroups = new(null, "全部分组");
+    private static readonly GroupChoice Ungrouped = new("", "未分组");
     private readonly WorkerWatchClient client;
     private readonly CancellationToken lifetime;
+    private readonly Func<Func<Task>, Task> run;
+    private readonly Func<Task> opinionRecorded;
     private readonly TextBlock page = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 12, 0) };
-    private readonly ComboBox filter = new() { DisplayMemberPath = nameof(Author.Name) };
+    private readonly ComboBox groupFilter = new()
+    {
+        DisplayMemberPath = nameof(GroupChoice.Label), Width = 120, Height = 30, FontSize = 13,
+        Margin = new(0, 0, 8, 0), Padding = new(10, 3, 8, 3)
+    };
+    private readonly ComboBox filter = new()
+    {
+        DisplayMemberPath = nameof(Author.Name), Width = 145, Height = 30, FontSize = 13,
+        Margin = new(0, 0, 8, 0), Padding = new(10, 3, 8, 3)
+    };
     private readonly LeadCoverageDetails coverage = new() { Visibility = Visibility.Collapsed };
     private readonly Ellipse coverageSignal = new() { Width = 7, Height = 7, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock coverageSummary = new() { Text = "暂无检查", VerticalAlignment = VerticalAlignment.Center };
     private readonly SymbolIcon coverageChevron = new() { Symbol = SymbolRegular.ChevronDown20, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button coverageToggle = new() { MinHeight = 32, Padding = new(8, 2, 8, 2), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button coverageToggle = new() { MinHeight = 28, Padding = new(8, 2, 8, 2), VerticalAlignment = VerticalAlignment.Center };
     private readonly PostList links = new();
     private readonly Button prior;
     private readonly Button next;
     private Author[] authors = [];
     private int offset;
-    internal Opinion? SavedOpinion { get; private set; }
+    private bool loadedMessages;
+    private string coverageSummary = "暂无检查";
 
-    internal LeadWindow(Window? owner, WorkerWatchClient client, CancellationToken lifetime)
-        : base(owner, "最近抓取消息", 890)
+    internal TextBlock Feedback { get; } = new() { TextWrapping = TextWrapping.Wrap };
+    internal event Action<int>? UnfilteredCountChanged;
+
+    internal LeadPanel(WorkerWatchClient client, CancellationToken lifetime, Func<Func<Task>, Task> run,
+        Func<Task> editAuthors, Func<Task> opinionRecorded)
     {
         this.client = client;
         this.lifetime = lifetime;
-        SizeToContent = SizeToContent.Manual;
-        Height = SystemParameters.WorkArea.Height * .82;
-        MinHeight = Math.Min(420, Height);
-        MinWidth = 580;
-        filter.Width = 168;
+        this.run = run;
+        this.opinionRecorded = opinionRecorded;
+        groupFilter.ItemsSource = new[] { AllGroups, Ungrouped };
+        groupFilter.SelectedItem = AllGroups;
+        AutomationProperties.SetName(groupFilter, "筛选分组");
+        groupFilter.SelectionChanged += async (_, _) => await BrowseAsync(0, resetAuthor: true);
         filter.ItemsSource = new[] { AllAuthors };
         filter.SelectedIndex = 0;
         AutomationProperties.SetName(filter, "筛选作者");
         filter.SelectionChanged += async (_, _) => await BrowseAsync(0);
 
-        links.Configure(client, lifetime, action => WithFeedbackAsync(action, lifetime));
+        links.Configure(client, lifetime, run);
         AutomationProperties.SetName(links, "最近抓取消息列表");
         links.PostMenu.Items.Add(new Separator());
         links.PostMenu.Items.Add(PostAction("查看解析线索", SymbolRegular.Search20, ShowLeadDetailsAsync));
         links.PostMenu.Items.Add(PostAction("录入观点", SymbolRegular.Edit20, RecordOpinionAsync));
-        links.PostMenu.Items.Add(new Separator());
-        var close = new MenuItem { Header = "关闭窗口", Icon = new SymbolIcon { Symbol = SymbolRegular.Dismiss20, FontSize = 16 } };
-        close.Click += (_, _) => Close();
-        links.PostMenu.Items.Add(close);
 
         var pagination = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 6, 0, 0) };
         page.SetResourceReference(StyleProperty, "UiHintText");
@@ -63,58 +76,70 @@ internal sealed class LeadWindow : WatchEditor
         pagination.Children.Add(prior);
         pagination.Children.Add(next);
 
-        coverage.ConfigureRequested += async () => await ConfigureAsync();
-        var layout = new Grid { Margin = new(18, 14, 18, 14) };
-        layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        coverage.ConfigureRequested += async () => await run(editAuthors);
+        var layout = new Grid();
         layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
         layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        layout.Children.Add(CreateToolbar());
-        Grid.SetRow(coverage, 1);
-        Grid.SetRow(links, 2);
-        Grid.SetRow(pagination, 3);
-        Grid.SetRow(ErrorText, 4);
+        Grid.SetRow(links, 1);
+        Grid.SetRow(pagination, 2);
+        Grid.SetRow(Feedback, 3);
         layout.Children.Add(coverage);
         layout.Children.Add(links);
         layout.Children.Add(pagination);
-        var errorStyle = new Style(typeof(TextBlock));
+        var feedbackStyle = new Style(typeof(TextBlock));
+        feedbackStyle.Setters.Add(new Setter(MarginProperty, new Thickness(0, 6, 0, 0)));
         var noError = new Trigger { Property = TextBlock.TextProperty, Value = "" };
         noError.Setters.Add(new Setter(VisibilityProperty, Visibility.Collapsed));
-        errorStyle.Triggers.Add(noError);
-        ErrorText.Style = errorStyle;
-        layout.Children.Add(ErrorText);
-        Content = layout;
-        Loaded += async (_, _) => await BrowseAsync(0);
+        feedbackStyle.Triggers.Add(noError);
+        Feedback.Style = feedbackStyle;
+        AutomationProperties.SetLiveSetting(Feedback, AutomationLiveSetting.Polite);
+        layout.Children.Add(Feedback);
+        var surface = new Border { Child = layout, Padding = new(12) };
+        surface.SetResourceReference(StyleProperty, "UiSurfaceCard");
+        var panel = new DockPanel();
+        var toolbar = CreateToolbar();
+        DockPanel.SetDock(toolbar, Dock.Top);
+        panel.Children.Add(toolbar);
+        panel.Children.Add(surface);
+        Content = panel;
+    }
+
+    internal Task OpenAsync() => loadedMessages ? Task.CompletedTask : BrowseCoreAsync(0);
+
+    internal Task RefreshAsync() => BrowseCoreAsync(offset);
+
+    internal Task RefreshIfLoadedAsync() => loadedMessages ? RefreshAsync() : Task.CompletedTask;
+
+    private static Button AsyncAction(string caption, Func<Task> action)
+    {
+        var button = new Button
+        {
+            Content = caption, FontSize = 13, MinHeight = 28, Margin = new(0, 0, 6, 0), Padding = new(8, 3, 8, 3)
+        };
+        button.Click += async (_, _) => await action();
+        return button;
     }
 
     private DockPanel CreateToolbar()
     {
-        var toolbar = new DockPanel { LastChildFill = false, Margin = new(0, 0, 0, 9) };
+        var toolbar = new DockPanel { Margin = new(0, 0, 0, 7) };
         var refresh = AsyncAction("刷新消息", () => BrowseAsync(offset));
         refresh.Content = new SymbolIcon { Symbol = SymbolRegular.ArrowClockwise20, FontSize = 17 };
-        refresh.Width = 34;
-        refresh.Height = 34;
+        refresh.Width = 30;
+        refresh.Height = 30;
         refresh.MinWidth = refresh.MinHeight = 0;
         refresh.Padding = new(0);
-        refresh.Margin = new(7, 0, 0, 0);
+        refresh.Margin = new(0);
         refresh.ToolTip = "刷新消息";
         AutomationProperties.SetName(refresh, "刷新消息");
         refresh.SetResourceReference(StyleProperty, "UiGhostButton");
-        var authorPicker = new StackPanel
-        {
-            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
-            Children = { new Label { Content = "作者", Target = filter, VerticalAlignment = VerticalAlignment.Center }, filter, refresh }
-        };
-        toolbar.Children.Add(authorPicker);
-
-        var title = new TextBlock { Text = "采集状态", FontWeight = FontWeights.SemiBold, FontSize = 12, Margin = new(6, 0, 8, 0) };
-        title.VerticalAlignment = VerticalAlignment.Center;
-        coverageSummary.SetResourceReference(StyleProperty, "UiHintText");
-        coverageChevron.Margin = new(7, 0, 0, 0);
+        var title = new TextBlock { Text = "采集状态", FontSize = 12, Margin = new(5, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+        title.SetResourceReference(TextBlock.ForegroundProperty, "BrandTextHintBrush");
         coverageToggle.Content = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Children = { coverageSignal, title, coverageSummary, coverageChevron }
+            Orientation = Orientation.Horizontal, Children = { coverageSignal, title, coverageChevron }
         };
         coverageToggle.SetResourceReference(StyleProperty, "UiGhostButton");
         coverageSignal.SetResourceReference(Shape.FillProperty, "BrandStatusInfoBrush");
@@ -128,14 +153,16 @@ internal sealed class LeadWindow : WatchEditor
         };
         DockPanel.SetDock(coverageToggle, Dock.Right);
         toolbar.Children.Add(coverageToggle);
+        toolbar.Children.Add(new WrapPanel { Children = { groupFilter, filter, refresh } });
         return toolbar;
     }
 
     private void SetCoverageButtonHint()
     {
+        // 收起时保留状态摘要，鼠标悬停和读屏都能读取。
         var action = coverage.Visibility == Visibility.Visible ? "收起" : "展开";
-        coverageToggle.ToolTip = $"{action}作者采集状态（北京时间）";
-        AutomationProperties.SetName(coverageToggle, $"{action}作者采集状态，{coverageSummary.Text}");
+        coverageToggle.ToolTip = $"{action}作者采集状态（北京时间）\n{coverageSummary}";
+        AutomationProperties.SetName(coverageToggle, $"{action}作者采集状态，{coverageSummary}");
     }
 
     private static MenuItem PostAction(string label, SymbolRegular icon, Func<LeadRow, Task> action)
@@ -149,32 +176,42 @@ internal sealed class LeadWindow : WatchEditor
         return item;
     }
 
-    private Task ConfigureAsync() => WithFeedbackAsync(async () =>
-    {
-        var data = await client.AskAsync(new("authors"), lifetime);
-        new AuthorEditor(this, data.Authors ?? [], client, lifetime).ShowDialog();
-        await BrowseCoreAsync(0);
-    }, lifetime);
+    private Task BrowseAsync(int requestedOffset, bool resetAuthor = false) =>
+        run(() => BrowseCoreAsync(requestedOffset, resetAuthor));
 
-    private Task BrowseAsync(int requestedOffset) =>
-        WithFeedbackAsync(() => BrowseCoreAsync(requestedOffset), lifetime);
-
-    private async Task BrowseCoreAsync(int requestedOffset)
+    private async Task BrowseCoreAsync(int requestedOffset, bool resetAuthor = false)
     {
-        var account = (filter.SelectedItem as Author)?.Account;
-        var current = await client.AskAsync(new("leads", new(Account: account, Offset: requestedOffset)), lifetime);
-        var result = current.Leads ?? throw new InvalidDataException("缺少发言线索。");
-        offset = requestedOffset;
-        if (result.Rows.Length == 0 && offset != 0)
+        var group = (groupFilter.SelectedItem as GroupChoice)?.Group;
+        var account = resetAuthor ? null : (filter.SelectedItem as Author)?.Account;
+        var result = await ReadAsync(requestedOffset);
+        authors = result.Authors;
+        var groups = new[] { AllGroups, Ungrouped }.Concat(authors.Select(author => author.Group).OfType<string>()
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.CurrentCulture).Select(name => new GroupChoice(name, name))).ToArray();
+        if (!groups.Any(choice => choice.Group == group))
         {
-            offset = 0;
-            result = (await client.AskAsync(new("leads", new(Account: account)), lifetime)).Leads
-                ?? throw new InvalidDataException("缺少发言线索。");
+            group = null;
+            account = null;
+            requestedOffset = 0;
+            result = await ReadAsync(0);
+        }
+        var scopedAuthors = authors.Where(author => group is null || (author.Group ?? "") == group).ToArray();
+        if (!string.IsNullOrEmpty(account) && !scopedAuthors.Any(author => author.Account == account))
+        {
+            account = null;
+            requestedOffset = 0;
+            result = await ReadAsync(0);
+        }
+        if (result.Rows.Length == 0 && requestedOffset != 0)
+        {
+            requestedOffset = 0;
+            result = await ReadAsync(0);
         }
 
-        authors = result.Authors;
+        offset = requestedOffset;
         var byAccount = authors.ToDictionary(item => item.Account);
-        var options = new[] { AllAuthors }.Concat(result.Authors).ToArray();
+        groupFilter.ItemsSource = groups;
+        groupFilter.SelectedItem = groups.First(choice => choice.Group == group);
+        var options = new[] { AllAuthors }.Concat(scopedAuthors).ToArray();
         filter.ItemsSource = options;
         filter.SelectedItem = options.FirstOrDefault(item => item.Account == account) ?? options[0];
         ShowCoverage(result.Coverage);
@@ -182,9 +219,16 @@ internal sealed class LeadWindow : WatchEditor
             .Select(item => new LeadRow(byAccount.GetValueOrDefault(item.Account)?.Name ?? item.Account, item)).ToArray();
         links.ShowRows(rows);
         if (rows.Length > 0) links.ScrollIntoView(rows[0]);
-        page.Text = result.Total == 0 ? "暂无抓取消息" : $"第 {offset + 1}–{offset + rows.Length} 条，共 {result.Total} 条";
+        page.Text = result.Total == 0 ? "暂无抓取消息" : rows.Length == 1
+            ? $"第 {offset + 1} 条，共 {result.Total} 条" : $"第 {offset + 1}–{offset + rows.Length} 条，共 {result.Total} 条";
         prior.IsEnabled = offset > 0;
         next.IsEnabled = offset + rows.Length < result.Total;
+        loadedMessages = true;
+        if (group is null && string.IsNullOrEmpty(account)) UnfilteredCountChanged?.Invoke(result.Total);
+
+        async Task<LeadPage> ReadAsync(int pageOffset) =>
+            (await client.AskAsync(new("leads", new(Account: account, Offset: pageOffset) { AuthorGroup = group }), lifetime)).Leads
+            ?? throw new InvalidDataException("缺少发言线索。");
     }
 
     private void ShowCoverage(AuthorCoverage[] result)
@@ -198,7 +242,7 @@ internal sealed class LeadWindow : WatchEditor
         var pending = active.Count(row => row.CheckedAt is null);
         var summary = latest is { } checkedAt ? $"最近 {checkedAt.ToOffset(TimeSpan.FromHours(8)):MM-dd HH:mm}" : "暂无检查";
         var detail = warnings > 0 ? $" · {warnings} 位待关注" : latest is not null && pending > 0 ? $" · {pending} 位待检查" : "";
-        coverageSummary.Text = summary + detail;
+        coverageSummary = summary + detail;
         var indicator = warnings > 0 ? "BrandStatusWarningBrush" : active.Length > 0 && active.All(row => row.Tone == "Success")
             ? "BrandStatusSuccessBrush" : "BrandStatusInfoBrush";
         coverageSignal.SetResourceReference(Shape.FillProperty, indicator);
@@ -225,7 +269,9 @@ internal sealed class LeadWindow : WatchEditor
         return new(author.Name, timeline?.CheckedAt, status, tone);
     }
 
-    private Task ShowLeadDetailsAsync(LeadRow row) => WithFeedbackAsync(async () =>
+    private sealed record GroupChoice(string? Group, string Label);
+
+    private Task ShowLeadDetailsAsync(LeadRow row) => run(async () =>
     {
         var directory = (await client.AskAsync(new("catalog"), lifetime)).Securities ?? [];
         var articleText = $"{row.Lead.Title}\n{row.Lead.Summary}\n{row.Lead.Content}";
@@ -239,22 +285,23 @@ internal sealed class LeadWindow : WatchEditor
         if (details.Count == 0) details.Add("暂未识别到候选股票或多空措辞。");
         details.Add(row.ContentStatus);
         details.Add(row.Url);
-        MessageBox.Show(this, string.Join("\n\n", details), "解析线索（规则候选）", MessageBoxButton.OK);
-    }, lifetime);
+        MessageBox.Show(Window.GetWindow(this), string.Join("\n\n", details), "解析线索（规则候选）", MessageBoxButton.OK);
+    });
 
-    private Task RecordOpinionAsync(LeadRow row) => WithFeedbackAsync(async () =>
+    private Task RecordOpinionAsync(LeadRow row) => run(async () =>
     {
         var directory = (await client.AskAsync(new("catalog"), lifetime)).Securities ?? [];
         var document = await client.ReadPostBodyAsync(row.Post, lifetime);
-        var editor = new OpinionEditor(this, authors, directory, null, client, lifetime, row.Lead, document);
+        var editor = new OpinionEditor(Window.GetWindow(this), authors, directory, null, client, lifetime, row.Lead, document);
         if (editor.ShowDialog() != true) return;
-        SavedOpinion = editor.SavedOpinion;
-        CloseAfterSave();
-    }, lifetime);
+        Feedback.SetResourceReference(TextBlock.ForegroundProperty, "BrandStatusSuccessBrush");
+        Feedback.Text = "已录入观点。";
+        await opinionRecorded();
+    });
 
     private sealed class LeadRow(string author, PostLead lead)
         : PostRow(author, new(lead.Account, lead.Url), WatchInput.PostTime(lead.PublishedAt, WatchProtocol.BeijingNow),
-            Excerpt(lead), collectedAt: lead.FirstSeen, canReadOriginal: lead.PostBodyRevision > 0)
+            Excerpt(lead), collectedAt: lead.FirstSeen, canReadOriginal: lead.PostBodyRevision > 0, readBodyOnDemand: true)
     {
         public PostLead Lead { get; } = lead;
 

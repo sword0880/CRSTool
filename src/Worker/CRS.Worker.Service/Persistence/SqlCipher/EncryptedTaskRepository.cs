@@ -246,7 +246,7 @@ public sealed partial class EncryptedTaskRepository : ITaskRepository, IDisposab
                 Execute("INSERT INTO execution VALUES($id,$p,$j,$scheduled,$now,NULL,'Running',NULL,$a)", ("$id", id), ("$p", plan.PluginId), ("$j", plan.JobId), ("$scheduled", CRS.Timing.BeijingClock.Serialize(scheduled)), ("$now", Now), ("$a", plan.Failures + 1));
                 if (requestId is { } request)
                 {
-                    using var claim = Command("UPDATE command_request SET state='Running',execution=$id WHERE request=$r AND state='Pending'", ("$id", id), ("$r", request.ToString("N")));
+                    using var claim = Command("UPDATE command_request SET state='Running',execution=$id WHERE request=$r AND state IN ('Pending','Queued')", ("$id", id), ("$r", request.ToString("N")));
                     if (claim.ExecuteNonQuery() != 1) throw new InvalidOperationException("待执行命令已取消或执行。");
                 }
                 tx.Commit();
@@ -361,7 +361,7 @@ public sealed partial class EncryptedTaskRepository : ITaskRepository, IDisposab
             {
                 using var query = Command("SELECT state,code,execution FROM command_request WHERE request=$r AND sid=$s", ("$r", request.ToString("N")), ("$s", sid));
                 using var row = query.ExecuteReader();
-                return row.Read() ? new(request, row.GetString(0), row.GetString(1), row.IsDBNull(2) ? null : row.GetString(2)) : null;
+                return row.Read() ? new(request, ReceiptState(row.GetString(0)), row.GetString(1), row.IsDBNull(2) ? null : row.GetString(2)) : null;
             }
         });
     }
@@ -384,9 +384,11 @@ public sealed partial class EncryptedTaskRepository : ITaskRepository, IDisposab
         {
             using var query=Command("SELECT state,code,execution FROM command_request WHERE request=$r",("$r",request.ToString("N")));
             using var row=query.ExecuteReader();
-            return row.Read()?new(request,row.GetString(0),row.GetString(1),row.IsDBNull(2)?null:row.GetString(2)):null;
+            return row.Read()?new(request,ReceiptState(row.GetString(0)),row.GetString(1),row.IsDBNull(2)?null:row.GetString(2)):null;
         }
     });
+    private static string ReceiptState(string state) => state == "Queued" ? "Pending" : state;
+
     public CommandReceipt AcceptCommand(BackgroundRequest request, string sid)
     {
         return Persist<CommandReceipt>(() =>
@@ -405,11 +407,25 @@ public sealed partial class EncryptedTaskRepository : ITaskRepository, IDisposab
                 var state = "Pending"; var code = request.Command == "RunNow" ? "Accepted" : "Processing";
                 if (request.Command == "RunNow")
                 {
-                    using var active = Command("SELECT count(*) FROM command_request WHERE plugin=$p AND job=$j AND command='RunNow' AND state IN ('Pending','Running')", ("$p", request.PluginId), ("$j", request.JobId));
-                    if (Convert.ToInt64(active.ExecuteScalar()) > 0) { state = "Completed"; code = "AlreadyRunning"; }
+                    using var active = Command("""
+                        SELECT state FROM command_request
+                        WHERE plugin=$p AND job=$j AND command='RunNow' AND state IN ('Pending','Queued','Running')
+                        ORDER BY (state='Running') LIMIT 1
+                        """, ("$p", request.PluginId), ("$j", request.JobId));
+                    if (active.ExecuteScalar() is string existing)
+                    {
+                        // 保留在途命令的唯一约束和退避重试，后续命令单独排队。
+                        if (request.QueueIfRunning && existing == "Running")
+                            state = "Queued";
+                        else
+                        {
+                            state = "Completed";
+                            code = request.QueueIfRunning ? "AlreadyQueued" : "AlreadyRunning";
+                        }
+                    }
                 }
                 Execute("INSERT INTO command_request VALUES($r,$s,$c,$payload,$p,$j,$state,$code,NULL,$now)", ("$r", request.RequestId.ToString("N")), ("$s", sid), ("$c", request.Command), ("$payload", payload), ("$p", request.PluginId), ("$j", request.JobId), ("$state", state), ("$code", code), ("$now", Now));
-                return new(request.RequestId, state, code, null);
+                return new(request.RequestId, ReceiptState(state), code, null);
             }
         });
     }
@@ -426,7 +442,12 @@ public sealed partial class EncryptedTaskRepository : ITaskRepository, IDisposab
         {
             lock (gate)
             {
-                using var query = Command("SELECT request,plugin,job FROM command_request WHERE command='RunNow' AND state='Pending' ORDER BY julianday(created),request");
+                // 重启恢复与延期重试的原命令应先于后续执行认领同一个任务。
+                using var query = Command("""
+                    SELECT request,plugin,job FROM command_request
+                    WHERE command='RunNow' AND state IN ('Pending','Queued')
+                    ORDER BY (state='Queued'),julianday(created),request
+                    """);
                 using var row = query.ExecuteReader(); var result = new List<(Guid, string, string)>();
                 while (row.Read()) result.Add((Guid.ParseExact(row.GetString(0), "N"), row.GetString(1), row.GetString(2)));
                 return result;
@@ -437,7 +458,12 @@ public sealed partial class EncryptedTaskRepository : ITaskRepository, IDisposab
     {
         Persist(() =>
         {
-            lock (gate) Execute("UPDATE command_request SET state=CASE WHEN state='Pending' THEN 'Completed' ELSE state END,code=CASE WHEN state='Pending' THEN 'Cancelled' ELSE 'CancellationRequested' END WHERE plugin=$p AND job=$j AND command='RunNow' AND state IN ('Pending','Running')", ("$p", plugin), ("$j", job));
+            lock (gate) Execute("""
+                UPDATE command_request
+                SET state=CASE WHEN state IN ('Pending','Queued') THEN 'Completed' ELSE state END,
+                    code=CASE WHEN state IN ('Pending','Queued') THEN 'Cancelled' ELSE 'CancellationRequested' END
+                WHERE plugin=$p AND job=$j AND command='RunNow' AND state IN ('Pending','Queued','Running')
+                """, ("$p", plugin), ("$j", job));
         });
     }
     // 插件及任务条件先于游标分页，查询值全部参数化。

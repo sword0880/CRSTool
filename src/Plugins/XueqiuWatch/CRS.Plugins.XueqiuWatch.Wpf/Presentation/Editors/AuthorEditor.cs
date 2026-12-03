@@ -79,6 +79,7 @@ internal sealed class AuthorEditor : WatchEditor
         {
             ("作者", nameof(AuthorRow.Name), new(1, DataGridLengthUnitType.Star)),
             ("雪球账号 ID", nameof(AuthorRow.Account), new(146)),
+            ("分组", nameof(AuthorRow.Group), new(128)),
             ("跟踪状态", nameof(AuthorRow.TrackingStatus), new(105))
         })
         {
@@ -150,14 +151,16 @@ internal sealed class AuthorEditor : WatchEditor
 
     private async Task EditAuthorAsync(Author? author)
     {
-        var dialog = new AuthorDetailsEditor(this, author, client, lifetime);
+        var groups = list.Items.Cast<AuthorRow>().Select(row => row.Author.Group).OfType<string>()
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.CurrentCulture).ToArray();
+        var dialog = new AuthorDetailsEditor(this, author, groups, client, lifetime);
         if (dialog.ShowDialog() == true)
             await WithFeedbackAsync(async () =>
             {
-                await RefreshAsync(dialog.SavedAccount);
                 ShowStatus("作者已保存。");
                 if (dialog.SavedActive && author?.Active != true)
-                    ShowStatus(await client.StartBackfillAsync(dialog.SavedAccount, lifetime));
+                    ShowStatus(await client.StartBackfillAsync(dialog.SavedAccount, author is null, lifetime));
+                await RefreshAsync(dialog.SavedAccount);
             }, lifetime);
     }
 
@@ -201,6 +204,7 @@ internal sealed class AuthorEditor : WatchEditor
     {
         public string Name => Author.Name;
         public string Account => Author.Account;
+        public string Group => Author.Group ?? "未分组";
         public string TrackingStatus => Author.Archived ? "已移除" : Author.Active ? "跟踪中" : "已暂停";
     }
 }

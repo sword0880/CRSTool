@@ -18,7 +18,7 @@ public sealed class XueqiuPluginEntry : ICrsPluginEntry
         }
 
         public IReadOnlyList<PluginPageContribution> GetPages() =>
-            [new("opinions", "雪球观点追踪", () => new WatchPage(new WorkerWatchClient(), lifetime.Token))];
+            [new("opinions", "观点追踪", () => new WatchPage(new WorkerWatchClient(), lifetime.Token))];
 
         public ValueTask StopAsync(CancellationToken cancellationToken)
         {

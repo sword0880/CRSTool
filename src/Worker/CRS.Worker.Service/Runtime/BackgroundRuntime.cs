@@ -306,13 +306,21 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
             return Reply("ManualOnly");
         if(request.Command=="RunNow" && request.Payload is null && descriptor.ManualOnly)
             return Reply("ParametersRequired");
+        // 跟进请求合并到尚未开始的同一任务，适用于无调用参数的采集任务。
+        if (request.QueueIfRunning && (request.Command != "RunNow" || request.Payload is not null))
+            return Reply("InvalidRequest");
         var accepted = false;
         try
         {
             var replayedRun=request.Command=="RunNow"&&repository.FindCommand(request.RequestId,caller.Sid) is not null;
             if (request.Command == "RunNow" && !replayedRun
-                && !running.ContainsKey(Key(plan)) && repository.PendingRuns().Count(x => x.PluginId == plan.PluginId) >= settings.MaxPendingPerPlugin)
-                return Reply("PluginBusy"); // 超配额的新命令不落盘，不制造无界待执行积压。
+                && (request.QueueIfRunning || !running.ContainsKey(Key(plan))))
+            {
+                var pending = repository.PendingRuns().Where(x => x.PluginId == plan.PluginId).ToArray();
+                if (pending.Length >= settings.MaxPendingPerPlugin &&
+                    !(request.QueueIfRunning && pending.Any(x => x.JobId == plan.JobId)))
+                    return Reply("PluginBusy");
+            }
             var receipt = repository.AcceptCommand(request, caller.Sid); accepted = true;
             if (receipt.State != "Pending") return Reply(receipt.Code, receipt);
             // AcceptCommand先校验相同ID的调用者和原始参数；运行中的同一命令重放只返回原受理状态。
@@ -321,7 +329,8 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
             switch (request.Command)
             {
                 case "RunNow":
-                    if (running.ContainsKey(Key(plan))) { code = "AlreadyRunning"; repository.CompleteCommand(request.RequestId, code); break; }
+                    if (!request.QueueIfRunning && running.ContainsKey(Key(plan)))
+                    { code = "AlreadyRunning"; repository.CompleteCommand(request.RequestId, code); break; }
                     // 返回已接受之前已经提交加密待执行项；Quartz 应用失败由恢复循环继续处理。
                     try { await RestorePendingAsync(token); } catch (SchedulerException) { }
                     return Reply("Accepted", repository.FindCommand(request.RequestId, caller.Sid));

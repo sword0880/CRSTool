@@ -27,23 +27,23 @@
  </ListBox.ItemContainerStyle>
  <ListBox.ItemTemplate>
   <DataTemplate>
-   <Border Padding="8,10,16,10" BorderBrush="{DynamicResource BrandBorderSubtleBrush}" BorderThickness="0,0,0,1"
+   <Border Padding="8,6,14,6" BorderBrush="{DynamicResource BrandBorderSubtleBrush}" BorderThickness="0,0,0,1"
            Loaded="PostRowLoaded" DataContextChanged="PostRowChanged">
     <StackPanel>
-     <local:StockPostTextBlock Runs="{Binding ContentRuns}" LineHeight="22" Background="Transparent"
+     <local:StockPostTextBlock Runs="{Binding ContentRuns}" FontSize="13" LineHeight="19" Background="Transparent"
                 MouseLeftButtonDown="ContentMouseDown" Focusable="{Binding HasLink}" KeyDown="ContentKeyDown">
       <local:StockPostTextBlock.Style>
        <Style TargetType="TextBlock" BasedOn="{StaticResource UiBodyText}">
         <Style.Triggers>
          <DataTrigger Binding="{Binding HasLink}" Value="True">
           <Setter Property="Cursor" Value="Hand"/>
-          <Setter Property="ToolTip" Value="双击打开原帖，右键查看原帖选项"/>
+          <Setter Property="ToolTip" Value="{Binding ContentActionHint}"/>
          </DataTrigger>
         </Style.Triggers>
        </Style>
       </local:StockPostTextBlock.Style>
      </local:StockPostTextBlock>
-     <WrapPanel Margin="0,5,0,0">
+     <WrapPanel Margin="0,3,0,0">
       <TextBlock Text="{Binding Time}" Style="{DynamicResource UiHintText}" Margin="0,0,14,0" VerticalAlignment="Center" ToolTip="原帖发布时间（北京时间）"/>
       <TextBlock Text="{Binding Author}" Style="{DynamicResource UiHintText}" Margin="0,0,14,0" VerticalAlignment="Center"/>
       <TextBlock Text="{Binding Direction}" Style="{DynamicResource UiHintText}" VerticalAlignment="Center"
@@ -53,7 +53,7 @@
       <TextBlock Text="原帖片段" Style="{DynamicResource UiHintText}" Margin="14,0,0,0" VerticalAlignment="Center"
                  Visibility="{Binding FragmentVisibility}"/>
       <Button Content="{Binding ToggleLabel}" Click="TogglePostBody" Style="{DynamicResource UiGhostButton}"
-              Margin="10,0,0,0" Padding="4,0" MinHeight="0" MinWidth="0" FontSize="12" Height="22"
+              Margin="10,0,0,0" Padding="4,0" MinHeight="0" MinWidth="0" FontSize="12" Height="20"
               Visibility="{Binding ToggleVisibility}"/>
      </WrapPanel>
     </StackPanel>

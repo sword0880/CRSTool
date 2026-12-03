@@ -13,6 +13,8 @@ public sealed record BackgroundRequest(int ProtocolVersion, Guid RequestId, stri
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? VpnNode { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool QueueIfRunning { get; init; }
 }
 public sealed record BackgroundPluginScheduling(string PluginId, int MaxConcurrency, int Running, int Waiting);
 public sealed record BackgroundPendingRequest(Guid RequestId, string PluginId, string JobId, DateTimeOffset? NotBefore=null);

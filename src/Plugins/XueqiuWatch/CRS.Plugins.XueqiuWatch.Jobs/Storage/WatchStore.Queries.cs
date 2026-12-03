@@ -17,7 +17,9 @@ internal sealed partial class WatchStore
             Search = WatchInput.Text(filter.Search, 80),
             Market = WatchInput.Text(filter.Market, 10),
             Industry = WatchInput.Text(filter.Industry, 30),
-            Account = string.IsNullOrWhiteSpace(filter.Account) ? "" : WatchInput.AccountId(filter.Account)
+            Account = string.IsNullOrWhiteSpace(filter.Account) ? "" : WatchInput.AccountId(filter.Account),
+            AuthorGroup = filter.AuthorGroup is null ? null :
+                WatchInput.Text(filter.AuthorGroup, WatchProtocol.AuthorGroupMaxLength)
         };
     }
 
