@@ -74,6 +74,26 @@ dotnet run --project tests/Plugin/CRS.Tests.PluginRecovery -c Release -- --ui-vi
 
 # CRS 验证项目
 
+## Linux Worker 迁移验证
+
+在仓库根目录执行 `dotnet restore tests/CRS.Tests.WorkerLinux --locked-mode`。Windows 可运行 `dotnet run --project tests/CRS.Tests.WorkerLinux -c Release --no-restore`，在临时目录验证现有心跳插件的受信加载、Quartz 调度与时区、SQLCipher 持久命令、错误密钥拒绝及重开回读。Linux 用例由 [Ubuntu 24.04 工作流](../.github/workflows/worker-linux-checks.yml) 在委派环境中执行，正式支持的发行版仍待确定。完整 Worker 服务、权限与数据接管的后续门槛见 [Linux 迁移计划](../docs/architecture/DEBIAN_MIGRATION_PLAN.md)。
+
+在 Linux 上，该入口还验证 Unix socket 健康通信、私有目录、符号链接及占用的端点路径、协议版本、只读授权、超限帧隔离和对端进程 PID 校验。准备 Linux 域套接字测试环境时，临时目录路径应在平台长度上限内，并保留受信上级目录权限，例如系统的 `/tmp`。
+
+Linux 宿主检查以非 root 账号执行，覆盖缺少密钥时拒绝创建任务库、健康报文与插件状态、独占状态目录、诊断心跳落盘和同一加密库重启。独立入口为 `CRS.Worker.Service.Linux.dll`，读取 `STATE_DIRECTORY`、`RUNTIME_DIRECTORY` 和 `CREDENTIALS_DIRECTORY`，程序目录需提供可信心跳插件及其 SHA256 索引。凭据文件 `worker-sqlcipher.key` 是 32 字节的运行期凭据。`--run-heartbeat` 在公布健康端点前执行诊断，`--health` 仅探测指定的运行目录。首轮验证使用临时资料，生产凭据供应和发行安装另行验收。
+
+管理客户端从标准输入读取一个 UTF-8 JSON 请求，从标准输出返回 JSON。由本机 root 从可信、服务账号不可写的包目录运行 `dotnet CRS.Worker.Service.Linux.dll --control <运行目录绝对路径> <服务账号数字UID>`。预期服务 UID 需来自本机服务配置。以下样例列出诊断任务，每个新请求应生成新的 `RequestId`。
+
+```json
+{"ProtocolVersion":2,"RequestId":"1d09de80-5534-4d1f-a1a6-f0de7ef1d3e9","Command":"GetDiagnosticJobs"}
+```
+
+`RunNow` 带 `PluginId`、`JobId`。`GetCommand` 带 `RelatedRequestId`，值为待回查写请求的 `RequestId`。退出码 `0` 表示查询成功或管理命令已确认，`1` 表示客户端失败，`3` 表示服务明确拒绝或报告错误，`4` 表示写请求结果仍待确认。收到 `Accepted` 或 `AcceptedNeedsReconcile` 后可继续查询终态。结果待确认时保留原 ID 和完整参数供回查和重试。
+
+Linux 完整验证使用 `dotnet` 直接运行 Release 测试 DLL，宿主位于专用委派 cgroup 的 `worker-host` 子组。Ubuntu 工作流通过 `systemd-run` 设置 `Delegate=cpu memory pids`、`DelegateSubgroup=worker-host` 和 `KillMode=control-group`。测试使用自己创建的 Runner 组验证实际限额、父进程退出后的后代回收和 Runner 异常退出后重建。启动宿主的目录需包含构建生成的 `Runner/`，缺少委派时启动失败。
+
+`./tests/Publish-LinuxWorkerTrial.ps1 -OutputDirectory <新目录>` 生成带 Runner 和三个后台插件的 Linux x64 试运行包。工作流把该目录作为测试程序的 `--business-package` 参数，使用临时状态验证国家队 ETF 配置写入、雪球加密库存储、重启读回及 Linux 原生库白名单。管理用例确认服务 UID 被管理端点断开，并在隔离验证机上通过 `sudo -n` 执行发布包的客户端，覆盖 root 查询、错误服务 UID、命令白名单、持久回执和重启后同 ID 重放。Windows 可传入完整 Windows Worker 开发包复核两项业务读写。业务用例直接通过 Runner 执行，临时资料与真实业务库独立。
+
 2026-10-19减持预警增量：先完整构建，再运行NationalTeamWatch的 `--exit-alerts`（纯规则、加密事件/Outbox事务、进程重建、历史修订回算及真实后台入口的假渠道投递）及 `--exit-alert-ui`（真实WPF窗口和合成截图）。Background的 `--notifications` 验证公共渠道、受保护邮件配置及管理授权。完整WorkerEtf隔离包套件增加真实命名管道的预警、证据、订阅和默认停用渠道检查。这些均不连接真实收件人，不能替代真实SMTP、ETF公告黄金样本、历史回测、250日覆盖或连续20日采集验收；详见[实施记录](../docs/implementation/NATIONAL_TEAM_EVIDENCE.md#national-team-exit-alert-implementation)。
 
 2026-10-16架构整改：`./tests/Verify-ProjectGraph.ps1`核对当前架构清单、直接依赖与循环；已接入`Verify-Architecture.ps1`。`./tests/Test-ProjectGraph.ps1`验证四种结构回退均被拒绝。后台`WorkerRemediationChecks`新增真实15秒插件查询、2秒控制面SLA、插件级限额、异常隔离、取消与维护排空；完整后台测试需真实Windows管道/ACL权限并使用独立TEMP目录，见[实施记录](../docs/implementation/ARCHITECTURE_IMPLEMENTATION.md#arch-remediation)。

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../WorkerVersion.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CRS.Worker.Ipc.Linux/CRS.Worker.Ipc.Linux.csproj" />
+    <ProjectReference Include="../CRS.Worker.PluginHost/CRS.Worker.PluginHost.csproj" />
+    <ProjectReference Include="../CRS.Worker.PluginRunner.Linux/CRS.Worker.PluginRunner.Linux.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <PackageReference Include="Quartz" />
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlcipher" />
+    <PackageReference Include="Serilog" />
+    <PackageReference Include="Serilog.Sinks.File" />
+    <InternalsVisibleTo Include="CRS.Tests.WorkerLinux" />
+  </ItemGroup>
+  <!-- 两个平台编译同一套调度、数据和业务规则。平台凭据、通知设置和服务装配由各自入口提供。 -->
+  <ItemGroup>
+    <Compile Include="../CRS.Worker.Service/Runtime/**/*.cs;../CRS.Worker.Service/Persistence/**/*.cs;../CRS.Worker.Service/Sources/*.cs;../CRS.Worker.Service/Diagnostics/*.cs;../CRS.Worker.Service/Documents/*.cs;../CRS.Worker.Service/ExchangeRates/*.cs;../CRS.Worker.Service/Hosting/*.cs;../CRS.Worker.Service/Maintenance/*.cs;../CRS.Worker.Service/Deployment/*.cs;../CRS.Worker.Service/Network/BackgroundRuntime.Vpn.cs;../CRS.Worker.Service/Notifications/BackgroundRuntime.FailureNotices.cs" Link="Shared/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../CRS.Worker.Service/Resources/legacy-annual-exchange-rates.json" LogicalName="CRS.Worker.Service.Resources.legacy-annual-exchange-rates.json" />
+  </ItemGroup>
+  <Target Name="IncludeLinuxRunner" BeforeTargets="_GetCopyToOutputDirectoryItemsFromThisProject;GetCopyToPublishDirectoryItems"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <MSBuild Projects="$(MSBuildProjectDirectory)/../CRS.Worker.PluginRunner.Linux/CRS.Worker.PluginRunner.Linux.csproj"
+             Targets="GetTargetPath" Properties="Configuration=$(Configuration)" BuildInParallel="false">
+      <Output TaskParameter="TargetOutputs" ItemName="_LinuxRunnerAssembly" />
+    </MSBuild>
+    <PropertyGroup><_LinuxRunnerDirectory>@(_LinuxRunnerAssembly->'%(RootDir)%(Directory)')</_LinuxRunnerDirectory></PropertyGroup>
+    <ItemGroup>
+      <_LinuxRunnerContent Include="$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.dll;$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.deps.json;$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.runtimeconfig.json;$(_LinuxRunnerDirectory)CRS.Worker.PluginHost.dll;$(_LinuxRunnerDirectory)CRS.Worker.Abstractions.dll;$(_LinuxRunnerDirectory)CRS.Common.dll" />
+      <ContentWithTargetPath Include="@(_LinuxRunnerContent)"
+                             TargetPath="Runner/%(_LinuxRunnerContent.Filename)%(_LinuxRunnerContent.Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -31,13 +31,13 @@ public sealed partial class BackgroundRuntime
             return Reply("Ok", await Vpn.SettingsAsync(caller.Sid, caller.CanManage, update,
                 request.Command == WorkerProtocol.RefreshVpnNodes, deadline.Token, showAddress));
         }
-        catch (WorkerVpn.VpnException error) { return Reply(error.Code); }
+        catch (WorkerVpnException error) { return Reply(error.Code); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Reply("VpnUnavailable"); }
         catch (Exception error) when (VpnFailure(error)) { return Reply("VpnUnavailable"); }
     }
 
     private static bool IsAllowedVpnSelection(BackgroundJobDescriptor descriptor, string? node) =>
-        node is null || descriptor.SupportsVpn && (node.Length == 0 || WorkerVpn.ValidNode(node));
+        node is null || descriptor.SupportsVpn && (node.Length == 0 || VpnNode.IsValid(node));
 
     private async Task<BackgroundJobResult> ExecuteVpnJobAsync(HostedBackgroundJob handler, TaskDefinition plan, CancellationToken token)
     {
@@ -47,7 +47,7 @@ public sealed partial class BackgroundRuntime
         if (Vpn is null) return new("Failed", "后台服务的 VPN 功能不可用。");
         VpnProxyAccess route;
         try { route = await Vpn.OpenAsync(plan.VpnNode, null, true, token); }
-        catch (WorkerVpn.VpnException error)
+        catch (WorkerVpnException error)
         {
             return new("Failed", error.Code switch
             {

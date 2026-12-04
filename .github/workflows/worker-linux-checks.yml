@@ -1,0 +1,48 @@
+name: Worker Linux checks
+
+on:
+  pull_request:
+    paths:
+      - 'src/Worker/**'
+      - 'src/Plugins/CRS.Plugins.Heartbeat/**'
+      - 'src/Plugins/NationalTeam/**'
+      - 'src/Plugins/XueqiuWatch/**'
+      - 'src/Shared/CRS.Documents/**'
+      - 'src/Shared/CRS.Common/**'
+      - 'tests/CRS.Tests.WorkerLinux/**'
+      - 'tests/Publish-LinuxWorkerTrial.ps1'
+      - 'Directory.Build.props'
+      - 'Directory.Packages.props'
+      - '.github/workflows/worker-linux-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  worker-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore Worker platform checks
+        run: dotnet restore tests/CRS.Tests.WorkerLinux/CRS.Tests.WorkerLinux.csproj --locked-mode
+      - name: Build Worker platform checks
+        run: dotnet build tests/CRS.Tests.WorkerLinux/CRS.Tests.WorkerLinux.csproj -c Release --no-restore
+      - name: Publish Linux Worker and background plugins
+        shell: pwsh
+        run: ./tests/Publish-LinuxWorkerTrial.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'crs-linux-trial')
+      - name: Run Worker checks on Linux
+        shell: bash
+        run: |
+          sudo systemd-run --wait --pipe --collect --quiet \
+            --uid="$(id -u)" --working-directory="$PWD" --setenv=TZ=UTC \
+            --property='Delegate=cpu memory pids' \
+            --property=DelegateSubgroup=worker-host --property=KillMode=control-group \
+            "$(command -v dotnet)" "$PWD/tests/CRS.Tests.WorkerLinux/bin/Release/net10.0/CRS.Tests.WorkerLinux.dll" \
+            --business-package "$RUNNER_TEMP/crs-linux-trial"

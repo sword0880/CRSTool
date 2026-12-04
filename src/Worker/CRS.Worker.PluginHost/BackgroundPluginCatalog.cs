@@ -271,7 +271,8 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
             throw new InvalidDataException("发行包路径不合法。");
         var fullRoot = Path.GetFullPath(root);
         var target = Path.GetFullPath(Path.Combine(fullRoot, relative));
-        if (!target.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!target.StartsWith(fullRoot + Path.DirectorySeparatorChar, pathComparison))
             throw new InvalidDataException("发行包路径越界。");
         for (var current = target; current is not null; current = Path.GetDirectoryName(current))
         {
@@ -307,10 +308,30 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
         /// <summary>原生依赖也必须来自已核验包；不从任意当前目录解析插件提供的库。</summary>
         protected override IntPtr LoadUnmanagedDll(string name)
         {
+            if (OperatingSystem.IsLinux()) return LoadLinuxLibrary(name);
             var relative=$"runtimes/win-x64/native/{name}.dll";
             if(!files.TryGetValue(relative,out var hash))return IntPtr.Zero;
             Verify(directory,relative,hash);return LoadUnmanagedDllFromPath(Contained(directory,relative));
         }
+
+        private IntPtr LoadLinuxLibrary(string name)
+        {
+            if (name.Length == 0 || name is "." or ".." || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-' or '.')))
+                throw new DllNotFoundException("插件原生依赖必须用库文件名声明。");
+
+            var file = name.EndsWith(".so", StringComparison.Ordinal) || name.Contains(".so.", StringComparison.Ordinal)
+                ? name : name + ".so";
+            var rid = System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
+            var relative = $"runtimes/{rid}/native/{file}";
+            if (!files.ContainsKey(relative) && !file.StartsWith("lib", StringComparison.Ordinal))
+                relative = $"runtimes/{rid}/native/lib{file}";
+            // 返回零会转入运行时的默认路径搜索，因此清单没有对应当前 RID 时直接拒绝。
+            if (!files.TryGetValue(relative, out var hash))
+                throw new DllNotFoundException("插件原生依赖未列入当前 Linux 运行时的可信清单。");
+            Verify(directory, relative, hash);
+            return LoadUnmanagedDllFromPath(Contained(directory, relative));
+        }
+
         protected override Assembly? Load(AssemblyName name)
         {
             if (name.Name == typeof(IBackgroundPluginEntry).Assembly.GetName().Name) return typeof(IBackgroundPluginEntry).Assembly;

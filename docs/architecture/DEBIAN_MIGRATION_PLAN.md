@@ -1,0 +1,124 @@
+# CRS Linux 兼容性审计与迁移计划
+
+审计日期为 2026-12-04，基线为本地 CRS `main` 的 `d2f8e58a2df6ff7126ab0a5e7bf2e2b46467ea61`。GitHub `main` 的提交标识与此一致。目标是 Linux，发行版待定，文件名沿用原始交付要求。本文基于项目图、源码、包锁、发行脚本和架构文档进行静态审计，Linux 构建、运行及部署均待验证。
+
+## 结论与迁移范围
+
+**建议先让 Linux 运行无人值守 Worker，再按实际使用需求决定是否迁移个人保险库界面及 AI。** 当前完整程序无法原样在 Linux 上运行。领域计算和后台业务规则已有可复用边界，首先要替换的是服务身份、密钥保护、IPC 授权、插件进程监督与发行。WPF 的界面及宿主需要为 Linux 用户另做前端，现有 Windows 桌面可以继续运行。即使两个平台各自完成本机通信，也不会自动获得跨主机连接能力。
+
+| 目标 | 交付范围 | 上线边界 |
+| --- | --- | --- |
+| Linux 无人值守后台 | 一套 Worker、Quartz、插件、加密任务存储、本机受控查询及维护入口 | 先用空目录和离线样本验收，以同一任务身份接管前要停止旧机调度。个人保险库继续由交互会话独立管理。 |
+| Windows 操作 Linux Worker | 有实际需求时另建远程查询/管理入口及 Windows 客户端适配 | 保留读与管理权限分离、稳定请求 ID、端点身份、双向认证、审计及超时后回查。现有本机 Named Pipes 协议不直接发布到网络。 |
+| Linux 完整交互 | 新入口覆盖导入、税务、绩效、保险库、受保护导出及需要的插件页面 | 本机图形界面或本机 Web 方案另作产品决策。先验收解锁、隔离、锁屏和导出，再考虑任何远程访问。AI 是独立的后续范围。 |
+
+审计入口为 [`CRS.sln`](../../CRS.sln)、[`Directory.Build.props`](../../Directory.Build.props)、[`Directory.Packages.props`](../../Directory.Packages.props)、各 `.csproj` 与 `packages.lock.json`。参照 [当前架构](CURRENT_ARCHITECTURE.md)、[开发规范](CRS开发规范.md)、[Worker 运行](../implementation/WORKER_RUNTIME.md)、[数据库提供方边界](DATABASE_PORTABILITY.md) 与 [测试入口](../../tests/README.md)。项目目标框架仅作筛选，以下按实际调用链判定。目录项中另行列出的例外优先。
+
+## 可直接复用
+
+下表指业务源码预计可原样复用，具体项目仍须在选定 Linux 环境运行对应测试。
+
+| 文件或目录 | 依据 | 风险与验证项 |
+| --- | --- | --- |
+| `src/Core/CRS.Domain/{Trades,FIFO,TaxRules,Performance,ExchangeRates}/` | 根目标 `net10.0`，无外层项目引用。 | 固定 Windows 样本和规则版本，比较成交顺序、FIFO 批次、金额精度、汇率及绩效结果。 |
+| `src/Core/CRS.Application/{Imports,TaxCalculation,Performance,Reconciliation,Reporting,Workflows}/` | 项目依赖领域与 Common，用例通过端口访问基础设施。认证契约例外见下节。 | 验收重跑幂等、取消、四维结果状态、快照和输入指纹。 |
+| `src/Shared/CRS.Security/{Authentication,Cryptography,Recovery,Vault}/` | 复用 TOTP、Argon2、加解密与恢复封套等通用原语。设备密钥保管在 Infrastructure。 | 跑跨平台向量与封套往返，覆盖防重放、错误凭据、损坏及版本不符。 |
+| `src/Shared/CRS.Common/{Concurrency,Net,Serialization,Text}/`、`src/Shared/CRS.Feed/` | 共享并发、HTTP、序列化、文本及 Feed 模型和解析。 | 用固定 HTTP 响应检查编码、TLS、超时、限流及错误分类。路径、证据及时间例外见下节。 |
+| `src/Core/CRS.Infrastructure/{Brokers,Imports}/`、`src/Shared/CRS.Documents/{Excel,Pdf/PdfReader.cs}/` | 券商解析与 NPOI/PdfPig 读取可沿用。导出、跨目录路径及保险库接线另验。 | 用 IBKR Flex XML、富途 XLSX／文本 PDF 样本核对中文、日期、金额、重复导入和来源散列。 |
+| `src/Worker/CRS.Worker.Abstractions/`、`src/PluginHost/CRS.Plugin.Abstractions/` | 作业、存储维护和窄能力契约为普通 .NET 项目，UI 类型和 OS 身份授权在外层。 | 固定插件兼容版本、任务 ID、权限语义和序列化契约。 |
+| `src/Plugins/CRS.Plugins.Heartbeat/HeartbeatEntry.cs`、`tests/Plugin/Fixtures/CRS.Worker.FixturePlugin/` | 心跳和隔离测试插件通过后台契约接入。现有 Worker 发布脚本支持 `-HeartbeatOnly`，其发行流程仍是 Windows 专用。 | 用作 Linux 初次冒烟样本，覆盖发现、调度、结果提交与健康回读。 |
+| `src/Worker/CRS.Worker.Service/{Runtime,Persistence,Sources,ExchangeRates,Maintenance,Documents}/` 的业务主体 | Quartz 计划重建、任务幂等、来源预算、清理、汇率、收件箱和仓储逻辑可沿用。装配、调度时区、文件语义及原生存储单独验收。 | 比较 Misfire、取消终态、宕机恢复、并发及共享预算。数据库不可用应进入故障状态。 |
+| `src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Core/`、`src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Core/` | 规则、DTO、协议及端口与 WPF 页分离。 | 验收公开研究口径、覆盖缺口、雪球帖子及证券多标的索引。 |
+| `src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/{Application,Background}/`、`src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/Feeds/` | 可复用作业与抓取编排。雪球 `XueqiuPostApi.cs` 已使用 `SocketsHttpHandler`，以实际 Jobs 代码核对 HTTP/代理路径。 | 离线比对作者时间线、RSS 回退、原文入库和股票索引。后续用受控样本验证实时来源。 |
+| `src/AI/{CRS.AI.Contracts,CRS.AI.Adapters}/` | 只读 DTO 及 MCP/OpenAI 协议映射与 Windows 授权入口分离。 | 校验工具白名单、参数边界及合成响应，授权与审计由 Gateway 单独验收。 |
+
+## 需要抽离
+
+将可复用逻辑与平台调用拆开，保留现有 Windows 接线。Linux 平台实现及其验收见下一节。
+
+| 文件或目录 | 抽离范围及依据 | 风险与验证项 |
+| --- | --- | --- |
+| `src/Worker/CRS.Worker.Service/Program.cs`、`CRS.Worker.Service.csproj`、`Deployment/` | 组合根同时包含 Generic Host、`AddWindowsService`、CommonApplicationData、`Runner/*.exe`、`Mihomo/mihomo.exe`、权限、密钥、升级及运行时接线。抽出共享启动次序与依赖装配，注入宿主、路径、端点及二进制定位。 | 校验权限→独占租约→升级预检→密钥→迁移→库及插件→健康的顺序。`--console` 仍走 Windows 相关路径。 |
+| `src/Worker/CRS.Worker.Ipc/{Protocol.cs,BackgroundCommandTracker.cs,VpnContracts.cs,Gateway/}`、`PluginDocumentClient.cs` | 从 `net10.0-windows` IPC 项目抽出可共享的消息、请求控制和 AI 白名单。管道实现和端点身份独立。 | 保留协议版本、大小限制、读取与管理分离、超时后同请求 ID 回读及错误语义。审计身份由系统凭据派生。 |
+| `src/Worker/CRS.Worker.PluginHost/{BackgroundPluginCatalog.cs,BackgroundPluginCatalog.Maintenance.cs,IsolatedPluginSession.cs,IsolatedStorageMigration.cs,RunnerProtocol.cs}`、`src/Worker/CRS.Worker.PluginRunner/` | 保留受信包校验、生命周期、有界协议和标准输入输出通道。`VerifiedContext` 硬编码 `runtimes/win-x64/native/{name}.dll`，Runner 项目目标为 Windows，子进程监督调用 Windows 实现。 | 将 RID/原生库解析、进程启动及资源限制移出通用层。验证清单内加载、散列、路径逃逸/符号链接拒绝、Runner 崩溃、无响应回收和后代进程退出。 |
+| `tests/{Publish-NationalTeamPackage.ps1,Publish-XueqiuWatchPackage.ps1}`、国家队与雪球 `plugin.json` | 两套清单均声明 WPF 入口与后台入口。国家队脚本同时发布 Jobs 和 WPF，并只保留 `win-x64` 原生运行时目录。雪球已有 `-BackgroundOnly` 分支。抽出只含 Jobs 的 Linux 发行与对应清单。 | 检查实际产物不携带 WPF 运行依赖，自带目标 RID 的原生资产。后台入口、Schema、维护入口和受信散列全部能由宿主解析。 |
+| `src/Shared/CRS.Common/Integrity/VerifiedContentLease.cs`、`src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/Infrastructure/{Evidence,ExitAlerts}/` | `VerifiedContentLease` 在 Linux 显式抛出异常，依赖 Windows 文件共享语义及不区分大小写的路径。`RawEvidenceStore`、`PreparedExitAlertEvaluation` 使用它。保留证据散列、验证到提交的稳定性和租约生命周期。 | 设计 Linux 上的受控只读快照或等价机制。验证源文件并发替换、截断、重命名、同名大小写及提交瞬间的证据一致性。相关作业在验收前保持关闭。 |
+| `src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/Infrastructure/`、`src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/Storage/`、`src/Core/CRS.Infrastructure/{Persistence,Storage/SqlCipher}/` | 保留 SQLite 仓储、版本迁移与事务。两个 Jobs 项目均引用 SQLCipher 包。国家队公开研究域目前使用普通 SQLite，须区分实际连接方式、SQLCipher 原生提供器及历史加密库。 | 在目标 RID 实际装载提供器，覆盖明文/加密库的各自格式、升级、WAL、锁争用及一致性恢复。 |
+| `src/Core/CRS.Application/Abstractions/{IVaultService.cs,IWindowsHelloVerifier.cs}`、`src/Core/CRS.Infrastructure/{Security/VaultManager.cs,Storage/SqlCipher/SqlCipherVaultBackend.LocalUnlock.cs,Storage/SqlCipher/SqlCipherVaultBackend.WindowsHello.cs}` | 应用层 `IVaultService` 已暴露 Hello 状态和方法。抽离本机解锁能力与替代认证接线，保留主密码、恢复、锁定和既有 Windows 行为。 | 测试关闭 Linux 本机快速解锁时的可用认证路径、跨机恢复、错误/过期凭据及锁定时撤销会话。 |
+| `src/Core/CRS.Infrastructure/Configuration/DesktopSettingsStore.cs`、`Exports/{ExportDestinationPolicy.cs,AtomicExport.cs,PasswordProtectedReports.cs}`、`src/Shared/CRS.Documents/Pdf/PdfTextWriter.cs` | 抽离配置根路径、目标路径判等和 PDF 字体选择。`ExportDestinationPolicy` 的 `GetLongPathNameW` 已有 Windows 分支，Linux 仍需校验别名与目录边界。PDF 写入优先匹配 Microsoft YaHei。 | 覆盖 XDG 路径、符号链接及大小写、同文件覆盖、文件原子提交、中文字体/字形、正确和错误密码，以及 XLSX/PDF 密码保护。 |
+| `src/Shared/CRS.Common/Time/BeijingClock.cs`、`src/Worker/CRS.Worker.Service/{Runtime,Maintenance,ExchangeRates}/` | `BeijingClock.ZoneId` 为 `China Standard Time`，多个 Quartz 调用用保存的时区 ID 创建触发器。统一解析 Windows/IANA ID，兼容已有计划。 | 验证 `Asia/Shanghai`、历史 ID、跨日、来源市场时区和不同宿主 `TZ`，比较下一次触发时间及记录的业务日期。 |
+| `src/Shared/CRS.Notifications/`、`src/Worker/CRS.Worker.Service/Network/{WorkerVpn.cs,BackgroundRuntime.Vpn.cs}` | 通知合约、MailKit SMTP、Webhook 分发和作业代理编排可保留。通知设置及 VPN 订阅含 DPAPI，VPN 引擎和系统身份接线应隔离。 | 验证 SMTP TLS、Webhook 错误与脱敏、明确的代理选择、节点不可用行为。目标 Linux 引擎包需核对版本、架构及散列。 |
+| `src/AI/{CRS.AI.Query,CRS.AI.Infrastructure,CRS.AI.Gateway,CRS.AI.Client,CRS.AI.Models}/` | 五个项目目标为 `net10.0-windows`。拆出工具策略、响应映射、模型供应商 HTTP、附件处理、MCP loopback 和审计规则。保留 IPC 端口，替换服务发现、Windows 身份、ACL 和凭据存储。 | 对只读 ETF 工具、限额、审计落盘失败、禁止任意文件/SQL、附件限制及日志内容做回归。 |
+
+## Linux 端需要重写的实现
+
+| 现有文件或目录 | Windows 依赖与 Linux 替代边界 | 验收条件 |
+| --- | --- | --- |
+| `src/Desktop/CRS.Desktop.Wpf/`、`src/PluginHost/{CRS.Plugin.Wpf,CRS.PluginHost}/`、`src/Plugins/{CRS.Plugins.Demo,NationalTeam/CRS.Plugins.NationalTeamWatch,XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf}/` | 项目使用 WPF/XAML、WPF-UI、WPF 图表及 Windows 桌面 API。Linux 完整交互需新建 UI 与插件展示宿主。优先复用用例、DTO 与纯展示映射。 | 验收导入、任务中心、插件页面、图表、文件选择、剪贴板、锁定和受保护导出。截图等桌面能力按选定前端与环境独立验收。 |
+| `src/Worker/CRS.Worker.Service/{Program.cs,Security/StorageSecurity.cs,Security/StorageSecurity.Monitor.cs}` 的 OS 接线 | SCM/`LocalService`/SID/NTFS ACL 换成目标服务管理器、专用服务账号、持久状态目录和有约束的权限巡检。可先以 systemd 为候选。 | 非 root 起服，程序目录对服务账号不可写，配置与状态权限最小化。验证权限漂移、多实例、冒名路径、正常停止、重启与健康状态。 |
+| `src/Worker/CRS.Worker.Ipc/{BackgroundPipeClient.cs,BackgroundPipeServer.cs,PipeServerIdentity.cs}` | 现有管道依赖 Windows ACL、模拟调用者及 SCM/PID 验证。Linux 可采用专用目录内的 Unix domain socket、内核 peer credentials 及明确的 UID/GID 授权。 | 分开只读与管理端点，拒绝未授权用户、伪造端点和非预期服务身份。验证连接重建、路径权限、端点冒名与协议不匹配。 |
+| `src/Worker/CRS.Worker.PluginHost/RunnerProcessJob.cs` | `kernel32.dll` Windows Job Object 负责进程树回收以及 CPU、内存、进程数限制。Linux 需要等价的进程监督，例如经授权的独立 cgroup/服务管理器限制。 | 验证停止、故障与超时均能回收同一 Runner 的全部后代，限制实际生效。仅对首个进程发信号不足以验收。 |
+| `src/Worker/CRS.Worker.Service/Security/ServiceKey.cs`、`src/Core/CRS.Infrastructure/Security/DeviceKeyStore.cs`、`src/Desktop/CRS.Desktop.Wpf/Composition/WindowsHelloVerifier.cs` | Worker `LocalMachine` DPAPI 且校验服务 SID，保险库设备槽为 `CurrentUser` DPAPI，Hello 为 Windows 专属验证。分别建设 Linux 服务密钥保护与用户认证路径。 | 已有库缺密钥或身份不符时失败关闭。验证备份/恢复、新账号、更换主机、权限不足、停用快速解锁及主密码恢复。原 DPAPI 文件无法在 Linux 解包。 |
+| `src/Shared/CRS.Notifications/Channels/Email/EmailNotificationService.cs`、`Configuration/WebhookSettingsStore.cs`、`src/Worker/CRS.Worker.Service/Network/WorkerVpn.cs`、`src/AI/CRS.AI.Models/Configuration/AiModelSettingsStore.cs` 中的凭据保管 | DPAPI 保护的 SMTP、Webhook、VPN 和模型凭据需要分别接入 Linux 凭据源，并明确重新配置或授权迁移路径。 | 验证重启后解密、管理员/普通用户隔离、轮换、错误凭据失败和日志遮蔽。 |
+| `src/AI/CRS.AI.Gateway/{Hosting,Transport,Audit}/` 的平台实现、`src/AI/CRS.AI.Infrastructure/Audit/{AiAuditArchive.cs,AuditArchiveAccess.cs}` | 替换 `WindowsGatewayService.cs`、`WindowsAiReadClient.cs`、`LocalPipeSecurity.cs`、`GatewayStorage.cs`、`GatewayAuditCommand.cs` 的 SCM、SID、IPC 与审计 ACL 接线。 | Gateway 与 Worker 身份分立。验证只读授权、审计追加与归档职责分离、探测失败、文件轮换后权限及敏感字段最小化。 |
+| `tools/background/`、`tests/Publish-BackgroundService.ps1`、`.github/workflows/{worker-release.yml,worker-upgrade-recovery-checks.yml}`、`tools/ai/Install-AiGateway.ps1`、WPF `Services/{WorkerGitHubReleases.cs,WorkerReleaseInstaller.cs,WorkerUpdateService.cs}` 的本机部署接线 | Windows 包名、Runner/Mihomo `.exe`、SCM/权限和更新安装流程需要 Linux 发行及事务式升级入口。可沿用清单验证、状态机和错误分类。现有工作流使用 Windows runner。 | 独立 Linux 产物，版本、RID、散列、插件集和健康可复核。覆盖首装、升级中断、已提交后起服失败、恢复和卸载保留数据。参照 [Worker 升级与恢复](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)。 |
+
+## Linux 环境与依赖门槛
+
+| 依赖 | 当前证据 | 目标环境验证 |
+| --- | --- | --- |
+| .NET 与项目图 | 根默认 `net10.0`，WPF 使用 `net10.0-windows10.0.19041.0`，Worker/通知/部分 AI 是 `net10.0-windows`。根启用警告即错误、集中版本及包锁。 | 先确定一个发行版、版本和 `linux-x64` 作为首个支持矩阵。Debian 12/13 是候选，也可选其他受支持的发行版。先用独立项目清单建立 Linux 构建门禁，锁定还原并保留 Windows CI。需要 ARM64 时单独验收。 [Microsoft .NET Linux 安装](https://learn.microsoft.com/en-us/dotnet/core/install/linux) · [WPF 平台范围](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/overview/) |
+| SQLCipher / SQLite | `Microsoft.Data.Sqlite.Core` 10.0.12、`SQLitePCLRaw.bundle_e_sqlcipher` 2.1.11、Dapper 2.1.89，Worker 包锁含 `SQLitePCLRaw.lib.e_sqlcipher`。 | 在目标 RID 解包、检查 ELF 及共享库依赖，并从实际发布目录启动。验证 `PRAGMA cipher_version`、旧库密钥验证、受保护的控制库、公开库、WAL 恢复、错误密钥和明文拒绝。 |
+| PDF/Excel | `CRS.Documents` 依赖 PdfPig、PDFsharp、NPOI、SkiaSharp。包锁已有 `SkiaSharp.NativeAssets.Linux.NoDependencies` 3.119.4。 | 验证原生资产能从发布包加载、中文字体可用及导出可读。用实际阅读器和自动测试校验密码保护。 |
+| HTTP、时区与文件系统 | `Quartz` 4.1.0、MailKit、平台 CA、ICU/时区数据，以及 Windows 文件语义出现在实际代码中。 | 用目标系统验证 CA、代理/TLS、中文/编码、TZ、区分大小写、权限与同卷原子替换。使用实际本地文件系统复核 SQLite 锁及快照。 |
+| 浏览器与代理二进制 | 集中声明了 Playwright 版本，当前雪球 Jobs `.csproj` 与 API 抓取主路径没有直接 Playwright 引用。Windows 打包脚本固定 Mihomo Windows 归档。 | 仅在实际部署启用的入口确有浏览器依赖时列出 Linux 浏览器与系统库并验证子进程资源约束。对启用代理的部署单独核对 Mihomo Linux 产物和回环绑定。 |
+
+## 数据接管与回退
+
+| 数据域 | 建议迁移路径 | 必须通过的验证 |
+| --- | --- | --- |
+| Worker 任务、计划、执行及来源预算 | 优先空库演练，再决定是否保留既有历史。要接管旧数据，先完成有授权的 ServiceKey 跨机恢复/重新封装能力，再从停写后的可核验快照迁入。现有设计的目标机暂存和激活仍有未完成项。 [ServiceKey 跨机恢复](WORKER_SERVICE_KEY_RECOVERY.md) | 在干净 Linux 主机从加密快照恢复并实读。核对计划、作业 ID、预算、回执、下一触发时间和散列。旧 Worker 停写后再激活新 Worker。 |
+| 国家队与雪球插件 | 按插件和 Schema 版本确认普通库、加密库、全文原件、归档、索引及清单的实际路径与密钥来源，统一做一致性快照。 | 核对原件/文章计数、历史查询、索引、缺口状态和版本。重复导入无重复业务事实。 |
+| 个人保险库 | 完整交互阶段再以用户授权的加密备份、主密码及受支持恢复流程验收。设备绑定槽需重新建立。 [保险库指南](../guides/VAULT_GUIDE.md) | 在目标端验证恢复、登录、账本、冻结税务结果、历史证据和受保护导出。禁止把密钥交给公开数据 Worker 或 AI Gateway。 |
+| 外部服务凭据 | 由操作者在目标机重新配置，或走明确授权、具备审计的迁移入口。 | 凭据不进入发行包、普通日志或明文迁移文件。验证轮换、丢失和拒绝路径。 |
+
+切换前保留源机程序、原始加密资料、经验证的一致性快照及版本指纹。新端可能产生业务事实后，沿用现有升级状态机的约束，保留新事实并做受控协调，禁止自动用旧库覆盖。明确记录何时仅可撤回程序、何时需继续同一候选或人工恢复。
+
+## 分阶段迁移与放行顺序
+
+2026-12-04 启动了阶段 1 的 Worker 专项。新增 `CRS.Tests.WorkerLinux`，复用现有插件装载器、Quartz、SQLCipher 任务仓储及消息源码。本机 Windows Release 构建与测试已通过，覆盖心跳触发、加密落盘、重开回读、错误密钥和篡改插件拒绝。已加入 Ubuntu 24.04 x64 自动检查，Linux 执行结果待验收。验证命令见 [Linux Worker 迁移验证](../../tests/README.md#linux-worker-迁移验证)。
+
+阶段 2 已将 [本机通信组件](../../src/Worker/CRS.Worker.Ipc.Linux/) 接入 [Linux 前台试运行宿主](../../src/Worker/CRS.Worker.Service.Linux/)。宿主用现有 Quartz 运行时和 SQLCipher 仓储执行受信心跳，使用专用目录与独占租约保护状态，从私有凭据目录读入密钥，并在收到退出信号后排空运行时。`worker-health.sock` 对同服务 UID 提供只读 `GetHealth`，独立的 `worker-control.sock` 仅接受内核确认的本机 root。两处端点的文件权限均为 `0600`，运行目录归服务 UID 所有，权限为 `0700`。管理客户端同时核对运行目录所有者和连接后取得的对端 UID。 [Linux Unix socket 接口](https://www.man7.org/linux/man-pages/man7/unix.7.html) · [Linux statx 接口](https://man7.org/linux/man-pages/man2/statx.2.html)
+
+管理端按命令校验字段与帧大小，开放任务列表、历史、回执、任务触发和取消、计划暂停/恢复、改期及创建受支持的插件计划。计划时区沿用北京时间。写请求沿用持久请求 ID 与现有存储审计，审计调用者为内核身份派生的 `uid:0`。通信失去确认时，操作者可用 `GetCommand` 回查原请求，再以同一 ID 和原参数重试。试运行宿主仅注册心跳，因此端到端管理验收以该诊断任务为样本。上线前仍需覆盖实际业务计划、并发、超时及服务账号切换。 [验证方法](../../tests/README.md#linux-worker-迁移验证)
+
+Linux 心跳现由 [独立 Runner](../../src/Worker/CRS.Worker.PluginRunner.Linux/) 执行，沿用受信包哈希、随机挑战和 PID 校验。宿主要求委派 cgroup v2，每个 Runner 在加载插件前加入独立子组，配置 CPU、内存与线程上限。用内核 `cgroup.kill` 回收整个组并确认组空后才允许下次启动。Runner 和宿主目前仍使用同一服务账号。Ubuntu 检查覆盖异常退出后的重建与孤立子进程清理，结果待 Linux 实跑。 [Linux cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)
+
+[Linux 试运行打包脚本](../../tests/Publish-LinuxWorkerTrial.ps1) 可编译纯后台的心跳、国家队和雪球，筛出目标 RID 的原生库并写入可信清单。Linux 插件装载器依当前 RID 读取包内 `.so`，查不到登记项即拒绝。离线业务检查用真实 Runner 修改 ETF 验证池配置，写入雪球加密库并重启核对，Linux 还测试原生库漏登记时不会从系统路径加载替代库。业务离线验证通过独立 Runner 执行。业务插件接入 Linux 宿主、实际联网采集、生产发行和旧库接管仍待验收。 [原生库加载](https://learn.microsoft.com/en-us/dotnet/standard/native-interop/native-library-loading) · [.NET RID 目录](https://learn.microsoft.com/en-us/dotnet/core/rid-catalog)
+
+2026-12-04 本地 Windows Release 验证通过共用调度、加密持久化、40 项 Runner 故障回归和 8 项诊断取消回归。原生库改造后，真实 Runner 离线读写与重启回读通过，国家队公开库仍使用普通 SQLite，雪球私有库仍使用 SQLCipher。Linux x64 试运行产物已核对独立 Runner、三个插件文件清单及原生库架构。Windows 候选的 234 个文件通过清单校验，隔离启动及真实概览查询通过。本机开发服务的升级事务已提交，服务及三项插件均健康，已安装清单 SHA256 为 `FCC65724481708FBDE5C3524361A104DDD5B1D896E89DF1C74927FD4A9855112`。Linux 的宿主启停、IPC、cgroup 及 `.so` 实际装载与拒绝回退仍待实跑。
+
+管理端接入后，Windows 本地 Release 构建、命令白名单校验、共用调度及持久回执测试和架构检查通过。Ubuntu 验证增加了服务 UID 拒绝、root 管理客户端、错误服务 UID、原请求回读及重启后的幂等重放用例。Windows 本机没有可用的 Linux 发行环境，以上内核相关用例待实跑。继续用空状态验证，之后再将业务插件接入宿主。
+
+| 阶段 | 实施范围 | 放行证据 |
+| --- | --- | --- |
+| 0. 固定基线 | 选定 Linux 发行版/版本、架构、服务管理器和首期需要的插件。记录 Windows 样本的规则版本、结果、计划和数据格式。 | 可复现的提交、包锁、合成数据、预期结果与平台矩阵。 |
+| 1. 纯业务验证 | 用独立项目目标运行 Domain、Application、Security，以及 NationalTeam 的无界面测试。基础设施增加 SQLCipher、券商解析和中文加密导出的 Linux 用例。 | 锁定还原与 Release 构建通过，金额、来源、冻结结果、认证和存储回归一致。Windows 原有门禁通过。 |
+| 2. Linux Worker 试运行 | 抽离宿主和协议，实现本机认证 IPC、服务密钥、权限和 Runner 进程监督。先用空状态和受信 fixture 插件，再接真实 Jobs 的离线数据。 | 专用账号首次启动，非授权用户被拒，健康与插件清单相符。验证重启、取消、重复命令、证据租约、并发、子进程清理和存储故障。 |
+| 3. Worker 发行与接管 | 建立原生发行、事务升级、健康探测、恢复入口。验证需要启用的通知、代理和真实来源，再决定空库上线或迁入旧库。 | 干净 Linux 机器验证安装、重启、升级失败恢复、插件/指纹、停写快照和业务对账。源与目标没有重叠调度。 |
+| 4. 前端与跨机操作 | 按需求增加 Windows 到 Linux Worker 的远程接入，或交付 Linux 前端与用户保险库。两个目标可以独立规划。 | 远程接入通过身份与授权审计才启用。Linux 前端通过导入、认证、锁定、恢复、税务、绩效和导出的端到端验收。 |
+| 5. AI | 在已验收的 Worker 与身份隔离基础上移植 Gateway、本机 MCP 和实际需要的模型接入。 | 权限、只读查询、审计失败关闭、归档、附件和端点暴露面验收。远程 MCP 另行决策。 |
+
+现有测试多数是可执行项目，先复用 [`tests/README.md`](../../tests/README.md) 的 `dotnet run --project` 入口。以下是阶段 1 候选命令，在选定的 Linux CI/VM 中执行并保存结果。
+
+```bash
+dotnet --info
+for project in CRS.Tests.Domain CRS.Tests.Application CRS.Tests.Security; do
+  dotnet restore "tests/$project/$project.csproj" --locked-mode || exit 1
+  dotnet run --project "tests/$project/$project.csproj" -c Release --no-restore || exit 1
+done
+```
+
+- 扩展阶段 1 使用 `tests/CRS.Tests.Infrastructure` 及 `tests/Plugin/{CRS.Tests.IndexResearch,CRS.Tests.IndustryPe,CRS.Tests.SectorResearch}`，按实际用例拆出平台依赖。`CRS.Tests.Background`、`CRS.Tests.AiQuery`、`CRS.Tests.Verification` 当前目标为 Windows，按新平台边界迁移相应测试。
+- `CRS.Tests.WorkerEtf` 当前含 WPF，需把后台覆盖抽成独立测试目标。`CRS.Tests.Wpf`、`CRS.Tests.SectorUi`、`CRS.Tests.NationalTeamWatch`、`CRS.Tests.PluginHost`、`CRS.Tests.PluginRecovery` 保留 Windows 检查，并为未来新前端/宿主增加对应测试。
+- 项目增删及引用变动时，同步 [当前架构](CURRENT_ARCHITECTURE.md) 的项目表，运行 `tests/Verify-ProjectGraph.ps1` 和 `tests/Verify-Architecture.ps1`。Linux 测试证据进入 [验证目录](../validation/README.md)，运行与发布状态分别维护在 [架构状态](ARCHITECTURE_STATUS.md) 与 [发布验收](../validation/RELEASE_ACCEPTANCE.md)。

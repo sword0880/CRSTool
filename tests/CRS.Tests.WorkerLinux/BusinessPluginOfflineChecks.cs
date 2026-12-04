@@ -1,0 +1,156 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Text.Json;
+using CRS.Plugins.NationalTeamWatch.Application;
+using CRS.Plugins.XueqiuWatch.Core;
+using CRS.Worker.PluginHost;
+using CRS.Worker.Service;
+using CRS.Worker.Service.Linux;
+
+internal static class BusinessPluginOfflineChecks
+{
+    private const string NationalTeam = "crs.national-team";
+    private const string NationalName = "迁移试运行 ETF";
+    private const string WatchNote = "本地离线迁移检查";
+    private static readonly JsonSerializerOptions TrustJson = new() { PropertyNameCaseInsensitive = true };
+
+    internal static async Task RunAsync(string workspace, string release, CancellationToken token)
+    {
+        var plugins = Path.Combine(release, "Plugins");
+        var trust = Path.Combine(release, "trusted-background-plugins.json");
+        var packages = JsonSerializer.Deserialize<TrustedPackage[]>(await File.ReadAllTextAsync(trust, token), TrustJson)
+            ?? throw new InvalidDataException("后台包索引缺失。");
+        var national = packages.Single(x => x.Id == NationalTeam);
+        var watch = packages.Single(x => x.Id == WatchProtocol.PluginId);
+        using var key = new TestKey();
+        var data = Directory.CreateDirectory(Path.Combine(workspace, "business")).FullName;
+        using var sources = new SourceBudgetRegistry(new SqliteSourceBudgetStore(data, key.Bytes));
+
+        // 直接调用真实业务会话的离线操作，避免 Quartz 启动触发网络采集。
+        var nationalContext = new WorkerPluginContext(national.Id, data, key.Bytes, sources: sources);
+        EtfConfiguration original;
+        await using (var first = Create(release, plugins, trust, national, nationalContext))
+        {
+            await first.StartAsync(token);
+            original = (await ConfigurationAsync(first, token)).First();
+            var payload = JsonSerializer.Serialize(new EtfRequest("watchlist", original.Market, original.Ticker,
+                Name: NationalName, Index: original.IndexGroup, Active: original.Active, Reason: "迁移测试", ConfigurationRevision: original.Revision));
+            var command = Guid.NewGuid();
+            Require((await first.ExecuteAsync("watchlist", payload, token, command)).Status == "Succeeded", "ETF 私有验证池配置写入失败。");
+        }
+        await using (var reopened = Create(release, plugins, trust, national, nationalContext))
+        {
+            await reopened.StartAsync(token);
+            var saved = (await ConfigurationAsync(reopened, token)).Single(row => row.Market == original.Market && row.Ticker == original.Ticker);
+            Require(saved.Name == NationalName && saved.Revision > original.Revision, "ETF 配置在 Runner 停止并重开后丢失。");
+        }
+        Require(HasPlainSqliteHeader(Path.Combine(nationalContext.DataDirectory, "data", "market.db")), "国家队公开市场库格式发生变化。");
+
+        var watchContext = new WorkerPluginContext(watch.Id, data, key.Bytes);
+        string account;
+        await using (var first = Create(release, plugins, trust, watch, watchContext))
+        {
+            await first.StartAsync(token);
+            Require(first.SupportsPrivateData, "雪球 Runner 未报告私有数据能力。");
+            var author = (await ReadWatchAsync(first, new("authors"), token)).Authors!.First();
+            account = author.Account;
+            var update = new WatchRequest("author-save", Author: author with { Note = WatchNote }, ChangeId: Guid.NewGuid());
+            Require((await ReadWatchAsync(first, update, token)).Error is null, "雪球作者备注写入失败。");
+        }
+        Require(!HasPlainSqliteHeader(Path.Combine(watchContext.DataDirectory, "opinions.db")), "雪球观点库具有明文 SQLite 文件头。");
+        await using (var reopened = Create(release, plugins, trust, watch, watchContext))
+        {
+            await reopened.StartAsync(token);
+            var author = (await ReadWatchAsync(reopened, new("authors"), token)).Authors!.Single(x => x.Account == account);
+            Require(author.Note == WatchNote, "雪球作者备注在加密库重开后丢失。");
+        }
+
+        if (OperatingSystem.IsLinux())
+            await LinuxRejectsUnindexedNativeAsync(workspace, release, plugins, watch, key.Bytes, token);
+        Console.WriteLine("真实后台插件离线验证通过：国家队验证池、雪球私有加密库及 Runner 重启回读。");
+    }
+
+    private static IsolatedPluginSession Create(string release, string plugins, string trust, TrustedPackage package,
+        WorkerPluginContext context, string? extraLibraryPath = null)
+    {
+        if (OperatingSystem.IsLinux())
+            return CreateLinux(release, plugins, trust, package, context, extraLibraryPath);
+        return new IsolatedPluginSession(Path.Combine(release, "Runner", "CRS.Worker.PluginRunner.exe"), plugins, trust, package, context, ReportLifecycle);
+    }
+
+    [SupportedOSPlatform("linux")]
+    private static IsolatedPluginSession CreateLinux(string release, string plugins, string trust, TrustedPackage package,
+        WorkerPluginContext context, string? extraLibraryPath)
+    {
+        var containment = LinuxRunnerCgroup.OpenDelegation();
+        var dotnet = Environment.ProcessPath ?? throw new InvalidOperationException("缺少 dotnet 宿主路径。");
+        var runner = Path.Combine(release, "Runner", "CRS.Worker.PluginRunner.dll");
+        return new IsolatedPluginSession(plugins, trust, package, () =>
+        {
+            var launch = containment.Prepare(dotnet, runner, browserProcessTree: false);
+            if (extraLibraryPath is not null) launch.StartInfo.Environment["LD_LIBRARY_PATH"] = extraLibraryPath;
+            return launch;
+        }, context, ReportLifecycle);
+    }
+
+    [SupportedOSPlatform("linux")]
+    private static async Task LinuxRejectsUnindexedNativeAsync(string workspace, string release, string sourcePlugins,
+        TrustedPackage source, byte[] key, CancellationToken token)
+    {
+        var sourceDir = CRS.IO.PhysicalPathGuard.Child(sourcePlugins, source.Directory);
+        var native = $"runtimes/{RuntimeInformation.RuntimeIdentifier}/native/libe_sqlcipher.so";
+        Require(source.Files.ContainsKey(native), "Linux 正例包索引缺少目标 SQLCipher。");
+        var libraryPath = Path.GetDirectoryName(CRS.IO.PhysicalPathGuard.Child(sourceDir, native))!;
+        var plugins = Path.Combine(workspace, "without-native");
+        var target = CRS.IO.PhysicalPathGuard.Child(plugins, source.Directory);
+        var files = source.Files.Where(file => file.Key != native)
+            .ToDictionary(file => file.Key, file => file.Value, StringComparer.Ordinal);
+        var package = source with { Files = files };
+        foreach (var relative in package.Files.Keys)
+        {
+            var path = CRS.IO.PhysicalPathGuard.Child(target, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.Copy(CRS.IO.PhysicalPathGuard.Child(sourceDir, relative), path);
+        }
+        var trust = Path.Combine(plugins, "trusted-background-plugins.json");
+        await File.WriteAllTextAsync(trust, JsonSerializer.Serialize(new[] { package }), token);
+        var context = new WorkerPluginContext(package.Id, Path.Combine(workspace, "native-rejected-data"), key);
+        await using var session = CreateLinux(release, plugins, trust, package, context, libraryPath);
+        try { await session.StartAsync(token); }
+        catch (RunnerCallException error) when (error.Code == nameof(InvalidDataException))
+        {
+            Require(!File.Exists(Path.Combine(context.DataDirectory, "opinions.db")), "缺少受信原生库时产生了业务库。");
+            Console.WriteLine("缺少已登记原生库时拒绝启动，即使系统搜索路径可找到同一 SQLCipher。");
+            return;
+        }
+        throw new InvalidOperationException("Runner 使用了清单外的原生库。");
+    }
+
+    private static async Task<EtfConfiguration[]> ConfigurationAsync(IsolatedPluginSession session, CancellationToken token)
+    {
+        var payload = await session.QueryAsync(JsonSerializer.Serialize(new EtfRequest("configuration")), token);
+        var page = JsonSerializer.Deserialize<EtfQueryPage>(payload) ?? throw new InvalidDataException("验证池响应为空。");
+        return JsonSerializer.Deserialize<EtfConfiguration[]>(page.Items) ?? throw new InvalidDataException("验证池数据为空。");
+    }
+
+    private static async Task<WatchReply> ReadWatchAsync(IsolatedPluginSession session, WatchRequest request, CancellationToken token) =>
+        WatchProtocol.Decode<WatchReply>(await session.AccessPrivateDataAsync(WatchProtocol.Encode(request), token));
+
+    private static bool HasPlainSqliteHeader(string path)
+    {
+        using var input = File.OpenRead(path);
+        Span<byte> header = stackalloc byte[16];
+        input.ReadExactly(header);
+        return header.SequenceEqual("SQLite format 3\0"u8);
+    }
+
+    private static void Require(bool passed, string message)
+    {
+        if (!passed) throw new InvalidOperationException(message);
+    }
+
+    private static void ReportLifecycle(string plugin, string phase, string code)
+    {
+        if (phase is "Start" or "RunnerStart") Console.WriteLine($"{plugin} {phase} {code}");
+    }
+}

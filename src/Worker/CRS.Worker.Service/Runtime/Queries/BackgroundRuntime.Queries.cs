@@ -18,7 +18,7 @@ public sealed partial class BackgroundRuntime
             new(WorkerProtocol.Version, request.RequestId, code, Payload: payload);
 
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var ai = caller.Sid == AiGatewayWorkerEndpoint.ServiceSid;
+        var ai = caller.Sid == AiGatewayWorkerRequestPolicy.WindowsServiceSid;
         var privateData = request.Command == WorkerProtocol.PrivatePluginData;
         if (privateData && (!caller.CanManage || ai)) return Reply("Forbidden");
         bool desktopResearch;

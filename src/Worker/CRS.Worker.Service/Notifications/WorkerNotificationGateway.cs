@@ -3,7 +3,7 @@ using CRS.Worker.Abstractions;
 namespace CRS.Worker.Service;
 
 /// <summary>宿主薄适配：只转换受限契约，SMTP、凭据保护与地址校验归公共通知组件。</summary>
-public sealed class WorkerNotificationGateway(EmailNotificationService email,NotificationDispatcher dispatcher,WebhookSettingsStore? webhooks=null):IBackgroundNotificationContext
+public sealed class WorkerNotificationGateway(EmailNotificationService email,NotificationDispatcher dispatcher,WebhookSettingsStore? webhooks=null):IWorkerNotificationGateway
 {
     public WorkerWebhookSettings ReadWebhook(string id)=>Map((webhooks??throw new InvalidDataException("通知配置不可用。")).Read(id));
     public WorkerWebhookSettings SaveWebhook(WorkerWebhookUpdate update)=>Map((webhooks??throw new InvalidDataException("通知配置不可用。")).Save(

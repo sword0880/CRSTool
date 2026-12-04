@@ -5,6 +5,7 @@
 - [项目目录](PROJECT_STRUCTURE.md)：Solution、项目和源码布局。
 - [插件化总体架构](PLUGIN_ARCHITECTURE.md)：WPF/Worker 双宿主、插件契约、生命周期和故障边界。
 - [后台任务服务设计](BACKGROUND_SERVICE_DESIGN.md)：Windows Service、Quartz.NET、IPC 和恢复边界。
+- [Linux 兼容性审计与迁移计划](DEBIAN_MIGRATION_PLAN.md)
 - [AI Gateway / MCP 双入口架构](AI_GATEWAY_MCP_ARCHITECTURE.md)：当前 AI 项目结构、目标连接方式、安全和发布门槛。
 - [AI 双入口与附件实现](../implementation/AI_DUAL_ENTRY_POC.md)：真实工具映射、Gateway、MCP、Responses API、附件和测试。
 

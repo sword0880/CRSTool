@@ -11,11 +11,11 @@ namespace CRS.Worker.Service;
 /// <summary>加密仓储是唯一权威；内存触发器、命令恢复和开始执行按同一门闩排序。</summary>
 public sealed partial class BackgroundRuntime(ITaskRepository repository, BackgroundPluginCatalog catalog,
     Action<string, string, string>? diagnostics = null, Action? onUnresponsive = null,
-    TimeSpan? executionTimeout = null, WorkerExecutionSettings? executionSettings = null,WorkerNotificationGateway? notifications=null,SourceBudgetRegistry? sources=null,WorkerDataCleanup? cleanup=null,WorkerDocumentInbox? documentInbox=null,
+    TimeSpan? executionTimeout = null, WorkerExecutionSettings? executionSettings = null,IWorkerNotificationGateway? notifications=null,SourceBudgetRegistry? sources=null,WorkerDataCleanup? cleanup=null,WorkerDocumentInbox? documentInbox=null,
     WorkerAnnualExchangeRates? annualRates=null) : IBackgroundControl, IAsyncDisposable
 {
     private readonly WorkerExecutionSettings settings = (executionSettings ?? new()).Validate();
-    internal WorkerVpn? Vpn { get; init; }
+    internal IWorkerVpn? Vpn { get; init; }
     private readonly HostedBackgroundJob? annualRatesJob = annualRates is null ? null
         : new(WorkerAnnualExchangeRates.ServiceId, WorkerAnnualExchangeRates.Descriptor, annualRates);
     private IEnumerable<HostedBackgroundJob> Jobs => annualRatesJob is null ? catalog.Jobs : catalog.Jobs.Append(annualRatesJob);

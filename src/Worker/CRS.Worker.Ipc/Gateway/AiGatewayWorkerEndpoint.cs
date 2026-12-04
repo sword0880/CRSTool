@@ -10,7 +10,7 @@ public static class AiGatewayWorkerEndpoint
     public const string PipeSuffix = ".ai-public.v2";
 
     // 使用 sc.exe showsid CRSAiGateway 核验。服务使用 NT SERVICE\CRSAiGateway 作为登录账户。
-    public const string ServiceSid = "S-1-5-80-3904832395-2943114554-1824942487-2770041460-2225003027";
+    public const string ServiceSid = AiGatewayWorkerRequestPolicy.WindowsServiceSid;
 
     // 使用精确读写权限，避免 FILE_GENERIC_WRITE 隐含创建服务端实例的权限。
     internal const PipeAccessRights ClientRights = PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize;

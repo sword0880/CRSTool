@@ -9,6 +9,8 @@ namespace CRS.Worker.Ipc;
 public static class AiGatewayWorkerRequestPolicy
 {
     public const string PluginId = "crs.national-team";
+    // Windows 传输层核验的登录身份。Linux 调用者使用独立的 UID 表示。
+    public const string WindowsServiceSid = "S-1-5-80-3904832395-2943114554-1824942487-2770041460-2225003027";
     private static readonly HashSet<string> Fields = new(StringComparer.Ordinal)
     {
         "Operation", "Market", "Ticker", "From", "To", "Offset", "Count", "Snapshot", "ContractVersion"

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../WorkerVersion.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <AssemblyName>CRS.Worker.PluginRunner</AssemblyName>
+    <PackageId>CRS.Worker.PluginRunner.Linux</PackageId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CRS.Worker.PluginHost/CRS.Worker.PluginHost.csproj" />
+    <Compile Include="../CRS.Worker.PluginRunner/SupervisedRunner.cs" Link="SupervisedRunner.cs" />
+    <Compile Include="../CRS.Worker.PluginRunner/BufferedRunnerDiagnostics.cs" Link="BufferedRunnerDiagnostics.cs" />
+  </ItemGroup>
+</Project>

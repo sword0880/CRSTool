@@ -5,6 +5,8 @@ using CRS.Worker.Abstractions;
 
 namespace CRS.Worker.PluginHost;
 
+public sealed record RunnerProcessLaunch(ProcessStartInfo StartInfo, IAsyncDisposable Scope);
+
 /// <summary>每插件一个受监督Runner；只转发其专属密钥及窄宿主能力，不在Worker加载业务代码。</summary>
 public sealed class IsolatedPluginSession(string runnerPath,string root,string trustFile,TrustedPackage package,
     IBackgroundHostContext? context=null,Action<string,string,string>? diagnostic=null,TimeProvider? timeProvider=null) : IBackgroundPluginSession,
@@ -18,6 +20,8 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
     private readonly TimeProvider clock=timeProvider??TimeProvider.System;
     private Process? process;
     private RunnerProcessJob? job;
+    private IAsyncDisposable? platformScope;
+    private readonly Func<RunnerProcessLaunch>? launchRunner;
     private RunnerChannel? channel;
     private RunnerDescription? description;
     private long restartAfter;
@@ -30,6 +34,13 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
     public IReadOnlyList<BackgroundJobDescriptor> DescribeJobs()=>description?.Jobs??[];
     public BackgroundQueryRouting? DescribeQueryRouting()=>description?.QueryRouting;
     public async ValueTask StartAsync(CancellationToken token)=>await EnsureStartedAsync(token).ConfigureAwait(false);
+
+    public IsolatedPluginSession(string root,string trustFile,TrustedPackage package,Func<RunnerProcessLaunch> launchRunner,
+        IBackgroundHostContext? context=null,Action<string,string,string>? diagnostic=null,TimeProvider? timeProvider=null)
+        :this("",root,trustFile,package,context,diagnostic,timeProvider)
+    {
+        this.launchRunner=launchRunner??throw new ArgumentNullException(nameof(launchRunner));
+    }
 
     private async Task EnsureStartedAsync(CancellationToken token)
     {
@@ -45,15 +56,19 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
             while(restarts.TryPeek(out var at)&&now-at>clock.TimestampFrequency*600L)restarts.Dequeue();
             if(restarts.Count>=3){exhausted=true;FailureCode="RunnerRestartBudgetExhausted";throw new IOException("Runner restart budget exhausted.");}
             restarts.Enqueue(now);
-            var start=new ProcessStartInfo(Path.GetFullPath(runnerPath))
-            {UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=Path.GetDirectoryName(Path.GetFullPath(runnerPath))!};
-            start.ArgumentList.Add("--supervised");start.ArgumentList.Add("--plugin-root");start.ArgumentList.Add(Path.GetFullPath(root));
-            start.ArgumentList.Add("--trust-file");start.ArgumentList.Add(Path.GetFullPath(trustFile));
-            start.ArgumentList.Add("--plugin-id");start.ArgumentList.Add(package.Id);
             try
             {
+                var launch=launchRunner?.Invoke();
+                platformScope=launch?.Scope;
+                var start=launch?.StartInfo??new ProcessStartInfo(Path.GetFullPath(runnerPath))
+                    {WorkingDirectory=Path.GetDirectoryName(Path.GetFullPath(runnerPath))!};
+                start.UseShellExecute=false;start.CreateNoWindow=true;
+                start.RedirectStandardInput=true;start.RedirectStandardOutput=true;start.RedirectStandardError=true;
+                start.ArgumentList.Add("--supervised");start.ArgumentList.Add("--plugin-root");start.ArgumentList.Add(Path.GetFullPath(root));
+                start.ArgumentList.Add("--trust-file");start.ArgumentList.Add(Path.GetFullPath(trustFile));
+                start.ArgumentList.Add("--plugin-id");start.ArgumentList.Add(package.Id);
                 process=Process.Start(start)??throw new IOException("Runner could not start.");
-                job=new RunnerProcessJob(process,BackgroundPluginCatalog.UsesChromeDriver(package.Id));
+                if(launch is null)job=new RunnerProcessJob(process,BackgroundPluginCatalog.UsesChromeDriver(package.Id));
                 _=DrainErrorsAsync(process.StandardError); // 有界丢弃插件输出，不把敏感日志转发公开渠道。
                 var epoch=Interlocked.Increment(ref generation);
                 RunnerChannel? connection=null;
@@ -197,6 +212,15 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
     {
         // 先终止进程树并确认旧PID退出，再回收来源租约；绝不同时打开两个插件写库会话。
         Interlocked.Increment(ref generation);
+        if(platformScope is not null)
+        {
+            try{await platformScope.DisposeAsync().ConfigureAwait(false);platformScope=null;}
+            catch(Exception error) when(error is IOException or UnauthorizedAccessException or OperationCanceledException)
+            {
+                exhausted=true;FailureCode="RunnerTerminationUnconfirmed";
+                throw new IOException("Old Runner process group exit not confirmed.",error);
+            }
+        }
         job?.Dispose();job=null;
         if(process is not null)
         {

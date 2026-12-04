@@ -11,10 +11,10 @@ using CRS.Worker.PluginHost;
 
 namespace CRS.Worker.Service;
 
-internal sealed class WorkerVpn(string dataDirectory, string executable, byte[] key) : IDisposable
+internal sealed class WorkerVpn(string dataDirectory, string executable, byte[] key) : IDisposable, IWorkerVpn
 {
     private const string Provider = "crs-subscription";
-    private const string Group = "crs-selected-node";
+    private const string Group = VpnNode.Group;
     private const string Purpose = "worker-vpn-settings/v1";
     private const string ExcludedTypes = "Direct|Reject|RejectDrop|Pass|Compatible";
     private readonly string settingsPath = Path.Combine(dataDirectory, "worker-vpn.json");
@@ -24,15 +24,12 @@ internal sealed class WorkerVpn(string dataDirectory, string executable, byte[] 
     private Dictionary<string, int>? delayResults;
     private bool latencyTestFailed;
 
-    internal sealed class VpnException(string code) : Exception(code)
-    {
-        internal string Code => Message;
-    }
+    internal sealed class VpnException(string code) : WorkerVpnException(code);
 
     private sealed record Subscription(string Owner, byte[] Address);
     internal sealed record ProviderSnapshot(string[] Nodes, string[] Types, VpnSubscriptionDetail[] Details);
 
-    internal async Task<VpnSettingsStatus> SettingsAsync(string sid, bool admin, string? update, bool refresh, CancellationToken token,
+    public async Task<VpnSettingsStatus> SettingsAsync(string sid, bool admin, string? update, bool refresh, CancellationToken token,
         bool showAddress = false)
     {
         var elapsed = Stopwatch.StartNew();
@@ -98,7 +95,7 @@ internal sealed class WorkerVpn(string dataDirectory, string executable, byte[] 
         finally { gate.Release(); }
     }
 
-    internal async Task<VpnProxyAccess> OpenAsync(string node, string? sid, bool admin, CancellationToken token)
+    public async Task<VpnProxyAccess> OpenAsync(string node, string? sid, bool admin, CancellationToken token)
     {
         if (!ValidNode(node)) throw new VpnException("VpnNodeUnavailable");
         await gate.WaitAsync(token);
@@ -140,10 +137,7 @@ internal sealed class WorkerVpn(string dataDirectory, string executable, byte[] 
         finally { gate.Release(); }
     }
 
-    internal static bool ValidNode(string node) =>
-        node.Length is > 0 and <= 256 && !string.IsNullOrWhiteSpace(node) && !node.Any(char.IsControl) &&
-        node is not ("DIRECT" or "REJECT" or "PASS" or "COMPATIBLE" or Group) &&
-        VpnSubscriptionDetail.Parse(node) is null;
+    internal static bool ValidNode(string node) => VpnNode.IsValid(node);
 
     private static void ValidateAddress(string address)
     {

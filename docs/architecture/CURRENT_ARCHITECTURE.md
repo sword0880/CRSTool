@@ -88,7 +88,9 @@ WPF 侧的后台版本更新是独立于 Worker 业务调度的客户端维护�
 | CRS.Worker.Abstractions | CRS.Common | 后台会话、任务、查询及存储上下文契约 |
 | CRS.Worker.PluginHost | CRS.Worker.Abstractions | 后台包验证及会话加载 |
 | CRS.Worker.PluginRunner | CRS.Worker.PluginHost | 每插件监督进程、私有stdio双向协议、上下文能力代理；正式源码组合根已启动，部署另验 |
+| CRS.Worker.PluginRunner.Linux | CRS.Worker.PluginHost | Linux 监督协议入口，复用现有 Runner 的握手、私有 stdio 与能力代理 |
 | CRS.Worker.Ipc | CRS.Worker.Abstractions | Windows 命名管道、请求协议及身份授权。桌面、管理和候选 Gateway 公开 ETF 查询各有独立访问控制 |
+| CRS.Worker.Ipc.Linux | CRS.Worker.Abstractions | Linux 本机 Unix socket 通信，分别校验健康端点的同服务 UID 和管理端点的本机 root 身份，复用消息源码 |
 | CRS.AI.Contracts | 无 | AI 只读工具的 BCL 契约、Schema 与调用者标记；源码已进入 main，远程发布未验收 |
 | CRS.AI.Query | CRS.AI.Contracts, CRS.Worker.Ipc | 固定 NationalTeam 只读查询 Facade、参数/分页上限、质量检查与脱敏 |
 | CRS.AI.Infrastructure | CRS.AI.Query | 最小 AI 审计事件追加、维护互斥及离线归档校验 |
@@ -98,6 +100,7 @@ WPF 侧的后台版本更新是独立于 Worker 业务调度的客户端维护�
 | CRS.AI.Models | CRS.AI.Adapters, CRS.AI.Contracts, CRS.AI.Gateway, CRS.Common | OpenAI Responses、Anthropic/MiMo/DeepSeek 等模型适配、用户凭证、工具调用及统一附件解析/内存会话 |
 | CRS.Notifications | CRS.Common | 公共多渠道通知契约、渠道注册表与邮件适配器；不依赖业务插件或Worker |
 | CRS.Worker.Service | CRS.Worker.PluginHost, CRS.Worker.Ipc, CRS.Notifications | Windows Service、唯一 Quartz 调度和加密任务库；仅装配和授权调用公共通知组件 |
+| CRS.Worker.Service.Linux | CRS.Worker.Ipc.Linux, CRS.Worker.PluginHost | Linux 前台试运行宿主，使用 cgroup v2 监督独立 Runner。当前执行受信心跳，复用 Quartz、加密仓储与持久管理命令，提供本机健康和独立管理端点 |
 | CRS.Plugins.Demo | CRS.Plugin.Wpf | 桌面页面验证插件 |
 | CRS.Plugins.Heartbeat | CRS.Worker.Abstractions | 后台心跳插件 |
 | CRS.Plugins.NationalTeam.Core | CRS.Common | ETF 领域与只读契约文件实体归属 Core；无跨项目源码链接 |
@@ -120,6 +123,7 @@ WPF 侧的后台版本更新是独立于 Worker 业务调度的客户端维护�
 | CRS.Tests.SectorResearch | 行业质量、估值研究与反方规则 |
 | CRS.Tests.SectorUi | 行业研究界面、分类导航与查询取消 |
 | CRS.Tests.Background | Worker、管道、权限和调度 |
+| CRS.Tests.WorkerLinux | 无界面 Worker 平台验证，覆盖真实 Quartz 运行时、SQLCipher 仓储、Linux 宿主和本机健康通信，带国家队及雪球离线持久化用例 |
 | CRS.Tests.WorkerEtf | ETF 双入口及后台存储 |
 | CRS.Tests.AiQuery | AI 工具一致性、参数与权限、只读质量、共享审计、本机 Gateway 授权与撤销、MCP 握手/Responses 回传、附件解析与 MCP fileParams 会话集成 |
 | CRS.Worker.FixturePlugin | 后台故障与慢查询夹具，不进入发行包 |

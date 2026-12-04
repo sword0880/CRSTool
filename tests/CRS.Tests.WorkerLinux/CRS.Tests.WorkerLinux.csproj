@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Worker/CRS.Worker.Service.Linux/CRS.Worker.Service.Linux.csproj" />
+    <ProjectReference Include="../../src/Plugins/CRS.Plugins.Heartbeat/CRS.Plugins.Heartbeat.csproj" />
+    <ProjectReference Include="../../src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Core/CRS.Plugins.NationalTeam.Core.csproj" />
+    <ProjectReference Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Core/CRS.Plugins.XueqiuWatch.Core.csproj" />
+  </ItemGroup>
+</Project>
