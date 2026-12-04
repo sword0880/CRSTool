@@ -23,6 +23,14 @@ internal sealed partial class WatchStore
         return row.Read() ? new(BeijingTime(row.GetInt64(0)), row.GetString(1), IsGlobal: false) : null;
     }
 
+    internal bool NeedsEndpointRecovery(XueqiuEndpoint endpoint, DateTimeOffset now) =>
+        Scalar("SELECT 1 FROM api_endpoint_pause WHERE endpoint=$endpoint AND until<=$now", null,
+            ("$endpoint", (int)endpoint), ("$now", now.ToUnixTimeSeconds())) is not null;
+
+    internal void CompleteEndpointRecovery(XueqiuEndpoint endpoint, DateTimeOffset now) =>
+        Execute("DELETE FROM api_endpoint_pause WHERE endpoint=$endpoint AND until<=$now", null,
+            ("$endpoint", (int)endpoint), ("$now", now.ToUnixTimeSeconds()));
+
     internal void PauseEndpoint(XueqiuEndpoint endpoint, DateTimeOffset until, XueqiuApiFailure failure) =>
         Execute("""
             INSERT INTO api_endpoint_pause(endpoint,until,reason) VALUES($endpoint,$until,$reason)

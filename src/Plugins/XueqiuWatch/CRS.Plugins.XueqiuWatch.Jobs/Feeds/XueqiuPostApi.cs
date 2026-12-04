@@ -116,8 +116,9 @@ internal sealed class XueqiuPostApi : IOriginalPageReader, IAuthorTimelineReader
                 if (result is null)
                 {
                     var mediaType = response.Content.Headers.ContentType?.MediaType;
-                    if (string.Equals(mediaType, "text/html", StringComparison.OrdinalIgnoreCase))
-                        return fail(Failed("AccessRestricted", XueqiuFailureKind.UnexpectedHtml, 200));
+                    if (string.Equals(mediaType, "text/html", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(mediaType, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase))
+                        return fail(Failed("AccessRestricted", await XueqiuHtmlResponse.ClassifyAsync(response.Content, deadline.Token), 200));
                     if (!string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase) &&
                         mediaType?.EndsWith("+json", StringComparison.OrdinalIgnoreCase) != true)
                         return fail(Failed("Unavailable", XueqiuFailureKind.InvalidResponse, 200));

@@ -386,7 +386,7 @@ internal static class XueqiuTimelineChecks
 
     private static async Task RunEndpointPauseAsync()
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
         var token = deadline.Token;
         var context = new FixtureContext(Path.Combine(Path.GetTempPath(), "CRS.XueqiuPause", Guid.NewGuid().ToString("N")));
         var api = new EndpointFixture();
@@ -422,16 +422,49 @@ internal static class XueqiuTimelineChecks
         var replay = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
         Check(replay is { Status: "RetryDeferred" } && api.TimelineCalls == 3 && api.OriginalCalls == 2,
             "重启后仍跳过受限动态并核对下一篇原帖");
+
+        ExpireTimelinePause();
+        var failedProbe = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
+        Check(failedProbe is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 30, Checkpoint: { } failure } &&
+            failure.Contains("第 1 页恢复检查未通过", StringComparison.Ordinal) && api.TimelineCalls == 4,
+            "退避到期且首页仍受限时只发一页请求，并重新进入退避");
+        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.TimelineCalls == 4,
+            "新退避期限内没有继续探测");
+
+        ExpireTimelinePause();
+        api.TimelineOpen = true;
+        var resumed = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
+        Check(resumed is { Status: "Succeeded", Checkpoint: { } recovered } &&
+            recovered.Contains("首页恢复检查通过", StringComparison.Ordinal) && api.TimelineCalls == 8,
+            "有效首页恢复批量读取，已取得的首页不重复请求");
+
+        void ExpireTimelinePause()
+        {
+            using var database = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(context.DataDirectory, "opinions.db"),
+                Password = Convert.ToHexString(context.OpenDataKey()),
+                Pooling = false
+            }.ToString());
+            database.Open();
+            using var change = database.CreateCommand();
+            change.CommandText = "UPDATE api_endpoint_pause SET until=0 WHERE endpoint=$endpoint";
+            change.Parameters.AddWithValue("$endpoint", (int)XueqiuEndpoint.Timeline);
+            Check(change.ExecuteNonQuery() == 1, "测试时钟推进到动态接口退避之后");
+        }
     }
 
     private sealed class EndpointFixture : IAuthorTimelineReader, IOriginalPageReader
     {
+        internal bool TimelineOpen { get; set; }
         internal int TimelineCalls { get; private set; }
         internal int OriginalCalls { get; private set; }
 
         public Task<TimelinePage> ReadTimelineAsync(string account, int page, CancellationToken token)
         {
             TimelineCalls++;
+            if (TimelineOpen)
+                return Task.FromResult(new TimelinePage("Read", [new("990", "", "", "", WatchProtocol.BeijingNow.AddMinutes(-5))], 1, 1));
             return Task.FromResult(new TimelinePage("AccessRestricted", [], HttpStatus: 200,
                 Failure: new(XueqiuFailureKind.LoginOrPagination, 200, 10022)));
         }

@@ -58,8 +58,16 @@ internal static class XueqiuOriginalPageChecks
         };
         Check(await Read() is { State: "RateLimited", HttpStatus: 429, RetryAfter.TotalMinutes: 3 },
             "HTTP 429 采用 Retry-After");
-        transport.Detail = () => new(HttpStatusCode.OK) { Content = new StringContent("<html>访问验证</html>", Encoding.UTF8, "text/html") };
-        Check(await Read() is { State: "AccessRestricted" }, "HTTP 200 的非 JSON 验证页标为访问受限");
+        transport.Detail = () => Html("<html><head><title>访问验证</title></head></html>");
+        Check(await Read() is { State: "AccessRestricted", Failure.Kind: XueqiuFailureKind.ChallengePage },
+            "HTTP 200 验证页单独识别");
+        transport.Detail = () => Html("<html><head><title>登录 - 雪球</title></head><body>fixture private text</body></html>");
+        Check(await Read() is { State: "AccessRestricted", Failure: { Kind: XueqiuFailureKind.LoginPage } loginPage } &&
+            !loginPage.Describe().Contains("fixture private text", StringComparison.Ordinal), "识别明确的登录页，只记录分类");
+        transport.Detail = () => Html("<html><script>const example = '<title>访问验证</title>';</script>" +
+            "<!-- <title>雪球登录</title> --><title>其他网页</title></html>");
+        Check(await Read() is { State: "AccessRestricted", Failure.Kind: XueqiuFailureKind.UnexpectedHtml },
+            "脚本和注释中的字样不会误报登录页或验证页");
 
         transport.Timeline = () => new(HttpStatusCode.MethodNotAllowed);
         Check(await api.ReadTimelineAsync(post.Account, 2, CancellationToken.None) is
@@ -111,6 +119,11 @@ internal static class XueqiuOriginalPageChecks
     private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK)
     {
         Content = new StringContent(text, Encoding.UTF8, "application/json")
+    };
+
+    private static HttpResponseMessage Html(string text) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(text, Encoding.UTF8, "text/html")
     };
 
     private static void Check(bool success, string message)
