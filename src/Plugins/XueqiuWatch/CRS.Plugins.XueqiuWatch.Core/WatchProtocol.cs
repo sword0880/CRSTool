@@ -46,6 +46,8 @@ public sealed record ReviewFilter(int Days = 30, string? Account = null, string?
     public bool WatchlistOnly { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AuthorGroup { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? PublishedOn { get; init; }
 }
 
 public sealed record StockSummary(Security Security, int Bullish, int Bearish, int Discussions,
@@ -85,7 +87,16 @@ public sealed record WatchRequest(string Operation, ReviewFilter? Filter = null,
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StockVisibilityChange? StockVisibility { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WatchLoginInput? Login { get; init; }
 }
+
+public sealed class WatchLoginInput
+{
+    public required string Cookie { get; init; }
+}
+
+public sealed record WatchLoginStatus(DateTimeOffset? UpdatedAt, DateTimeOffset? RestrictedUntil);
 
 public sealed record WatchReply(WatchOverview? Overview = null, OpinionDetail? Detail = null,
     Author[]? Authors = null, Security[]? Securities = null, string? Error = null)
@@ -102,6 +113,8 @@ public sealed record WatchReply(WatchOverview? Overview = null, OpinionDetail? D
     public PostBodyInfo? Body { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte[]? BodyBytes { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WatchLoginStatus? Login { get; init; }
 }
 
 public sealed record PostLead(string Account, string Url, DateTimeOffset FirstSeen, string Title = "",
@@ -122,6 +135,10 @@ public sealed record LeadPage(Author[] Authors, AuthorCoverage[] Coverage, PostL
     public bool TimelineSupported { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool BackfillSupported { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? AccessRestrictedUntil { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? AppliedPublishedOn { get; init; }
 }
 
 public static class WatchProtocol
@@ -132,6 +149,7 @@ public static class WatchProtocol
     public const int AuthorGroupMaxLength = 30;
     public const int LeadsPerPage = 25;
     public const int MaximumPayload = 4096;
+    public const int MaximumLoginCookieLength = 2800;
     public const int StocksPerPage = 40;
     public const int VisibilityStocksPerPage = 80;
     public const int OpinionsPerPage = 6;
@@ -142,6 +160,7 @@ public static class WatchProtocol
     public static IReadOnlyList<string> MarketGroups { get; } = Array.AsReadOnly(new[] { AShareMarket, "港股", "美股" });
     public static readonly string[] Markets = ["沪市", "深市", "北交所", "港股", "美股"];
     public static DateTimeOffset BeijingNow => DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8));
+    public static DateOnly BeijingToday => DateOnly.FromDateTime(BeijingNow.DateTime);
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {

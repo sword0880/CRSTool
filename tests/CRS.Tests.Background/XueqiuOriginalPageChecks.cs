@@ -19,7 +19,7 @@ internal static class XueqiuOriginalPageChecks
             "retweeted_status":{"text":"其他作者原帖"}}
             """;
         var transport = new PostTransport { Detail = () => Json(payload) };
-        await using var api = new XueqiuPostApi(transport);
+        await using var api = new XueqiuPostApi(transport, transport.Cookies);
         Task<OriginalPageRead> Read() => api.ReadAsync(post, CancellationToken.None);
         var result = await Read();
         Check(result is { State: "FullText", Text: "第一段。\n第二段 & 同段。\n第三段。" } &&
@@ -60,6 +60,41 @@ internal static class XueqiuOriginalPageChecks
             "HTTP 429 采用 Retry-After");
         transport.Detail = () => new(HttpStatusCode.OK) { Content = new StringContent("<html>访问验证</html>", Encoding.UTF8, "text/html") };
         Check(await Read() is { State: "AccessRestricted" }, "HTTP 200 的非 JSON 验证页标为访问受限");
+
+        transport.Timeline = () => new(HttpStatusCode.MethodNotAllowed);
+        Check(await api.ReadTimelineAsync(post.Account, 2, CancellationToken.None) is
+            { State: "AccessRestricted", HttpStatus: 405, RetryAfter.TotalMinutes: 30 }, "HTTP 405 保留状态码并退避");
+        transport.Timeline = () => Json("{\"error_code\":\"10022\",\"error_description\":\"fixture private response\"}");
+        Check(await api.ReadTimelineAsync(post.Account, 2, CancellationToken.None) is
+            { Failure: { Kind: XueqiuFailureKind.LoginOrPagination, HttpStatus: 200, BusinessCode: 10022 } } ambiguous &&
+            ambiguous.Failure.Describe().Contains("10022", StringComparison.Ordinal) &&
+            !ambiguous.Failure.Describe().Contains("fixture", StringComparison.Ordinal), "动态保留 10022 与 HTTP 状态，省略上游响应内容");
+        transport.Timeline = () => Json("{\"unexpected\":[]}");
+        Check(await api.ReadTimelineAsync(post.Account, 2, CancellationToken.None) is
+            { State: "Unavailable", Failure.Kind: XueqiuFailureKind.InvalidResponse }, "格式异常与空动态分开");
+
+        var delayed = new PostTransport { TokenFromSessionCall = 2, Detail = () => Json(payload) };
+        await using var fallback = new XueqiuPostApi(delayed, delayed.Cookies);
+        Check(await fallback.ReadAsync(post, CancellationToken.None) is { State: "FullText" } &&
+            delayed.HomeCalls == 1 && delayed.SessionCalls == 2, "行情页缺令牌时先读取同域首页，再重新建会话一次");
+
+        var noToken = new PostTransport { TokenFromSessionCall = int.MaxValue, Detail = () => throw new InvalidOperationException() };
+        await using var missing = new XueqiuPostApi(noToken, noToken.Cookies);
+        Check(await missing.ReadAsync(post, CancellationToken.None) is { State: "Unavailable" } &&
+            noToken.HomeCalls == 1 && noToken.SessionCalls == 2, "行情页虽然返回 200，缺少 API 令牌时不会继续请求原帖");
+
+        var login = new PostTransport { Detail = () => Json("{\"error_code\":\"10020\"}") };
+        var cookie = XueqiuLoginCookie.Normalize("Cookie: u=25; xq_a_token=fixture-access; xq_is_login=1; xq_r_token=fixture-refresh; device_id=fixture-device");
+        var apiAddress = new Uri("https://api.xueqiu.com/statuses/show.json");
+        XueqiuLoginCookie.AddTo(login.Cookies, apiAddress, cookie);
+        Check(login.Cookies.GetCookieHeader(apiAddress) == "xq_a_token=fixture-access; xq_is_login=1; u=25" &&
+            login.Cookies.GetCookieHeader(new Uri("https://www.xueqiu.com/")).Length == 0 &&
+            login.Cookies.GetCookieHeader(new Uri("http://api.xueqiu.com/")).Length == 0,
+            "仅将必要登录字段发送到 HTTPS API 域");
+        await using var authenticated = new XueqiuPostApi(login, login.Cookies, userSession: true);
+        Check(await authenticated.ReadAsync(post, CancellationToken.None) is
+            { State: "AccessRestricted", Failure: { Kind: XueqiuFailureKind.SessionExpired, BusinessCode: 10020 } } &&
+            login.SessionCalls == 0, "登录凭据失效时不自动换回匿名会话");
     }
 
     internal static async Task RunLiveAsync()
@@ -86,17 +121,27 @@ internal static class XueqiuOriginalPageChecks
 
     private sealed class PostTransport : HttpMessageHandler
     {
+        internal CookieContainer Cookies { get; } = new();
+        internal int TokenFromSessionCall { get; init; } = 1;
         internal required Func<HttpResponseMessage> Detail { private get; set; }
         internal Func<HttpResponseMessage>? Timeline { private get; set; }
         internal int SessionCalls { get; private set; }
+        internal int HomeCalls { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var url = request.RequestUri!.AbsoluteUri;
+            if (url == "https://www.xueqiu.com/")
+            {
+                HomeCalls++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+            }
             if (url == "https://www.xueqiu.com/hq")
             {
                 SessionCalls++;
+                if (SessionCalls >= TokenFromSessionCall)
+                    Cookies.Add(new Cookie("xq_a_token", "fixture", "/", ".xueqiu.com"));
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
             }
             if (url == "https://api.xueqiu.com/v4/statuses/user_timeline.json?user_id=123456&count=20&page=2" &&

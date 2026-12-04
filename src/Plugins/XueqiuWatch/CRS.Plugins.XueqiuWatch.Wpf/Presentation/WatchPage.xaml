@@ -115,11 +115,16 @@
       </TabItem.Header>
      </TabItem>
     </TabControl>
-    <Button x:Name="AuthorsButton" Grid.Column="2" Click="ManageAuthors" Style="{StaticResource UiGhostButton}"
+    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+     <Button x:Name="LoginButton" Click="ManageLogin" Style="{StaticResource UiGhostButton}"
+             Content="雪球登录" Height="30" MinHeight="0" Padding="8,0" Margin="0,0,4,0"
+             AutomationProperties.Name="雪球登录设置"/>
+     <Button x:Name="AuthorsButton" Click="ManageAuthors" Style="{StaticResource UiGhostButton}"
             Width="30" Height="30" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center"
             ToolTip="设置作者" AutomationProperties.Name="设置作者">
      <ui:SymbolIcon Symbol="Person24" FontSize="18"/>
-    </Button>
+     </Button>
+    </StackPanel>
    </Grid>
   </Border>
   <Grid x:Name="StockView" Grid.Row="1">

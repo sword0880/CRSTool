@@ -4,7 +4,7 @@ namespace CRS.Plugins.XueqiuWatch.Jobs;
 
 internal sealed record OriginalPageLead(string Account, string Url, long FirstSeen, long LastChecked, bool Backfill = false);
 internal sealed record OriginalPageRead(string State, string? Text = null, DateTimeOffset? Published = null,
-    TimeSpan? RetryAfter = null, int? HttpStatus = null);
+    TimeSpan? RetryAfter = null, int? HttpStatus = null, XueqiuApiFailure? Failure = null);
 
 internal sealed partial class WatchStore
 {
@@ -59,9 +59,11 @@ internal sealed partial class WatchStore
     internal (int Status, DateTimeOffset Until)? ApiPause(DateTimeOffset now)
     {
         using var command = Command("""
-            SELECT http_status,retry FROM original_page_checks WHERE http_status IN (429,567) AND retry>$now
+            SELECT http_status,retry FROM original_page_checks
+            WHERE retry>$now AND (http_status IN (429,567) OR (http_status=405 AND state='AccessRestricted'))
             UNION ALL
-            SELECT http_status,retry FROM author_timeline WHERE http_status IN (429,567) AND retry>$now
+            SELECT http_status,retry FROM author_timeline
+            WHERE retry>$now AND (http_status IN (429,567) OR (http_status=405 AND state='AccessRestricted'))
             ORDER BY retry DESC LIMIT 1
             """, null, ("$now", now.ToUnixTimeSeconds()));
         using var row = command.ExecuteReader();
@@ -80,7 +82,7 @@ internal sealed partial class WatchStore
             originalTime is { } published &&
             TrySaveAutomaticBody(post.Account, post.Url, published, text, PostBodySource.OriginalApi, transaction);
         if (!saved && state == "FullText") state = "BodyUnavailable";
-        // 429 和 567 暂停原帖 API 请求，按任务退避时间恢复。
+        // 临时访问受限或限流时，按任务退避时间恢复。
         var delay = result.RetryAfter ?? TimeSpan.FromHours(result.HttpStatus == 567 ? 6 :
             state is "BodyUnavailable" or "AccessRestricted" ? 24 : 2);
         Execute("""

@@ -20,13 +20,15 @@ internal interface IAuthorTimelineReader
 
 internal sealed record TimelinePost(string Id, string Title, string Summary, string Content, DateTimeOffset Published);
 internal sealed record TimelinePage(string State, TimelinePost[] Posts, int Returned = 0, int? LastPage = null,
-    TimeSpan? RetryAfter = null, int? HttpStatus = null);
+    TimeSpan? RetryAfter = null, int? HttpStatus = null, XueqiuApiFailure? Failure = null);
 
-/// <summary>在同一任务中复用匿名会话，读取雪球公开动态和帖子详情。</summary>
+/// <summary>在同一任务中复用雪球会话，读取指定作者的公开动态和帖子详情。</summary>
 internal sealed class XueqiuPostApi : IOriginalPageReader, IAuthorTimelineReader
 {
     private static readonly Uri Home = new("https://xueqiu.com/");
-    private static readonly Uri SessionAddress = new("https://www.xueqiu.com/hq");
+    // 主域行情页重定向至 www，直接用同一规范域完成匿名会话，API 请求仍关闭重定向。
+    private static readonly Uri SessionHome = new("https://www.xueqiu.com/");
+    private static readonly Uri SessionAddress = new(SessionHome, "hq");
     private static readonly Uri DetailAddress = new("https://api.xueqiu.com/statuses/show.json");
     private static readonly Uri TimelineAddress = new("https://api.xueqiu.com/v4/statuses/user_timeline.json");
     private static readonly Regex MoreText = new(
@@ -35,24 +37,35 @@ internal sealed class XueqiuPostApi : IOriginalPageReader, IAuthorTimelineReader
     private static readonly long EarliestPostTime = new DateTimeOffset(2005, 1, 1, 0, 0, 0, TimeSpan.Zero)
         .ToUnixTimeMilliseconds();
     private const int MaximumResponseBytes = 2 * 1024 * 1024;
+    private readonly CookieContainer cookies;
     private readonly HttpClient http;
+    private readonly bool userSession;
     private bool hasSession;
 
-    internal XueqiuPostApi(HttpMessageHandler transport)
+    internal XueqiuPostApi(HttpMessageHandler transport, CookieContainer cookies, bool userSession = false)
     {
+        this.cookies = cookies;
+        this.userSession = userSession;
+        hasSession = userSession;
         http = new(transport, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0");
         http.DefaultRequestHeaders.Referrer = Home;
     }
 
-    internal static XueqiuPostApi Open(IWebProxy? route) => new(new SocketsHttpHandler
+    internal static XueqiuPostApi Open(IWebProxy? route, string? loginCookie = null)
     {
-        AllowAutoRedirect = false,
-        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
-        ConnectTimeout = TimeSpan.FromSeconds(10),
-        UseProxy = route is not null,
-        Proxy = route
-    });
+        var cookies = new CookieContainer();
+        if (loginCookie is not null) XueqiuLoginCookie.AddTo(cookies, TimelineAddress, loginCookie);
+        return new(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
+            ConnectTimeout = TimeSpan.FromSeconds(10),
+            CookieContainer = cookies,
+            UseProxy = route is not null,
+            Proxy = route
+        }, cookies, userSession: loginCookie is not null);
+    }
 
     public Task<OriginalPageRead> ReadAsync(OriginalPageLead post, CancellationToken token)
     {
@@ -76,7 +89,7 @@ internal sealed class XueqiuPostApi : IOriginalPageReader, IAuthorTimelineReader
         var address = new UriBuilder(TimelineAddress) { Query = $"user_id={id}&count=20&page={page}" }.Uri;
         return RequestAsync(address, json => ReadTimeline(json, id), failure =>
             new TimelinePage(failure.State == "BodyUnavailable" ? "Unavailable" : failure.State, [],
-                RetryAfter: failure.RetryAfter, HttpStatus: failure.HttpStatus), token);
+                RetryAfter: failure.RetryAfter, HttpStatus: failure.HttpStatus, Failure: failure.Failure), token);
     }
 
     private async Task<T> RequestAsync<T>(Uri address, Func<JsonElement, T> read,
@@ -85,16 +98,17 @@ internal sealed class XueqiuPostApi : IOriginalPageReader, IAuthorTimelineReader
         token.ThrowIfCancellationRequested();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(12));
+        var fromSession = false;
         try
         {
             for (var attempt = 0; ; attempt++)
             {
                 if (!hasSession)
                 {
-                    // 只接受雪球下发的临时匿名 Cookie，会话与详情请求使用同一条任务线路。
-                    using var session = await GetAsync(SessionAddress, "text/html", deadline.Token);
-                    if (ResponseState(session) is { } failure) return fail(failure);
+                    fromSession = true;
+                    if (await OpenSessionAsync(deadline.Token) is { } failure) return fail(WithRequestStage(failure));
                     hasSession = true;
+                    fromSession = false;
                 }
 
                 using var response = await GetAsync(address, "application/json", deadline.Token);
@@ -103,27 +117,55 @@ internal sealed class XueqiuPostApi : IOriginalPageReader, IAuthorTimelineReader
                 {
                     var mediaType = response.Content.Headers.ContentType?.MediaType;
                     if (string.Equals(mediaType, "text/html", StringComparison.OrdinalIgnoreCase))
-                        return fail(new("AccessRestricted"));
+                        return fail(Failed("AccessRestricted", XueqiuFailureKind.UnexpectedHtml, 200));
                     if (!string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase) &&
                         mediaType?.EndsWith("+json", StringComparison.OrdinalIgnoreCase) != true)
-                        return fail(new("Unavailable"));
+                        return fail(Failed("Unavailable", XueqiuFailureKind.InvalidResponse, 200));
                     var data = await BoundedContentReader.ReadAsync(response.Content, MaximumResponseBytes, deadline.Token);
                     using var document = JsonDocument.Parse(data);
                     var json = document.RootElement;
-                    if (json.ValueKind != JsonValueKind.Object) return fail(new("Unavailable"));
-                    result = BusinessError(json);
+                    if (json.ValueKind != JsonValueKind.Object)
+                        return fail(Failed("Unavailable", XueqiuFailureKind.InvalidResponse, 200));
+                    result = BusinessError(json, address.AbsolutePath == TimelineAddress.AbsolutePath);
                     if (result is null) return read(json);
                 }
                 if (result is not { HttpStatus: 400 or 401 } && result.State != "SessionExpired") return fail(result);
                 hasSession = false;
-                if (attempt != 0)
-                    return fail(result.State == "SessionExpired" ? new("AccessRestricted") : result);
+                if (userSession || attempt != 0)
+                    return fail(result.State == "SessionExpired" ? result with { State = "AccessRestricted" } : result);
             }
         }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return fail(new("Unavailable")); }
-        catch (InvalidDataException) { return fail(new("BodyUnavailable")); }
-        catch (Exception error) when (error is HttpRequestException or IOException or JsonException)
-        { return fail(new("Unavailable")); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        { return fail(WithRequestStage(Failed("Unavailable", XueqiuFailureKind.Timeout))); }
+        catch (JsonException)
+        { return fail(Failed("Unavailable", XueqiuFailureKind.InvalidResponse, 200)); }
+        catch (InvalidDataException)
+        { return fail(Failed("BodyUnavailable", XueqiuFailureKind.InvalidResponse, 200)); }
+        catch (Exception error) when (error is HttpRequestException or IOException)
+        { return fail(WithRequestStage(Failed("Unavailable", XueqiuFailureKind.Network))); }
+
+        OriginalPageRead WithRequestStage(OriginalPageRead failure) => fromSession && failure.Failure is { } detail
+            ? failure with { Failure = detail with { FromSession = true } } : failure;
+    }
+
+    private async Task<OriginalPageRead?> OpenSessionAsync(CancellationToken token)
+    {
+        // 状态码 200 只表示页面可访问，仍须确认雪球下发了可由 API 域使用的匿名令牌。
+        foreach (Cookie cookie in cookies.GetAllCookies()) cookie.Expired = true;
+        using (var session = await GetAsync(SessionAddress, "text/html", token))
+        {
+            if (ResponseState(session) is { } failure) return failure;
+        }
+        if (HasToken()) return null;
+
+        using (var home = await GetAsync(SessionHome, "text/html", token))
+        {
+            if (ResponseState(home) is { } failure) return failure;
+        }
+        using var retry = await GetAsync(SessionAddress, "text/html", token);
+        return ResponseState(retry) ?? (HasToken() ? null : Failed("Unavailable", XueqiuFailureKind.AnonymousSessionUnavailable, 200));
+
+        bool HasToken() => cookies.GetCookies(TimelineAddress)["xq_a_token"] is { Value.Length: > 0 };
     }
 
     private async Task<HttpResponseMessage> GetAsync(Uri address, string accept, CancellationToken token)
@@ -136,30 +178,37 @@ internal sealed class XueqiuPostApi : IOriginalPageReader, IAuthorTimelineReader
     private static OriginalPageRead? ResponseState(HttpResponseMessage response)
     {
         var status = (int)response.StatusCode;
-        if (status == 429)
+        if (status is 405 or 429)
         {
             var delay = HttpRetryAfter.GetDelay(response.Headers.RetryAfter, DateTimeOffset.UtcNow) ?? TimeSpan.FromMinutes(30);
-            return new("RateLimited", RetryAfter: TimeSpan.FromSeconds(Math.Clamp(delay.TotalSeconds, 60, 86400)),
-                HttpStatus: status);
+            var limited = status == 429;
+            return Failed(limited ? "RateLimited" : "AccessRestricted",
+                limited ? XueqiuFailureKind.RateLimited : XueqiuFailureKind.Restricted, status) with
+                { RetryAfter = TimeSpan.FromSeconds(Math.Clamp(delay.TotalSeconds, 60, 86400)) };
         }
         if (status is >= 300 and < 400 or 401 or 403 or 418 or 432 or 446 or 451 or 567)
-            return new("AccessRestricted", HttpStatus: status);
-        if (status is 404 or 410) return new("BodyUnavailable", HttpStatus: status);
-        return status == 200 ? null : new("Unavailable", HttpStatus: status);
+            return Failed("AccessRestricted", status == 401 ? XueqiuFailureKind.LoginRequired : XueqiuFailureKind.Restricted, status);
+        if (status is 404 or 410) return Failed("BodyUnavailable", XueqiuFailureKind.UnavailablePost, status);
+        return status == 200 ? null : Failed("Unavailable", XueqiuFailureKind.HttpError, status);
     }
 
-    private static OriginalPageRead? BusinessError(JsonElement status)
+    private static OriginalPageRead? BusinessError(JsonElement status, bool timeline)
     {
         if (status.TryGetProperty("error_code", out var error) && error.ValueKind != JsonValueKind.Null &&
             Scalar(error) is not ("0" or ""))
             return Scalar(error) switch
             {
-                "10020" => new("SessionExpired"),
-                "10022" => new("AccessRestricted"),
-                _ => new("Unavailable")
+                "10020" => Failed("SessionExpired", XueqiuFailureKind.SessionExpired, 200, 10020),
+                "10022" => Failed("AccessRestricted",
+                    timeline ? XueqiuFailureKind.LoginOrPagination : XueqiuFailureKind.LoginRequired, 200, 10022),
+                var value => Failed("Unavailable", XueqiuFailureKind.BusinessError, 200,
+                    int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var code) ? code : null)
             };
         return null;
     }
+
+    private static OriginalPageRead Failed(string state, XueqiuFailureKind kind, int? status = null, int? businessCode = null) =>
+        new(state, HttpStatus: status, Failure: new(kind, status, businessCode));
 
     private static OriginalPageRead ReadDetail(JsonElement status, string author, string id)
     {
@@ -180,7 +229,7 @@ internal sealed class XueqiuPostApi : IOriginalPageReader, IAuthorTimelineReader
     {
         var statuses = Property(json, "statuses");
         if (statuses.ValueKind != JsonValueKind.Array || statuses.GetArrayLength() > 100)
-            return new("Unavailable", []);
+            return new("Unavailable", [], HttpStatus: 200, Failure: new(XueqiuFailureKind.InvalidResponse, 200));
         var now = WatchProtocol.BeijingNow;
         var posts = new List<TimelinePost>();
         foreach (var status in statuses.EnumerateArray())

@@ -15,15 +15,16 @@ public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginE
         new Session(context, XueqiuPostApi.Open, StockDirectorySource.ReadAsync);
 
     internal IBackgroundPluginSession CreateSession(IBackgroundHostContext context,
-        Func<System.Net.IWebProxy?, IOriginalPageReader>? openOriginalPages) =>
+        Func<System.Net.IWebProxy?, string?, IOriginalPageReader> openOriginalPages) =>
         new Session(context, openOriginalPages, null);
 
     internal IBackgroundPluginSession CreateSession(IBackgroundHostContext context,
-        Func<System.Net.IWebProxy?, IOriginalPageReader>? openOriginalPages, Func<CancellationToken, Task<Security[]>> readStockDirectory) =>
-        new Session(context, openOriginalPages, readStockDirectory);
+        Func<System.Net.IWebProxy?, IOriginalPageReader>? openOriginalPages,
+        Func<CancellationToken, Task<Security[]>>? readStockDirectory = null) =>
+        new Session(context, openOriginalPages is null ? null : (route, _) => openOriginalPages(route), readStockDirectory);
 
     private sealed partial class Session(IBackgroundHostContext context,
-        Func<System.Net.IWebProxy?, IOriginalPageReader>? openOriginalPages,
+        Func<System.Net.IWebProxy?, string?, IOriginalPageReader>? openOriginalPages,
         Func<CancellationToken, Task<Security[]>>? readStockDirectory)
         : IBackgroundPluginSession, IBackgroundPrivateDataSession, IProxyBackgroundSession
     {

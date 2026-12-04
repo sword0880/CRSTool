@@ -3,7 +3,8 @@ using CRS.Plugins.XueqiuWatch.Core;
 namespace CRS.Plugins.XueqiuWatch.Jobs;
 
 internal sealed record TimelineScan(string State, DateTimeOffset Started, TimelinePost[] Posts, int Pages,
-    TimeSpan? RetryAfter = null, int? HttpStatus = null, AuthorBackfill? Backfill = null);
+    TimeSpan? RetryAfter = null, int? HttpStatus = null, AuthorBackfill? Backfill = null,
+    XueqiuApiFailure? Failure = null, int? FailedPage = null);
 
 internal sealed partial class WatchStore
 {

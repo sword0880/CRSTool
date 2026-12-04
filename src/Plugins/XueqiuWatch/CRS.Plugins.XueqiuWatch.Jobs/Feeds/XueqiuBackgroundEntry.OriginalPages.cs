@@ -15,9 +15,9 @@ public sealed partial class XueqiuBackgroundEntry
             try
             {
                 var now = WatchProtocol.BeijingNow;
-                if (store?.ApiPause(now) is { } pause)
-                    return ($" 雪球原帖 API（HTTP {pause.Status}）暂停读取至 {pause.Until:yyyy-MM-dd HH:mm}。",
-                        pause.Status == 429 ? pause.Until - now : null);
+                if (store?.ReadEndpointPause(XueqiuEndpoint.Original, now) is { } pause)
+                    return ($" 雪球原帖 API（{pause.Reason}）暂停读取至 {pause.Until:yyyy-MM-dd HH:mm}。",
+                        pause.IsGlobal ? pause.Until - now : null);
                 queue = store?.OriginalPageQueue(now, 20) ?? [];
             }
             finally { gate.Release(); }
@@ -28,6 +28,7 @@ public sealed partial class XueqiuBackgroundEntry
             var incomplete = 0;
             var unavailable = 0;
             OriginalPageRead? restricted = null;
+            XueqiuApiFailure? lastFailure = null;
             var consecutiveFailures = 0;
             TimeSpan? retry = null;
             foreach (var post in queue)
@@ -36,14 +37,19 @@ public sealed partial class XueqiuBackgroundEntry
                 if (read > 0) await Task.Delay(TimeSpan.FromSeconds(Random.Shared.Next(1, 5)), token);
                 var result = await reader.ReadAsync(post, token);
                 read++;
+                var localRestriction = result.State == "AccessRestricted" && result.Failure is not null &&
+                    !XueqiuApiFailure.IsGlobalPause(result.HttpStatus);
                 await gate.WaitAsync(token);
                 try
                 {
                     if (store?.SaveOriginalPage(post, result, WatchProtocol.BeijingNow, token) == true) saved++;
+                    if (localRestriction)
+                        store?.PauseEndpoint(XueqiuEndpoint.Original, WatchProtocol.BeijingNow.Add(XueqiuApiFailure.EndpointDelay), result.Failure!);
                 }
                 finally { gate.Release(); }
                 if (result.State == "BodyUnavailable") incomplete++;
-                if (result.State == "Unavailable") unavailable++;
+                if (result.State is "Unavailable" or "AccessRestricted" or "RateLimited") unavailable++;
+                lastFailure = result.Failure ?? lastFailure;
                 // 每条结果单独落库。后续请求限流、访问受限或连续连接失败时，已取得的结果仍可查询。
                 retry = result.RetryAfter ?? (result.HttpStatus == 567 ? TimeSpan.FromHours(6) : null);
                 restricted = result.State == "AccessRestricted" ? result : null;
@@ -51,11 +57,15 @@ public sealed partial class XueqiuBackgroundEntry
                 if (retry is not null || restricted is not null || consecutiveFailures >= 3) break;
             }
             var note = $" API 核对原帖 {read} 条，取得全文 {saved} 条，正文不完整 {incomplete} 条，读取失败 {unavailable} 条。";
-            if (retry is not null) note += " 雪球原帖 API 限流（HTTP 429），本轮停止读取原帖。";
-            if (restricted?.HttpStatus == 567)
+            if (restricted?.HttpStatus == 405)
+                note += " 雪球原帖 API 访问受限（HTTP 405），本轮停止读取原帖。";
+            else if (restricted?.HttpStatus == 567)
                 note += " 雪球原帖 API 访问受限（HTTP 567），暂停原帖读取 6 小时。";
+            else if (restricted?.Failure is not null) note += " 原帖接口暂停 30 分钟。";
             else if (restricted is not null) note += " 雪球原帖 API 访问受限，本轮停止读取原帖。";
+            else if (retry is not null) note += " 雪球原帖 API 限流（HTTP 429），本轮停止读取原帖。";
             if (consecutiveFailures >= 3) note += " 原帖连续连接失败，本轮停止读取原帖。";
+            if (lastFailure is not null) note += $" 最近一次原帖错误：{lastFailure.Describe()}。";
             return (note, retry);
         }
     }

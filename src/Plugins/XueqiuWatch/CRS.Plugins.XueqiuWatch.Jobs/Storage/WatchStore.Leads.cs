@@ -132,24 +132,34 @@ internal sealed partial class WatchStore
         var authors = Authors();
         var timelineCoverage = ReadTimelineCoverage();
         var backfill = PendingBackfillAccounts();
-        const string condition = """
-            WHERE ($a='' OR p.account=$a) AND ($group IS NULL OR p.account IN (
-                SELECT account FROM authors WHERE COALESCE(json_extract(body,'$.group'),'')=$group
-            ))
-            """;
-        (string Name, object Value)[] scope = [("$a", filter.Account!), ("$group", (object?)filter.AuthorGroup ?? DBNull.Value)];
-        var total = Convert.ToInt32(Scalar("SELECT count(*) FROM post_leads p " + condition, null, scope));
-        var query = """
-            SELECT p.account,p.url,p.first_seen,p.title,p.summary,p.content,
-                COALESCE(b.published,s.published,p.timeline_published,p.published),
-                COALESCE(b.revision,0),COALESCE(b.origin,0),s.state,
-                COALESCE(s.published,p.timeline_published),s.http_status
+        const string publishedExpression = "COALESCE(b.published,s.published,p.timeline_published,p.published)";
+        const string joins = """
             FROM post_leads p
             LEFT JOIN original_page_checks s ON s.account=p.account AND s.url=p.url
             LEFT JOIN post_bodies b ON b.account=p.account AND b.url=p.url AND b.revision=(
                 SELECT MAX(latest.revision) FROM post_bodies latest WHERE latest.account=p.account AND latest.url=p.url
             )
-            """ + " " + condition +
+            """;
+        var condition = """
+            WHERE ($a='' OR p.account=$a) AND ($group IS NULL OR p.account IN (
+                SELECT account FROM authors WHERE COALESCE(json_extract(body,'$.group'),'')=$group
+            ))
+            """;
+        (string Name, object Value)[] scope = [("$a", filter.Account!), ("$group", (object?)filter.AuthorGroup ?? DBNull.Value)];
+        if (filter.PublishedOn is { } date)
+        {
+            var start = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(8)).ToUnixTimeSeconds();
+            condition += $" AND {publishedExpression}>=$start AND {publishedExpression}<$end";
+            scope = [.. scope, ("$start", start), ("$end", start + 86_400)];
+        }
+        var countSource = filter.PublishedOn is null ? "FROM post_leads p" : joins;
+        var total = Convert.ToInt32(Scalar($"SELECT count(*) {countSource} {condition}", null, scope));
+        var query = $"""
+            SELECT p.account,p.url,p.first_seen,p.title,p.summary,p.content,{publishedExpression},
+                COALESCE(b.revision,0),COALESCE(b.origin,0),s.state,
+                COALESCE(s.published,p.timeline_published),s.http_status
+            {joins} {condition}
+            """ +
             " ORDER BY p.first_seen DESC,COALESCE(p.timeline_published,p.published) DESC,p.account,p.url LIMIT $limit OFFSET $offset";
         using var leads = Command(query, null,
             [.. scope, ("$limit", WatchProtocol.LeadsPerPage), ("$offset", filter.Offset)]);
@@ -173,7 +183,10 @@ internal sealed partial class WatchStore
         var coverageRows = authors.Select(author => new AuthorCoverage(author.Account,
             timelineCoverage.GetValueOrDefault(author.Account), backfill.Contains(author.Account))).ToArray();
         return FitLeadPreview(new(authors, coverageRows, items.ToArray(), total)
-            { TimelineSupported = true, BackfillSupported = true });
+            {
+                TimelineSupported = true, BackfillSupported = true, AccessRestrictedUntil = AccessRestrictedUntil(now),
+                AppliedPublishedOn = filter.PublishedOn
+            });
     }
 
     private static LeadPage FitLeadPreview(LeadPage page)

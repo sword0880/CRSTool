@@ -11,12 +11,19 @@ internal static class XueqiuTimelineChecks
 
     internal static async Task RunAsync()
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        CheckPublishedDateFilter();
+        await RunEndpointPauseAsync();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
         var token = deadline.Token;
         var directory = Path.Combine(Path.GetTempPath(), "CRS.XueqiuTimeline", Guid.NewGuid().ToString("N"));
         var context = new FixtureContext(directory);
         var api = new TimelineFixture();
-        await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
+        string? appliedCookie = null;
+        await using var session = new XueqiuBackgroundEntry().CreateSession(context, (_, cookie) =>
+        {
+            appliedCookie = cookie;
+            return api;
+        });
         await session.StartAsync(token);
         async Task<WatchReply> Ask(WatchRequest request) => WatchProtocol.Decode<WatchReply>(
             await ((IBackgroundPrivateDataSession)session).AccessPrivateDataAsync(WatchProtocol.Encode(request), token));
@@ -33,7 +40,14 @@ internal static class XueqiuTimelineChecks
         foreach (var author in (await Ask(new("authors"))).Authors!)
             await Save(author with { Active = author.Account is Primary or ApiOnly });
 
+        const string fixtureCookie = "Cookie: xq_a_token=fixture-access; xq_is_login=1; u=25; xq_r_token=fixture-refresh";
+        var savedLogin = await Ask(new("login-save") { Login = new() { Cookie = fixtureCookie } });
+        Check(savedLogin.Login?.UpdatedAt is not null && !WatchProtocol.Encode(savedLogin).Contains("fixture-access", StringComparison.Ordinal),
+            "保存结果只返回登录状态，不回显 Cookie");
+        var rejectedLogin = await Ask(new("login-save") { Login = new() { Cookie = fixtureCookie + "\r\nX-Test: injected" } });
+        Check(rejectedLogin.Error is not null, "拒绝多行 Cookie 输入");
         Check((await Run()).Status == "Succeeded", "直接通过雪球 API 读取观察名单作者");
+        Check(appliedCookie == "xq_a_token=fixture-access; xq_is_login=1; u=25", "任务使用加密保存的最少登录字段");
         var first = await Leads(Primary);
         Check(first.Total == 2 && first.Rows.All(post => post.OriginalPageTimeVerified) && first.TimelineSupported &&
             first.Coverage.Single(c => c.Account == Primary).Timeline is { State: "Read", Pages: 2, Matches: 2 },
@@ -58,8 +72,26 @@ internal static class XueqiuTimelineChecks
         var calls = api.Calls;
         await session.StopAsync(token);
         await session.StartAsync(token);
+        appliedCookie = null;
         Check((await Run()).Status == "RetryDeferred" && api.Calls == calls &&
             (await Leads(Primary)).Total == 3, "重启后遵守 API 退避并保留历史线索");
+        Check(appliedCookie == "xq_a_token=fixture-access; xq_is_login=1; u=25", "重启后重新读取加密保存的登录凭据");
+
+        using (var store = new WatchStore(directory, context.OpenDataKey()))
+            store.SaveTimeline(Primary, new("Unavailable", WatchProtocol.BeijingNow, [], 0), token);
+        api.Round = 4;
+        var detailCalls = api.DetailCalls;
+        var restricted = await Run();
+        Check(restricted is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 30 } &&
+            restricted.Checkpoint?.Contains("HTTP 405", StringComparison.Ordinal) == true &&
+            api.Calls == calls + 1 && api.DetailCalls == detailCalls && Completed() == completed,
+            "HTTP 405 跳过其余作者与原帖请求并保留增量基准");
+        var cleared = (await Ask(new("login-clear"))).Login;
+        Check(cleared is { UpdatedAt: null, RestrictedUntil: not null }, "清除凭据并保留上游退避时间");
+        await session.StopAsync(token);
+        await session.StartAsync(token);
+        Check((await Run()).Status == "RetryDeferred" && api.Calls == calls + 1 && api.DetailCalls == detailCalls && appliedCookie is null,
+            "插件重启后不再读取已清除凭据，HTTP 405 的暂停期限仍生效");
 
         using (var store = new WatchStore(directory, context.OpenDataKey()))
         {
@@ -127,7 +159,7 @@ internal static class XueqiuTimelineChecks
         {
             db.Open();
             using var reset = db.CreateCommand();
-            reset.CommandText = "DROP TABLE hidden_stocks; DROP TABLE lead_stocks; PRAGMA user_version=15;";
+            reset.CommandText = "DROP TABLE hidden_stocks; DROP TABLE lead_stocks; DROP TABLE login_session; DROP TABLE api_endpoint_pause; PRAGMA user_version=15;";
             reset.ExecuteNonQuery();
         }
         await session.StartAsync(token);
@@ -319,6 +351,100 @@ internal static class XueqiuTimelineChecks
         }
     }
 
+    private static void CheckPublishedDateFilter()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "CRS.XueqiuDates", Guid.NewGuid().ToString("N"));
+        using var store = new WatchStore(directory, new byte[32]);
+        var date = WatchProtocol.BeijingToday.AddDays(-2);
+        var midnight = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(8));
+        var now = WatchProtocol.BeijingNow;
+        var primary = WatchProtocol.InitialAuthors.Single(author => author.Account == Primary);
+        var group = new WatchRequest("author-save", Author: primary with { Group = "日期筛选", Revision = 1 }, ChangeId: Guid.NewGuid());
+        store.Access(group, WatchProtocol.Encode(group), CancellationToken.None);
+        store.SaveTimeline(Primary, new("Read", now,
+            [
+                new("910", "", "", "", midnight.AddSeconds(-1)), new("911", "", "", "", midnight),
+                new("912", "", "", "", midnight.AddDays(1).AddSeconds(-1)), new("913", "", "", "", midnight.AddDays(1))
+            ], 1), CancellationToken.None);
+        store.SaveTimeline(ApiOnly, new("Read", now, [new("920", "", "", "", midnight.AddMinutes(1))], 1), CancellationToken.None);
+
+        LeadPage Read(ReviewFilter filter)
+        {
+            var request = new WatchRequest("leads", filter);
+            return store.Access(request, WatchProtocol.Encode(request), CancellationToken.None).Leads!;
+        }
+
+        var filtered = Read(new() { PublishedOn = date });
+        Check(filtered is { Total: 3, Rows.Length: 3 } && filtered.AppliedPublishedOn == date &&
+            filtered.Rows.All(row => row.PublishedAt >= midnight && row.PublishedAt < midnight.AddDays(1)),
+            "日期筛选使用北京时间午夜边界和发帖日期");
+        var scoped = Read(new(Account: Primary, Offset: 1) { PublishedOn = date, AuthorGroup = "日期筛选" });
+        Check(scoped is { Total: 2, Rows: [{ Account: Primary }] } && Read(new()).Total == 5 &&
+            Read(new() { PublishedOn = WatchProtocol.BeijingToday }).Total == 0,
+            "日期与作者分组先合并筛选再分页，支持查看全部历史");
+    }
+
+    private static async Task RunEndpointPauseAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = deadline.Token;
+        var context = new FixtureContext(Path.Combine(Path.GetTempPath(), "CRS.XueqiuPause", Guid.NewGuid().ToString("N")));
+        var api = new EndpointFixture();
+        await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
+        using (var initial = new WatchStore(context.DataDirectory, context.OpenDataKey()))
+        {
+            var enabled = WatchProtocol.InitialAuthors.Take(4).Select(author => author.Account).ToHashSet(StringComparer.Ordinal);
+            foreach (var author in WatchProtocol.InitialAuthors.Where(author => !enabled.Contains(author.Account)))
+            {
+                var request = new WatchRequest("author-save", Author: author with { Revision = 1, Active = false }, ChangeId: Guid.NewGuid());
+                Check(initial.Access(request, WatchProtocol.Encode(request), token).Error is null, "准备动态访问受限夹具");
+            }
+            var now = WatchProtocol.BeijingNow;
+            initial.SaveTimeline(Primary, new("Read", now, [new("980", "", "", "", now.AddHours(-1))], 1), token);
+        }
+        await session.StartAsync(token);
+        var first = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
+        Check(first is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 30, Checkpoint: { } summary } &&
+            summary.Contains("3/4", StringComparison.Ordinal) && summary.Contains("第 1 页", StringComparison.Ordinal) &&
+            summary.Contains("10022", StringComparison.Ordinal) && summary.Contains("取得全文 1 条", StringComparison.Ordinal) &&
+            api.TimelineCalls == 3 && api.OriginalCalls == 1, "三个首页出现同类错误后只暂停动态，原帖继续保存");
+        await session.StopAsync(token);
+        using (var reopened = new WatchStore(context.DataDirectory, context.OpenDataKey()))
+        {
+            var now = WatchProtocol.BeijingNow;
+            Check(reopened.ReadEndpointPause(XueqiuEndpoint.Timeline, now) is { IsGlobal: false } &&
+                reopened.ReadEndpointPause(XueqiuEndpoint.Original, now) is null &&
+                reopened.ReadEndpointPause(XueqiuEndpoint.Timeline, now.AddMinutes(31)) is null,
+                "独立暂停在重启后保留并按期解除");
+            reopened.SaveTimeline(Primary, new("Read", now, [new("981", "", "", "", now.AddHours(-1))], 1), token);
+        }
+        await session.StartAsync(token);
+        var replay = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
+        Check(replay is { Status: "RetryDeferred" } && api.TimelineCalls == 3 && api.OriginalCalls == 2,
+            "重启后仍跳过受限动态并核对下一篇原帖");
+    }
+
+    private sealed class EndpointFixture : IAuthorTimelineReader, IOriginalPageReader
+    {
+        internal int TimelineCalls { get; private set; }
+        internal int OriginalCalls { get; private set; }
+
+        public Task<TimelinePage> ReadTimelineAsync(string account, int page, CancellationToken token)
+        {
+            TimelineCalls++;
+            return Task.FromResult(new TimelinePage("AccessRestricted", [], HttpStatus: 200,
+                Failure: new(XueqiuFailureKind.LoginOrPagination, 200, 10022)));
+        }
+
+        public Task<OriginalPageRead> ReadAsync(OriginalPageLead post, CancellationToken token)
+        {
+            OriginalCalls++;
+            return Task.FromResult(new OriginalPageRead("FullText", "测试原帖正文", WatchProtocol.BeijingNow.AddHours(-1)));
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     internal static async Task RunBackfillAsync()
     {
         const string account = "3333333333";
@@ -410,6 +536,7 @@ internal static class XueqiuTimelineChecks
         internal DateTimeOffset NewPostTime => seen.AddMinutes(-1);
         internal int Round { get; set; } = 1;
         internal int Calls { get; private set; }
+        internal int DetailCalls { get; private set; }
 
         public Task<TimelinePage> ReadTimelineAsync(string account, int page, CancellationToken token)
         {
@@ -425,13 +552,17 @@ internal static class XueqiuTimelineChecks
                 (2, Primary, 1) => new("Read", [pinned, newest], 2, 10),
                 (2, Primary, 2) => new("Unavailable", []),
                 (3, Primary, 1) => new("RateLimited", [], RetryAfter: TimeSpan.FromMinutes(3), HttpStatus: 429),
+                (4, Primary, 1) => new("AccessRestricted", [], RetryAfter: TimeSpan.FromMinutes(30), HttpStatus: 405),
                 _ => throw new InvalidOperationException($"意外地读取作者 {account} 的第 {page} 页。")
             };
             return Task.FromResult(result);
         }
 
-        public Task<OriginalPageRead> ReadAsync(OriginalPageLead post, CancellationToken token) =>
-            Task.FromResult(new OriginalPageRead("AccessRestricted"));
+        public Task<OriginalPageRead> ReadAsync(OriginalPageLead post, CancellationToken token)
+        {
+            DetailCalls++;
+            return Task.FromResult(new OriginalPageRead("AccessRestricted"));
+        }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

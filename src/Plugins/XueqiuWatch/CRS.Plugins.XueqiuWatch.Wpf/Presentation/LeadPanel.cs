@@ -30,6 +30,11 @@ internal sealed class LeadPanel : UserControl
         DisplayMemberPath = nameof(Author.Name), Width = 145, Height = 30, FontSize = 13,
         Margin = new(0, 0, 8, 0), Padding = new(10, 3, 8, 3)
     };
+    private readonly DatePicker dateFilter = new()
+    {
+        SelectedDateFormat = DatePickerFormat.Short, Width = 135, Height = 30, FontSize = 13,
+        Margin = new(0, 0, 8, 0)
+    };
     private readonly LeadCoverageDetails coverage = new() { Visibility = Visibility.Collapsed };
     private readonly Ellipse coverageSignal = new() { Width = 7, Height = 7, VerticalAlignment = VerticalAlignment.Center };
     private readonly SymbolIcon coverageChevron = new() { Symbol = SymbolRegular.ChevronDown20, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
@@ -40,10 +45,15 @@ internal sealed class LeadPanel : UserControl
     private Author[] authors = [];
     private int offset;
     private bool loadedMessages;
+    private bool followToday = true;
+    private bool settingDate;
     private string coverageSummary = "暂无检查";
 
     internal TextBlock Feedback { get; } = new() { TextWrapping = TextWrapping.Wrap };
-    internal event Action<int>? UnfilteredCountChanged;
+    internal event Action<int>? CountChanged;
+    internal bool HasLoadedMessages => loadedMessages;
+    internal DateOnly? ActiveDate => followToday ? WatchProtocol.BeijingToday
+        : dateFilter.SelectedDate is { } date ? DateOnly.FromDateTime(date) : null;
 
     internal LeadPanel(WorkerWatchClient client, CancellationToken lifetime, Func<Func<Task>, Task> run,
         Func<Task> editAuthors, Func<Task> opinionRecorded)
@@ -60,6 +70,14 @@ internal sealed class LeadPanel : UserControl
         filter.SelectedIndex = 0;
         AutomationProperties.SetName(filter, "筛选作者");
         filter.SelectionChanged += async (_, _) => await BrowseAsync(0);
+        SetDatePicker(WatchProtocol.BeijingToday);
+        AutomationProperties.SetName(dateFilter, "消息发布日期（北京时间）");
+        dateFilter.SelectedDateChanged += async (_, _) =>
+        {
+            if (settingDate) return;
+            followToday = false;
+            await BrowseAsync(0);
+        };
 
         links.Configure(client, lifetime, run);
         AutomationProperties.SetName(links, "最近抓取消息列表");
@@ -102,11 +120,15 @@ internal sealed class LeadPanel : UserControl
         var toolbar = CreateToolbar();
         DockPanel.SetDock(toolbar, Dock.Top);
         panel.Children.Add(toolbar);
+        var dates = CreateDateFilter();
+        DockPanel.SetDock(dates, Dock.Top);
+        panel.Children.Add(dates);
         panel.Children.Add(surface);
         Content = panel;
     }
 
-    internal Task OpenAsync() => loadedMessages ? Task.CompletedTask : BrowseCoreAsync(0);
+    internal Task OpenAsync() => loadedMessages && (!followToday || dateFilter.SelectedDate == WatchProtocol.BeijingToday.ToDateTime(TimeOnly.MinValue))
+        ? Task.CompletedTask : BrowseCoreAsync(0);
 
     internal Task RefreshAsync() => BrowseCoreAsync(offset);
 
@@ -120,6 +142,29 @@ internal sealed class LeadPanel : UserControl
         };
         button.Click += async (_, _) => await action();
         return button;
+    }
+
+    private WrapPanel CreateDateFilter()
+    {
+        var label = new TextBlock { Text = "发布日期（北京时间）", VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 8, 0) };
+        label.SetResourceReference(StyleProperty, "UiHintText");
+        var today = AsyncAction("今天", () => SelectDateAsync(today: true));
+        var all = AsyncAction("全部日期", () => SelectDateAsync(today: false));
+        return new() { Margin = new(0, 0, 0, 7), Children = { label, dateFilter, today, all } };
+    }
+
+    private Task SelectDateAsync(bool today) => run(async () =>
+    {
+        followToday = today;
+        SetDatePicker(today ? WatchProtocol.BeijingToday : null);
+        await BrowseCoreAsync(0);
+    });
+
+    private void SetDatePicker(DateOnly? date)
+    {
+        settingDate = true;
+        dateFilter.SelectedDate = date?.ToDateTime(TimeOnly.MinValue);
+        settingDate = false;
     }
 
     private DockPanel CreateToolbar()
@@ -181,6 +226,12 @@ internal sealed class LeadPanel : UserControl
 
     private async Task BrowseCoreAsync(int requestedOffset, bool resetAuthor = false)
     {
+        var date = ActiveDate;
+        if (followToday && dateFilter.SelectedDate != date?.ToDateTime(TimeOnly.MinValue))
+        {
+            SetDatePicker(date);
+            requestedOffset = 0;
+        }
         var group = (groupFilter.SelectedItem as GroupChoice)?.Group;
         var account = resetAuthor ? null : (filter.SelectedItem as Author)?.Account;
         var result = await ReadAsync(requestedOffset);
@@ -224,11 +275,14 @@ internal sealed class LeadPanel : UserControl
         prior.IsEnabled = offset > 0;
         next.IsEnabled = offset + rows.Length < result.Total;
         loadedMessages = true;
-        if (group is null && string.IsNullOrEmpty(account)) UnfilteredCountChanged?.Invoke(result.Total);
+        CountChanged?.Invoke(result.Total);
 
-        async Task<LeadPage> ReadAsync(int pageOffset) =>
-            (await client.AskAsync(new("leads", new(Account: account, Offset: pageOffset) { AuthorGroup = group }), lifetime)).Leads
-            ?? throw new InvalidDataException("缺少发言线索。");
+        async Task<LeadPage> ReadAsync(int pageOffset)
+        {
+            var current = (await client.AskAsync(new("leads", new(Account: account, Offset: pageOffset)
+                { AuthorGroup = group, PublishedOn = date }), lifetime)).Leads ?? throw new InvalidDataException("缺少发言线索。");
+            return current.AppliedPublishedOn == date ? current : throw new ArgumentException("请升级后台服务以使用消息日期筛选。");
+        }
     }
 
     private void ShowCoverage(AuthorCoverage[] result)

@@ -43,7 +43,7 @@ public partial class WatchPage : UserControl
         InitializeComponent();
         Details.Configure(client, lifetime, RunAsync);
         messages = new(client, lifetime, RunAsync, EditAuthorsAsync, () => RefreshStocksAsync());
-        messages.UnfilteredCountChanged += SetLeadCount;
+        messages.CountChanged += SetLeadCount;
         MessagesHost.Content = messages;
         ViewTabs.SelectedIndex = 0;
         var eye = new EyePath { Data = StockVisibilityIcons.Visible, Width = 16, Height = 16,
@@ -186,8 +186,11 @@ public partial class WatchPage : UserControl
     {
         try
         {
-            var leads = (await client.AskAsync(new("leads"), lifetime)).Leads;
-            SetLeadCount(leads?.Total ?? 0);
+            var date = messages.ActiveDate;
+            var leads = (await client.AskAsync(new("leads", new() { PublishedOn = date }), lifetime)).Leads;
+            if (!messages.HasLoadedMessages)
+                SetLeadCount(leads?.AppliedPublishedOn == date ? leads?.Total ?? 0 : 0);
+            ShowLoginPause(leads?.AccessRestrictedUntil);
         }
         catch (ArgumentException error) when (error.Message == "未知的观点追踪操作。")
         {
@@ -392,6 +395,21 @@ public partial class WatchPage : UserControl
     });
 
     private async void ManageAuthors(object sender, RoutedEventArgs e) => await RunAsync(EditAuthorsAsync);
+
+    private async void ManageLogin(object sender, RoutedEventArgs e) => await RunAsync(async () =>
+    {
+        var status = (await client.AskAsync(new("login-status"), lifetime)).Login
+            ?? throw new InvalidOperationException("当前 Worker 未提供雪球登录设置。");
+        var dialog = new LoginSessionEditor(Window.GetWindow(this), client, status, lifetime);
+        dialog.ShowDialog();
+        ShowLoginPause(dialog.CurrentStatus.RestrictedUntil);
+    });
+
+    private void ShowLoginPause(DateTimeOffset? until)
+    {
+        LoginButton.Content = until is null ? "雪球登录" : "HTTP 405 · 雪球登录";
+        LoginButton.ToolTip = until is { } resume ? $"雪球暂停读取至 {resume:MM-dd HH:mm}（北京时间）" : "雪球登录设置";
+    }
 
     private async Task EditAuthorsAsync()
     {

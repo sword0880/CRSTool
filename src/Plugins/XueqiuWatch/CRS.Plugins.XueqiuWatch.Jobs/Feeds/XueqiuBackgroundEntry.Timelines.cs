@@ -16,6 +16,9 @@ public sealed partial class XueqiuBackgroundEntry
             var completed = 0;
             var partiallyRead = 0;
             var consecutiveFailures = 0;
+            var repeatedRestrictions = 0;
+            XueqiuApiFailure? previousRestriction = null;
+            var failures = new Dictionary<(XueqiuApiFailure Failure, int? Page), int>();
             TimeSpan? retry = null;
             var pause = "";
             var sentRequest = false;
@@ -30,10 +33,10 @@ public sealed partial class XueqiuBackgroundEntry
                 try
                 {
                     var now = WatchProtocol.BeijingNow;
-                    if (store?.ApiPause(now) is { } blocked)
+                    if (store?.ReadEndpointPause(XueqiuEndpoint.Timeline, now) is { } blocked)
                     {
-                        if (blocked.Status == 429) retry = blocked.Until - now;
-                        pause = $" 雪球 API（HTTP {blocked.Status}）暂停至 {blocked.Until:yyyy-MM-dd HH:mm}。";
+                        retry = blocked.Until - now;
+                        pause = $" 雪球动态 API（{blocked.Reason}）暂停至 {blocked.Until:yyyy-MM-dd HH:mm}。";
                         break;
                     }
                 }
@@ -46,18 +49,38 @@ public sealed partial class XueqiuBackgroundEntry
                 attempted++;
                 if (scan.State == "Read") completed++;
                 if (scan.State != "Read" && scan.Pages > 0) partiallyRead++;
+                if (scan.Failure is { } failure)
+                {
+                    var key = (failure, scan.FailedPage);
+                    failures[key] = failures.GetValueOrDefault(key) + 1;
+                }
+                var firstPageRestriction = scan is { State: "AccessRestricted", FailedPage: 1 } ? scan.Failure : null;
+                repeatedRestrictions = firstPageRestriction is null ? 0
+                    : firstPageRestriction == previousRestriction ? repeatedRestrictions + 1 : 1;
+                previousRestriction = firstPageRestriction;
                 await gate.WaitAsync(token);
-                try { added += store?.SaveTimeline(author.Account, scan, token) ?? 0; }
+                try
+                {
+                    added += store?.SaveTimeline(author.Account, scan, token) ?? 0;
+                    if (repeatedRestrictions >= 3 && firstPageRestriction is not null && !XueqiuApiFailure.IsGlobalPause(scan.HttpStatus))
+                        store?.PauseEndpoint(XueqiuEndpoint.Timeline, WatchProtocol.BeijingNow.Add(XueqiuApiFailure.EndpointDelay), firstPageRestriction);
+                }
                 finally { gate.Release(); }
 
                 // 30 天回补按批次执行，当前批次结束但仍有后续页时主动续跑。
                 if (scan.State == "Backfilling" && retry is null)
                     retry = TimeSpan.FromMinutes(1);
 
-                if (scan.HttpStatus is 429 or 567)
+                if (XueqiuApiFailure.IsGlobalPause(scan.HttpStatus))
                 {
                     retry = scan.RetryAfter ?? (scan.HttpStatus == 567 ? TimeSpan.FromHours(6) : null);
-                    pause = $" 雪球 API（HTTP {scan.HttpStatus}）暂停，剩余作者本轮跳过。";
+                    pause = $" 雪球动态 API（HTTP {scan.HttpStatus}）暂停，剩余作者本轮跳过。";
+                    break;
+                }
+                if (repeatedRestrictions >= 3)
+                {
+                    retry = XueqiuApiFailure.EndpointDelay;
+                    pause = " 多位作者首页返回同类错误，暂停动态读取 30 分钟。";
                     break;
                 }
                 consecutiveFailures = scan is { State: "Unavailable", Pages: 0 } ? consecutiveFailures + 1 : 0;
@@ -67,8 +90,11 @@ public sealed partial class XueqiuBackgroundEntry
                     break;
                 }
             }
+            var reasons = string.Join("、", failures.OrderByDescending(pair => pair.Value).Take(3).Select(pair =>
+                $"第 {pair.Key.Page} 页 {pair.Key.Failure.Describe()} ×{pair.Value}"));
+            var details = failures.Count == 0 ? "" : $" 动态失败记录：{reasons}。";
             return new(attempted, completed, partiallyRead, retry,
-                $"雪球 API 检查 {attempted}/{authors.Length} 位作者，完成 {completed} 位，部分读取 {partiallyRead} 位，新增 {added} 条。{pause}");
+                $"雪球动态 API 检查 {attempted}/{authors.Length} 位作者，完成 {completed} 位，部分读取 {partiallyRead} 位，新增 {added} 条。{details}{pause}");
 
             async Task<TimelinePage> ReadPageAsync(string account, int page, CancellationToken cancellation)
             {
@@ -93,7 +119,8 @@ public sealed partial class XueqiuBackgroundEntry
             {
                 var result = await read(account, page, token);
                 if (result.State != "Read")
-                    return Result(result.State, result.RetryAfter, result.HttpStatus);
+                    return new(result.State, end, posts.Values.ToArray(), pages, result.RetryAfter, result.HttpStatus,
+                        saved, result.Failure, page);
 
                 pages++;
                 var hasNewId = false;
@@ -131,8 +158,7 @@ public sealed partial class XueqiuBackgroundEntry
             saved = saved with { Page = 0, Anchors = [] };
             return Result("Partial");
 
-            TimelineScan Result(string state, TimeSpan? retry = null, int? status = null) =>
-                new(state, end, posts.Values.ToArray(), pages, retry, status, saved);
+            TimelineScan Result(string state) => new(state, end, posts.Values.ToArray(), pages, Backfill: saved);
         }
 
         private static async Task<TimelineScan> ScanAuthorAsync(string account, DateTimeOffset? lastComplete,
@@ -149,7 +175,8 @@ public sealed partial class XueqiuBackgroundEntry
             {
                 var result = await read(account, page, token);
                 if (result.State != "Read")
-                    return new(result.State, started, found.Values.ToArray(), pages, result.RetryAfter, result.HttpStatus);
+                    return new(result.State, started, found.Values.ToArray(), pages, result.RetryAfter, result.HttpStatus,
+                        Failure: result.Failure, FailedPage: page);
 
                 pages++;
                 var hasNewId = false;
