@@ -6,9 +6,10 @@ public sealed partial class XueqiuBackgroundEntry
 {
     private sealed partial class Session
     {
-        private async Task<(string? Note, TimeSpan? RetryAfter)> ReadOriginalPagesAsync(IOriginalPageReader reader,
+        private async Task<(string? Note, TimeSpan? RetryAfter)> ReadOriginalPagesAsync(IOriginalPageReader reader, int limit,
             CancellationToken token)
         {
+            if (limit == 0) return (" 等待下一批再继续核对原帖。", null);
             // 在存储锁内取出待查线索，释放锁再请求 API，避免阻塞界面查询和补录。
             OriginalPageLead[] queue;
             await gate.WaitAsync(token);
@@ -18,7 +19,7 @@ public sealed partial class XueqiuBackgroundEntry
                 if (store?.ReadEndpointPause(XueqiuEndpoint.Original, now) is { } pause)
                     return ($" 雪球原帖 API（{pause.Reason}）暂停读取至 {pause.Until:yyyy-MM-dd HH:mm}。",
                         pause.IsGlobal ? pause.Until - now : null);
-                queue = store?.OriginalPageQueue(now, 20) ?? [];
+                queue = store?.OriginalPageQueue(now, limit) ?? [];
             }
             finally { gate.Release(); }
             if (queue.Length == 0) return default;

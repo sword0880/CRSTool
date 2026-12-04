@@ -38,7 +38,7 @@ public sealed partial class XueqiuBackgroundEntry
                 return new("Rejected", "当前 Worker 未提供雪球作者动态 API。");
 
             var timeline = await DiscoverTimelinesAsync(reader, sources, token);
-            var originals = await ReadOriginalPagesAsync(api, token);
+            var originals = await ReadOriginalPagesAsync(api, timeline.OriginalLimit, token);
             var retries = new[] { timeline.RetryAfter, originals.RetryAfter }
                 .OfType<TimeSpan>().ToArray();
             var checkpoint = timeline.Note + (originals.Note ?? " 原帖补全无待处理记录。");

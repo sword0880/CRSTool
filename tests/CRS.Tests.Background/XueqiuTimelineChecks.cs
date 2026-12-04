@@ -13,6 +13,7 @@ internal static class XueqiuTimelineChecks
     {
         CheckPublishedDateFilter();
         await RunEndpointPauseAsync();
+        await RunTimelineBatchAsync();
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
         var token = deadline.Token;
         var directory = Path.Combine(Path.GetTempPath(), "CRS.XueqiuTimeline", Guid.NewGuid().ToString("N"));
@@ -159,7 +160,7 @@ internal static class XueqiuTimelineChecks
         {
             db.Open();
             using var reset = db.CreateCommand();
-            reset.CommandText = "DROP TABLE hidden_stocks; DROP TABLE lead_stocks; DROP TABLE login_session; DROP TABLE api_endpoint_pause; PRAGMA user_version=15;";
+            reset.CommandText = "DROP TABLE hidden_stocks; DROP TABLE lead_stocks; DROP TABLE login_session; DROP TABLE api_endpoint_pause; DROP TABLE timeline_batch; PRAGMA user_version=15;";
             reset.ExecuteNonQuery();
         }
         await session.StartAsync(token);
@@ -435,8 +436,8 @@ internal static class XueqiuTimelineChecks
         api.TimelineOpen = true;
         var resumed = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
         Check(resumed is { Status: "Succeeded", Checkpoint: { } recovered } &&
-            recovered.Contains("首页恢复检查通过", StringComparison.Ordinal) && api.TimelineCalls == 8,
-            "有效首页恢复批量读取，已取得的首页不重复请求");
+            recovered.Contains("首页恢复检查通过", StringComparison.Ordinal) && api.TimelineCalls == 5,
+            "有效首页恢复未检查作者，已取得的首页不重复请求");
 
         void ExpireTimelinePause()
         {
@@ -452,6 +453,64 @@ internal static class XueqiuTimelineChecks
             change.Parameters.AddWithValue("$endpoint", (int)XueqiuEndpoint.Timeline);
             Check(change.ExecuteNonQuery() == 1, "测试时钟推进到动态接口退避之后");
         }
+    }
+
+    private static async Task RunTimelineBatchAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var token = deadline.Token;
+        var context = new FixtureContext(Path.Combine(Path.GetTempPath(), "CRS.XueqiuBatch", Guid.NewGuid().ToString("N")));
+        var api = new EmptyTimelineFixture();
+        var enabled = WatchProtocol.InitialAuthors.Take(12).Select(author => author.Account).ToHashSet(StringComparer.Ordinal);
+        using (var initial = new WatchStore(context.DataDirectory, context.OpenDataKey()))
+        {
+            foreach (var author in WatchProtocol.InitialAuthors.Where(author => !enabled.Contains(author.Account)))
+            {
+                var request = new WatchRequest("author-save", Author: author with { Revision = 1, Active = false }, ChangeId: Guid.NewGuid());
+                Check(initial.Access(request, WatchProtocol.Encode(request), token).Error is null, "准备动态分批夹具");
+            }
+        }
+        await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
+        await session.StartAsync(token);
+        var first = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
+        Check(first is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 5 } &&
+            api.Accounts.Count == 9 && first.Checkpoint?.Contains("剩余 3 位", StringComparison.Ordinal) == true,
+            "动态请求达分批边界后登记剩余作者和 5 分钟间隔");
+        await session.StopAsync(token);
+        await session.StartAsync(token);
+        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.Accounts.Count == 9,
+            "重启后分批间隔仍生效");
+
+        using (var database = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(context.DataDirectory, "opinions.db"), Password = Convert.ToHexString(context.OpenDataKey()), Pooling = false
+        }.ToString()))
+        {
+            database.Open();
+            using var change = database.CreateCommand();
+            change.CommandText = "UPDATE timeline_batch SET resume=0 WHERE id=1";
+            Check(change.ExecuteNonQuery() == 1, "测试时钟推进到下一批");
+        }
+        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "Succeeded" &&
+            api.Accounts.Count == enabled.Count && enabled.SetEquals(api.Accounts),
+            "下一批继续未检查作者，每位作者只检查一次");
+    }
+
+    private sealed class EmptyTimelineFixture : IAuthorTimelineReader, IOriginalPageReader
+    {
+        internal List<string> Accounts { get; } = [];
+
+        public Task<TimelinePage> ReadTimelineAsync(string account, int page, CancellationToken token)
+        {
+            if (page != 1) throw new InvalidOperationException("空动态不应额外翻页。");
+            Accounts.Add(account);
+            return Task.FromResult(new TimelinePage("Read", [], LastPage: 1));
+        }
+
+        public Task<OriginalPageRead> ReadAsync(OriginalPageLead post, CancellationToken token) =>
+            throw new InvalidOperationException("夹具未生成需要补全的原帖。");
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class EndpointFixture : IAuthorTimelineReader, IOriginalPageReader
@@ -585,7 +644,7 @@ internal static class XueqiuTimelineChecks
                 (2, Primary, 1) => new("Read", [pinned, newest], 2, 10),
                 (2, Primary, 2) => new("Unavailable", []),
                 (3, Primary, 1) => new("RateLimited", [], RetryAfter: TimeSpan.FromMinutes(3), HttpStatus: 429),
-                (4, Primary, 1) => new("AccessRestricted", [], RetryAfter: TimeSpan.FromMinutes(30), HttpStatus: 405),
+                (4, ApiOnly, 1) => new("AccessRestricted", [], RetryAfter: TimeSpan.FromMinutes(30), HttpStatus: 405),
                 _ => throw new InvalidOperationException($"意外地读取作者 {account} 的第 {page} 页。")
             };
             return Task.FromResult(result);
