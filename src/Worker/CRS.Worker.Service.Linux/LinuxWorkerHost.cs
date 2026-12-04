@@ -5,36 +5,37 @@ using CRS.Worker.PluginHost;
 
 namespace CRS.Worker.Service.Linux;
 
-[SupportedOSPlatform("linux")]
+internal enum LinuxWorkerMode { Heartbeat, HeartbeatDiagnostic, OfflineBusiness, ScheduledBusiness }
+
 internal static class LinuxWorkerHost
 {
     private const string Heartbeat = "crs.heartbeat";
     private const string HeartbeatJob = "heartbeat";
+    private const string NationalTeam = "crs.national-team";
+    private const string Xueqiu = "crs.xueqiu-watch";
     internal const string Credential = "worker-sqlcipher.key";
     internal const string Database = "scheduler-linux.db";
+    internal const string BusinessTrialDirectory = "offline-business";
+    internal const string ScheduledBusinessDirectory = "scheduled-business";
 
+    [SupportedOSPlatform("linux")]
     internal static async Task RunAsync(string stateDirectory, string runtimeDirectory, string credentialDirectory,
-        string programDirectory, bool runHeartbeat, CancellationToken cancellationToken)
+        string programDirectory, LinuxWorkerMode mode, CancellationToken cancellationToken)
     {
         if (LinuxSocketIdentity.CurrentUser == 0)
             throw new UnauthorizedAccessException("Worker 需要使用非 root 专用账号。");
         var state = LinuxSocketIdentity.RequirePrivateDirectory(stateDirectory);
         var runtimePath = LinuxSocketIdentity.RequirePrivateDirectory(runtimeDirectory);
-        var credentials = LinuxSocketIdentity.RequirePrivateDirectory(credentialDirectory, allowReadOnly: true);
+        var credentials = LinuxSocketIdentity.RequireCredentialDirectory(credentialDirectory);
         // 凭据目录不得落入可持久化、打包或备份的 Worker 状态树。
         if (Overlaps(state, runtimePath) || Overlaps(state, credentials) || Overlaps(runtimePath, credentials))
             throw new InvalidDataException("Worker 状态、运行和凭据需要独立目录。");
 
+        RejectWindowsState(state);
         var lockPath = Path.Combine(state, "owner.lock");
         StorageSecurity.RejectLinks(lockPath);
         using var ownership = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        if (Path.Exists(Path.Combine(state, "service-key.dpapi")) || Path.Exists(Path.Combine(state, "scheduler-config.db")) ||
-            Path.Exists(Path.Combine(state, "maintenance", "upgrade.json")))
-            throw new InvalidDataException("试运行入口拒绝打开待迁移的 Windows Worker 状态。");
-
-        var database = Path.Combine(state, Database);
-        foreach (var path in new[] { database, database + "-wal", database + "-shm", database + "-journal" })
-            StorageSecurity.RejectLinks(path);
+        RejectWindowsState(state);
 
         var key = new byte[32];
         try
@@ -47,7 +48,10 @@ internal static class LinuxWorkerHost
                 input.ReadExactly(key);
             }
 
-            using var diagnostics = new ServiceEventLog(state);
+            var scheduled = mode == LinuxWorkerMode.ScheduledBusiness;
+            var schedulingState = scheduled ? PrivateChild(state, ScheduledBusinessDirectory) : state;
+            var database = GuardDatabasePath(schedulingState, Database);
+            using var diagnostics = new ServiceEventLog(schedulingState);
             var runner = CRS.IO.PhysicalPathGuard.RejectLinks(Path.Combine(programDirectory, "Runner", "CRS.Worker.PluginRunner.dll"));
             var dotnet = Environment.ProcessPath;
             if (!File.Exists(runner) || dotnet is null || Path.GetFileName(dotnet) != "dotnet")
@@ -55,25 +59,32 @@ internal static class LinuxWorkerHost
             var containment = LinuxRunnerCgroup.OpenDelegation(FatalStop);
             var plugins = Path.Combine(programDirectory, "Plugins");
             var trust = Path.Combine(programDirectory, "trusted-background-plugins.json");
-            // 首轮使用无网络心跳验收隔离。宿主核对插件包，由子进程实际加载和执行。
+            using var sources = scheduled ? OpenSourceBudgets(schedulingState, key) : null;
             await using var catalog = new BackgroundPluginCatalog(onUnresponsive: FatalStop,
-                processSessions: package => new IsolatedPluginSession(plugins, trust, package,
-                    () => containment.Prepare(dotnet, runner, browserProcessTree: false), diagnostic: diagnostics.Write));
+                processSessions: package => OpenSession(package, package.Id == Heartbeat ? null : OpenBusinessContext(package.Id, schedulingState)));
             await catalog.LoadSingleAsync(plugins, trust, Heartbeat, cancellationToken);
             if (catalog.Statuses is not [{ PluginId: Heartbeat, State: "Started" }] ||
                 catalog.Jobs is not [{ PluginId: Heartbeat, Descriptor: { JobId: HeartbeatJob, Diagnostic: true } }])
                 throw new InvalidDataException("心跳插件未能通过装载与诊断任务校验。");
 
+            // 离线模式另设目录，业务会话仅参加健康探测。调度模式将已验证的业务任务交给现有运行时。
+            var offlineState = mode == LinuxWorkerMode.OfflineBusiness ? PrivateChild(state, BusinessTrialDirectory) : null;
+            await using var business = offlineState is null ? null : new BackgroundPluginCatalog(onUnresponsive: FatalStop,
+                processSessions: package => OpenSession(package, OpenBusinessContext(package.Id, offlineState)));
+            if (business is not null) await LoadBusinessAsync(business);
+            if (scheduled) await LoadBusinessAsync(catalog);
+
             using var repository = new EncryptedTaskRepository(database, key);
-            await using var runtime = new BackgroundRuntime(repository, catalog, diagnostics.Write, FatalStop);
+            if (scheduled) BackgroundRuntime.RegisterPausedLinuxDefaults(repository, catalog.Jobs);
+            await using var runtime = new BackgroundRuntime(repository, catalog, diagnostics.Write, FatalStop, sources: sources);
             await runtime.StartAsync(cancellationToken);
-            if (runHeartbeat) await RunHeartbeatAsync(runtime, repository, cancellationToken);
+            if (mode == LinuxWorkerMode.HeartbeatDiagnostic) await RunHeartbeatAsync(runtime, repository, cancellationToken);
 
             using var serving = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var listeners = new[]
             {
                 new LinuxWorkerControlServer(runtimePath, runtime).RunAsync(serving.Token),
-                new LinuxWorkerHealthServer(runtimePath, runtime).RunAsync(serving.Token)
+                new LinuxWorkerHealthServer(runtimePath, business is null ? runtime : new BusinessTrialHealth(runtime, business)).RunAsync(serving.Token)
             };
             var firstExit = Task.WhenAny(listeners);
             try
@@ -101,8 +112,77 @@ internal static class LinuxWorkerHost
                 serving.Token.ThrowIfCancellationRequested();
                 throw new IOException("Worker 本机监听意外退出。");
             }
+
+            IsolatedPluginSession OpenSession(TrustedPackage package, WorkerPluginContext? context = null) =>
+                new(plugins, trust, package, () => containment.Prepare(dotnet, runner, browserProcessTree: false),
+                    context, diagnostics.Write);
+
+            WorkerPluginContext OpenBusinessContext(string pluginId, string data)
+            {
+                var context = new WorkerPluginContext(pluginId, data, key, sources: sources);
+                StorageSecurity.RejectLinks(Path.Combine(context.DataDirectory, "runner.lock"));
+                return context;
+            }
+
+            async Task LoadBusinessAsync(BackgroundPluginCatalog target)
+            {
+                await target.LoadSingleAsync(plugins, trust, NationalTeam, cancellationToken);
+                await target.LoadSingleAsync(plugins, trust, Xueqiu, cancellationToken);
+                var statuses = target.Statuses.Where(plugin => plugin.PluginId != Heartbeat).ToArray();
+                if (statuses is not [{ PluginId: NationalTeam, State: "Started" }, { PluginId: Xueqiu, State: "Started" }] ||
+                    !target.SupportsQueries(NationalTeam) || !target.SupportsPrivateData(Xueqiu))
+                    throw new InvalidDataException("Linux 业务插件未能通过装载与数据能力校验。");
+            }
         }
         finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    [SupportedOSPlatform("linux")]
+    private static string PrivateChild(string state, string name)
+    {
+        var path = Path.Combine(state, name);
+        StorageSecurity.RejectLinks(path);
+        Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var directory = LinuxSocketIdentity.RequirePrivateDirectory(path);
+        RejectWindowsState(directory);
+        return directory;
+    }
+
+    private static void RejectWindowsState(string state)
+    {
+        var pendingRestore = Path.Combine(state, WindowsSnapshotStaging.PendingMarker);
+        StorageSecurity.RejectLinks(pendingRestore);
+        if (Path.Exists(pendingRestore)) throw new InvalidDataException("暂存的历史资料需要单独激活。");
+        if (Path.Exists(Path.Combine(state, "service-key.dpapi")) || Path.Exists(Path.Combine(state, "scheduler-config.db")) ||
+            Path.Exists(Path.Combine(state, "maintenance", "upgrade.json")))
+            throw new InvalidDataException("试运行入口拒绝打开待迁移的 Windows Worker 状态。");
+    }
+
+    private static string GuardDatabasePath(string state, string name)
+    {
+        var path = Path.Combine(state, name);
+        foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" }) StorageSecurity.RejectLinks(path + suffix);
+        return path;
+    }
+
+    private static SourceBudgetRegistry OpenSourceBudgets(string state, byte[] key)
+    {
+        GuardDatabasePath(state, "source-budgets.db");
+        return new SourceBudgetRegistry(new SqliteSourceBudgetStore(state, key));
+    }
+
+    private sealed class BusinessTrialHealth(BackgroundRuntime runtime, BackgroundPluginCatalog business) : IBackgroundControl
+    {
+        public async Task<BackgroundResponse> HandleAsync(BackgroundRequest request, BackgroundCaller caller, CancellationToken token)
+        {
+            var report = await runtime.HandleAsync(request, caller, token);
+            if (report is not { Health: { } health, Plugins: { } plugins }) return report;
+
+            var businessStatuses = business.Statuses;
+            if (health.State == "Running" && businessStatuses.Any(plugin => plugin.State != "Started"))
+                health = health with { State = "Degraded" };
+            return report with { Health = health, Plugins = [.. plugins, .. businessStatuses] };
+        }
     }
 
     private static async Task RunHeartbeatAsync(BackgroundRuntime runtime, ITaskRepository repository, CancellationToken cancellationToken)

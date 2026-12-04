@@ -94,11 +94,41 @@
 
 Linux 心跳现由 [独立 Runner](../../src/Worker/CRS.Worker.PluginRunner.Linux/) 执行，沿用受信包哈希、随机挑战和 PID 校验。宿主要求委派 cgroup v2，每个 Runner 在加载插件前加入独立子组，配置 CPU、内存与线程上限。用内核 `cgroup.kill` 回收整个组并确认组空后才允许下次启动。Runner 和宿主目前仍使用同一服务账号。Ubuntu 检查覆盖异常退出后的重建与孤立子进程清理，结果待 Linux 实跑。 [Linux cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)
 
-[Linux 试运行打包脚本](../../tests/Publish-LinuxWorkerTrial.ps1) 可编译纯后台的心跳、国家队和雪球，筛出目标 RID 的原生库并写入可信清单。Linux 插件装载器依当前 RID 读取包内 `.so`，查不到登记项即拒绝。离线业务检查用真实 Runner 修改 ETF 验证池配置，写入雪球加密库并重启核对，Linux 还测试原生库漏登记时不会从系统路径加载替代库。业务离线验证通过独立 Runner 执行。业务插件接入 Linux 宿主、实际联网采集、生产发行和旧库接管仍待验收。 [原生库加载](https://learn.microsoft.com/en-us/dotnet/standard/native-interop/native-library-loading) · [.NET RID 目录](https://learn.microsoft.com/en-us/dotnet/core/rid-catalog)
+[Linux 试运行打包脚本](../../tests/Publish-LinuxWorkerTrial.ps1) 可编译纯后台的心跳、国家队和雪球，筛出目标 RID 的原生库并写入可信清单。Linux 插件装载器依当前 RID 读取包内 `.so`，查不到登记项即拒绝。离线业务检查用真实 Runner 修改 ETF 验证池配置，写入雪球加密库并重启核对，Linux 还测试原生库漏登记时拒绝从系统路径载入替代库。 [原生库加载](https://learn.microsoft.com/en-us/dotnet/standard/native-interop/native-library-loading) · [.NET RID 目录](https://learn.microsoft.com/en-us/dotnet/core/rid-catalog)
 
 2026-12-04 本地 Windows Release 验证通过共用调度、加密持久化、40 项 Runner 故障回归和 8 项诊断取消回归。原生库改造后，真实 Runner 离线读写与重启回读通过，国家队公开库仍使用普通 SQLite，雪球私有库仍使用 SQLCipher。Linux x64 试运行产物已核对独立 Runner、三个插件文件清单及原生库架构。Windows 候选的 234 个文件通过清单校验，隔离启动及真实概览查询通过。本机开发服务的升级事务已提交，服务及三项插件均健康，已安装清单 SHA256 为 `FCC65724481708FBDE5C3524361A104DDD5B1D896E89DF1C74927FD4A9855112`。Linux 的宿主启停、IPC、cgroup 及 `.so` 实际装载与拒绝回退仍待实跑。
 
-管理端接入后，Windows 本地 Release 构建、命令白名单校验、共用调度及持久回执测试和架构检查通过。Ubuntu 验证增加了服务 UID 拒绝、root 管理客户端、错误服务 UID、原请求回读及重启后的幂等重放用例。Windows 本机没有可用的 Linux 发行环境，以上内核相关用例待实跑。继续用空状态验证，之后再将业务插件接入宿主。
+管理端接入后，Windows 本地 Release 构建、命令白名单校验、共用调度及持久回执测试和架构检查通过。Ubuntu 验证增加了服务 UID 拒绝、root 管理客户端、错误服务 UID、原请求回读及重启后的幂等重放用例。Windows 本机没有可用的 Linux 发行环境，以上内核相关用例待实跑。
+
+2026-12-04 Linux 宿主增加 `--offline-business`，由宿主核对国家队和雪球可信包，并在独立 Runner 中分别初始化公开 SQLite 库和私有 SQLCipher 库。宿主使用服务密钥派生独立业务密钥，试运行资料落在 `STATE_DIRECTORY/offline-business/plugins/`。健康探测报告三个插件状态，任一业务包缺失或初始化失败时启动失败。业务会话与 Quartz 隔离，以免离线试运行启动联网任务。已加入 Linux 宿主的缺包、两次启动、健康探测、原生数据库创建及调度隔离用例，等待 Ubuntu 上执行。
+
+本次 Release 构建、架构门禁、Windows 共用调度和业务 Runner 离线读写回归通过。Linux x64 试运行包已生成，核对了独立 Runner、目标原生资产与三个插件共 75 个文件的 SHA256。Linux 宿主及内核行为待实测。
+
+Linux 试运行包增加 `crs-worker-trial.service`，使用专用账号、私有状态和运行目录、`LoadCredential` 与独立 cgroup。宿主兼容 systemd 保留 root 所有权并通过单一具名 UID 授权的凭据，校验 ACL 的实际访问项，拒绝其他 UID、组访问或写权限。Ubuntu 工作流将安装试运行包并用健康端点确认三项插件，再触发心跳，验证服务重启后仍可查询同一持久回执。服务定义使用 `DelegateSubgroup`，需要 systemd 254 或更新版本，并以 Ubuntu 24.04 为首个验证目标。 [systemd 凭据与目录配置](https://www.freedesktop.org/software/systemd/man/254/systemd.exec.html) · [cgroup 委派配置](https://www.freedesktop.org/software/systemd/man/259/systemd.resource-control.html)
+
+服务定义纳入发行包后，Release 构建、架构门禁、Linux 凭据 ACL 正反例、共用调度、Windows 业务 Runner 回归和验收脚本语法检查通过。Linux x64 产物再次核对服务定义、独立 Runner、原生资产与 75 个插件文件。systemd 实际首装和重启由 Ubuntu 工作流验收，尚无运行结果。
+
+`--scheduled-business` 将心跳、国家队和雪球接入同一个 Quartz 运行时。已有任务首次注册为暂停，雪球动态仍需显式建计划。管理员可经本机管理端点触发单次任务或调整计划，宿主重启保留已保存的计划、执行记录和回执。调度库、业务库及加密来源预算放在 `STATE_DIRECTORY/scheduled-business/`，与前一轮离线业务资料分开。来源预算复用国家队官方来源的域名分组与持久冷却，雪球沿用插件自己的限流和冷却逻辑。
+
+本次 Windows 平台回归使用真实插件 Runner 和 Quartz 验证了默认暂停、手动证据巡检及持久回执。隔离库验证了已启用计划在重开后保持原修订、新任务默认暂停、模拟 429 的冷却跨重开保留，以及同一来源切换域名仍受冷却约束。
+
+Ubuntu 安装验证在隔离网络中使用打包入口分别核对离线和调度模式。调度用例覆盖业务任务默认暂停、雪球动态建计划、手动运行国家队证据巡检、重启保留计划和回执，以及已启用巡检的启动补跑。阶段 2 后续需要实际执行这组验收并补充业务取消、重试和故障恢复证据。实际联网采集、事务升级、生产发行和旧库接管仍需单独验收。
+
+阶段 3 的试运行首装增加全包 `SHA256SUMS` 与架构标记。可信发行指纹独立于收到的包核对，校验覆盖宿主、Runner、插件、原生资产和 systemd 单元。首装脚本先核对原包和暂存副本，再发布 root 持有的程序目录及服务定义，并生成独立试运行凭据。脚本注册服务后由管理员显式启动。Ubuntu 工作流从这个首装入口验证无效服务定义的回退，以及有效安装、健康检查和重启。此入口限定空状态首装，后续仍需验证已有部署的事务升级及业务资料保全。操作入口见 [Linux Worker 迁移验证](../../tests/README.md#linux-worker-迁移验证)。
+
+Linux x64 首装候选包已核对 118 个发行文件。本地通过了内容篡改、文件增删、硬链接、清单指纹不匹配和目录越界的拒绝用例，以及 Bash 语法检查。符号链接、实际 systemd 首装回退和重启仍在 Ubuntu 工作流验收范围内，尚无该工作流的运行结果。
+
+同机 Linux 试运行升级已接入持久事务记录和停启保护。切换前验证新旧指纹，阻止 systemd 启动，取得停写租约并校验快照内容、文件清单和权限。事务记录先于程序切换及候选启动写入。候选获准启动前可恢复原程序，恢复会重新检查停写快照。候选获准启动后只可重试同一指纹，并保留业务资料及快照。候选健康确认要求服务 PID 与三个插件状态一致。此入口适用于带维护停启保护的首装基线及相同 systemd 单元，当前覆盖 Linux 同机试运行升级。跨机密钥恢复、生产发布和业务旧库接管继续单独验收。 [systemd 启动条件](https://www.freedesktop.org/software/systemd/man/259/systemd.unit.html) · [GNU sync](https://www.gnu.org/software/coreutils/manual/html_node/sync-invocation.html)
+
+本地使用合成状态通过快照内容、目录变化、备份篡改和硬链接拒绝用例。新的 Linux x64 试运行包已生成。systemd 的准备后恢复、候选切换、回执连续性和启动失败后拒绝旧版恢复已加入 Ubuntu 工作流，仍待执行。
+
+Windows 历史资料接管先增加 Linux 端只读验包。入口核对由恢复密钥封装认证的清单、预期包标识和 Windows 源发行指纹，并复查调度库、来源预算、雪球观点库、国家队两类 SQLite 库及原件内容。报告给出任务、回执、未完成执行、VPN 关联、业务记录和未找到的原件引用。验包拒绝不受支持的文件、SQLite 日志侧车、错误密钥和仍包含有效登录配置的雪球库。只读检查结束前重新核对输入摘要。源端授权导出、受限暂存与显式激活仍需实现和跨机验收。 [SQLite 只读 URI](https://www.sqlite.org/uri.html)
+
+本地 Release 构建与架构门禁通过。用真实 Worker 组件生成的合成库完成只读对账，输入内容保持原摘要。回归覆盖错误密钥、错误源发行指纹、原件篡改及缺失、额外 WAL 和未移除的雪球登录配置。Ubuntu 工作流已加入发行包验包命令的测试，Linux 实跑和跨机导入仍无验收结果。
+
+Linux 已增加历史资料暂存与复验入口。通过只读检查的源包写入独立私有目录，按 Linux 业务调度布局保存数据库与原件，仅将 `scheduler-config.db` 映射为 `scheduler-linux.db`。再次只读对账后发布暂存回执，服务密钥以恢复秘密封装，认证回执原字节及目标 Linux 指纹。暂存根和两层状态目录均有待激活标记，正常 Worker 启动入口会拒绝这些目录。复验重新核对暂存文件、回执、两端发行指纹和对账结果。源端授权导出、目标激活和跨机验收仍需完成。
+
+本地 Release 构建和 Windows 平台回归通过。真实 Worker 组件生成的合成库已验证目标布局、重新解封、只读复验、重复暂存保全以及回执和原件篡改拒绝。新 Linux x64 试运行包已核对 118 个文件。打包命令、Linux 目录权限与待激活启动拦截已加入 Ubuntu 验收，待目标环境执行。
 
 | 阶段 | 实施范围 | 放行证据 |
 | --- | --- | --- |

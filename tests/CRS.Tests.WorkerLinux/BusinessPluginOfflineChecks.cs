@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using System.Text.Json;
 using CRS.Plugins.NationalTeamWatch.Application;
 using CRS.Plugins.XueqiuWatch.Core;
+using CRS.Worker.Ipc;
 using CRS.Worker.PluginHost;
 using CRS.Worker.Service;
 using CRS.Worker.Service.Linux;
@@ -67,7 +68,44 @@ internal static class BusinessPluginOfflineChecks
 
         if (OperatingSystem.IsLinux())
             await LinuxRejectsUnindexedNativeAsync(workspace, release, plugins, watch, key.Bytes, token);
+        if (OperatingSystem.IsWindows())
+            await VerifyScheduledBusinessAsync(release, plugins, trust, data, key.Bytes, sources, token);
+        await WindowsSnapshotAuditChecks.RunAsync(workspace, release, data, key.Bytes, token);
         Console.WriteLine("真实后台插件离线验证通过：国家队验证池、雪球私有加密库及 Runner 重启回读。");
+    }
+
+    private static async Task VerifyScheduledBusinessAsync(string release, string plugins, string trust, string data,
+        byte[] key, SourceBudgetRegistry sources, CancellationToken token)
+    {
+        await using var catalog = new BackgroundPluginCatalog(processSessions: package => Create(release, plugins, trust,
+            package, new WorkerPluginContext(package.Id, data, key, sources: sources)));
+        await catalog.LoadSingleAsync(plugins, trust, NationalTeam, token);
+        await catalog.LoadSingleAsync(plugins, trust, WatchProtocol.PluginId, token);
+        Require(catalog.Statuses is [{ State: "Started" }, { State: "Started" }], "业务调度的真实 Runner 未启动。");
+
+        using var repository = new EncryptedTaskRepository(Path.Combine(data, "scheduled-fixture.db"), key);
+        BackgroundRuntime.RegisterPausedLinuxDefaults(repository, catalog.Jobs);
+        var plans = repository.Plans();
+        Require(catalog.Jobs.Where(job => job.Descriptor.EnabledByDefault && !job.Descriptor.RequiresPlanCreation).All(job =>
+            plans.Any(plan => plan.PluginId == job.PluginId && plan.JobId == job.Descriptor.JobId && !plan.Enabled)),
+            "业务调度启动前存在尚未暂停的自动任务。");
+        await using var runtime = new BackgroundRuntime(repository, catalog, sources: sources);
+        await runtime.StartAsync(token);
+
+        const string caller = "scheduled-business-check";
+        var request = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "RunNow", NationalTeam, "evidence-integrity");
+        var accepted = await runtime.HandleAsync(request, new(caller, CanManage: true), token);
+        Require(accepted.Code == "Accepted", "Quartz 未受理暂停计划的单次业务任务。");
+        using var poll = new PeriodicTimer(TimeSpan.FromMilliseconds(50));
+        while (await poll.WaitForNextTickAsync(token))
+        {
+            if (repository.FindCommand(request.RequestId, caller) is not { State: "Completed" } receipt) continue;
+            Require(receipt.Code == "Succeeded" && repository.History() is
+                [{ PluginId: NationalTeam, JobId: "evidence-integrity", Result: "Succeeded" }],
+                "真实证据巡检失败或发生意外自动执行。");
+            break;
+        }
+        Console.WriteLine("业务 Quartz 离线验证通过：真实插件默认暂停，手动证据巡检成功并写入回执。");
     }
 
     private static IsolatedPluginSession Create(string release, string plugins, string trust, TrustedPackage package,

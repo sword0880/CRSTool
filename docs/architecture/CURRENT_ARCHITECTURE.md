@@ -100,7 +100,7 @@ WPF 侧的后台版本更新是独立于 Worker 业务调度的客户端维护�
 | CRS.AI.Models | CRS.AI.Adapters, CRS.AI.Contracts, CRS.AI.Gateway, CRS.Common | OpenAI Responses、Anthropic/MiMo/DeepSeek 等模型适配、用户凭证、工具调用及统一附件解析/内存会话 |
 | CRS.Notifications | CRS.Common | 公共多渠道通知契约、渠道注册表与邮件适配器；不依赖业务插件或Worker |
 | CRS.Worker.Service | CRS.Worker.PluginHost, CRS.Worker.Ipc, CRS.Notifications | Windows Service、唯一 Quartz 调度和加密任务库；仅装配和授权调用公共通知组件 |
-| CRS.Worker.Service.Linux | CRS.Worker.Ipc.Linux, CRS.Worker.PluginHost | Linux 前台试运行宿主，使用 cgroup v2 监督独立 Runner。当前执行受信心跳，复用 Quartz、加密仓储与持久管理命令，提供本机健康和独立管理端点 |
+| CRS.Worker.Service.Linux | CRS.Worker.Ipc.Linux, CRS.Worker.PluginHost | Linux 试运行宿主，以 cgroup v2 监督独立 Runner，复用 Quartz、加密仓储与持久管理命令。首装核对全包指纹后注册 systemd 单元，使用 `LoadCredential` 启动离线业务模式。可显式用 `--scheduled-business` 注册国家队与雪球业务任务，默认暂停并将调度、业务和来源预算保存在独立目录。 |
 | CRS.Plugins.Demo | CRS.Plugin.Wpf | 桌面页面验证插件 |
 | CRS.Plugins.Heartbeat | CRS.Worker.Abstractions | 后台心跳插件 |
 | CRS.Plugins.NationalTeam.Core | CRS.Common | ETF 领域与只读契约文件实体归属 Core；无跨项目源码链接 |
@@ -123,7 +123,7 @@ WPF 侧的后台版本更新是独立于 Worker 业务调度的客户端维护�
 | CRS.Tests.SectorResearch | 行业质量、估值研究与反方规则 |
 | CRS.Tests.SectorUi | 行业研究界面、分类导航与查询取消 |
 | CRS.Tests.Background | Worker、管道、权限和调度 |
-| CRS.Tests.WorkerLinux | 无界面 Worker 平台验证，覆盖真实 Quartz 运行时、SQLCipher 仓储、Linux 宿主和本机健康通信，带国家队及雪球离线持久化用例 |
+| CRS.Tests.WorkerLinux | 无界面 Worker 平台验证，覆盖真实 Quartz 运行时、SQLCipher 仓储、Linux 宿主和本机健康通信、业务宿主离线启动与重启，以及国家队及雪球 Runner 离线持久化。 |
 | CRS.Tests.WorkerEtf | ETF 双入口及后台存储 |
 | CRS.Tests.AiQuery | AI 工具一致性、参数与权限、只读质量、共享审计、本机 Gateway 授权与撤销、MCP 握手/Responses 回传、附件解析与 MCP fileParams 会话集成 |
 | CRS.Worker.FixturePlugin | 后台故障与慢查询夹具，不进入发行包 |

@@ -1,0 +1,31 @@
+[Unit]
+Description=CRS Worker offline business trial
+ConditionPathExists=!/var/lib/crs-worker-trial-maintenance/start-blocked
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=crs-worker-trial
+Group=crs-worker-trial
+ExecSearchPath=/usr/local/bin:/usr/bin:/usr/share/dotnet
+EnvironmentFile=/etc/crs-worker-trial/worker-mode.env
+ExecStart=dotnet /opt/crs-worker-trial/CRS.Worker.Service.Linux.dll ${CRS_WORKER_MODE}
+StateDirectory=crs-worker-trial
+StateDirectoryMode=0700
+RuntimeDirectory=crs-worker-trial
+RuntimeDirectoryMode=0700
+LoadCredentialEncrypted=worker-sqlcipher.key:/etc/crs-worker-trial/worker-sqlcipher.cred
+UMask=0077
+ReadOnlyPaths=/opt/crs-worker-trial
+NoNewPrivileges=yes
+PrivateNetwork=yes
+Delegate=cpu memory pids
+DelegateSubgroup=worker-host
+KillMode=mixed
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

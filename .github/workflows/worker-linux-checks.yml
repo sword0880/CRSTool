@@ -11,6 +11,11 @@ on:
       - 'src/Shared/CRS.Common/**'
       - 'tests/CRS.Tests.WorkerLinux/**'
       - 'tests/Publish-LinuxWorkerTrial.ps1'
+      - 'tests/Test-LinuxWorkerTrialService.sh'
+      - 'tests/Test-LinuxWorkerTrialPackage.sh'
+      - 'tests/Test-LinuxWorkerTrialSnapshot.sh'
+      - 'tests/Test-LinuxWorkerTrialRestore.sh'
+      - 'tools/background/linux/**'
       - 'Directory.Build.props'
       - 'Directory.Packages.props'
       - '.github/workflows/worker-linux-checks.yml'
@@ -23,6 +28,10 @@ jobs:
   worker-linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        installation: [fresh, restore]
     env:
       TZ: UTC
     steps:
@@ -36,13 +45,36 @@ jobs:
         run: dotnet build tests/CRS.Tests.WorkerLinux/CRS.Tests.WorkerLinux.csproj -c Release --no-restore
       - name: Publish Linux Worker and background plugins
         shell: pwsh
-        run: ./tests/Publish-LinuxWorkerTrial.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'crs-linux-trial')
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'crs-linux-trial'
+          ./tests/Publish-LinuxWorkerTrial.ps1 -OutputDirectory $package
+          (Get-FileHash (Join-Path $package 'SHA256SUMS')).Hash.ToLowerInvariant() |
+            Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'crs-linux-trial.sha256') -Encoding utf8NoBOM
+      - name: Verify release package integrity and rejection cases
+        shell: bash
+        run: bash tests/Test-LinuxWorkerTrialPackage.sh "$RUNNER_TEMP/crs-linux-trial" "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")"
+      - name: Verify Worker snapshots and tamper rejection
+        shell: bash
+        run: bash tests/Test-LinuxWorkerTrialSnapshot.sh
       - name: Run Worker checks on Linux
         shell: bash
         run: |
+          fixture=()
+          if [[ '${{ matrix.installation }}' == restore ]]; then
+            fixture=(--setenv="CRS_TEST_RESTORE_FIXTURE=$RUNNER_TEMP/crs-restore-fixture")
+          fi
           sudo systemd-run --wait --pipe --collect --quiet \
             --uid="$(id -u)" --working-directory="$PWD" --setenv=TZ=UTC \
+            "${fixture[@]}" \
             --property='Delegate=cpu memory pids' \
             --property=DelegateSubgroup=worker-host --property=KillMode=control-group \
             "$(command -v dotnet)" "$PWD/tests/CRS.Tests.WorkerLinux/bin/Release/net10.0/CRS.Tests.WorkerLinux.dll" \
             --business-package "$RUNNER_TEMP/crs-linux-trial"
+      - name: Verify packaged trial service
+        if: matrix.installation == 'fresh'
+        shell: bash
+        run: bash tests/Test-LinuxWorkerTrialService.sh "$RUNNER_TEMP/crs-linux-trial" "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")"
+      - name: Verify packaged service after restoring historical data
+        if: matrix.installation == 'restore'
+        shell: bash
+        run: bash tests/Test-LinuxWorkerTrialRestore.sh "$RUNNER_TEMP/crs-linux-trial" "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")" "$RUNNER_TEMP/crs-restore-fixture"

@@ -461,7 +461,7 @@ internal static class XueqiuTimelineChecks
         var token = deadline.Token;
         var context = new FixtureContext(Path.Combine(Path.GetTempPath(), "CRS.XueqiuBatch", Guid.NewGuid().ToString("N")));
         var api = new EmptyTimelineFixture();
-        var enabled = WatchProtocol.InitialAuthors.Take(12).Select(author => author.Account).ToHashSet(StringComparer.Ordinal);
+        var enabled = WatchProtocol.InitialAuthors.Take(9).Select(author => author.Account).ToHashSet(StringComparer.Ordinal);
         using (var initial = new WatchStore(context.DataDirectory, context.OpenDataKey()))
         {
             foreach (var author in WatchProtocol.InitialAuthors.Where(author => !enabled.Contains(author.Account)))
@@ -469,31 +469,39 @@ internal static class XueqiuTimelineChecks
                 var request = new WatchRequest("author-save", Author: author with { Revision = 1, Active = false }, ChangeId: Guid.NewGuid());
                 Check(initial.Access(request, WatchProtocol.Encode(request), token).Error is null, "准备动态分批夹具");
             }
+            foreach (var account in enabled)
+                initial.SaveTimeline(account, new("Read", WatchProtocol.BeijingNow.AddHours(-1), [], 1), token);
         }
         await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
         await session.StartAsync(token);
         var first = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
         Check(first is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 5 } &&
-            api.Accounts.Count == 9 && first.Checkpoint?.Contains("剩余 3 位", StringComparison.Ordinal) == true,
+            api.Accounts.Count == 3 && first.Checkpoint?.Contains("剩余 6 位", StringComparison.Ordinal) == true,
             "动态请求达分批边界后登记剩余作者和 5 分钟间隔");
         await session.StopAsync(token);
         await session.StartAsync(token);
-        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.Accounts.Count == 9,
+        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.Accounts.Count == 3,
             "重启后分批间隔仍生效");
 
-        using (var database = new SqliteConnection(new SqliteConnectionStringBuilder
+        ExpireBatch();
+        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.Accounts.Count == 6,
+            "第二批继续检查下一组作者");
+        ExpireBatch();
+        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "Succeeded" &&
+            api.Accounts.Count == enabled.Count && enabled.SetEquals(api.Accounts),
+            "所有批次完成后，每位作者只检查一次");
+
+        void ExpireBatch()
         {
-            DataSource = Path.Combine(context.DataDirectory, "opinions.db"), Password = Convert.ToHexString(context.OpenDataKey()), Pooling = false
-        }.ToString()))
-        {
+            using var database = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(context.DataDirectory, "opinions.db"), Password = Convert.ToHexString(context.OpenDataKey()), Pooling = false
+            }.ToString());
             database.Open();
             using var change = database.CreateCommand();
             change.CommandText = "UPDATE timeline_batch SET resume=0 WHERE id=1";
             Check(change.ExecuteNonQuery() == 1, "测试时钟推进到下一批");
         }
-        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "Succeeded" &&
-            api.Accounts.Count == enabled.Count && enabled.SetEquals(api.Accounts),
-            "下一批继续未检查作者，每位作者只检查一次");
     }
 
     private sealed class EmptyTimelineFixture : IAuthorTimelineReader, IOriginalPageReader

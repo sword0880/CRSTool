@@ -39,6 +39,7 @@ if (!OperatingSystem.IsLinux()) Console.WriteLine("Linux 宿主、Unix socket �
 static async Task RunChecksAsync(string workspace, string? packagePath, CancellationToken token)
 {
     LinuxWorkerControlChecks.CheckPolicy();
+    LinuxCredentialAclChecks.Run();
     const string pluginId = "crs.heartbeat";
     const string version = "2.0.0";
     const string assemblyName = "CRS.Plugins.Heartbeat.dll";
@@ -66,6 +67,7 @@ static async Task RunChecksAsync(string workspace, string? packagePath, Cancella
         var status = catalog.Statuses.Single();
         Require(status is { PluginId: pluginId, State: "Started" }, $"心跳插件启动失败：{status.ErrorCode}");
         var job = catalog.Jobs.Single();
+        await LinuxBusinessSchedulingChecks.RunAsync(workspace, job, key.Bytes, token);
         using var repository = new EncryptedTaskRepository(database, key.Bytes);
         await using var runtime = new BackgroundRuntime(repository, catalog);
         await runtime.StartAsync(token);

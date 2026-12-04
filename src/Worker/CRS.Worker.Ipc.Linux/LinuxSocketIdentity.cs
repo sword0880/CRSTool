@@ -30,13 +30,14 @@ internal static class LinuxSocketIdentity
     internal static UnixDomainSocketEndPoint ControlEndpoint(string runtimeDirectory, uint serviceUser)
     {
         if (serviceUser == 0) throw new ArgumentOutOfRangeException(nameof(serviceUser), "管理端点必须属于非 root Worker 服务账号。");
-        return new(Path.Combine(RequirePrivateDirectory(runtimeDirectory, serviceUser, allowReadOnly: false), "worker-control.sock"));
+        return new(Path.Combine(RequireDirectory(runtimeDirectory, serviceUser, credentials: false), "worker-control.sock"));
     }
 
-    internal static string RequirePrivateDirectory(string path, bool allowReadOnly = false) =>
-        RequirePrivateDirectory(path, CurrentUser, allowReadOnly);
+    internal static string RequirePrivateDirectory(string path) => RequireDirectory(path, CurrentUser, credentials: false);
 
-    private static string RequirePrivateDirectory(string path, uint user, bool allowReadOnly)
+    internal static string RequireCredentialDirectory(string path) => RequireDirectory(path, CurrentUser, credentials: true);
+
+    private static string RequireDirectory(string path, uint user, bool credentials)
     {
         if (!Path.IsPathFullyQualified(path))
             throw new ArgumentException("Worker 目录必须是绝对路径。", nameof(path));
@@ -55,7 +56,11 @@ internal static class LinuxSocketIdentity
             if (directory == full)
             {
                 var mode = status.Mode & PermissionsMask;
-                if (status.UserId != user || (mode != PrivateDirectory && !(allowReadOnly && mode == ReadOnlyDirectory)))
+                var owned = status.UserId == user && (mode == PrivateDirectory || (credentials && mode == ReadOnlyDirectory));
+                // systemd 可保留 root 所有权，用一个具名服务 UID 授予 r-x。
+                var managed = credentials && status.UserId == 0 && mode == 0x168 &&
+                    LinuxCredentialAcl.GrantsOnlyServiceRead(directory, user, permissions: 5); // 0550
+                if (!owned && !managed)
                     throw new UnauthorizedAccessException("Worker 目录的所有者或权限不符合用途。");
             }
             else if ((status.UserId != 0 && status.UserId != user) ||
@@ -71,9 +76,22 @@ internal static class LinuxSocketIdentity
         const uint linkCount = 0x04;
         const uint fields = StatTypeModeAndUid | linkCount;
         if (StatExtended(AtCurrentDirectory, path, AtSymlinkNoFollow, fields, out var status) != 0 ||
-            (status.Mask & fields) != fields || (status.Mode & FileTypeMask) != RegularFileType ||
-            status.UserId != CurrentUser || status.LinkCount != 1 || (status.Mode & PermissionsMask) is not (0x100 or 0x180))
-            throw new UnauthorizedAccessException("Worker 密钥必须是当前账号独占的常规文件，权限为 0400 或 0600。");
+            (status.Mask & fields) != fields || (status.Mode & FileTypeMask) != RegularFileType || status.LinkCount != 1)
+            throw new UnauthorizedAccessException("Worker 密钥必须是无其他链接的常规文件。");
+        var user = CurrentUser;
+        var mode = status.Mode & PermissionsMask;
+        if (status.UserId == user && mode is 0x100 or 0x180) return; // 0400 或 0600
+        if (status.UserId == 0 && mode == 0x120 && LinuxCredentialAcl.GrantsOnlyServiceRead(path, user, permissions: 4)) return; // 0440
+        throw new UnauthorizedAccessException("Worker 密钥只允许服务 UID 读取。");
+    }
+
+    internal static void RequireSnapshotEntry(string path, bool directory)
+    {
+        const uint fields = StatTypeModeAndUid | 0x04; // 包括链接计数
+        if (StatExtended(AtCurrentDirectory, path, AtSymlinkNoFollow, fields, out var status) != 0 ||
+            (status.Mask & fields) != fields || (status.Mode & FileTypeMask) != (directory ? DirectoryType : RegularFileType) ||
+            status.UserId != CurrentUser || (status.Mode & GroupOrOtherWrite) != 0 || (!directory && status.LinkCount != 1))
+            throw new UnauthorizedAccessException("恢复包包含权限不安全的目录、链接或非常规文件。");
     }
 
     internal static (int ProcessId, uint UserId) ReadPeer(Socket socket)

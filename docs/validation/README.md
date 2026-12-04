@@ -9,6 +9,7 @@
 - [真实样本进展](REAL_SAMPLE_PROGRESS.md)
 - [P0 修复记录](P0_FIX_PROGRESS.md)
 - [插件与后台任务反方架构审查](WORKER_ARCHITECTURE_REVIEW.md)
+- [Linux Worker 试运行与服务验证](../../tests/README.md#linux-worker-迁移验证)
 - [国家队架构调整后的反方复核（2026-10-26）](NATIONAL_TEAM_POST_REFACTOR_REVIEW_20261026.md)
 - [投资绩效 P0 场景追踪与真实资料缺口](PERFORMANCE_ACCEPTANCE.md)
 

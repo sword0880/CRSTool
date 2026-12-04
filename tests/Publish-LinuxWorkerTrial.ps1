@@ -50,6 +50,7 @@ function Assert-NativeSqlCipher([string]$directory){
 Publish-Project 'src/Worker/CRS.Worker.Service.Linux' $output
 if(!(Test-Path -LiteralPath (Join-Path $output 'Runner/CRS.Worker.PluginRunner.dll'))){throw '缺少独立 Linux Runner。'}
 Assert-NativeSqlCipher $output
+Copy-Item -LiteralPath (Join-Path $repo 'tools/background/linux/crs-worker-trial.service') -Destination $output
 
 $heartbeat=@{id='crs.heartbeat';version='2.0.0';hostContract='2.0';backgroundEntry=@{assembly='CRS.Plugins.Heartbeat.dll';type='CRS.Plugins.Heartbeat.HeartbeatEntry'}}
 $national=Get-Content -LiteralPath (Join-Path $repo 'src/Plugins/NationalTeam/CRS.Plugins.NationalTeamWatch/plugin.json') -Raw | ConvertFrom-Json -AsHashtable
@@ -76,4 +77,16 @@ foreach($plugin in @(
     $index+=@{id=$manifest.id;version=$manifest.version;directory=$directory;files=$files}
 }
 ConvertTo-Json -InputObject $index -Depth 8 | Set-Content -LiteralPath (Join-Path $output 'trusted-background-plugins.json') -Encoding utf8NoBOM
+$platformPath = Join-Path $output 'RELEASE_PLATFORM'
+[IO.File]::WriteAllText($platformPath, "$RuntimeIdentifier`n")
+$releaseManifest = Join-Path $output 'SHA256SUMS'
+$releaseFiles = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
+foreach ($file in Get-ChildItem -LiteralPath $output -Recurse -File) {
+    $relative = [IO.Path]::GetRelativePath($output, $file.FullName).Replace('\','/')
+    if ($relative -cnotmatch '^[A-Za-z0-9_.+-]+(/[A-Za-z0-9_.+-]+)*$') { throw "Linux 试运行包的文件名不受支持：$relative" }
+    $releaseFiles.Add($relative, (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant())
+}
+$releaseLines = foreach ($entry in $releaseFiles.GetEnumerator()) { "$($entry.Value)  $($entry.Key)" }
+[IO.File]::WriteAllText($releaseManifest, ($releaseLines -join "`n") + "`n")
 Write-Output "已生成 Linux 试运行包：$output ($RuntimeIdentifier)"
+Write-Output "发行清单 SHA256：$((Get-FileHash -LiteralPath $releaseManifest -Algorithm SHA256).Hash.ToLowerInvariant())"

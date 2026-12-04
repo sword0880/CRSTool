@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using CRS.Worker.Ipc;
 using CRS.Worker.Service.Linux;
@@ -22,6 +23,50 @@ try
         return await RunControlAsync(controlRuntime, serviceUser, stopping.Token);
     }
 
+    if (args is ["--verify-windows-snapshot", _, _, _] or ["--stage-windows-snapshot", _, _, _, _, _]
+        or ["--verify-staged-windows-snapshot", _, _, _, _] or ["--prepare-windows-restore", _, _, _, _, _])
+    {
+        var preparation = args[0] == "--prepare-windows-restore";
+        if ((LinuxSocketIdentity.CurrentUser == 0) != preparation || !Console.IsInputRedirected || !Guid.TryParseExact(args[2], "D", out var bundleId))
+            throw new ArgumentException("恢复操作需要对应的系统身份、包标识和从标准输入提供的恢复秘密。");
+        var secret = new byte[32];
+        var extra = new byte[1];
+        try
+        {
+            using var input = Console.OpenStandardInput();
+            await input.ReadExactlyAsync(secret, stopping.Token);
+            if (await input.ReadAsync(extra, stopping.Token) != 0) throw new InvalidDataException("恢复秘密长度有误。");
+            if (preparation)
+            {
+                _ = await WindowsRestoreMaterializer.PrepareAsync(args[1], bundleId, args[3], args[4], AppContext.BaseDirectory,
+                    args[5], secret, SystemdRestoreCredential.ProtectAsync, stopping.Token);
+            }
+            else if (args.Length == 4)
+            {
+                var report = await WindowsSnapshotAudit.VerifyAsync(args[1], bundleId, args[3], secret, stopping.Token);
+                Console.WriteLine(JsonSerializer.Serialize(report));
+            }
+            else if (args.Length == 6)
+            {
+                var receipt = await WindowsSnapshotStaging.StageAsync(args[1], bundleId, args[3], args[4], AppContext.BaseDirectory,
+                    args[5], secret, stopping.Token);
+                Console.WriteLine(JsonSerializer.Serialize(receipt));
+            }
+            else
+            {
+                var receipt = await WindowsSnapshotStaging.VerifyAsync(args[1], bundleId, args[3], AppContext.BaseDirectory,
+                    args[4], secret, stopping.Token);
+                Console.WriteLine(JsonSerializer.Serialize(receipt));
+            }
+            return 0;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(secret);
+            CryptographicOperations.ZeroMemory(extra);
+        }
+    }
+
     var runtime = RequiredDirectory("RUNTIME_DIRECTORY");
     if (args is ["--health"])
     {
@@ -30,10 +75,16 @@ try
         return health.Code == "Ok" && health.Health?.State == "Running" ? 0 : 3;
     }
 
-    if (args.Length != 0 && args is not ["--run-heartbeat"])
-        throw new ArgumentException("未知的 Linux Worker 参数。");
+    var mode = args switch
+    {
+        [] => LinuxWorkerMode.Heartbeat,
+        ["--run-heartbeat"] => LinuxWorkerMode.HeartbeatDiagnostic,
+        ["--offline-business"] => LinuxWorkerMode.OfflineBusiness,
+        ["--scheduled-business"] => LinuxWorkerMode.ScheduledBusiness,
+        _ => throw new ArgumentException("未知的 Linux Worker 参数。")
+    };
     await LinuxWorkerHost.RunAsync(RequiredDirectory("STATE_DIRECTORY"), runtime,
-        RequiredDirectory("CREDENTIALS_DIRECTORY"), AppContext.BaseDirectory, args.Length != 0, stopping.Token);
+        RequiredDirectory("CREDENTIALS_DIRECTORY"), AppContext.BaseDirectory, mode, stopping.Token);
     return 0;
 }
 catch (OperationCanceledException) when (stopping.IsCancellationRequested)

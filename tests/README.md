@@ -92,7 +92,42 @@ Linux 宿主检查以非 root 账号执行，覆盖缺少密钥时拒绝创建�
 
 Linux 完整验证使用 `dotnet` 直接运行 Release 测试 DLL，宿主位于专用委派 cgroup 的 `worker-host` 子组。Ubuntu 工作流通过 `systemd-run` 设置 `Delegate=cpu memory pids`、`DelegateSubgroup=worker-host` 和 `KillMode=control-group`。测试使用自己创建的 Runner 组验证实际限额、父进程退出后的后代回收和 Runner 异常退出后重建。启动宿主的目录需包含构建生成的 `Runner/`，缺少委派时启动失败。
 
-`./tests/Publish-LinuxWorkerTrial.ps1 -OutputDirectory <新目录>` 生成带 Runner 和三个后台插件的 Linux x64 试运行包。工作流把该目录作为测试程序的 `--business-package` 参数，使用临时状态验证国家队 ETF 配置写入、雪球加密库存储、重启读回及 Linux 原生库白名单。管理用例确认服务 UID 被管理端点断开，并在隔离验证机上通过 `sudo -n` 执行发布包的客户端，覆盖 root 查询、错误服务 UID、命令白名单、持久回执和重启后同 ID 重放。Windows 可传入完整 Windows Worker 开发包复核两项业务读写。业务用例直接通过 Runner 执行，临时资料与真实业务库独立。
+`./tests/Publish-LinuxWorkerTrial.ps1 -OutputDirectory <新目录>` 生成带 Runner 和三个后台插件的 Linux x64 试运行包。工作流把该目录作为测试程序的 `--business-package` 参数，以临时状态分别验证真实 Linux 宿主的业务离线启动、健康探测、重启、缺包拒绝及调度隔离，以及 Runner 的国家队 ETF 配置写入、雪球加密库存储、重启读回和原生库白名单。管理用例确认服务 UID 被管理端点断开，并在隔离验证机上通过 `sudo -n` 执行发布包的客户端，覆盖 root 查询、错误服务 UID、命令白名单、持久回执和重启后同 ID 重放。Windows 可传入完整 Windows Worker 开发包复核两项业务读写。
+
+在同一类委派环境使用 `dotnet CRS.Worker.Service.Linux.dll --offline-business` 可试运行国家队和雪球。在三个插件及数据能力均通过启动检查后，`--health` 显示三项状态。业务库位于专用状态目录下的 `offline-business/plugins/`，业务插件仅做离线初始化，Quartz 和本机管理端点处理心跳任务。试运行应使用独立的测试凭据和状态目录。
+
+Linux x64 试运行包附带 `crs-worker-trial.service`，需要 systemd 254+ 和 .NET 10。服务以专用 `crs-worker-trial` 账号运行，程序目录 `/opt/crs-worker-trial` 归 root 管理，状态和运行目录由 systemd 创建。通过 `LoadCredential` 从 `/etc/crs-worker-trial/worker-sqlcipher.key` 读取 32 字节测试密钥，源文件由 root 持有并设为 `0600`。宿主接受服务 UID 独占的文件以及 root 持有、ACL 仅授权服务 UID 读取的凭据。
+
+发布脚本输出整个发行清单 `SHA256SUMS` 的 SHA256。将包传到目标机后，从可信渠道另行取得该指纹。可先运行 `bash tools/background/linux/Verify-WorkerTrialPackage.sh <试运行包目录> <可信指纹>` 验证文件清单及内容，再用 `sudo bash tools/background/linux/Install-WorkerTrial.sh <试运行包目录> <可信指纹>` 在干净系统首装。安装会再次校验暂存副本和本机架构，创建专用账号及随机试运行密钥，并注册服务。安装成功后可用 `sudo systemctl start crs-worker-trial.service` 启动离线试运行，再以服务账号用 `--health` 读取健康状态。
+
+Ubuntu 工作流在一次性主机运行 `bash tests/Test-LinuxWorkerTrialPackage.sh <试运行包目录> <可信指纹>` 和 `bash tests/Test-LinuxWorkerTrialService.sh <试运行包目录> <可信指纹>`。包检查覆盖篡改、额外或缺失文件、链接与异常清单路径。安装检查用无效服务定义验证首装失败回退，然后核对已安装指纹、三个插件的健康状态、心跳持久回执、重启回读和正常停止。脚本完成后保留测试资料供排查。已有部署的事务升级和生产数据接管另外验收。
+
+带维护停启保护的首装基线可用 `sudo bash tools/background/linux/Upgrade-WorkerTrial.sh upgrade <候选包目录> <候选可信指纹> <当前可信指纹>` 执行同机升级。升级使用 GNU Coreutils、`flock` 和 `jq`，保留原 systemd 单元及服务密钥。`prepare` 使用同样的三个参数完成停写和快照，随后可运行 `activate` 切换，或用 `restore-previous` 恢复原程序。候选已获准启动时，使用 `retry-candidate` 重试同一指纹。升级记录及私有停写快照位于 `/var/lib/crs-worker-trial-maintenance/`，原程序由 root 保存在 `/opt/.crs-worker-trial-upgrades/`。恢复入口保留现场，禁止把旧快照覆盖到可能产生新业务记录的状态目录。
+
+Ubuntu 工作流验证快照完整性、准备阶段恢复、候选切换后回执连续，以及候选启动失败后拒绝旧版恢复。测试使用同一构建的不同发行指纹和受控坏包，验证试运行升级机制。实际生产 Schema 升级及数据接管仍需单独验收。
+
+Windows 历史资料的只读验包命令
+
+```bash
+dotnet CRS.Worker.Service.Linux.dll --verify-windows-snapshot "$bundle" "$bundle_id" "$windows_release_sha256" < "$recovery_secret_file"
+```
+
+由获授权的非 root 账号在本机私有目录内运行。恢复秘密须是独立生成的 32 字节随机二进制文件，另行保管。包根目录包含 `bundle.json`、`service-key.envelope` 和 `data/`，后者按原 Windows 相对路径组织。版本 1 清单包含 `Format`、`SourcePlatform`、`BundleId`、`SourceReleaseSha256` 和 `Files`。`Files` 将 `data/` 内各文件的相对路径映射到 SHA256。包身份和清单原字节的 SHA256 一并由 ServiceKey 封装认证。
+
+验包接受已排空并完成 checkpoint 的 `scheduler-config.db`、`source-budgets.db`、当前格式的国家队 `market.db` 和 `source-policy.db`、雪球 `opinions.db`，以及国家队按 SHA256 命名的 `.raw` 原件。当前核对版本分别为 3、1、2、1 和 22。源端独立副本要清理外部登录配置，雪球验包只核对 `login_session` 为空，不读取 Cookie。输出为不含密钥的汇总 JSON，含未完成调度命令、VPN 关联和未找到的原件摘要数量，供数据接管决策使用。此入口不修改恢复包或活动服务。
+
+核对 Linux 试运行包的完整发行清单后，以获授权的非 root 账号创建独立的 `0700` 暂存根并进行暂存与复验。
+
+```bash
+dotnet CRS.Worker.Service.Linux.dll --stage-windows-snapshot "$bundle" "$bundle_id" "$windows_release_sha256" \
+  "$private_staging_root" "$linux_release_sha256" < "$recovery_secret_file"
+dotnet CRS.Worker.Service.Linux.dll --verify-staged-windows-snapshot "$staged_bundle_directory" "$bundle_id" \
+  "$windows_release_sha256" "$linux_release_sha256" < "$recovery_secret_file"
+```
+
+暂存使用包标识的无连字符格式作为目标目录名。重复运行时原目录保留。`stage.json` 绑定两个发行指纹及源清单摘要，密钥以 `staged-service-key.envelope` 保存。调度数据位于暂存目录的 `state/scheduled-business/`，`restore-pending` 标记使正常 Worker 入口拒绝直接启动这些资料。复验输出对账回执，供后续审核激活。
+
+`dotnet CRS.Worker.Service.Linux.dll --scheduled-business` 显式启用业务调度模式。首次注册的计划为暂停，支持 `RunNow` 单次触发及 `Resume` 启用定时任务。需要主动创建的雪球动态计划由管理员通过 `AddPluginPlan` 新建。调度状态和来源预算位于 `STATE_DIRECTORY/scheduled-business/`，适用同一套专用账号、密钥和委派 cgroup。随包服务单元默认执行离线模式。Ubuntu 安装验证临时覆盖启动参数并保留隔离网络，只运行本地证据巡检，检查默认暂停、建计划、手动回执、重启后的计划与回执及启动补跑。
 
 2026-10-19减持预警增量：先完整构建，再运行NationalTeamWatch的 `--exit-alerts`（纯规则、加密事件/Outbox事务、进程重建、历史修订回算及真实后台入口的假渠道投递）及 `--exit-alert-ui`（真实WPF窗口和合成截图）。Background的 `--notifications` 验证公共渠道、受保护邮件配置及管理授权。完整WorkerEtf隔离包套件增加真实命名管道的预警、证据、订阅和默认停用渠道检查。这些均不连接真实收件人，不能替代真实SMTP、ETF公告黄金样本、历史回测、250日覆盖或连续20日采集验收；详见[实施记录](../docs/implementation/NATIONAL_TEAM_EVIDENCE.md#national-team-exit-alert-implementation)。
 
