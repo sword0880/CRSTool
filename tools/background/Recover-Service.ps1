@@ -15,6 +15,7 @@ if($Action -eq 'Status'){
     return
 }
 Assert-WorkerServiceRegistration $name $program
+Assert-WorkerColdRecoveryInactive $data
 Suspend-WorkerAutomaticCleanup $program $name
 $service=New-WorkerServiceOperations $name $program
 Invoke-WorkerRecoveryTransaction -Data $data -Program $program -Service $service -Action $Action -Publisher $TrustedPublisherThumbprint -Development:$AllowDevelopmentPackage -StartupTimeoutSeconds $StartupTimeoutSeconds

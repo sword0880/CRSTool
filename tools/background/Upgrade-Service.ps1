@@ -10,6 +10,7 @@ $program=[IO.Path]::GetFullPath((Join-Path $env:ProgramFiles 'CRS/Background'))
 $data=[IO.Path]::GetFullPath((Join-Path $env:ProgramData 'CRS/Background'))
 # 正式入口保持固定身份/目录，测试不通过CLI参数覆盖这些安全边界。
 Assert-WorkerServiceRegistration $name $program -RequireAutomatic
+Assert-WorkerColdRecoveryInactive $data
 Suspend-WorkerAutomaticCleanup $program $name
 $service=New-WorkerServiceOperations $name $program
 Invoke-WorkerUpgradeTransaction -Data $data -Program $program -Source $PackageDirectory -Service $service -Publisher $TrustedPublisherThumbprint -Development:$AllowDevelopmentPackage -StartupTimeoutSeconds $StartupTimeoutSeconds -AllowInstalledDevelopmentPackage:$AllowInstalledDevelopmentPackage

@@ -93,6 +93,14 @@ internal static class BusinessPluginOfflineChecks
         await runtime.StartAsync(token);
 
         const string caller = "scheduled-business-check";
+        var etfRead = await ReadBusinessAsync("GetEtfWatchlist");
+        var etfPage = JsonSerializer.Deserialize<EtfQueryPage>(etfRead.Payload!)!;
+        Require(JsonSerializer.Deserialize<EtfConfiguration[]>(etfPage.Items)!.Length > 0, "本机只读入口未回读真实 ETF 跟踪池。");
+        var authorRead = WatchProtocol.Decode<WatchReply>((await ReadBusinessAsync("GetXueqiuAuthors")).Payload!);
+        Require(authorRead.Authors!.Any(a => a.Note == WatchNote), "本机只读入口未回读真实雪球作者资料。");
+        var leadsRead = WatchProtocol.Decode<WatchReply>((await ReadBusinessAsync("GetXueqiuLeads")).Payload!);
+        Require(leadsRead.Leads?.AppliedPublishedOn == WatchProtocol.BeijingToday, "本机线索查询未默认筛选北京时间当天。");
+
         var request = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "RunNow", NationalTeam, "evidence-integrity");
         var accepted = await runtime.HandleAsync(request, new(caller, CanManage: true), token);
         Require(accepted.Code == "Accepted", "Quartz 未受理暂停计划的单次业务任务。");
@@ -105,7 +113,16 @@ internal static class BusinessPluginOfflineChecks
                 "真实证据巡检失败或发生意外自动执行。");
             break;
         }
-        Console.WriteLine("业务 Quartz 离线验证通过：真实插件默认暂停，手动证据巡检成功并写入回执。");
+        Console.WriteLine("业务 Quartz 离线验证通过：真实插件默认暂停，管理员只读查询和手动证据巡检正常。");
+
+        async Task<BackgroundResponse> ReadBusinessAsync(string command)
+        {
+            var lookup = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), command);
+            Require(LinuxWorkerControlPolicy.Validate(lookup, out var adapted) is null, "本机管理员查询未通过白名单。");
+            var reply = await runtime.HandleAsync(adapted, new(caller, CanManage: true), token);
+            Require(reply is { Code: "Ok", Payload: not null } && reply.RequestId == lookup.RequestId, "真实插件只读查询失败。");
+            return reply;
+        }
     }
 
     private static IsolatedPluginSession Create(string release, string plugins, string trust, TrustedPackage package,

@@ -96,7 +96,7 @@ Linux 完整验证使用 `dotnet` 直接运行 Release 测试 DLL，宿主位于
 
 在同一类委派环境使用 `dotnet CRS.Worker.Service.Linux.dll --offline-business` 可试运行国家队和雪球。在三个插件及数据能力均通过启动检查后，`--health` 显示三项状态。业务库位于专用状态目录下的 `offline-business/plugins/`，业务插件仅做离线初始化，Quartz 和本机管理端点处理心跳任务。试运行应使用独立的测试凭据和状态目录。
 
-Linux x64 试运行包附带 `crs-worker-trial.service`，需要 systemd 254+ 和 .NET 10。服务以专用 `crs-worker-trial` 账号运行，程序目录 `/opt/crs-worker-trial` 归 root 管理，状态和运行目录由 systemd 创建。通过 `LoadCredential` 从 `/etc/crs-worker-trial/worker-sqlcipher.key` 读取 32 字节测试密钥，源文件由 root 持有并设为 `0600`。宿主接受服务 UID 独占的文件以及 root 持有、ACL 仅授权服务 UID 读取的凭据。
+Linux x64 试运行包附带 `crs-worker-trial.service`，需要 systemd 254+ 和 .NET 10。服务以专用 `crs-worker-trial` 账号运行，程序目录 `/opt/crs-worker-trial` 归 root 管理。安装器用 `systemd-creds` 生成主机绑定的 `/etc/crs-worker-trial/worker-sqlcipher.cred`。systemd 通过 `LoadCredentialEncrypted` 向服务提供运行期凭据 `worker-sqlcipher.key`。宿主接受服务 UID 独占的文件以及 root 持有、ACL 仅授权服务 UID 读取的凭据。
 
 发布脚本输出整个发行清单 `SHA256SUMS` 的 SHA256。将包传到目标机后，从可信渠道另行取得该指纹。可先运行 `bash tools/background/linux/Verify-WorkerTrialPackage.sh <试运行包目录> <可信指纹>` 验证文件清单及内容，再用 `sudo bash tools/background/linux/Install-WorkerTrial.sh <试运行包目录> <可信指纹>` 在干净系统首装。安装会再次校验暂存副本和本机架构，创建专用账号及随机试运行密钥，并注册服务。安装成功后可用 `sudo systemctl start crs-worker-trial.service` 启动离线试运行，再以服务账号用 `--health` 读取健康状态。
 
@@ -106,7 +106,17 @@ Ubuntu 工作流在一次性主机运行 `bash tests/Test-LinuxWorkerTrialPackag
 
 Ubuntu 工作流验证快照完整性、准备阶段恢复、候选切换后回执连续，以及候选启动失败后拒绝旧版恢复。测试使用同一构建的不同发行指纹和受控坏包，验证试运行升级机制。实际生产 Schema 升级及数据接管仍需单独验收。
 
-Windows 历史资料的只读验包命令
+Windows 源机从已安装 Worker 目录使用管理员 PowerShell 运行 `Enter-WorkerColdRecovery.ps1 -Action Enter -TrustedPublisherThumbprint <受信发布者指纹>`。本机开发发行显式使用 `-AllowDevelopmentPackage`。入口停止普通 Worker，登记只允许冷备请求的维护模式，并输出源发行指纹。只在明确决定继续使用 Windows 调度时运行同一脚本的 `-Action ResumeWindows`。
+
+在已提升的 Windows 命令提示符运行如下命令。恢复秘密是单独保管的 32 字节随机二进制文件，包标识使用带连字符的 GUID。成功回执提供文件名，加密包位于安装脚本返回的 `EncryptedOutputDirectory`。
+
+```bat
+CRS.Worker.Service.exe --export-cold-recovery WINDOWS_RELEASE_SHA256 BUNDLE_GUID --confirm < "recovery-secret.bin"
+```
+
+确认后若通信中断，先按同一包标识核对是否已经发布和接收，保留原授权记录。源机仍处于停写模式。开发维护宿主的隔离验收使用 `CRS.Tests.Background.exe --cold-recovery-package <完整 Windows 开发包目录>`。
+
+Windows 本机历史资料的只读验包命令
 
 ```bash
 dotnet CRS.Worker.Service.Linux.dll --verify-windows-snapshot "$bundle" "$bundle_id" "$windows_release_sha256" < "$recovery_secret_file"
@@ -116,16 +126,27 @@ dotnet CRS.Worker.Service.Linux.dll --verify-windows-snapshot "$bundle" "$bundle
 
 验包接受已排空并完成 checkpoint 的 `scheduler-config.db`、`source-budgets.db`、当前格式的国家队 `market.db` 和 `source-policy.db`、雪球 `opinions.db`，以及国家队按 SHA256 命名的 `.raw` 原件。当前核对版本分别为 3、1、2、1 和 22。源端独立副本要清理外部登录配置，雪球验包只核对 `login_session` 为空，不读取 Cookie。输出为不含密钥的汇总 JSON，含未完成调度命令、VPN 关联和未找到的原件摘要数量，供数据接管决策使用。此入口不修改恢复包或活动服务。
 
-核对 Linux 试运行包的完整发行清单后，以获授权的非 root 账号创建独立的 `0700` 暂存根并进行暂存与复验。
+核对 Linux 试运行包的完整发行清单后，以获授权的非 root 账号接收 Windows 导出的 `.crsw` 加密文件。接收目录和暂存根使用独立的 `0700` 目录。恢复秘密另行提供，通过标准输入读取。
 
 ```bash
-dotnet CRS.Worker.Service.Linux.dll --stage-windows-snapshot "$bundle" "$bundle_id" "$windows_release_sha256" \
+dotnet CRS.Worker.Service.Linux.dll --stage-windows-transfer "$encrypted_bundle" "$bundle_id" "$windows_release_sha256" \
   "$private_staging_root" "$linux_release_sha256" < "$recovery_secret_file"
 dotnet CRS.Worker.Service.Linux.dll --verify-staged-windows-snapshot "$staged_bundle_directory" "$bundle_id" \
   "$windows_release_sha256" "$linux_release_sha256" < "$recovery_secret_file"
 ```
 
-暂存使用包标识的无连字符格式作为目标目录名。重复运行时原目录保留。`stage.json` 绑定两个发行指纹及源清单摘要，密钥以 `staged-service-key.envelope` 保存。调度数据位于暂存目录的 `state/scheduled-business/`，`restore-pending` 标记使正常 Worker 入口拒绝直接启动这些资料。复验输出对账回执，供后续审核激活。
+暂存使用包标识的无连字符格式作为目标目录名。接收端认证整包、核对数据库和原件后才发布。重复运行时原目录保留。`stage.json` 绑定两个发行指纹及源清单摘要，密钥以 `staged-service-key.envelope` 保存。调度数据位于暂存目录的 `state/scheduled-business/`，`restore-pending` 标记使正常 Worker 入口拒绝直接启动这些资料。复验输出对账回执，供后续审核激活。原 `--stage-windows-snapshot` 命令仍可用于本机已受限的冷备目录。
+
+在干净、尚未安装 CRS Worker 的 Linux 目标机，可由管理员明确选择已复验的暂存资料执行恢复式首装。
+
+```bash
+sudo bash tools/background/linux/Install-WorkerTrial.sh "$package" "$linux_release_sha256" \
+  --restore "$staged_bundle_directory" "$bundle_id" "$windows_release_sha256" < "$recovery_secret_file"
+```
+
+安装器先在 root 私有目录复制并复验暂存，重新封装服务密钥，只在导入副本中暂停全部计划并为旧机未完成的运行保留中断回执。Linux 服务登记为业务调度模式，安装回执位于 `/var/lib/crs-worker-trial-maintenance/restore-audit.json`。确认 Windows 源服务已经停写后，再显式启动 Linux 单元。自带单元保持隔离网络。恢复式首装拒绝已有服务和状态，Ubuntu 流程在独立运行机验收错密钥拒绝、安装、重启、旧执行回读和计划暂停。
+
+跨机合成验收的 Windows 步骤使用 `CRS.Tests.Background.exe --export-windows-handoff-fixture <完整Windows开发包> <新目录>`，由实际维护进程生成交接档案。Ubuntu 使用 `CRS.Tests.WorkerLinux.dll --windows-handoff-fixture <交接档案目录> <Linux试运行包> <可信目标指纹> <新暂存夹具目录>`，再运行 `Test-LinuxWorkerTrialRestore.sh`。上传的测试档案只包含加密传输文件和校验清单，Windows 与 Ubuntu 分别派生合成数据专用恢复值。真实历史资料仍使用单独保管的随机恢复秘密。
 
 `dotnet CRS.Worker.Service.Linux.dll --scheduled-business` 显式启用业务调度模式。首次注册的计划为暂停，支持 `RunNow` 单次触发及 `Resume` 启用定时任务。需要主动创建的雪球动态计划由管理员通过 `AddPluginPlan` 新建。调度状态和来源预算位于 `STATE_DIRECTORY/scheduled-business/`，适用同一套专用账号、密钥和委派 cgroup。随包服务单元默认执行离线模式。Ubuntu 安装验证临时覆盖启动参数并保留隔离网络，只运行本地证据巡检，检查默认暂停、建计划、手动回执、重启后的计划与回执及启动补跑。
 
@@ -340,6 +361,8 @@ ARCH-208税务版本审计：`CRS.Tests.Infrastructure --tax-provenance`验证�
 2026-11-05巡检CPU预算：`CRS.Tests.Background --storage-scan-budget` 用1000个真实NTFS文件对比同步与默认分批巡检的CPU/工作/休息时间，验证相同覆盖、嵌套受保护文件越权拒绝、轮后休息、取消、完整扫描中与轮间休息时的关键权限复核。`--storage-security <HeartbeatOnly包>` 单独运行真实ACL、链接和宿主故障退出回归。`--storage-growth` 保留十万项完整覆盖与预警验证，显式使用无休息预算以免将容量回归变成长时间CPU预算测试；它不用于证明默认限速效果。生产数据和已安装服务不参与这些测试。
 
 架构续项验证：CRS.Tests.NationalTeamWatch --repository-contracts 检查必需方法无默认实现与启动能力门禁；CRS.Tests.WorkerEtf --storage-providers 包含正式会话拒绝残缺提供方。应用默认回归含北京时间年度跨年边界；CRS.Tests.Background --recovery-export-persistence 使用真实 SQLCipher 和自有子进程，检查持久重放索引、故障关闭及三个阶段强杀。它不是生产导出入口，也不代表跨机恢复验收。详见[实施记录](../docs/implementation/ARCHITECTURE_IMPLEMENTATION.md#arch-followup)。
+
+`CRS.Tests.Background --cold-snapshot-export` 使用隔离的 Windows ACL、DPAPI 及合成业务库，验证停写租约、SQLite 日志阻断、发行与原件核对、登录配置清除、持久防重放，以及确认后才发布兼容 Linux 验包格式的本机包。测试账号需能在临时目录设置和核验私有 ACL。实际 Linux 安装与重启由 Ubuntu 试运行验收覆盖。
 行业公布PE独立检查：`dotnet run --project tests/Plugin/CRS.Tests.IndustryPe -c Release -- --output artifacts/industry-pe-checks-20261025`，覆盖严格解析、加密修订/知识时点、双回执、取消、原件健康和来源持久冷却；使用合成及隔离资料，不代表正式数据或机会有效性验收。
 
 工行真实原件隔离检查：`dotnet run --project tests/Plugin/CRS.Tests.NationalTeamWatch -c Release -- --icbc-golden artifacts/national-team-equity-expansion-20261025`，要求原件摘要匹配，7项覆盖A/H股、简称、未知投资目的、重启回读及严格大文件额度。正式回执另见[股票扩展证据](../docs/implementation/NATIONAL_TEAM_EQUITY.md#national-team-equity-expansion)，隔离测试不能代替实机验收。

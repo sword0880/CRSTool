@@ -12,6 +12,13 @@ runtime=/run/$account
 state=/var/lib/$account
 trial_override=/run/systemd/system/$unit.d
 worker="$install/CRS.Worker.Service.Linux.dll"
+install_options=()
+scheduling_state=$state
+case ${3:-} in
+    '') ;;
+    --scheduled) install_options=(--scheduled); scheduling_state=$state/scheduled-business ;;
+    *) printf '未知的试运行模式。\n' >&2; exit 2 ;;
+esac
 
 # 仅在隔离验证机使用实际的首装路径和临时测试覆盖。
 sudo test ! -e "$trial_override"
@@ -49,7 +56,7 @@ check_install_rollback() (
 )
 check_install_rollback
 
-sudo bash "$tools_dir/Install-WorkerTrial.sh" "$package" "$expected"
+sudo bash "$tools_dir/Install-WorkerTrial.sh" "$package" "$expected" "${install_options[@]}"
 if sudo bash "$tools_dir/Install-WorkerTrial.sh" "$package" "$expected"; then
     printf '首装入口覆盖了已安装的试运行服务。\n' >&2
     exit 1
@@ -144,11 +151,12 @@ sudo bash "$tools_dir/Verify-WorkerTrialPackage.sh" "$install" "$upgrade_digest"
 sudo systemctl stop "$unit"
 test "$(systemctl show --property=Result --value "$unit")" = success
 sudo test ! -e "$runtime"
-sudo test -s "$state/scheduler-linux.db"
+sudo test -s "$scheduling_state/scheduler-linux.db"
 
-# 只在测试机加覆盖，继承发布单元的 PrivateNetwork 并验证打包的调度入口。
-sudo install -d -m 0755 "$trial_override"
-cat <<'UNIT' | sudo tee "$trial_override/scheduled-business.conf" >/dev/null
+# 离线首装保留旧的覆盖验收；显式调度首装使用正式安装配置。
+if (("${#install_options[@]}" == 0)); then
+    sudo install -d -m 0755 "$trial_override"
+    cat <<'UNIT' | sudo tee "$trial_override/scheduled-business.conf" >/dev/null
 [Unit]
 StartLimitBurst=5
 
@@ -156,9 +164,11 @@ StartLimitBurst=5
 ExecStart=
 ExecStart=dotnet /opt/crs-worker-trial/CRS.Worker.Service.Linux.dll --scheduled-business
 UNIT
-sudo systemctl daemon-reload
+    sudo systemctl daemon-reload
+fi
 sudo systemctl start "$unit"
 wait_for_health
+test "$(systemctl show -p PrivateNetwork --value "$unit")" = yes
 health | jq -e 'any(.Health.Sources[]; .Source == "SSE" and .State == "Ready")' >/dev/null
 
 plans() {
@@ -223,9 +233,11 @@ test "$(systemctl show --property=Result --value "$unit")" = success
 sudo test -s "$state/scheduled-business/source-budgets.db"
 
 # 候选指纹正确，但是插件索引不可读。验证跨过启动边界后只能保留并重试同一候选。
-sudo rm -f -- "$trial_override/scheduled-business.conf"
-sudo rmdir -- "$trial_override"
-sudo systemctl daemon-reload
+if (("${#install_options[@]}" == 0)); then
+    sudo rm -f -- "$trial_override/scheduled-business.conf"
+    sudo rmdir -- "$trial_override"
+    sudo systemctl daemon-reload
+fi
 sudo systemctl start "$unit"
 wait_for_health
 sudo systemctl reset-failed "$unit"

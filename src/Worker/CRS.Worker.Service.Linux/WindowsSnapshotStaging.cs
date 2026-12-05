@@ -19,14 +19,42 @@ internal static class WindowsSnapshotStaging
     private const UnixFileMode PrivateDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
-    internal static async Task<WindowsSnapshotStageReceipt> StageAsync(string bundle, Guid expectedId, string sourceRelease,
-        string stagingDirectory, string targetProgram, string targetRelease, byte[] recoverySecret, CancellationToken token)
+    internal static Task<WindowsSnapshotStageReceipt> StageAsync(string bundle, Guid expectedId, string sourceRelease,
+        string stagingDirectory, string targetProgram, string targetRelease, byte[] recoverySecret, CancellationToken token) =>
+        StageFromAsync(bundle, expectedId, sourceRelease, stagingDirectory, targetProgram, targetRelease, recoverySecret, encrypted: false, token);
+
+    internal static Task<WindowsSnapshotStageReceipt> StageTransferAsync(string transfer, Guid expectedId, string sourceRelease,
+        string stagingDirectory, string targetProgram, string targetRelease, byte[] recoverySecret, CancellationToken token) =>
+        StageFromAsync(transfer, expectedId, sourceRelease, stagingDirectory, targetProgram, targetRelease, recoverySecret, encrypted: true, token);
+
+    private static async Task<WindowsSnapshotStageReceipt> StageFromAsync(string source, Guid expectedId, string sourceRelease,
+        string stagingDirectory, string targetProgram, string targetRelease, byte[] recoverySecret, bool encrypted, CancellationToken token)
     {
-        var staging = RequireStagingRoot(stagingDirectory, bundle);
+        var staging = RequireStagingRoot(stagingDirectory, source);
         var destination = PhysicalPathGuard.Child(staging, expectedId.ToString("N"));
         var targetFingerprint = await ReadTargetFingerprintAsync(targetProgram, targetRelease, token);
         using var lease = new FileStream(PhysicalPathGuard.Child(staging, "staging.lock"), FileOptionsFor(FileMode.OpenOrCreate, FileAccess.Write));
         RequireAbsent(destination);
+        if (!encrypted)
+            return await StageBundleAsync(source, expectedId, sourceRelease, staging, destination, targetFingerprint, recoverySecret, token);
+
+        var transfer = PhysicalPathGuard.RejectLinks(source);
+        if (OperatingSystem.IsLinux()) LinuxSocketIdentity.RequirePrivateDirectory(Path.GetDirectoryName(transfer)!);
+        WindowsSnapshotAudit.RequireEntry(transfer, directory: false);
+        var receiveName = ".receive-" + Guid.NewGuid().ToString("N");
+        var scratch = CreatePrivateDirectory(PhysicalPathGuard.Child(staging, receiveName));
+        try
+        {
+            using (var input = new FileStream(transfer, FileMode.Open, FileAccess.Read, FileShare.Read))
+                WindowsSnapshotTransfer.Extract(input, scratch, expectedId, sourceRelease, recoverySecret, token);
+            return await StageBundleAsync(scratch, expectedId, sourceRelease, staging, destination, targetFingerprint, recoverySecret, token);
+        }
+        finally { Directory.Delete(PhysicalPathGuard.Child(staging, receiveName), recursive: true); }
+    }
+
+    private static async Task<WindowsSnapshotStageReceipt> StageBundleAsync(string bundle, Guid expectedId, string sourceRelease, string staging,
+        string destination, string targetFingerprint, byte[] recoverySecret, CancellationToken token)
+    {
         using var verified = await WindowsSnapshotAudit.OpenVerifiedAsync(bundle, expectedId, sourceRelease, recoverySecret, token);
 
         var scratchName = ".stage-" + Guid.NewGuid().ToString("N");
@@ -88,8 +116,8 @@ internal static class WindowsSnapshotStaging
             receipt.TargetReleaseSha256 != targetFingerprint || receipt.SourceManifestSha256 != ContentFingerprint.Sha256(sourceManifest))
             throw new InvalidDataException("暂存回执与源包或目标发行不符。");
 
-        var files = WindowsSnapshotAudit.ReadManifest(sourceManifest, expectedId, sourceRelease);
-        if (files.Count != audit.Files || files.Keys.Count(path => path.StartsWith(WindowsSnapshotAudit.RawDirectory + "/", StringComparison.Ordinal)) != audit.VerifiableRawFiles)
+        var files = WindowsSnapshotFormat.ReadManifest(sourceManifest, expectedId, sourceRelease);
+        if (files.Count != audit.Files || files.Keys.Count(path => path.StartsWith(WindowsSnapshotFormat.RawDirectory + "/", StringComparison.Ordinal)) != audit.VerifiableRawFiles)
             throw new InvalidDataException("暂存回执的文件统计与验证清单不符。");
         await CheckPendingStateAsync();
         var key = recovered.Copy();
@@ -129,7 +157,7 @@ internal static class WindowsSnapshotStaging
     {
         foreach (var (relative, digest) in files)
         {
-            var mapped = relative == WindowsSnapshotAudit.Scheduler ? LinuxWorkerHost.Database : relative;
+            var mapped = relative == WindowsSnapshotFormat.Scheduler ? LinuxWorkerHost.Database : relative;
             var input = PhysicalPathGuard.Child(source, fromStaging ? mapped : relative);
             WindowsSnapshotAudit.RequireEntry(input, directory: false);
             var target = PhysicalPathGuard.Child(destination, mapped);

@@ -20,6 +20,7 @@
 | AI/附件专项 | PR #46 最新 WPF run 45927491641：AI/OpenAI 工具一致性、MCP fileParams/会话生命周期和架构依赖步骤通过 | 最新代码树的 WPF 完整工作流 79/79 步骤通过 |
 | Worker 更新与监督验收 | PR #46；[WPF run 45927491641](https://github.com/sword0880/CRSTool/actions/runs/45927491641) | Worker 更新服务边界、发行检查/下载完整性、安装状态、临时包清理、架构门禁及插件监督专项通过；正式服务安装仍另验 |
 | Worker 升级恢复（历史专项） | run 43423000041（2026-11-13 代码基线） | 18/18 自动化升级/恢复检查通过；仅作历史证据，不替代 PR #46 代码树或目标生产服务安装回执 |
+| Windows 到 Linux Worker 冷备（本地开发） | [2026-12-05 冷备导出验证](WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md) | 本机已对账 Windows 实际维护程序生成的合成档案；Ubuntu 接收同一档案的真实首装与重启仍待验收 |
 | NationalTeam | 2026-10-31 正式数据与保全快照 | 覆盖、审核和模型有效性仍未完成 |
 
 ## 3. 发布前必须完成

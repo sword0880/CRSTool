@@ -7,6 +7,26 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
 
+if (args is ["--probe-cold-recovery", _] or ["--export-cold-recovery", _, _, "--confirm"])
+{
+    try
+    {
+        var probe = args.Length == 2;
+        var bundle = probe ? Guid.Empty : Guid.ParseExact(args[2], "D");
+        if (!probe && !Console.IsInputRedirected) throw new ArgumentException("恢复秘密必须通过二进制标准输入提供。");
+        using var secret = probe ? null : Console.OpenStandardInput();
+        var result = await WindowsRecoveryPipe.RunClientAsync(BackgroundPipeServer.DefaultPipeName, args[1], bundle,
+            secret, verifyService: true, CancellationToken.None);
+        Console.WriteLine(JsonSerializer.Serialize(result));
+    }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine("CRS_COLD_RECOVERY_UNCONFIRMED:" + error.GetType().Name);
+        Environment.ExitCode = 3;
+    }
+    return;
+}
+
 // 安装器以应用健康确认启动完成；探测模式只读管道，不占用数据目录租约。
 if(args is ["--diagnostic-heartbeat"])
 {
@@ -74,6 +94,16 @@ namespace CRS.Worker.Service
                 // 权限检查仍先于租约、密钥和数据库打开，独占租约持续覆盖整个服务会话。
                 StorageSecurity.Prepare(locations.Data,locations.Console,stoppingToken);
                 using var ownership=new FileStream(Path.Combine(locations.Data,"owner.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+                if (WindowsRecoveryMode.Read(locations.Data, AppContext.BaseDirectory) is { } recovery)
+                {
+                    // 普通调度、插件和业务管道尚未打开。备份会按维护顺序重新取得两个租约。
+                    ownership.Dispose();
+                    var workRoot = Path.Combine(Path.GetDirectoryName(locations.Data)!, WindowsRecoveryMode.DirectoryName);
+                    var host = new WindowsRecoveryPipe(locations.Pipe, locations.Data, AppContext.BaseDirectory, workRoot,
+                        recovery.SourceReleaseSha256, locations.Console, lifetime.StopApplication);
+                    await host.RunAsync(stoppingToken);
+                    return;
+                }
                 // 在Generic Host已接入SCM后核验较大的快照，仍先于密钥、迁移及插件打开。
                 // 未解决状态非零停止；候选先持久标记风险，不能凭未观察到写入自动回退。
                 var upgrade=new WorkerUpgradeJournal(locations.Data);

@@ -7,14 +7,19 @@ internal static class LinuxWorkerControlPolicy
     internal static bool IsMutation(string command) => command is
         "RunNow" or "CancelRun" or "Pause" or "Resume" or "ChangeSchedule" or WorkerProtocol.AddPluginPlan;
 
-    internal static string? Validate(BackgroundRequest request)
+    internal static string? Validate(BackgroundRequest request) => Validate(request, out _);
+
+    internal static string? Validate(BackgroundRequest request, out BackgroundRequest dispatch)
     {
+        dispatch = request;
         if (request.ProtocolVersion != WorkerProtocol.Version) return "ProtocolMismatch";
         if (request.RequestId == Guid.Empty || string.IsNullOrEmpty(request.Command)) return "InvalidRequest";
         if (request.Cursor?.Length > 200 || request.Payload?.Length > 4096 || request.ResultFilter?.Length > 32)
             return "InvalidRequest";
 
         var basic = new BackgroundRequest(WorkerProtocol.Version, request.RequestId, request.Command);
+        if (LinuxWorkerBusinessReads.Handles(request.Command))
+            return LinuxWorkerBusinessReads.TryMap(request, basic, out dispatch) ? null : "InvalidRequest";
         if (IsMutation(request.Command)) return ValidateChange(request, basic) ? null : "InvalidRequest";
         return request.Command switch
         {

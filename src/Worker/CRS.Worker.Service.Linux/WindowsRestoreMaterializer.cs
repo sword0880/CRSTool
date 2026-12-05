@@ -60,7 +60,7 @@ internal static class WindowsRestoreMaterializer
             UPDATE task SET enabled=0,revision=revision+1,reconcile=1 WHERE enabled<>0;
             UPDATE execution SET ended=$ended,result='Interrupted' WHERE result='Running';
             UPDATE task_latest SET result='Interrupted' WHERE result='Running';
-            UPDATE command_request SET state='Completed',code='Interrupted' WHERE state IN ('Pending','Running');
+            UPDATE command_request SET state='Completed',code='Interrupted' WHERE state IN ('Pending','Queued','Running');
             """;
         command.Parameters.AddWithValue("$ended", BeijingClock.Serialize(BeijingClock.Now));
         command.ExecuteNonQuery();

@@ -104,7 +104,7 @@ internal static class RecoveryExportAuthorizationChecks
                 Check(binding.Reads == 1); // 会话保存摘要副本，不借用调用者可修改的数组。
             }
             CheckExistingReadOnlyPath();
-            Console.WriteLine($"Recovery export authorization: {checks} synthetic checks passed; production export is not registered.");
+            Console.WriteLine($"Recovery export authorization: {checks} synthetic checks passed.");
         }
         finally { CryptographicOperations.ZeroMemory(secret); CryptographicOperations.ZeroMemory(key); }
 

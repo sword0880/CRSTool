@@ -11,9 +11,11 @@ $data=Join-Path $env:ProgramData 'CRS/Background'
 Import-Module (Join-Path $PSScriptRoot 'WorkerMaintenance.psm1') -Force
 $registered=Get-CimInstance Win32_Service -Filter "Name='$name'"
 if($registered.PathName -ne $expected -or $registered.StartName -ne 'NT AUTHORITY\LocalService'){throw '服务路径或身份与本安装器不一致，拒绝删除。'}
+Assert-WorkerColdRecoveryInactive $data
 Suspend-WorkerAutomaticCleanup $target $name
 $operation=[IO.FileStream]::new((Get-WorkerChild $data 'maintenance.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 try{
+Assert-WorkerColdRecoveryInactive $data
 $maintenance=Read-WorkerUpgrade $data
 if($maintenance -and $maintenance.Stage -notin @('Committed','RolledBack')){throw '存在未解决升级，请先完成恢复；卸载不能绕过维护保护。'}
 $registered=Get-CimInstance Win32_Service -Filter "Name='$name'"

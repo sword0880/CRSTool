@@ -43,6 +43,10 @@ if(args is ["--storage-scan-budget"]){await StorageScanBudgetChecks.RunAsync(Pat
 if(args is ["--storage-security",var securityPackage]){await StorageSecurityChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.StorageSecurity",Guid.NewGuid().ToString("N")),Path.GetFullPath(securityPackage));return;}
 if(args is ["--cancellation-boundaries"]){await WorkerCancellationChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.Cancellation",Guid.NewGuid().ToString("N")));return;}
 if(args is ["--recovery-export-authorization"]){await RecoveryExportAuthorizationChecks.RunAsync();return;}
+if(args is ["--cold-snapshot-export"]){await ColdSnapshotExportChecks.RunAsync();return;}
+if(args is ["--cold-recovery-package", var coldRecoveryPackage]){await ColdSnapshotExportChecks.RunAsync(coldRecoveryPackage);return;}
+if(args is ["--export-windows-handoff-fixture", var coldFixturePackage, var coldFixtureOutput])
+{await ColdSnapshotExportChecks.ExportHandoffAsync(coldFixturePackage,coldFixtureOutput);return;}
 if(args is ["--recovery-export-persistence"]){await RecoveryExportPersistenceChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.RecoveryPersistence",Guid.NewGuid().ToString("N")));return;}
 if(args is ["--recovery-journal-child",var recoveryDirectory,var recoveryPrepare,var recoveryBundle,var recoveryPhase])
 {await RecoveryExportPersistenceChecks.ChildAsync(recoveryDirectory,Guid.ParseExact(recoveryPrepare,"N"),Guid.ParseExact(recoveryBundle,"N"),recoveryPhase);return;}

@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/WindowsColdRecoveryHandoff.cs" Link="WindowsColdRecoveryHandoff.cs" />
     <ProjectReference Include="../../src/Worker/CRS.Worker.Service.Linux/CRS.Worker.Service.Linux.csproj" />
     <ProjectReference Include="../../src/Plugins/CRS.Plugins.Heartbeat/CRS.Plugins.Heartbeat.csproj" />
     <ProjectReference Include="../../src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Core/CRS.Plugins.NationalTeam.Core.csproj" />

@@ -27,8 +27,8 @@ public sealed class LinuxWorkerControlServer(string runtimeDirectory, IBackgroun
             reading.CancelAfter(TimeSpan.FromSeconds(5));
             request = await Framing.ReadAsync<BackgroundRequest>(stream, reading.Token, LinuxWorkerControlPolicy.MaximumRequestBytes);
         }
-        var validation = LinuxWorkerControlPolicy.Validate(request);
-        var response = validation is null ? await DispatchAsync(request, token) : Reply(request, validation);
+        var validation = LinuxWorkerControlPolicy.Validate(request, out var dispatch);
+        var response = validation is null ? await DispatchAsync(dispatch, token) : Reply(request, validation);
 
         using var replying = CancellationTokenSource.CreateLinkedTokenSource(token);
         replying.CancelAfter(TimeSpan.FromSeconds(3));

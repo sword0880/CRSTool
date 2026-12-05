@@ -100,7 +100,7 @@ WPF 侧的后台版本更新是独立于 Worker 业务调度的客户端维护�
 | CRS.AI.Models | CRS.AI.Adapters, CRS.AI.Contracts, CRS.AI.Gateway, CRS.Common | OpenAI Responses、Anthropic/MiMo/DeepSeek 等模型适配、用户凭证、工具调用及统一附件解析/内存会话 |
 | CRS.Notifications | CRS.Common | 公共多渠道通知契约、渠道注册表与邮件适配器；不依赖业务插件或Worker |
 | CRS.Worker.Service | CRS.Worker.PluginHost, CRS.Worker.Ipc, CRS.Notifications | Windows Service、唯一 Quartz 调度和加密任务库；仅装配和授权调用公共通知组件 |
-| CRS.Worker.Service.Linux | CRS.Worker.Ipc.Linux, CRS.Worker.PluginHost | Linux 试运行宿主，以 cgroup v2 监督独立 Runner，复用 Quartz、加密仓储与持久管理命令。首装核对全包指纹后注册 systemd 单元，使用 `LoadCredential` 启动离线业务模式。可显式用 `--scheduled-business` 注册国家队与雪球业务任务，默认暂停并将调度、业务和来源预算保存在独立目录。 |
+| CRS.Worker.Service.Linux | CRS.Worker.Ipc.Linux, CRS.Worker.PluginHost | Linux 试运行宿主，以 cgroup v2 监督独立 Runner，复用 Quartz、加密仓储与持久管理命令。首装核对全包指纹，systemd 以 `LoadCredentialEncrypted` 提供主机绑定凭据。空库首装使用离线业务模式，恢复式首装登记业务调度模式并暂停导入计划。与 Windows 内部冷备导出共享认证传输、清单格式、数据库检查和原件对账。 |
 | CRS.Plugins.Demo | CRS.Plugin.Wpf | 桌面页面验证插件 |
 | CRS.Plugins.Heartbeat | CRS.Worker.Abstractions | 后台心跳插件 |
 | CRS.Plugins.NationalTeam.Core | CRS.Common | ETF 领域与只读契约文件实体归属 Core；无跨项目源码链接 |

@@ -169,6 +169,20 @@ function Run-LiveDriftFailure([string]$Kind) {
     Assert-OriginalData $fixture
 }
 try{
+    $cold=New-Fixture 'cold-recovery-fence'
+    $service=New-MockService $cold.Data
+    $null=New-Item -Path (Join-Path $cold.Data 'maintenance') -ItemType Directory
+    Write-WorkerJson (Join-Path $cold.Data 'maintenance/cold-recovery.json') @{Format=1;SourceReleaseSha256=$cold.PreviousHash}
+    $upgradeBlocked=$false
+    try { Invoke-WorkerUpgradeTransaction -Data $cold.Data -Program $cold.Program -Source $cold.Candidate -Service $service -Development }
+    catch { if($_.Exception.Message -notmatch '冷备停写'){throw}; $upgradeBlocked=$true }
+    $recoverBlocked=$false
+    try { Invoke-WorkerRecoveryTransaction -Data $cold.Data -Program $cold.Program -Service $service -Action RestorePrevious -Development }
+    catch { if($_.Exception.Message -notmatch '冷备停写'){throw}; $recoverBlocked=$true }
+    Check ($upgradeBlocked -and $recoverBlocked -and -not $service.State.Stopped -and
+        -not (Test-Path -LiteralPath (Join-Path $cold.Data 'maintenance/upgrade.json'))) '冷备停写同时阻止升级和原机程序回退'
+    Assert-OriginalData $cold
+
     # 包验证/兼容性失败必须发生在停止服务和创建维护事务之前。
     $bad=New-Fixture 'preflight-tamper'
     $service=New-MockService $bad.Data

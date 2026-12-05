@@ -7,9 +7,16 @@ using CRS.Worker.Service;
 using Microsoft.Data.Sqlite;
 using Quartz;
 
+if (args is ["--windows-handoff-fixture", var handoff, var target, var fingerprint, var destination])
+{
+    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+    await WindowsHandoffFixtureChecks.RunAsync(handoff, target, fingerprint, destination, deadline.Token);
+    return;
+}
+
 if (args.Length != 0 && args is not ["--business-package", _])
     throw new ArgumentException("预期 --business-package <试运行包路径>。");
-using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(args.Length == 0 ? 30 : 75));
+using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(args.Length == 0 ? 30 : 120));
 var workspace = Directory.CreateTempSubdirectory("crs-worker-linux-");
 try
 {

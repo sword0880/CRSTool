@@ -23,7 +23,7 @@ try
         return await RunControlAsync(controlRuntime, serviceUser, stopping.Token);
     }
 
-    if (args is ["--verify-windows-snapshot", _, _, _] or ["--stage-windows-snapshot", _, _, _, _, _]
+    if (args is ["--verify-windows-snapshot", _, _, _] or ["--stage-windows-snapshot" or "--stage-windows-transfer", _, _, _, _, _]
         or ["--verify-staged-windows-snapshot", _, _, _, _] or ["--prepare-windows-restore", _, _, _, _, _])
     {
         var preparation = args[0] == "--prepare-windows-restore";
@@ -48,8 +48,11 @@ try
             }
             else if (args.Length == 6)
             {
-                var receipt = await WindowsSnapshotStaging.StageAsync(args[1], bundleId, args[3], args[4], AppContext.BaseDirectory,
-                    args[5], secret, stopping.Token);
+                var receipt = args[0] == "--stage-windows-transfer"
+                    ? await WindowsSnapshotStaging.StageTransferAsync(args[1], bundleId, args[3], args[4], AppContext.BaseDirectory,
+                        args[5], secret, stopping.Token)
+                    : await WindowsSnapshotStaging.StageAsync(args[1], bundleId, args[3], args[4], AppContext.BaseDirectory,
+                        args[5], secret, stopping.Token);
                 Console.WriteLine(JsonSerializer.Serialize(receipt));
             }
             else
@@ -89,7 +92,7 @@ try
 }
 catch (OperationCanceledException) when (stopping.IsCancellationRequested)
 {
-    return 0;
+    return args is ["--prepare-windows-restore" or "--stage-windows-transfer", ..] ? 130 : 0;
 }
 catch (Exception error)
 {

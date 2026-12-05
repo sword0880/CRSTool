@@ -20,6 +20,7 @@
     <Compile Include="../CRS.Worker.Service/Runtime/**/*.cs;../CRS.Worker.Service/Persistence/**/*.cs;../CRS.Worker.Service/Sources/*.cs;../CRS.Worker.Service/Diagnostics/*.cs;../CRS.Worker.Service/Documents/*.cs;../CRS.Worker.Service/ExchangeRates/*.cs;../CRS.Worker.Service/Hosting/*.cs;../CRS.Worker.Service/Maintenance/*.cs;../CRS.Worker.Service/Deployment/*.cs;../CRS.Worker.Service/Network/BackgroundRuntime.Vpn.cs;../CRS.Worker.Service/Notifications/BackgroundRuntime.FailureNotices.cs" Link="Shared/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../CRS.Worker.Service/Resources/legacy-annual-exchange-rates.json" LogicalName="CRS.Worker.Service.Resources.legacy-annual-exchange-rates.json" />
     <Compile Include="../CRS.Worker.Service/Security/ServiceKeyRecoveryEnvelope.cs" Link="Shared/ServiceKeyRecoveryEnvelope.cs" />
+    <Compile Include="../CRS.Worker.Service/Recovery/WindowsSnapshotFormat.cs;../CRS.Worker.Service/Recovery/WindowsSnapshotDatabaseChecks.cs;../CRS.Worker.Service/Recovery/WindowsSnapshotTransfer.cs" Link="Shared/%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="IncludeLinuxRunner" BeforeTargets="_GetCopyToOutputDirectoryItemsFromThisProject;GetCopyToPublishDirectoryItems"
           Condition="'$(DesignTimeBuild)' != 'true'">

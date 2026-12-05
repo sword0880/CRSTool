@@ -10,6 +10,9 @@ on:
       - 'src/Shared/CRS.Documents/**'
       - 'src/Shared/CRS.Common/**'
       - 'tests/CRS.Tests.WorkerLinux/**'
+      - 'tests/CRS.Tests.Background/**'
+      - 'tests/Shared/WindowsColdRecoveryHandoff.cs'
+      - 'tests/Publish-BackgroundService.ps1'
       - 'tests/Publish-LinuxWorkerTrial.ps1'
       - 'tests/Test-LinuxWorkerTrialService.sh'
       - 'tests/Test-LinuxWorkerTrialPackage.sh'
@@ -25,13 +28,46 @@ permissions:
   contents: read
 
 jobs:
+  windows-cold-fixture:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore Windows Worker and source fixtures
+        run: dotnet restore CRS.sln --locked-mode
+      - name: Build Windows Worker source fixture tests
+        run: dotnet build tests/CRS.Tests.Background/CRS.Tests.Background.csproj -c Release --no-restore -m:1
+      - name: Export from an isolated Windows Worker with synthetic business data
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'crs-windows-source-package'
+          ./tests/Publish-BackgroundService.ps1 -OutputDirectory $package
+          Import-Module ./tools/background/WorkerMaintenance.psm1 -Force
+          $null = Test-WorkerPackage -Directory $package -Development
+          $fixture = Join-Path $env:RUNNER_TEMP 'crs-windows-handoff'
+          & ./tests/CRS.Tests.Background/bin/Release/net10.0-windows/CRS.Tests.Background.exe --export-windows-handoff-fixture $package $fixture
+          if ($LASTEXITCODE -ne 0) { throw 'Windows synthetic cold recovery export failed.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crs-windows-synthetic-handoff
+          path: |
+            ${{ runner.temp }}/crs-windows-handoff/handoff.json
+            ${{ runner.temp }}/crs-windows-handoff/windows-transfer.crsw
+          if-no-files-found: error
+          retention-days: 2
+
   worker-linux:
     runs-on: ubuntu-24.04
+    needs: windows-cold-fixture
+    if: ${{ !cancelled() }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        installation: [fresh, restore]
+        installation: [fresh, scheduled, restore]
     env:
       TZ: UTC
     steps:
@@ -59,13 +95,8 @@ jobs:
       - name: Run Worker checks on Linux
         shell: bash
         run: |
-          fixture=()
-          if [[ '${{ matrix.installation }}' == restore ]]; then
-            fixture=(--setenv="CRS_TEST_RESTORE_FIXTURE=$RUNNER_TEMP/crs-restore-fixture")
-          fi
           sudo systemd-run --wait --pipe --collect --quiet \
             --uid="$(id -u)" --working-directory="$PWD" --setenv=TZ=UTC \
-            "${fixture[@]}" \
             --property='Delegate=cpu memory pids' \
             --property=DelegateSubgroup=worker-host --property=KillMode=control-group \
             "$(command -v dotnet)" "$PWD/tests/CRS.Tests.WorkerLinux/bin/Release/net10.0/CRS.Tests.WorkerLinux.dll" \
@@ -74,6 +105,22 @@ jobs:
         if: matrix.installation == 'fresh'
         shell: bash
         run: bash tests/Test-LinuxWorkerTrialService.sh "$RUNNER_TEMP/crs-linux-trial" "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")"
+      - name: Verify explicit scheduled trial installation
+        if: matrix.installation == 'scheduled'
+        shell: bash
+        run: bash tests/Test-LinuxWorkerTrialService.sh "$RUNNER_TEMP/crs-linux-trial" "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")" --scheduled
+      - uses: actions/download-artifact@v4
+        if: matrix.installation == 'restore'
+        with:
+          name: crs-windows-synthetic-handoff
+          path: ${{ runner.temp }}/crs-windows-handoff
+      - name: Stage the archive produced by Windows on the Linux runner
+        if: matrix.installation == 'restore'
+        shell: bash
+        run: |
+          dotnet tests/CRS.Tests.WorkerLinux/bin/Release/net10.0/CRS.Tests.WorkerLinux.dll --windows-handoff-fixture \
+            "$RUNNER_TEMP/crs-windows-handoff" "$RUNNER_TEMP/crs-linux-trial" \
+            "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")" "$RUNNER_TEMP/crs-restore-fixture"
       - name: Verify packaged service after restoring historical data
         if: matrix.installation == 'restore'
         shell: bash

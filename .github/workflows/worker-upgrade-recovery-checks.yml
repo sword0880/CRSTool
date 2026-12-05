@@ -78,6 +78,12 @@ jobs:
         run: |
           $fixture = Join-Path $env:RUNNER_TEMP 'worker-upgrade-fixture'
           ./tests/Prepare-WorkerUpgradeFixture.ps1 -Destination $fixture
+      - name: Verify authenticated cold recovery and persistent source stop
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'worker-upgrade-fixture'
+          & dotnet (Join-Path $fixture 'CRS.Tests.Background.dll') --cold-recovery-package $fixture
+          if ($LASTEXITCODE -ne 0) { throw 'Isolated Windows cold recovery regression failed.' }
       - name: Verify real Worker process startup and upgrade journal guard
         shell: pwsh
         run: |

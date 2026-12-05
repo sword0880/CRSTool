@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
-using System.Text.Json;
 using CRS.Common.Integrity;
 using CRS.IO;
 using CRS.Worker.Ipc;
+using static CRS.Worker.Service.WindowsSnapshotFormat;
 
 namespace CRS.Worker.Service.Linux;
 
@@ -37,18 +37,6 @@ internal sealed class VerifiedWindowsSnapshot(string root, string data, byte[] m
 
 internal static class WindowsSnapshotAudit
 {
-    internal const string Scheduler = "scheduler-config.db";
-    internal const string Budgets = "source-budgets.db";
-    internal const string Watch = "plugins/crs.xueqiu-watch/opinions.db";
-    internal const string Market = "plugins/crs.national-team/data/market.db";
-    internal const string SourcePolicy = "plugins/crs.national-team/data/source-policy.db";
-    internal const string RawDirectory = "plugins/crs.national-team/raw";
-    private const string Manifest = "bundle.json";
-    private const string Envelope = "service-key.envelope";
-    private static readonly string[] RequiredFiles = [Scheduler, Budgets, Watch, Market, SourcePolicy];
-    private static readonly string[] Directories =
-        ["plugins", "plugins/crs.xueqiu-watch", "plugins/crs.national-team", "plugins/crs.national-team/data", RawDirectory];
-
     internal static async Task<WindowsSnapshotAuditReport> VerifyAsync(string bundlePath, Guid expectedId, string expectedSourceRelease,
         byte[] recoverySecret, CancellationToken token)
     {
@@ -63,7 +51,7 @@ internal static class WindowsSnapshotAudit
             throw new ArgumentException("缺少有效的恢复包绝对路径、预期包标识或源发行指纹。");
         var root = PhysicalPathGuard.RejectLinks(bundlePath);
         if (OperatingSystem.IsLinux()) LinuxSocketIdentity.RequirePrivateDirectory(root);
-        var manifest = await ReadMetadataAsync(root, Manifest, 32 * 1024 * 1024, token);
+        var manifest = await ReadMetadataAsync(root, Manifest, MaxManifestBytes, token);
         var envelope = await ReadMetadataAsync(root, Envelope, ServiceKeyRecoveryEnvelope.Size, token);
         var recovered = ServiceKeyRecoveryEnvelope.Open(envelope, recoverySecret, expectedId, SHA256.HashData(manifest));
         try
@@ -79,12 +67,12 @@ internal static class WindowsSnapshotAudit
 
             // 只对未发生变化的冷备份出具摘要。验包不创建工作库或保存解封后的密钥。
             await CheckFilesAsync(root, data, files, token);
-            var checkedManifest = await ReadMetadataAsync(root, Manifest, 32 * 1024 * 1024, token);
+            var checkedManifest = await ReadMetadataAsync(root, Manifest, MaxManifestBytes, token);
             var checkedEnvelope = await ReadMetadataAsync(root, Envelope, ServiceKeyRecoveryEnvelope.Size, token);
             if (!manifest.AsSpan().SequenceEqual(checkedManifest) || !envelope.AsSpan().SequenceEqual(checkedEnvelope))
                 throw new InvalidDataException("恢复包元数据在检查期间改变。");
             var report = new WindowsSnapshotAuditReport(expectedId, expectedSourceRelease.ToLowerInvariant(), files.Count,
-                files.Count - RequiredFiles.Length, facts);
+                files.Count - RequiredFiles.Count, facts);
             return new(root, data, manifest, files, recovered, report);
         }
         catch
@@ -94,74 +82,22 @@ internal static class WindowsSnapshotAudit
         }
     }
 
-    internal static Dictionary<string, string> ReadManifest(byte[] json, Guid expectedId, string expectedSourceRelease)
-    {
-        using var parsed = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 4 });
-        var manifest = parsed.RootElement.EnumerateObject().ToDictionary(item => item.Name, item => item.Value, StringComparer.Ordinal);
-        if (manifest.Count != 5 || !manifest.TryGetValue("Format", out var format) || format.GetInt32() != 1 ||
-            !manifest.TryGetValue("SourcePlatform", out var platform) || platform.GetString() is not ("win-x64" or "win-arm64") ||
-            !manifest.TryGetValue("BundleId", out var bundle) || bundle.GetGuid() != expectedId ||
-            !manifest.TryGetValue("SourceReleaseSha256", out var release) ||
-            !string.Equals(release.GetString(), expectedSourceRelease, StringComparison.OrdinalIgnoreCase) ||
-            !manifest.TryGetValue("Files", out var listedFiles))
-            throw new InvalidDataException("恢复包格式、身份或源发行指纹不符。");
-
-        var files = new Dictionary<string, string>(StringComparer.Ordinal);
-        var portableNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in listedFiles.EnumerateObject())
-        {
-            var hash = entry.Value.GetString();
-            if (files.Count >= 100_000 || !ContentFingerprint.IsSha256Hex(hash) || !portableNames.Add(entry.Name) || !AllowedDataFile(entry.Name, hash!))
-                throw new InvalidDataException("恢复包清单含未获支持的路径、摘要或重复文件。");
-            files.Add(entry.Name, hash!);
-        }
-        if (RequiredFiles.Any(path => !files.ContainsKey(path))) throw new InvalidDataException("恢复包缺少必需的业务或调度库。");
-        return files;
-    }
-
-    private static bool AllowedDataFile(string path, string digest)
-    {
-        if (RequiredFiles.Contains(path, StringComparer.Ordinal)) return true;
-        return string.Equals(path, $"{RawDirectory}/{digest.ToUpperInvariant()}.raw", StringComparison.Ordinal);
-    }
-
     private static async Task CheckFilesAsync(string root, string data, Dictionary<string, string> files, CancellationToken token)
     {
         RequireEntries(root, [Manifest, "data", Envelope]);
         await CheckDataFilesAsync(data, files, token);
     }
 
-    internal static async Task CheckDataFilesAsync(string data, IReadOnlyDictionary<string, string> files, CancellationToken token,
-        bool staged = false)
-    {
-        var remaining = files.Keys.ToHashSet(StringComparer.Ordinal);
-        await WalkAsync(data, "");
-        if (remaining.Count != 0) throw new InvalidDataException("恢复包缺少清单文件。");
+    internal static Task CheckDataFilesAsync(string data, IReadOnlyDictionary<string, string> files, CancellationToken token,
+        bool staged = false) => WindowsSnapshotFormat.CheckDataFilesAsync(data, files, RequireEntry, token, staged ? MapStagedFile : null);
 
-        async Task WalkAsync(string directory, string prefix)
-        {
-            RequireEntry(directory, directory: true);
-            foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
-            {
-                token.ThrowIfCancellationRequested();
-                var relative = prefix + Path.GetFileName(entry);
-                if (Directories.Contains(relative, StringComparer.Ordinal))
-                {
-                    await WalkAsync(entry, relative + "/");
-                    continue;
-                }
-                if (staged && relative == WindowsSnapshotStaging.PendingMarker) continue;
-                if (staged && relative == Scheduler) throw new InvalidDataException("暂存调度库应采用 Linux 文件名。");
-                if (staged && relative == LinuxWorkerHost.Database) relative = Scheduler;
-                if (!remaining.Remove(relative)) throw new InvalidDataException("恢复包包含清单外文件或目录。");
-                RequireEntry(entry, directory: false);
-                await using var stream = new FileStream(entry, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous);
-                var digest = await SHA256.HashDataAsync(stream, token);
-                if (!CryptographicOperations.FixedTimeEquals(digest, Convert.FromHexString(files[relative])))
-                    throw new InvalidDataException("恢复包文件摘要不符。");
-            }
-        }
-    }
+    private static string? MapStagedFile(string relative) => relative switch
+    {
+        WindowsSnapshotStaging.PendingMarker => null,
+        Scheduler => throw new InvalidDataException("暂存调度库应采用 Linux 文件名。"),
+        LinuxWorkerHost.Database => Scheduler,
+        _ => relative
+    };
 
     internal static void RequireEntries(string directory, string[] expected)
     {

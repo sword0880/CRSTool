@@ -62,7 +62,7 @@ internal static class ServiceKeyRecoveryChecks
             try { final.Copy(); throw new InvalidOperationException("Disposed key remained readable."); }
             catch (ObjectDisposedException) { count++; }
             CheckServiceKeyFailureBoundary();
-            Console.WriteLine($"ServiceKey recovery envelope: {count} synthetic checks passed; production recovery remains disabled.");
+            Console.WriteLine($"ServiceKey recovery envelope: {count} synthetic checks passed.");
         }
         finally
         {

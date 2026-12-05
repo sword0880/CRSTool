@@ -19,6 +19,11 @@ function Get-WorkerChild([string]$Root, [string]$Relative) {
     Assert-WorkerNoLinks $path
     return $path
 }
+function Assert-WorkerColdRecoveryInactive([string]$Data) {
+    if (Test-Path -LiteralPath (Get-WorkerChild $Data 'maintenance/cold-recovery.json')) {
+        throw '源 Worker 仍处于冷备停写状态。请由管理员决定接管或显式恢复 Windows 调度。'
+    }
+}
 function Suspend-WorkerAutomaticCleanup([string]$Program,[string]$Name='CRSBackgroundService') {
     if((Get-Service -Name $Name).Status -ne 'Running'){return}
     $release=Get-Content -LiteralPath (Get-WorkerChild $Program 'release.json') -Raw|ConvertFrom-Json -AsHashtable

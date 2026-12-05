@@ -67,6 +67,7 @@ function Invoke-WorkerUpgradeTransaction {
     $operation=[IO.FileStream]::new((Get-WorkerChild $Data 'maintenance.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
     $lease=$null;$prepared=$false
     try{
+        Assert-WorkerColdRecoveryInactive $Data
         $existing=Read-WorkerUpgrade $Data
         if($existing -and $existing.Stage -notin @('Committed','RolledBack')){throw '存在未解决维护日志。'}
         $candidate=Test-WorkerPackage $Source $Publisher -Development:$Development
@@ -131,6 +132,7 @@ function Invoke-WorkerRecoveryTransaction {
     $operation=[IO.FileStream]::new((Get-WorkerChild $Data 'maintenance.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
     $lease=$null;$quiescing=$false
     try{
+        Assert-WorkerColdRecoveryInactive $Data
         $record=Read-WorkerUpgrade $Data
         if(-not $record){throw '没有可恢复的Worker维护日志。'}
         $terminal=$record.Stage -in @('Committed','RolledBack')

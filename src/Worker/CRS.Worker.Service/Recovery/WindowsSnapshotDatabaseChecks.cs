@@ -3,9 +3,9 @@ using System.Text;
 using CRS.Common.Integrity;
 using CRS.IO;
 using Microsoft.Data.Sqlite;
-using static CRS.Worker.Service.Linux.WindowsSnapshotAudit;
+using static CRS.Worker.Service.WindowsSnapshotFormat;
 
-namespace CRS.Worker.Service.Linux;
+namespace CRS.Worker.Service;
 
 internal sealed record WindowsSnapshotFacts(long TaskPlans, long EnabledPlans, long ExecutionRows, long CommandReceipts,
     long PendingCommands, long InterruptedOrRunningExecutions, long VpnSelections, long BudgetRows, long Authors, long Opinions,
@@ -41,7 +41,7 @@ internal static class WindowsSnapshotDatabaseChecks
             Query(db, "SELECT count(*) FROM task WHERE enabled=1"),
             Query(db, "SELECT count(*) FROM execution"),
             Query(db, "SELECT count(*) FROM command_request"),
-            Query(db, "SELECT count(*) FROM command_request WHERE state IN ('Pending','Running')"),
+            Query(db, "SELECT count(*) FROM command_request WHERE state IN ('Pending','Queued','Running')"),
             Query(db, "SELECT count(*) FROM execution WHERE result IN ('Running','Interrupted')"),
             Query(db, "SELECT count(*) FROM task_vpn")
         ));

@@ -3,11 +3,13 @@ set -euo pipefail
 umask 077
 
 fail() { printf '%s\n' "$1" >&2; exit 1; }
-if [[ $# != 2 && ( $# != 6 || ${3:-} != --restore ) ]]; then
-    fail '用法：Install-WorkerTrial.sh <试运行包目录> <可信 Linux 指纹> [--restore <暂存目录> <恢复包标识> <可信 Windows 指纹>]'
+if [[ $# != 2 && ( $# != 3 || ${3:-} != --scheduled ) && ( $# != 6 || ${3:-} != --restore ) ]]; then
+    fail '用法：Install-WorkerTrial.sh <试运行包目录> <可信 Linux 指纹> [--scheduled | --restore <暂存目录> <恢复包标识> <可信 Windows 指纹>]'
 fi
 [[ $EUID == 0 ]] || fail '请以本机 root 身份安装试运行服务。'
 restoring=false
+mode=--offline-business
+if [[ ${3:-} == --scheduled || ${3:-} == --restore ]]; then mode=--scheduled-business; fi
 if [[ $# == 6 ]]; then
     restoring=true
     [[ -d $4 && ! -L $4 && ! -t 0 ]] || fail '恢复需要独立的暂存目录及从标准输入提供的恢复秘密。'
@@ -51,7 +53,7 @@ cleanup() {
         if $installed_program; then mv -T -- "$program" "$staging"; fi
         if $installed_state; then mv -T -- "$state" "$restore_work/prepared/state"; fi
         if $created_config; then
-            rm -f -- "$config/worker-sqlcipher.cred" "$config/worker-mode.env"
+            rm -f -- "$config/worker-sqlcipher.cred" "$config/worker-sqlcipher.key" "$config/worker-mode.env"
             rmdir -- "$config"
         fi
         if $created_maintenance && [[ ! -e $unit_path && ! -e $state ]]; then
@@ -90,6 +92,17 @@ cp -RP --no-preserve=ownership,mode -- "$package/." "$staging/"
 bash "$tools_dir/Verify-WorkerTrialPackage.sh" "$staging" "$expected"
 platform=$(< "$staging/RELEASE_PLATFORM")
 case "$(uname -m):$platform" in x86_64:linux-x64|aarch64:linux-arm64) ;; *) fail '试运行包的目标架构与本机不符。' ;; esac
+encrypted=true
+if ! grep -Fxq 'LoadCredentialEncrypted=worker-sqlcipher.key:/etc/crs-worker-trial/worker-sqlcipher.cred' "$staging/$unit"; then
+    if $restoring || ! grep -Fxq 'LoadCredential=worker-sqlcipher.key:/etc/crs-worker-trial/worker-sqlcipher.key' "$staging/$unit"; then
+        fail '候选包的服务凭据格式与本次安装不兼容。'
+    fi
+    encrypted=false
+fi
+if [[ $mode == --scheduled-business ]] &&
+    { ! $encrypted || ! grep -Fxq 'EnvironmentFile=/etc/crs-worker-trial/worker-mode.env' "$staging/$unit"; }; then
+    fail '候选包的 systemd 单元不支持业务调度模式。'
+fi
 find -P "$staging" -type d -exec chmod 0755 {} +
 find -P "$staging" -type f -exec chmod 0644 {} +
 
@@ -113,15 +126,18 @@ created_config=true
 if $restoring; then
     install -m 0600 "$restore_work/prepared/worker-sqlcipher.cred" "$config/worker-sqlcipher.cred"
     install -m 0600 "$restore_work/prepared/restore-audit.json" "$maintenance/restore-audit.json"
-    printf '%s\n' 'CRS_WORKER_MODE=--scheduled-business' > "$config/worker-mode.env"
+    printf 'CRS_WORKER_MODE=%s\n' "$mode" > "$config/worker-mode.env"
     chown -R -- "$account:$account" "$restore_work/prepared/state"
     mv -nT -- "$restore_work/prepared/state" "$state"
     [[ ! -e $restore_work/prepared/state ]] || fail '状态目录在安装期间出现。'
     installed_state=true
-else
+elif $encrypted; then
     head -c 32 /dev/urandom | /usr/bin/systemd-creds --with-key=host --name=worker-sqlcipher.key encrypt - "$config/worker-sqlcipher.cred"
     chmod 0600 -- "$config/worker-sqlcipher.cred"
-    printf '%s\n' 'CRS_WORKER_MODE=--offline-business' > "$config/worker-mode.env"
+    printf 'CRS_WORKER_MODE=%s\n' "$mode" > "$config/worker-mode.env"
+else
+    install -m 0600 /dev/null "$config/worker-sqlcipher.key"
+    dd if=/dev/urandom of="$config/worker-sqlcipher.key" bs=32 count=1 iflag=fullblock status=none
 fi
 mv -nT -- "$staging" "$program"
 [[ ! -e $staging ]] || fail '程序目录在安装期间出现。'
@@ -138,7 +154,7 @@ systemctl daemon-reload
 [[ -z $(systemctl show --property=DropInPaths --value "$unit") ]] || fail '存在预先配置的服务覆盖，请先核查。'
 if $restoring; then
     rm -- "$state/restore-pending" "$state/scheduled-business/restore-pending"
-    sync -f "$state" "$program" "$config" "$unit_path"
+    sync -f "$state" "$program" "$config" "$unit_path" "$maintenance"
 fi
 committed=true
 if $restoring; then

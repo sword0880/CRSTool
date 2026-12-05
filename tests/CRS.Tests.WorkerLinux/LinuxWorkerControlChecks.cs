@@ -20,6 +20,32 @@ internal static class LinuxWorkerControlChecks
             LinuxWorkerControlPolicy.Validate(read with { ProtocolVersion = -1 }) == "ProtocolMismatch", "Linux 管理白名单接受了不适用的命令字段。");
         foreach (var command in new[] { "QueryPlugin", WorkerProtocol.PrivatePluginData, WorkerProtocol.SaveVpnSettings, "SaveEmailSettings", "GetHealth", "unknown" })
             Check(LinuxWorkerControlPolicy.Validate(read with { Command = command, RelatedRequestId = null }) == "Forbidden", $"未授权命令通过白名单：{command}");
+
+        var etf = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "GetEtfWatchlist", Cursor: "f4a1438380024b37ad99fcc434ead318:10");
+        Check(LinuxWorkerControlPolicy.Validate(etf, out var etfDispatch) is null &&
+            etfDispatch is { Command: "QueryPlugin", PluginId: "crs.national-team" } && etfDispatch.RequestId == etf.RequestId,
+            "ETF 配置白名单未保留请求身份。");
+        using var etfPayload = JsonDocument.Parse(etfDispatch.Payload!);
+        Check(etfPayload.RootElement.GetProperty("Operation").GetString() == "configuration" &&
+            etfPayload.RootElement.GetProperty("Offset").GetInt32() == 10 &&
+            etfPayload.RootElement.GetProperty("Snapshot").GetString() == "f4a1438380024b37ad99fcc434ead318",
+            "ETF 快照分页映射不符。");
+
+        var leads = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "GetXueqiuLeads", Cursor: "25");
+        Check(LinuxWorkerControlPolicy.Validate(leads, out var mapped) is null &&
+            mapped is { Command: WorkerProtocol.PrivatePluginData, PluginId: "crs.xueqiu-watch" }, "雪球线索白名单映射不符。");
+        using var leadPayload = JsonDocument.Parse(mapped.Payload!);
+        Check(leadPayload.RootElement.GetProperty("filter").GetProperty("publishedOn").GetString() ==
+            CRS.Timing.BeijingClock.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) &&
+            leadPayload.RootElement.GetProperty("filter").GetProperty("offset").GetInt32() == 25, "默认日期应为北京时间当天。");
+        Check(LinuxWorkerControlPolicy.Validate(leads with { Payload = "all" }, out var all) is null, "显式历史读取被拒。");
+        using var allPayload = JsonDocument.Parse(all.Payload!);
+        Check(allPayload.RootElement.GetProperty("filter").GetProperty("publishedOn").ValueKind == JsonValueKind.Null, "历史读取意外带有日期。");
+        Check(LinuxWorkerControlPolicy.Validate(leads with { Payload = "2026-02-30" }) == "InvalidRequest" &&
+            LinuxWorkerControlPolicy.Validate(leads with { Payload = """{"operation":"login-save"}""" }) == "InvalidRequest" &&
+            LinuxWorkerControlPolicy.Validate(leads with { PluginId = "crs.national-team" }) == "InvalidRequest" &&
+            LinuxWorkerControlPolicy.Validate(leads with { Cursor = "-1" }) == "InvalidRequest" &&
+            LinuxWorkerControlPolicy.Validate(etf with { PageSize = 41 }) == "InvalidRequest", "业务白名单接受了越界或写入载荷。");
     }
 
     [SupportedOSPlatform("linux")]
