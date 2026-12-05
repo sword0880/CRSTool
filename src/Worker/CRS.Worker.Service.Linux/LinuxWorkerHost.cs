@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using CRS.Notifications;
 using CRS.Worker.Ipc;
 using CRS.Worker.PluginHost;
 
@@ -60,6 +61,7 @@ internal static class LinuxWorkerHost
             var plugins = Path.Combine(programDirectory, "Plugins");
             var trust = Path.Combine(programDirectory, "trusted-background-plugins.json");
             using var sources = scheduled ? OpenSourceBudgets(schedulingState, key) : null;
+            using var notifications = scheduled ? await OpenNotificationsAsync(credentials, cancellationToken) : null;
             await using var catalog = new BackgroundPluginCatalog(onUnresponsive: FatalStop,
                 processSessions: package => OpenSession(package, package.Id == Heartbeat ? null : OpenBusinessContext(package.Id, schedulingState)));
             await catalog.LoadSingleAsync(plugins, trust, Heartbeat, cancellationToken);
@@ -76,14 +78,16 @@ internal static class LinuxWorkerHost
 
             using var repository = new EncryptedTaskRepository(database, key);
             if (scheduled) BackgroundRuntime.RegisterPausedLinuxDefaults(repository, catalog.Jobs);
-            await using var runtime = new BackgroundRuntime(repository, catalog, diagnostics.Write, FatalStop, sources: sources);
+            await using var runtime = new BackgroundRuntime(repository, catalog, diagnostics.Write, FatalStop,
+                notifications: notifications, sources: sources);
             await runtime.StartAsync(cancellationToken);
             if (mode == LinuxWorkerMode.HeartbeatDiagnostic) await RunHeartbeatAsync(runtime, repository, cancellationToken);
 
             using var serving = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var listeners = new[]
             {
-                new LinuxWorkerControlServer(runtimePath, runtime).RunAsync(serving.Token),
+                new LinuxWorkerControlServer(runtimePath, new LinuxFailureNoticeControl(runtime, repository),
+                    hasScheduledBusiness: scheduled).RunAsync(serving.Token),
                 new LinuxWorkerHealthServer(runtimePath, business is null ? runtime : new BusinessTrialHealth(runtime, business)).RunAsync(serving.Token)
             };
             var firstExit = Task.WhenAny(listeners);
@@ -135,6 +139,38 @@ internal static class LinuxWorkerHost
             }
         }
         finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    [SupportedOSPlatform("linux")]
+    private static async Task<LinuxWorkerNotificationGateway?> OpenNotificationsAsync(string credentialDirectory, CancellationToken token)
+    {
+        var loadSmtp = Environment.GetEnvironmentVariable("CRS_WORKER_SMTP") == "systemd";
+        var loadWebhook = Environment.GetEnvironmentVariable("CRS_WORKER_WEBHOOK") == "systemd";
+        if (!loadSmtp && !loadWebhook) return null;
+        if (Environment.GetEnvironmentVariable("CRS_WORKER_NETWORK") != "online")
+            throw new InvalidDataException("外部通知配置需要显式选择主机网络。");
+        LinuxSmtpConfiguration? smtp = null;
+        WebhookSettingsStore? webhooks = null;
+        if (loadSmtp)
+        {
+            await using var input = OpenCredential(LinuxSmtpConfiguration.CredentialName);
+            smtp = await LinuxSmtpConfiguration.ReadAsync(input, token);
+        }
+        if (loadWebhook)
+        {
+            await using var input = OpenCredential(WebhookSettingsStore.CredentialName);
+            webhooks = await WebhookSettingsStore.ReadAsync(input, token);
+        }
+        // 未启用时不接通投递器，让旧机与当前的待处理通知留在原队列。
+        if (smtp?.Enabled != true && webhooks?.Enabled != true) return null;
+        return new(smtp is { Enabled: true } ? new(smtp, new SmtpEmailTransport()) : null, webhooks);
+
+        FileStream OpenCredential(string name)
+        {
+            var path = Path.Combine(credentialDirectory, name);
+            LinuxSocketIdentity.RequireCredentialFile(path);
+            return File.OpenRead(path);
+        }
     }
 
     [SupportedOSPlatform("linux")]

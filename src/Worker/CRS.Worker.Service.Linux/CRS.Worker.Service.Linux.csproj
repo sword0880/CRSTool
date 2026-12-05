@@ -13,6 +13,7 @@
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlcipher" />
     <PackageReference Include="Serilog" />
     <PackageReference Include="Serilog.Sinks.File" />
+    <PackageReference Include="MailKit" />
     <InternalsVisibleTo Include="CRS.Tests.WorkerLinux" />
   </ItemGroup>
   <!-- 两个平台编译同一套调度、数据和业务规则。平台凭据、通知设置和服务装配由各自入口提供。 -->
@@ -21,6 +22,8 @@
     <EmbeddedResource Include="../CRS.Worker.Service/Resources/legacy-annual-exchange-rates.json" LogicalName="CRS.Worker.Service.Resources.legacy-annual-exchange-rates.json" />
     <Compile Include="../CRS.Worker.Service/Security/ServiceKeyRecoveryEnvelope.cs" Link="Shared/ServiceKeyRecoveryEnvelope.cs" />
     <Compile Include="../CRS.Worker.Service/Recovery/WindowsSnapshotFormat.cs;../CRS.Worker.Service/Recovery/WindowsSnapshotDatabaseChecks.cs;../CRS.Worker.Service/Recovery/WindowsSnapshotTransfer.cs" Link="Shared/%(Filename)%(Extension)" />
+    <Compile Include="../../Shared/CRS.Notifications/Contracts/EmailContracts.cs;../../Shared/CRS.Notifications/Channels/Email/SmtpEmailTransport.cs" Link="Shared/Notifications/%(Filename)%(Extension)" />
+    <Compile Include="../../Shared/CRS.Notifications/Contracts/NotificationContracts.cs;../../Shared/CRS.Notifications/Contracts/WebhookContracts.cs;../../Shared/CRS.Notifications/Dispatching/NotificationDispatcher.cs;../../Shared/CRS.Notifications/Transport/WebhookNotificationChannel.cs;../../Shared/CRS.Notifications/Channels/DingTalk/DingTalkNotificationChannel.cs;../../Shared/CRS.Notifications/Channels/WeChat/PushPlusNotificationChannel.cs" Link="Shared/Notifications/%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="IncludeLinuxRunner" BeforeTargets="_GetCopyToOutputDirectoryItemsFromThisProject;GetCopyToPublishDirectoryItems"
           Condition="'$(DesignTimeBuild)' != 'true'">

@@ -102,7 +102,7 @@ Linux x64 试运行包附带 `crs-worker-trial.service`，需要 systemd 254+ �
 
 Ubuntu 工作流在一次性主机运行 `bash tests/Test-LinuxWorkerTrialPackage.sh <试运行包目录> <可信指纹>` 和 `bash tests/Test-LinuxWorkerTrialService.sh <试运行包目录> <可信指纹>`。包检查覆盖篡改、额外或缺失文件、链接与异常清单路径。安装检查用无效服务定义验证首装失败回退，然后核对已安装指纹、三个插件的健康状态、心跳持久回执、重启回读和正常停止。脚本完成后保留测试资料供排查。已有部署的事务升级和生产数据接管另外验收。
 
-带维护停启保护的首装基线可用 `sudo bash tools/background/linux/Upgrade-WorkerTrial.sh upgrade <候选包目录> <候选可信指纹> <当前可信指纹>` 执行同机升级。升级使用 GNU Coreutils、`flock` 和 `jq`，保留原 systemd 单元及服务密钥。`prepare` 使用同样的三个参数完成停写和快照，随后可运行 `activate` 切换，或用 `restore-previous` 恢复原程序。候选已获准启动时，使用 `retry-candidate` 重试同一指纹。升级记录及私有停写快照位于 `/var/lib/crs-worker-trial-maintenance/`，原程序由 root 保存在 `/opt/.crs-worker-trial-upgrades/`。恢复入口保留现场，禁止把旧快照覆盖到可能产生新业务记录的状态目录。
+带维护停启保护的首装基线可用 `sudo bash tools/background/linux/Upgrade-WorkerTrial.sh upgrade <候选包目录> <候选可信指纹> <当前可信指纹>` 执行同机升级。升级使用 GNU Coreutils、`flock` 和 `jq`，保留原 systemd 单元、网络配置及服务密钥。联网安装的候选包须包含同一受管联网配置，加载了额外覆盖或与首装登记不一致时升级会拒绝继续。`prepare` 使用同样的三个参数完成停写和快照，随后可运行 `activate` 切换，或用 `restore-previous` 恢复原程序。候选已获准启动时，使用 `retry-candidate` 重试同一指纹。升级记录及私有停写快照位于 `/var/lib/crs-worker-trial-maintenance/`，原程序由 root 保存在 `/opt/.crs-worker-trial-upgrades/`。恢复入口保留现场，禁止把旧快照覆盖到可能产生新业务记录的状态目录。
 
 Ubuntu 工作流验证快照完整性、准备阶段恢复、候选切换后回执连续，以及候选启动失败后拒绝旧版恢复。测试使用同一构建的不同发行指纹和受控坏包，验证试运行升级机制。实际生产 Schema 升级及数据接管仍需单独验收。
 
@@ -144,11 +144,122 @@ sudo bash tools/background/linux/Install-WorkerTrial.sh "$package" "$linux_relea
   --restore "$staged_bundle_directory" "$bundle_id" "$windows_release_sha256" < "$recovery_secret_file"
 ```
 
-安装器先在 root 私有目录复制并复验暂存，重新封装服务密钥，只在导入副本中暂停全部计划并为旧机未完成的运行保留中断回执。Linux 服务登记为业务调度模式，安装回执位于 `/var/lib/crs-worker-trial-maintenance/restore-audit.json`。确认 Windows 源服务已经停写后，再显式启动 Linux 单元。自带单元保持隔离网络。恢复式首装拒绝已有服务和状态，Ubuntu 流程在独立运行机验收错密钥拒绝、安装、重启、旧执行回读和计划暂停。
+安装器先在 root 私有目录复制并复验暂存，重新封装服务密钥，只在导入副本中暂停全部计划并为旧机未完成的运行保留中断回执。Linux 服务登记为业务调度模式，安装回执位于 `/var/lib/crs-worker-trial-maintenance/restore-audit.json`。确认 Windows 源服务已经停写后，再显式启动 Linux 单元。恢复式首装拒绝已有服务和状态，Ubuntu 流程在独立运行机验收错密钥拒绝、安装、重启、旧执行回读和计划暂停。
 
 跨机合成验收的 Windows 步骤使用 `CRS.Tests.Background.exe --export-windows-handoff-fixture <完整Windows开发包> <新目录>`，由实际维护进程生成交接档案。Ubuntu 使用 `CRS.Tests.WorkerLinux.dll --windows-handoff-fixture <交接档案目录> <Linux试运行包> <可信目标指纹> <新暂存夹具目录>`，再运行 `Test-LinuxWorkerTrialRestore.sh`。上传的测试档案只包含加密传输文件和校验清单，Windows 与 Ubuntu 分别派生合成数据专用恢复值。真实历史资料仍使用单独保管的随机恢复秘密。
 
-`dotnet CRS.Worker.Service.Linux.dll --scheduled-business` 显式启用业务调度模式。首次注册的计划为暂停，支持 `RunNow` 单次触发及 `Resume` 启用定时任务。需要主动创建的雪球动态计划由管理员通过 `AddPluginPlan` 新建。调度状态和来源预算位于 `STATE_DIRECTORY/scheduled-business/`，适用同一套专用账号、密钥和委派 cgroup。随包服务单元默认执行离线模式。Ubuntu 安装验证临时覆盖启动参数并保留隔离网络，只运行本地证据巡检，检查默认暂停、建计划、手动回执、重启后的计划与回执及启动补跑。
+空库首装默认离线。在全新机器运行 `sudo bash tools/background/linux/Install-WorkerTrial.sh "$package" "$linux_release_sha256" --scheduled` 可直接登记业务调度模式。恢复首装也登记此模式。调度状态和来源预算位于 `STATE_DIRECTORY/scheduled-business/`，默认使用 systemd 的私有网络。首次注册或导入的自动计划均处于暂停状态，安装后由管理员显式启动服务。
+
+要在业务调度首装时使用主机网络，在 `--scheduled` 后附加 `--online`。恢复首装在 Windows 指纹后、重定向恢复秘密前附加 `--online`。包升级保留网络模式，业务调度安装也可运行下文的原位切换命令。发布包的 `20-worker-online.conf` 会安装到 `/etc/systemd/system/crs-worker-trial.service.d/`，可用 `systemctl show -p PrivateNetwork -p DropInPaths crs-worker-trial.service` 核对。Ubuntu 工作流覆盖离线、调度、联网调度、历史恢复和联网历史恢复首装。联网用例比较进程的网络命名空间并核对计划仍为暂停，实际来源请求须在目标主机另行验证。
+
+调度模式下，本机 root 可将下列命令传给 `--control`。每次查询生成新 `RequestId`，读取响应中的 `Payload` JSON。
+
+| 命令 | 参数与结果 |
+| --- | --- |
+| `GetEtfWatchlist` | `PageSize` 为 1 到 40。后续页的 `Cursor` 使用响应中的 `Snapshot` 与 `NextOffset`，按 `快照:偏移` 拼接。 |
+| `GetXueqiuAuthors` | 返回观察名单。 |
+| `GetXueqiuLeads` | `Payload` 省略时显示北京时间当天，提供 `yyyy-MM-dd` 按日期筛选，`all` 读取历史。下一页用 `Cursor` 传偏移量，每页 25 条。 |
+
+#### Linux 雪球登录设置
+
+工作在业务调度模式的 Linux Worker 可由本机 root 设置雪球登录。恢复导入后状态为空，可在启用雪球计划前配置。`set` 只读取标准输入中的一行 Cookie。以下 Bash 示例关闭输入回显，使用现有账号的登录信息。执行前确保终端未开启命令跟踪。
+
+```bash
+worker=/opt/crs-worker-trial/CRS.Worker.Service.Linux.dll
+runtime=/run/crs-worker-trial
+uid=$(id -u crs-worker-trial)
+sudo -v
+sudo dotnet "$worker" --xueqiu-login status "$runtime" "$uid"
+IFS= read -rsp '雪球 Cookie ' crs_xueqiu_cookie
+printf '\n'
+printf '%s' "$crs_xueqiu_cookie" | sudo dotnet "$worker" --xueqiu-login set "$runtime" "$uid"
+unset crs_xueqiu_cookie
+```
+
+清除时使用 `sudo dotnet "$worker" --xueqiu-login clear "$runtime" "$uid"`。成功响应的 `Payload` 仅含 `updatedAt` 和 `restrictedUntil`。保存时间表示加密库已接收配置，账号是否有效由实际来源读取判定。配置不会提前结束来源冷却。若返回 `CommandOutcomeUnknown`，可用 `status` 核对当前保存状态。验收用例使用本地合成输入完成设置、重启回读和清除，任何外部来源访问均需独立验证。
+
+#### Linux 失败通知查询
+
+本机 root 可向 `--control` 提交 `GetFailureNotices`，每页 1 至 10 条，按最近入队的通知在前排序。`Payload` 是 JSON 数组，包含执行 ID、插件、任务、结果分类和北京时间。继续翻页时原样传回响应的 `NextCursor`。以 `GetExecution` 和通知的 `ExecutionId` 可回查保留期内的执行详情。查询保留待处理项和已有渠道尝试状态。`StorageFault` 表示无法读取，`Ok` 加空数组表示当前没有待处理通知。
+
+```bash
+jq -nc --arg request "$(cat /proc/sys/kernel/random/uuid)" \
+  '{ProtocolVersion:2,RequestId:$request,Command:"GetFailureNotices",PageSize:10}' | \
+  sudo dotnet /opt/crs-worker-trial/CRS.Worker.Service.Linux.dll --control \
+    /run/crs-worker-trial "$(id -u crs-worker-trial)"
+```
+
+恢复用例同时检查旧机未完成命令的中断记录和已排入通知队列的终态失败。新建离线库查询应为空。外部渠道送达单独验收。
+
+#### Linux SMTP 失败通知
+
+在启用 SMTP 的目标机，用 root 将 SMTP JSON 从标准输入交给 `systemd-creds` 封装到 `/etc/credstore.encrypted/crs-worker-trial.smtp`。凭据文件归 root，权限为 `0600`。JSON 字段区分大小写，`Enabled` 为必填。示例使用无登录的 TLS 中继，需认证时同时设置 `UserName` 和 `Password`。口令不应放入命令行、环境变量、发行包或迁移文件。
+
+```json
+{
+  "Enabled": true,
+  "Host": "mail.example.invalid",
+  "Port": 587,
+  "Security": "StartTls",
+  "From": "worker@example.invalid",
+  "Recipients": ["alerts@example.invalid"]
+}
+```
+
+以下子 shell 从终端读取一行不回显的 JSON，先生成加密临时文件，再原子替换目标文件。执行前需关闭命令跟踪。
+
+```bash
+(
+  set -euo pipefail
+  sudo -v
+  sudo mkdir -p -m 0700 /etc/credstore.encrypted
+  protected=$(sudo mktemp /etc/credstore.encrypted/.crs-worker-smtp.XXXXXXXX)
+  trap 'sudo rm -f -- "$protected"' EXIT
+  IFS= read -rsp 'SMTP JSON ' crs_smtp_json
+  printf '\n'
+  printf '%s' "$crs_smtp_json" | sudo systemd-creds --with-key=host --name=crs-worker-trial.smtp encrypt - - |
+    sudo tee "$protected" >/dev/null
+  unset crs_smtp_json
+  if sudo test -f /opt/crs-worker-trial/CRS.Worker.Service.Linux.dll; then
+    sudo systemd-creds --name=crs-worker-trial.smtp decrypt "$protected" - |
+      sudo dotnet /opt/crs-worker-trial/CRS.Worker.Service.Linux.dll --check-smtp-configuration
+  fi
+  sudo mv -fT -- "$protected" /etc/credstore.encrypted/crs-worker-trial.smtp
+)
+```
+
+在空库调度或恢复首装命令的 `--online` 后追加 `--smtp`。安装器只校验配置，服务启动后才处理待投递通知，包括恢复包内尚未处理的失败项。配置仅接受 `StartTls` 和 `SslOnConnect`。用 `--control` 发送无附加字段的 `GetEmailSettings` 查看配置及口令存在标记，发送 `TestEmailSettings` 会提交一封真实测试邮件。`SmtpAccepted` 表示服务器受理。结果未知时先核对邮件系统，避免重复发送。
+
+已选择 SMTP 的服务可更换加密文件并重启以轮换凭据。使用 `{"Enabled":false}` 封装并重启会停用邮件并保留待处理队列。原机升级校验并保留受管 SMTP 覆盖。 [systemd-creds 封装与主机绑定](https://www.freedesktop.org/software/systemd/man/latest/systemd-creds.html#--with-key=)
+
+#### Linux Webhook 失败通知
+
+用上节相同的目标机凭据封装方式，将文件名和 `systemd-creds --name` 替换为 `crs-worker-trial.webhook`，凭据检查参数改为 `--check-webhook-configuration`。Linux 和 Windows 一样只使用已固定的钉钉及 PushPlus 服务地址。钉钉需 Token 和加签密钥，PushPlus 只需 Token。字段区分大小写。单个渠道可省略或明确设为停用，`{}` 停用全部 Webhook。
+
+```json
+{
+  "DingTalk": {"Enabled": true, "Token": "YOURTOKEN", "SigningSecret": "YOURSECRET"},
+  "PushPlus": {"Enabled": false}
+}
+```
+
+空库调度或恢复首装可加 `--online --webhook`，需要 SMTP 时用 `--online --smtp --webhook`。原位切换可使用下节的 `online-webhook` 或 `online-smtp-webhook`。所有外部渠道停用时，已排队的失败项继续保留。已启用的渠道沿用每条失败通知的尝试记录和限流规则。
+
+把 `GetWebhookSettings` 或 `TestWebhookSettings` 交给 `--control`，仅在 `Payload` 填入 `dingtalk` 或 `wechat`。前者回报启用状态和凭据存在标记，后者会实际提交一条测试通知。`Accepted` 表示提供商受理，`OutcomeUnknown` 表示提交结果待核实。收到 429 时按渠道冷却，结果未知时先核对渠道。
+
+#### Linux 原位切换网络和 SMTP
+
+使用同一工作树的 `Upgrade-WorkerTrial.sh` 切换已安装的调度服务，传入当前可信发行指纹。`isolated` 保持私有网络，`online` 使用主机网络，`online-smtp`、`online-webhook` 和 `online-smtp-webhook` 按所选渠道装载加密凭据。选择通知前先配置目标机凭据，发行包需要包含对应的覆盖文件。空库离线试运行和业务调度使用各自的状态目录，网络切换只适用于已经登记为 `--scheduled-business` 的安装。
+
+```bash
+sudo bash tools/background/linux/Upgrade-WorkerTrial.sh set-network online-smtp "$current_release_sha256"
+```
+
+原先运行的服务会停写并在配置重载后进行一次启动和健康核对，原先已停止的服务保持停止。`prepare-network` 接受相同参数，只登记事务并停写。`activate-network` 完成切换或接续中断的切换。`restore-network` 可在事务提交前恢复旧配置。如果已经提交，可重新发起切换。模式切换与包升级互斥。操作仅更新受管配置，原程序、服务密钥、数据库和执行记录保留。已发送邮件和已执行任务的外部结果无法通过配置恢复撤回。
+
+`/var/lib/crs-worker-trial-maintenance/network-transaction` 保存阶段、前后模式、发行指纹和原服务状态。网络配置重载或重启失败时仍保留原停启保护，先用事务命令接续或恢复，再做包升级。可用 `systemctl show -p PrivateNetwork -p DropInPaths -p MainPID crs-worker-trial.service` 核对已加载配置和进程。 [systemd 起服条件](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html#ConditionPathExists=)
+
+原件租约随 `CRS.Tests.WorkerLinux` 在 Linux 验收，覆盖同字节替换、散列期间重写、路径大小写、链接和非常规文件、提交期间截断及句柄释放。Windows 继续用国家队测试的 `--collection-commit` 和 `--prepared-alert-evaluation <新目录>` 验证原有份额提交和预警事务。
 
 2026-10-19减持预警增量：先完整构建，再运行NationalTeamWatch的 `--exit-alerts`（纯规则、加密事件/Outbox事务、进程重建、历史修订回算及真实后台入口的假渠道投递）及 `--exit-alert-ui`（真实WPF窗口和合成截图）。Background的 `--notifications` 验证公共渠道、受保护邮件配置及管理授权。完整WorkerEtf隔离包套件增加真实命名管道的预警、证据、订阅和默认停用渠道检查。这些均不连接真实收件人，不能替代真实SMTP、ETF公告黄金样本、历史回测、250日覆盖或连续20日采集验收；详见[实施记录](../docs/implementation/NATIONAL_TEAM_EVIDENCE.md#national-team-exit-alert-implementation)。
 

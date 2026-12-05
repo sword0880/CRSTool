@@ -29,6 +29,14 @@ printf '\n# changed\n' >> "$fixture/crs-worker-trial.service"
 reject "$expected" '发行文件的 SHA256 不一致'
 cp -- "$source/crs-worker-trial.service" "$fixture/"
 
+for override in 20-worker-online.conf 30-worker-smtp.conf 40-worker-webhook.conf; do
+    if [[ -f $source/$override ]]; then
+        printf '\nExecStart=/bin/false\n' >> "$fixture/$override"
+        reject "$expected" '发行文件的 SHA256 不一致'
+        cp -- "$source/$override" "$fixture/"
+    fi
+done
+
 : > "$fixture/unlisted.dll"
 reject "$expected" '发行清单与包内文件清单不一致'
 rm -- "$fixture/unlisted.dll"

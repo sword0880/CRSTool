@@ -3,20 +3,24 @@ set -euo pipefail
 umask 077
 
 fail() { printf '%s\n' "$1" >&2; exit 1; }
-usage() { fail '用法：Upgrade-WorkerTrial.sh (upgrade|prepare) <包目录> <候选指纹> <当前指纹>，或 activate|restore-previous|retry-candidate'; }
+usage() { fail '用法：Upgrade-WorkerTrial.sh (upgrade|prepare) <包目录> <候选指纹> <当前指纹>，activate|restore-previous|retry-candidate，(set-network|prepare-network) <isolated|online|online-smtp|online-webhook|online-smtp-webhook> <当前指纹>，或 activate-network|restore-network'; }
 
 account=crs-worker-trial
 unit=$account.service
 program=/opt/$account
+config=/etc/$account
 state=/var/lib/$account
 runtime=/run/$account
 control=$state-maintenance
 payload_root=/opt/.$account-upgrades
 unit_path=/etc/systemd/system/$unit
 journal=$control/transaction
+network_journal=$control/network-transaction
 block=$control/start-blocked
 tools_dir=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$tools_dir/WorkerTrialSnapshot.sh"
+source "$tools_dir/WorkerTrialNetwork.sh"
+source "$tools_dir/WorkerTrialNetworkTransaction.sh"
 
 private_root() {
     [[ ! -L $1 ]] || fail "维护目录不可为链接：$1"
@@ -26,16 +30,24 @@ private_root() {
 
 verify_release() { bash "$tools_dir/Verify-WorkerTrialPackage.sh" "$1" "$2"; }
 
-check_unit() {
+check_unit_base() {
     [[ -f $unit_path && ! -L $unit_path ]] || fail '找不到首装登记的 systemd 单元。'
     grep -Fxq "ConditionPathExists=!$block" "$unit_path" || fail '当前单元缺少维护停启保护。'
-    [[ $(systemctl show -p FragmentPath --value "$unit") == "$unit_path" &&
-        $(systemctl show -p NeedDaemonReload --value "$unit") == no &&
-        -z $(systemctl show -p DropInPaths --value "$unit") ]] || fail '当前单元已被覆盖或尚未加载。'
+    [[ $(systemctl show -p FragmentPath --value "$unit") == "$unit_path" ]] || fail '当前单元已被覆盖或尚未加载。'
+}
+
+check_unit() {
+    check_unit_base
+    [[ $(systemctl show -p NeedDaemonReload --value "$unit") == no ]] || fail '当前单元尚未重新加载。'
+    worker_check_loaded_network "$unit" "$unit_path" "$network" "${1:-true}"
 }
 
 check_release_unit() {
+    local desired=${2:-$network}
     cmp -s -- "$unit_path" "$1/$unit" || fail '本次升级需要沿用当前 systemd 单元。'
+    if [[ $desired != isolated ]]; then worker_check_online_profile "$1/$worker_online_profile"; fi
+    if worker_network_uses_smtp "$desired"; then worker_check_smtp_profile "$1/$worker_smtp_profile"; fi
+    if worker_network_uses_webhook "$desired"; then worker_check_webhook_profile "$1/$worker_webhook_profile"; fi
 }
 
 select_transaction_paths() {
@@ -105,6 +117,7 @@ start_active_release() {
     local fingerprint=$1 terminal=$2
     verify_release "$program" "$fingerprint"
     check_release_unit "$program"
+    check_unit
     if [[ $(systemctl show -p ActiveState --value "$unit") == failed ]]; then systemctl reset-failed "$unit"; fi
     rm -f -- "$block"
     sync -f "$control"
@@ -130,6 +143,7 @@ prepare() {
     verify_release "$program" "$previous"
     check_release_unit "$program"
     verify_release "$package" "$candidate"
+    check_release_unit "$package"
     transaction_root=$(mktemp -d "$payload_root/txn.XXXXXXXX")
     transaction_id=${transaction_root##*/}
     select_transaction_paths
@@ -203,16 +217,30 @@ restore_previous() {
 
 [[ $# -gt 0 ]] || usage
 action=$1
-case $action in upgrade|prepare) [[ $# == 4 ]] || usage ;; activate|restore-previous|retry-candidate) [[ $# == 1 ]] || usage ;; *) usage ;; esac
+case $action in
+    upgrade|prepare) [[ $# == 4 ]] || usage ;;
+    set-network|prepare-network) [[ $# == 3 ]] || usage ;;
+    activate|restore-previous|retry-candidate|activate-network|restore-network) [[ $# == 1 ]] || usage ;;
+    *) usage ;;
+esac
 [[ $EUID == 0 ]] || fail '请以本机 root 身份维护试运行服务。'
 dotnet=$(command -v dotnet)
 service_uid=$(id -u "$account")
 [[ $service_uid != 0 ]] || fail '专用 Worker 账号不能是 root。'
 private_root "$control"
-private_root "$payload_root"
 [[ ! -L $control/operation.lock ]] || fail '维护租约路径不可为链接。'
 exec {operation_fd}> "$control/operation.lock"
 flock -n "$operation_fd" || fail '已有 Worker 升级或恢复在进行。'
+
+case $action in
+    set-network) prepare_network "$2" "$3"; if $network_change_needed; then finish_network activate; fi; exit 0 ;;
+    prepare-network) prepare_network "$2" "$3"; exit 0 ;;
+    activate-network) finish_network activate; exit 0 ;;
+    restore-network) finish_network restore; exit 0 ;;
+esac
+require_idle_network
+private_root "$payload_root"
+network=$(worker_read_network_mode "$config" "$unit_path")
 check_unit
 
 case $action in

@@ -25,6 +25,7 @@ try
     if (OperatingSystem.IsLinux())
     {
         await LinuxHealthIpcChecks.RunAsync(workspace.FullName, timeout.Token);
+        await LinuxEvidenceLeaseChecks.RunAsync(workspace.FullName, timeout.Token);
     }
     if (packagePath is not null)
         await BusinessPluginOfflineChecks.RunAsync(workspace.FullName, packagePath, timeout.Token);
@@ -46,6 +47,9 @@ if (!OperatingSystem.IsLinux()) Console.WriteLine("Linux 宿主、Unix socket �
 static async Task RunChecksAsync(string workspace, string? packagePath, CancellationToken token)
 {
     LinuxWorkerControlChecks.CheckPolicy();
+    await LinuxFailureNoticeChecks.RunAsync(workspace, token);
+    await LinuxSmtpChecks.RunAsync(workspace, token);
+    await LinuxWebhookChecks.RunAsync(workspace, token);
     LinuxCredentialAclChecks.Run();
     const string pluginId = "crs.heartbeat";
     const string version = "2.0.0";

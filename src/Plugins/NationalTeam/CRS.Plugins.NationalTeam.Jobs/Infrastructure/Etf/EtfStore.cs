@@ -70,7 +70,11 @@ internal sealed partial class EtfStore
             else { SetCurrent(row.Key,date,id); accepted++; }
         }
         Execute("UPDATE source_fetch SET status='Parsed' WHERE fetch_id=$fetch",("$fetch",fetchId));
-        Execute("INSERT INTO sync_checkpoint VALUES($fetch,'Validated',$count)",("$fetch",fetchId),("$count",accepted));MarkAlertPending(); cancellation.ThrowIfCancellationRequested();transaction.Commit(); return new(accepted,duplicates,pending);
+        Execute("INSERT INTO sync_checkpoint VALUES($fetch,'Validated',$count)",("$fetch",fetchId),("$count",accepted));MarkAlertPending();
+        cancellation.ThrowIfCancellationRequested();
+        raw.StableEvidence?.EnsureCurrent();
+        transaction.Commit();
+        return new(accepted,duplicates,pending);
     }
     // 跨过已核验交易日的长期差额不能冒充相邻日20%跳变。日历未知时仍保守保留原有预警。
     private bool NoKnownTradingDayBetween(EtfKey key,string from,string to)=>Convert.ToInt32(Scalar("""

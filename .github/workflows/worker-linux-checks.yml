@@ -9,6 +9,7 @@ on:
       - 'src/Plugins/XueqiuWatch/**'
       - 'src/Shared/CRS.Documents/**'
       - 'src/Shared/CRS.Common/**'
+      - 'src/Shared/CRS.Notifications/**'
       - 'tests/CRS.Tests.WorkerLinux/**'
       - 'tests/CRS.Tests.Background/**'
       - 'tests/Shared/WindowsColdRecoveryHandoff.cs'
@@ -17,6 +18,7 @@ on:
       - 'tests/Test-LinuxWorkerTrialService.sh'
       - 'tests/Test-LinuxWorkerTrialPackage.sh'
       - 'tests/Test-LinuxWorkerTrialSnapshot.sh'
+      - 'tests/Test-LinuxWorkerTrialNetworkTransaction.sh'
       - 'tests/Test-LinuxWorkerTrialRestore.sh'
       - 'tools/background/linux/**'
       - 'Directory.Build.props'
@@ -67,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        installation: [fresh, scheduled, restore]
+        installation: [fresh, scheduled, online, smtp, notifications, restore, restore-online]
     env:
       TZ: UTC
     steps:
@@ -92,6 +94,10 @@ jobs:
       - name: Verify Worker snapshots and tamper rejection
         shell: bash
         run: bash tests/Test-LinuxWorkerTrialSnapshot.sh
+      - name: Verify network transaction interruption and recovery
+        if: matrix.installation == 'scheduled'
+        shell: bash
+        run: bash tests/Test-LinuxWorkerTrialNetworkTransaction.sh
       - name: Run Worker checks on Linux
         shell: bash
         run: |
@@ -106,22 +112,30 @@ jobs:
         shell: bash
         run: bash tests/Test-LinuxWorkerTrialService.sh "$RUNNER_TEMP/crs-linux-trial" "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")"
       - name: Verify explicit scheduled trial installation
-        if: matrix.installation == 'scheduled'
+        if: matrix.installation == 'scheduled' || matrix.installation == 'online' || matrix.installation == 'smtp' || matrix.installation == 'notifications'
         shell: bash
-        run: bash tests/Test-LinuxWorkerTrialService.sh "$RUNNER_TEMP/crs-linux-trial" "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")" --scheduled
+        env:
+          INSTALLATION: ${{ matrix.installation }}
+        run: bash tests/Test-LinuxWorkerTrialService.sh "$RUNNER_TEMP/crs-linux-trial" "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")" "--$INSTALLATION"
       - uses: actions/download-artifact@v4
-        if: matrix.installation == 'restore'
+        if: matrix.installation == 'restore' || matrix.installation == 'restore-online'
         with:
           name: crs-windows-synthetic-handoff
           path: ${{ runner.temp }}/crs-windows-handoff
       - name: Stage the archive produced by Windows on the Linux runner
-        if: matrix.installation == 'restore'
+        if: matrix.installation == 'restore' || matrix.installation == 'restore-online'
         shell: bash
         run: |
           dotnet tests/CRS.Tests.WorkerLinux/bin/Release/net10.0/CRS.Tests.WorkerLinux.dll --windows-handoff-fixture \
             "$RUNNER_TEMP/crs-windows-handoff" "$RUNNER_TEMP/crs-linux-trial" \
             "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")" "$RUNNER_TEMP/crs-restore-fixture"
       - name: Verify packaged service after restoring historical data
-        if: matrix.installation == 'restore'
+        if: matrix.installation == 'restore' || matrix.installation == 'restore-online'
         shell: bash
-        run: bash tests/Test-LinuxWorkerTrialRestore.sh "$RUNNER_TEMP/crs-linux-trial" "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")" "$RUNNER_TEMP/crs-restore-fixture"
+        env:
+          INSTALLATION: ${{ matrix.installation }}
+        run: |
+          options=()
+          if [[ $INSTALLATION == restore-online ]]; then options=(--online); fi
+          bash tests/Test-LinuxWorkerTrialRestore.sh "$RUNNER_TEMP/crs-linux-trial" \
+            "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")" "$RUNNER_TEMP/crs-restore-fixture" "${options[@]}"

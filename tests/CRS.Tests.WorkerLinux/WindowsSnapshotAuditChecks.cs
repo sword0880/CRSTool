@@ -263,6 +263,18 @@ internal static class WindowsSnapshotAuditChecks
         Require(Convert.ToInt64(command.ExecuteScalar()) == 1, "执行记录未保留为中断。");
     }
 
+    internal static void VerifyRestoredFailureNotice(string prepared, byte[] key)
+    {
+        var database = Path.Combine(prepared, "state", LinuxWorkerHost.ScheduledBusinessDirectory, LinuxWorkerHost.Database);
+        using var db = OpenFixture(database, key);
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            SELECT count(*) FROM task_failure_notice n JOIN execution e ON e.id=n.id
+            WHERE n.job='evidence-integrity' AND n.result='AccessBlocked' AND e.result=n.result
+            """;
+        Require(Convert.ToInt64(command.ExecuteScalar()) == 1, "目标库未保留可按执行 ID 对账的失败通知。");
+    }
+
     internal static async Task WriteServiceFixtureAsync(string output, string staged, Guid id, string sourceRelease, byte[] secret,
         CancellationToken token)
     {

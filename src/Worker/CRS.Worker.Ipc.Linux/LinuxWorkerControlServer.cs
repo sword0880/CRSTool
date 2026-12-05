@@ -6,7 +6,7 @@ namespace CRS.Worker.Ipc;
 
 /// <summary>独立管理端点仅接受内核确认的本机 root，并将稳定请求 ID 交给现有持久命令处理器。</summary>
 [SupportedOSPlatform("linux")]
-public sealed class LinuxWorkerControlServer(string runtimeDirectory, IBackgroundControl control)
+public sealed class LinuxWorkerControlServer(string runtimeDirectory, IBackgroundControl control, bool hasScheduledBusiness = false)
 {
     private static readonly BackgroundCaller Administrator = new("uid:0", CanManage: true);
 
@@ -28,7 +28,11 @@ public sealed class LinuxWorkerControlServer(string runtimeDirectory, IBackgroun
             request = await Framing.ReadAsync<BackgroundRequest>(stream, reading.Token, LinuxWorkerControlPolicy.MaximumRequestBytes);
         }
         var validation = LinuxWorkerControlPolicy.Validate(request, out var dispatch);
-        var response = validation is null ? await DispatchAsync(dispatch, token) : Reply(request, validation);
+        var login = LinuxXueqiuLoginCommands.Handles(request.Command);
+        if (login && !hasScheduledBusiness) validation ??= "Forbidden";
+        var mutation = LinuxWorkerControlPolicy.IsMutation(request.Command);
+        var response = validation is null ? await DispatchAsync(dispatch, mutation, token) : Reply(request, validation);
+        if (login && validation is null) response = LinuxXueqiuLoginCommands.FilterReply(request, response);
 
         using var replying = CancellationTokenSource.CreateLinkedTokenSource(token);
         replying.CancelAfter(TimeSpan.FromSeconds(3));
@@ -36,16 +40,15 @@ public sealed class LinuxWorkerControlServer(string runtimeDirectory, IBackgroun
         catch (InvalidDataException)
         {
             // 帧长度检查发生在写首字节之前。写请求可能已经受理，保留原 ID 供回查。
-            var code = LinuxWorkerControlPolicy.IsMutation(request.Command) ? "CommandOutcomeUnknown" : "PayloadTooLarge";
+            var code = mutation ? "CommandOutcomeUnknown" : "PayloadTooLarge";
             await Framing.WriteAsync(stream, Reply(request, code), replying.Token);
         }
     }
 
-    private async Task<BackgroundResponse> DispatchAsync(BackgroundRequest request, CancellationToken token)
+    private async Task<BackgroundResponse> DispatchAsync(BackgroundRequest request, bool mutation, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
-        var mutation = LinuxWorkerControlPolicy.IsMutation(request.Command);
         var failed = mutation ? "CommandOutcomeUnknown" : "RequestFailed";
         try
         {

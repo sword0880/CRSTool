@@ -26,8 +26,9 @@ public sealed partial class MarketRepository:IEtfCollectionEvidenceRepository
     public void RequireCollectionEvidenceVersion(IEtfCollectionEvidenceVersion version)
     {
         if(!ReferenceEquals(database,database.EvaluationOwner))throw new InvalidOperationException("采集池版本只能在写会话内核对。");
-        if(version is not CollectionEvidenceVersion issued||!ReferenceEquals(issued.Owner,database.EvaluationOwner)||raw.StableEvidence is not{IsActive:true})
+        if(version is not CollectionEvidenceVersion issued||!ReferenceEquals(issued.Owner,database.EvaluationOwner)||raw.StableEvidence is not{IsActive:true} evidence)
             throw new InvalidDataException("份额批次版本不属于当前资料库，或原件稳定租约已结束。");
+        evidence.EnsureCurrent();
         if(Interlocked.Exchange(ref issued.Consumed,1)!=0)throw new InvalidOperationException("份额批次版本只能提交一次。");
         var now=clock.GetUtcNow();
         // 这里只准备原件和按池筛选的字节，没有准备金融结论；其它事实在原提交体重新读取并核验。

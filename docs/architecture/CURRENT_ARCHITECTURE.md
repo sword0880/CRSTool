@@ -90,7 +90,7 @@ WPF 侧的后台版本更新是独立于 Worker 业务调度的客户端维护�
 | CRS.Worker.PluginRunner | CRS.Worker.PluginHost | 每插件监督进程、私有stdio双向协议、上下文能力代理；正式源码组合根已启动，部署另验 |
 | CRS.Worker.PluginRunner.Linux | CRS.Worker.PluginHost | Linux 监督协议入口，复用现有 Runner 的握手、私有 stdio 与能力代理 |
 | CRS.Worker.Ipc | CRS.Worker.Abstractions | Windows 命名管道、请求协议及身份授权。桌面、管理和候选 Gateway 公开 ETF 查询各有独立访问控制 |
-| CRS.Worker.Ipc.Linux | CRS.Worker.Abstractions | Linux 本机 Unix socket 通信，分别校验健康端点的同服务 UID 和管理端点的本机 root 身份，复用消息源码 |
+| CRS.Worker.Ipc.Linux | CRS.Worker.Abstractions | Linux 本机 Unix socket 通信，分别校验健康端点的同服务 UID 和管理端点的本机 root 身份，复用消息源码。管理端点提供固定的 ETF 跟踪池、雪球作者和线索只读操作。 |
 | CRS.AI.Contracts | 无 | AI 只读工具的 BCL 契约、Schema 与调用者标记；源码已进入 main，远程发布未验收 |
 | CRS.AI.Query | CRS.AI.Contracts, CRS.Worker.Ipc | 固定 NationalTeam 只读查询 Facade、参数/分页上限、质量检查与脱敏 |
 | CRS.AI.Infrastructure | CRS.AI.Query | 最小 AI 审计事件追加、维护互斥及离线归档校验 |
@@ -100,7 +100,7 @@ WPF 侧的后台版本更新是独立于 Worker 业务调度的客户端维护�
 | CRS.AI.Models | CRS.AI.Adapters, CRS.AI.Contracts, CRS.AI.Gateway, CRS.Common | OpenAI Responses、Anthropic/MiMo/DeepSeek 等模型适配、用户凭证、工具调用及统一附件解析/内存会话 |
 | CRS.Notifications | CRS.Common | 公共多渠道通知契约、渠道注册表与邮件适配器；不依赖业务插件或Worker |
 | CRS.Worker.Service | CRS.Worker.PluginHost, CRS.Worker.Ipc, CRS.Notifications | Windows Service、唯一 Quartz 调度和加密任务库；仅装配和授权调用公共通知组件 |
-| CRS.Worker.Service.Linux | CRS.Worker.Ipc.Linux, CRS.Worker.PluginHost | Linux 试运行宿主，以 cgroup v2 监督独立 Runner，复用 Quartz、加密仓储与持久管理命令。首装核对全包指纹，systemd 以 `LoadCredentialEncrypted` 提供主机绑定凭据。空库首装使用离线业务模式，恢复式首装登记业务调度模式并暂停导入计划。与 Windows 内部冷备导出共享认证传输、清单格式、数据库检查和原件对账。 |
+| CRS.Worker.Service.Linux | CRS.Worker.Ipc.Linux, CRS.Worker.PluginHost | Linux 试运行宿主，以 cgroup v2 监督独立 Runner，复用 Quartz、加密仓储与持久管理命令。首装核对全包指纹，systemd 提供主机绑定凭据。空库首装默认离线。业务调度和恢复首装初始暂停计划。联网、SMTP 和 Webhook 可在首装时选择或在原机事务中调整，包升级保留已登记的配置。面向本机 root 提供失败通知只读查询和调度模式下的雪球登录设置。与 Windows 冷备导出共享认证传输、清单格式、数据库检查和原件对账。 |
 | CRS.Plugins.Demo | CRS.Plugin.Wpf | 桌面页面验证插件 |
 | CRS.Plugins.Heartbeat | CRS.Worker.Abstractions | 后台心跳插件 |
 | CRS.Plugins.NationalTeam.Core | CRS.Common | ETF 领域与只读契约文件实体归属 Core；无跨项目源码链接 |

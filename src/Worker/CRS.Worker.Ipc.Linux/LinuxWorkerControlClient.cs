@@ -35,7 +35,13 @@ public sealed class LinuxWorkerControlClient(string runtimeDirectory, uint expec
             error is (IOException or SocketException or InvalidDataException or OperationCanceledException or JsonException))
         {
             throw new BackgroundServiceException("CommandOutcomeUnknown", request.RequestId, true,
-                "Worker 尚未确认管理命令结果。请用原请求 ID 回查。", error);
+                request.Command switch
+                {
+                    LinuxWorkerControlPolicy.TestEmailSettings => "Worker 尚未确认测试邮件是否提交，请检查邮件系统后再测试。",
+                    LinuxWorkerControlPolicy.TestWebhookSettings => "Worker 尚未确认 Webhook 测试是否提交，请核对渠道后再测试。",
+                    var command when LinuxXueqiuLoginCommands.IsWrite(command) => "Worker 尚未确认登录设置结果。请查询当前登录设置状态。",
+                    _ => "Worker 尚未确认管理命令结果。请用原请求 ID 回查。"
+                }, error);
         }
     }
 }

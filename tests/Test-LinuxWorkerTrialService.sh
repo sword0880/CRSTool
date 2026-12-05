@@ -14,9 +14,33 @@ trial_override=/run/systemd/system/$unit.d
 worker="$install/CRS.Worker.Service.Linux.dll"
 install_options=()
 scheduling_state=$state
+private_network=yes
+online_profile=20-worker-online.conf
+online_override=/etc/systemd/system/$unit.d/$online_profile
+smtp_override=/etc/systemd/system/$unit.d/30-worker-smtp.conf
+webhook_override=/etc/systemd/system/$unit.d/40-worker-webhook.conf
+expected_override=
 case ${3:-} in
     '') ;;
     --scheduled) install_options=(--scheduled); scheduling_state=$state/scheduled-business ;;
+    --online)
+        install_options=(--scheduled --online)
+        scheduling_state=$state/scheduled-business
+        private_network=no
+        expected_override=$online_override
+        ;;
+    --smtp)
+        install_options=(--scheduled --online --smtp)
+        scheduling_state=$state/scheduled-business
+        private_network=no
+        expected_override="$online_override $smtp_override"
+        ;;
+    --notifications)
+        install_options=(--scheduled --online --smtp --webhook)
+        scheduling_state=$state/scheduled-business
+        private_network=no
+        expected_override="$online_override $smtp_override $webhook_override"
+        ;;
     *) printf '未知的试运行模式。\n' >&2; exit 2 ;;
 esac
 
@@ -45,7 +69,7 @@ check_install_rollback() (
         cat -- "$error_file" >&2
         exit 1
     fi
-    for path in "$install" "/etc/$account" "/etc/systemd/system/$unit" "/run/$account.installing" "$state"; do
+    for path in "$install" "/etc/$account" "/etc/systemd/system/$unit" "/etc/systemd/system/$unit.d" "/run/$account.installing" "$state"; do
         sudo test ! -e "$path"
         sudo test ! -L "$path"
     done
@@ -56,6 +80,22 @@ check_install_rollback() (
 )
 check_install_rollback
 
+if [[ ${3:-} == --smtp || ${3:-} == --notifications ]]; then
+    smtp_credential=/etc/credstore.encrypted/crs-worker-trial.smtp
+    sudo test ! -e "$smtp_credential"
+    sudo test ! -L "$smtp_credential"
+    sudo install -d -m 0700 /etc/credstore.encrypted
+    # 验证实际 systemd 解封和注册配置。保持禁用，验收不发送外部邮件。
+    printf '{"Enabled":false}\n' | sudo /usr/bin/systemd-creds --with-key=host --name=crs-worker-trial.smtp encrypt - "$smtp_credential"
+    sudo chmod 0600 "$smtp_credential"
+fi
+if [[ ${3:-} == --notifications ]]; then
+    webhook_credential=/etc/credstore.encrypted/crs-worker-trial.webhook
+    sudo test ! -e "$webhook_credential"
+    sudo test ! -L "$webhook_credential"
+    printf '{}\n' | sudo /usr/bin/systemd-creds --with-key=host --name=crs-worker-trial.webhook encrypt - "$webhook_credential"
+    sudo chmod 0600 "$webhook_credential"
+fi
 sudo bash "$tools_dir/Install-WorkerTrial.sh" "$package" "$expected" "${install_options[@]}"
 if sudo bash "$tools_dir/Install-WorkerTrial.sh" "$package" "$expected"; then
     printf '首装入口覆盖了已安装的试运行服务。\n' >&2
@@ -63,6 +103,7 @@ if sudo bash "$tools_dir/Install-WorkerTrial.sh" "$package" "$expected"; then
 fi
 sudo bash "$tools_dir/Verify-WorkerTrialPackage.sh" "$install" "$expected"
 test "$(systemctl show --property=ActiveState --value "$unit")" = inactive
+test "$(systemctl show -p DropInPaths --value "$unit")" = "$expected_override"
 trap 'result=$?; if ((result)); then sudo journalctl -u "$unit" --no-pager -n 80; fi; sudo systemctl stop "$unit"; exit "$result"' EXIT
 
 health() {
@@ -85,8 +126,25 @@ wait_for_health() {
     return 1
 }
 
+check_network() {
+    local pid worker_net host_net
+    test "$(systemctl show -p PrivateNetwork --value "$unit")" = "$private_network"
+    pid=$(systemctl show -p MainPID --value "$unit")
+    worker_net=$(sudo readlink "/proc/$pid/ns/net")
+    host_net=$(sudo readlink /proc/1/ns/net)
+    if [[ $private_network == yes ]]; then test "$worker_net" != "$host_net"
+    else test "$worker_net" = "$host_net"; fi
+}
+
 uid=$(id -u "$account")
 command_id=$(cat /proc/sys/kernel/random/uuid)
+login() {
+    sudo "$dotnet" "$worker" --xueqiu-login "$1" "$runtime" "$uid"
+}
+login_status() {
+    jq -e --argjson configured "$1" '.Code == "Ok" and (.Payload | fromjson |
+        keys == ["restrictedUntil", "updatedAt"] and ((.updatedAt != null) == $configured))' >/dev/null
+}
 control() {
     sudo "$dotnet" "$worker" --control "$runtime" "$uid"
 }
@@ -114,6 +172,14 @@ wait_for_execution() {
 
 sudo systemctl start "$unit"
 wait_for_health
+check_network
+jq -nc --arg id "$(cat /proc/sys/kernel/random/uuid)" \
+    '{ProtocolVersion:2,RequestId:$id,Command:"GetFailureNotices"}' | control |
+    jq -e '.Code == "Ok" and .NextCursor == null and (.Payload | fromjson | length == 0)' >/dev/null
+if ((${#install_options[@]} == 0)); then
+    if forbidden=$(login status); then exit 1; fi
+    jq -e '.Code == "Forbidden"' <<< "$forbidden" >/dev/null
+fi
 jq -nc --arg id "$command_id" \
     '{ProtocolVersion:2,RequestId:$id,Command:"RunNow",PluginId:"crs.heartbeat",JobId:"heartbeat"}' | \
     control | jq -e '.Code == "Accepted"' >/dev/null
@@ -137,16 +203,99 @@ upgrade_digest=${upgrade_digest%% *}
 upgrade() { sudo bash "$tools_dir/Upgrade-WorkerTrial.sh" "$@"; }
 
 sudo systemctl reset-failed "$unit"
+if [[ -n $expected_override ]]; then
+    # 额外覆盖和缺少已登记覆盖都必须在停服前拒绝。
+    original_pid=$(systemctl show -p MainPID --value "$unit")
+    upgrade_error=$upgrade_workspace/prepare.log
+    sudo install -d -m 0755 "$trial_override"
+    printf '[Service]\nRestartSec=10\n' | sudo tee "$trial_override/unexpected.conf" >/dev/null
+    sudo systemctl daemon-reload
+    if upgrade prepare "$upgrade_candidate" "$upgrade_digest" "$expected" >"$upgrade_error" 2>&1; then exit 1; fi
+    grep -F 'systemd 联网覆盖与首装登记不符' "$upgrade_error"
+    sudo rm -- "$trial_override/unexpected.conf"
+    sudo rmdir -- "$trial_override"
+    sudo mv -- "$online_override" "$online_override.saved"
+    sudo systemctl daemon-reload
+    if upgrade prepare "$upgrade_candidate" "$upgrade_digest" "$expected" >"$upgrade_error" 2>&1; then exit 1; fi
+    grep -F 'systemd 联网覆盖与首装登记不符' "$upgrade_error"
+    sudo mv -- "$online_override.saved" "$online_override"
+    sudo systemctl daemon-reload
+    test "$(execution_id)" = "$saved_execution"
+
+    missing_profile=$online_profile
+    expected_error='发行包或已安装的联网配置与受管配置不符'
+    if [[ ${3:-} == --smtp ]]; then
+        missing_profile=30-worker-smtp.conf
+        expected_error='SMTP 覆盖与受管配置不符'
+    fi
+    if [[ ${3:-} == --notifications ]]; then
+        missing_profile=40-worker-webhook.conf
+        expected_error='Webhook 覆盖与受管配置不符'
+    fi
+    legacy_candidate=$upgrade_workspace/missing-profile
+    cp -RP -- "$upgrade_candidate" "$legacy_candidate"
+    rm -- "$legacy_candidate/$missing_profile"
+    sed -i "/  $missing_profile\$/d" "$legacy_candidate/SHA256SUMS"
+    legacy_digest=$(sha256sum -- "$legacy_candidate/SHA256SUMS")
+    if upgrade prepare "$legacy_candidate" "${legacy_digest%% *}" "$expected" >"$upgrade_error" 2>&1; then exit 1; fi
+    grep -F "$expected_error" "$upgrade_error"
+    test "$(systemctl show -p MainPID --value "$unit")" = "$original_pid"
+    test "$(execution_id)" = "$saved_execution"
+fi
 upgrade prepare "$upgrade_candidate" "$upgrade_digest" "$expected"
 sudo systemctl start "$unit" || true
 test "$(systemctl show -p MainPID --value "$unit")" = 0
 test "$(systemctl show -p ConditionResult --value "$unit")" = no
 upgrade restore-previous
 test "$(execution_id)" = "$saved_execution"
+check_network
 sudo systemctl reset-failed "$unit"
 upgrade upgrade "$upgrade_candidate" "$upgrade_digest" "$expected"
 test "$(execution_id)" = "$saved_execution"
+test "$(systemctl show -p DropInPaths --value "$unit")" = "$expected_override"
+check_network
 sudo bash "$tools_dir/Verify-WorkerTrialPackage.sh" "$install" "$upgrade_digest"
+
+if [[ ${3:-} == --scheduled ]]; then
+    upgrade prepare-network online "$upgrade_digest"
+    sudo systemctl start "$unit" || true
+    test "$(systemctl show -p MainPID --value "$unit")" = 0
+    if upgrade prepare "$upgrade_candidate" "$upgrade_digest" "$expected"; then exit 1; fi
+    upgrade restore-network
+    test "$(execution_id)" = "$saved_execution"
+    check_network
+    upgrade set-network online "$upgrade_digest"
+    test "$(systemctl show -p DropInPaths --value "$unit")" = "$online_override"
+    private_network=no
+    check_network
+    test "$(execution_id)" = "$saved_execution"
+    upgrade set-network isolated "$upgrade_digest"
+    private_network=yes
+    check_network
+    test "$(execution_id)" = "$saved_execution"
+fi
+
+if [[ ${3:-} == --smtp ]]; then
+    upgrade set-network online "$upgrade_digest"
+    test "$(systemctl show -p DropInPaths --value "$unit")" = "$online_override"
+    test "$(execution_id)" = "$saved_execution"
+    upgrade set-network online-smtp "$upgrade_digest"
+    test "$(systemctl show -p DropInPaths --value "$unit")" = "$expected_override"
+    check_network
+    test "$(execution_id)" = "$saved_execution"
+fi
+
+if [[ ${3:-} == --notifications ]]; then
+    upgrade set-network online-webhook "$upgrade_digest"
+    test "$(systemctl show -p DropInPaths --value "$unit")" = "$online_override $webhook_override"
+    test "$(execution_id)" = "$saved_execution"
+    upgrade set-network online-smtp "$upgrade_digest"
+    test "$(systemctl show -p DropInPaths --value "$unit")" = "$online_override $smtp_override"
+    upgrade set-network online-smtp-webhook "$upgrade_digest"
+    test "$(systemctl show -p DropInPaths --value "$unit")" = "$expected_override"
+    check_network
+    test "$(execution_id)" = "$saved_execution"
+fi
 
 sudo systemctl stop "$unit"
 test "$(systemctl show --property=Result --value "$unit")" = success
@@ -168,8 +317,12 @@ UNIT
 fi
 sudo systemctl start "$unit"
 wait_for_health
-test "$(systemctl show -p PrivateNetwork --value "$unit")" = yes
+check_network
 health | jq -e 'any(.Health.Sources[]; .Source == "SSE" and .State == "Ready")' >/dev/null
+login status | login_status false
+if invalid=$(printf 'invalid-fixture\n' | login set); then exit 1; fi
+jq -e '.Code == "InvalidXueqiuLogin" and .Payload == null' <<< "$invalid" >/dev/null
+printf '%s\r\n' 'xq_a_token=linux-trial-auth-fixture+; xq_is_login=1; u=1' | login set | login_status true
 
 plans() {
     jq -nc --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg command "$1" --arg cursor "${2:-}" \
@@ -214,6 +367,8 @@ jq -nc --arg id "$(cat /proc/sys/kernel/random/uuid)" --argjson revision "$revis
 
 sudo systemctl restart "$unit"
 wait_for_health
+login status | login_status true
+login clear | login_status false
 test "$(execution_id)" = "$saved_execution"
 evidence_plan | jq -e '.Enabled == true and .Cron == "0 0 0 1 1 ? 2099"' >/dev/null
 plans GetJobs 'crs.xueqiu-watch:' | jq -e 'any(.Jobs[]; .JobId == "discover-post-leads" and .Enabled == false)' >/dev/null

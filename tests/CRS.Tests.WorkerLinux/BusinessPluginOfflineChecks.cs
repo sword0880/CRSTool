@@ -101,6 +101,13 @@ internal static class BusinessPluginOfflineChecks
         var leadsRead = WatchProtocol.Decode<WatchReply>((await ReadBusinessAsync("GetXueqiuLeads")).Payload!);
         Require(leadsRead.Leads?.AppliedPublishedOn == WatchProtocol.BeijingToday, "本机线索查询未默认筛选北京时间当天。");
 
+        Require(await ChangeLoginAsync(LinuxXueqiuLoginCommands.Status) == "Ok", "无法读取雪球登录状态。");
+        Require(await ChangeLoginAsync(LinuxXueqiuLoginCommands.Set, "invalid-fixture") == "InvalidXueqiuLogin", "无效雪球登录配置没有被拒绝。");
+        Require(await ChangeLoginAsync(LinuxXueqiuLoginCommands.Set, "xq_a_token=linux-offline-fixture+; xq_is_login=1; u=1",
+            configured: true) == "Ok", "未保存有效的合成登录配置。");
+        Require(await ChangeLoginAsync(LinuxXueqiuLoginCommands.Status, configured: true) == "Ok", "未回读已保存的合成登录配置状态。");
+        Require(await ChangeLoginAsync(LinuxXueqiuLoginCommands.Clear) == "Ok", "未清除合成登录配置。");
+
         var request = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "RunNow", NationalTeam, "evidence-integrity");
         var accepted = await runtime.HandleAsync(request, new(caller, CanManage: true), token);
         Require(accepted.Code == "Accepted", "Quartz 未受理暂停计划的单次业务任务。");
@@ -122,6 +129,22 @@ internal static class BusinessPluginOfflineChecks
             var reply = await runtime.HandleAsync(adapted, new(caller, CanManage: true), token);
             Require(reply is { Code: "Ok", Payload: not null } && reply.RequestId == lookup.RequestId, "真实插件只读查询失败。");
             return reply;
+        }
+
+        async Task<string> ChangeLoginAsync(string command, string? cookie = null, bool configured = false)
+        {
+            var lookup = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), command, Payload: cookie);
+            Require(LinuxWorkerControlPolicy.Validate(lookup, out var adapted) is null, "本机登录操作未通过白名单。");
+            var forbidden = await runtime.HandleAsync(adapted, new(caller, CanManage: false), token);
+            Require(forbidden.Code == "Forbidden", "未经授权的调用可访问登录设置。");
+            var privateReply = await runtime.HandleAsync(adapted, new(caller, CanManage: true), token);
+            var reply = LinuxXueqiuLoginCommands.FilterReply(lookup, privateReply);
+            if (reply.Code != "Ok") return reply.Code;
+            using var status = JsonDocument.Parse(reply.Payload!);
+            Require(status.RootElement.EnumerateObject().Count() == 2 &&
+                status.RootElement.GetProperty("updatedAt").ValueKind == (configured ? JsonValueKind.String : JsonValueKind.Null) &&
+                status.RootElement.TryGetProperty("restrictedUntil", out _), "登录状态返回了凭据内容或丢失了状态元数据。");
+            return reply.Code;
         }
     }
 

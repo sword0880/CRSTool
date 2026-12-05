@@ -46,6 +46,26 @@ internal static class LinuxWorkerControlChecks
             LinuxWorkerControlPolicy.Validate(leads with { PluginId = "crs.national-team" }) == "InvalidRequest" &&
             LinuxWorkerControlPolicy.Validate(leads with { Cursor = "-1" }) == "InvalidRequest" &&
             LinuxWorkerControlPolicy.Validate(etf with { PageSize = 41 }) == "InvalidRequest", "业务白名单接受了越界或写入载荷。");
+
+        var login = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), LinuxXueqiuLoginCommands.Set,
+            Payload: "Cookie: xq_a_token=local-fixture+; xq_is_login=1; u=1");
+        Check(LinuxWorkerControlPolicy.Validate(login, out var loginDispatch) is null &&
+            loginDispatch is { Command: WorkerProtocol.PrivatePluginData, PluginId: "crs.xueqiu-watch" } &&
+            loginDispatch.RequestId == login.RequestId, "雪球登录白名单没有限定目标插件和请求身份。");
+        using var cookiePayload = JsonDocument.Parse(loginDispatch.Payload!);
+        Check(cookiePayload.RootElement.GetProperty("operation").GetString() == "login-save" &&
+            cookiePayload.RootElement.GetProperty("login").GetProperty("cookie").GetString() == login.Payload,
+            "雪球登录白名单改变了原始凭据或操作。");
+        Check(LinuxWorkerControlPolicy.Validate(login with { PluginId = "other" }) == "InvalidRequest" &&
+            LinuxWorkerControlPolicy.Validate(login with { Payload = "a\r\nb" }) == "InvalidRequest" &&
+            LinuxWorkerControlPolicy.Validate(login with { Payload = new string('a', 2801) }) == "InvalidRequest" &&
+            LinuxWorkerControlPolicy.Validate(login with { Command = LinuxXueqiuLoginCommands.Clear }) == "InvalidRequest" &&
+            LinuxWorkerControlPolicy.IsMutation(login.Command), "雪球登录白名单接受了额外字段或漏记写入语义。");
+        var unsafeReply = new BackgroundResponse(WorkerProtocol.Version, login.RequestId, "Ok",
+            Payload: """{"error":"fixture-cookie"}""");
+        Check(LinuxXueqiuLoginCommands.FilterReply(login, unsafeReply) is { Code: "InvalidXueqiuLogin", Payload: null } &&
+            LinuxXueqiuLoginCommands.FilterReply(login, unsafeReply with { Payload = "{}" }) is { Code: "CommandOutcomeUnknown", Payload: null },
+            "雪球登录设置透传了插件错误文本或错误确认了写入。");
     }
 
     [SupportedOSPlatform("linux")]

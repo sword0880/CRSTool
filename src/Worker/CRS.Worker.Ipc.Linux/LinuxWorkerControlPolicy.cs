@@ -1,11 +1,16 @@
+using System.Globalization;
+
 namespace CRS.Worker.Ipc;
 
 internal static class LinuxWorkerControlPolicy
 {
     internal const int MaximumRequestBytes = 32768;
+    internal const string GetFailureNotices = "GetFailureNotices";
+    internal const string TestEmailSettings = "TestEmailSettings";
+    internal const string TestWebhookSettings = "TestWebhookSettings";
 
-    internal static bool IsMutation(string command) => command is
-        "RunNow" or "CancelRun" or "Pause" or "Resume" or "ChangeSchedule" or WorkerProtocol.AddPluginPlan;
+    internal static bool IsMutation(string command) => LinuxXueqiuLoginCommands.IsWrite(command) || command is
+        "RunNow" or "CancelRun" or "Pause" or "Resume" or "ChangeSchedule" or TestEmailSettings or TestWebhookSettings or WorkerProtocol.AddPluginPlan;
 
     internal static string? Validate(BackgroundRequest request) => Validate(request, out _);
 
@@ -20,6 +25,11 @@ internal static class LinuxWorkerControlPolicy
         var basic = new BackgroundRequest(WorkerProtocol.Version, request.RequestId, request.Command);
         if (LinuxWorkerBusinessReads.Handles(request.Command))
             return LinuxWorkerBusinessReads.TryMap(request, basic, out dispatch) ? null : "InvalidRequest";
+        if (LinuxXueqiuLoginCommands.Handles(request.Command))
+            return LinuxXueqiuLoginCommands.TryMap(request, basic, out dispatch) ? null : "InvalidRequest";
+        if (request.Command is "GetEmailSettings" or TestEmailSettings) return request == basic ? null : "InvalidRequest";
+        if (request.Command is "GetWebhookSettings" or TestWebhookSettings)
+            return request.Payload is ("dingtalk" or "wechat") && request == basic with { Payload = request.Payload } ? null : "InvalidRequest";
         if (IsMutation(request.Command)) return ValidateChange(request, basic) ? null : "InvalidRequest";
         return request.Command switch
         {
@@ -27,6 +37,8 @@ internal static class LinuxWorkerControlPolicy
                 request == basic with { RelatedRequestId = related } ? null : "InvalidRequest",
             "GetExecution" => Guid.TryParseExact(request.ExecutionId, "N", out _) &&
                 request == basic with { ExecutionId = request.ExecutionId } ? null : "InvalidRequest",
+            GetFailureNotices => request.PageSize is >= 1 and <= 10 && IsFailureNoticeCursor(request.Cursor) &&
+                request == basic with { Cursor = request.Cursor, PageSize = request.PageSize } ? null : "InvalidRequest",
             "GetJobs" or "GetDiagnosticJobs" or "GetHistoryJobs" or "GetTaskActivity" or WorkerProtocol.GetPluginPlanOptions =>
                 request.PageSize is >= 1 and <= 10 && request == basic with { Cursor = request.Cursor, PageSize = request.PageSize }
                     ? null : "InvalidRequest",
@@ -34,6 +46,9 @@ internal static class LinuxWorkerControlPolicy
             _ => "Forbidden"
         };
     }
+
+    private static bool IsFailureNoticeCursor(string? cursor) => cursor is null ||
+        cursor.Length <= 19 && long.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out var row) && row > 0;
 
     private static bool ValidateChange(BackgroundRequest request, BackgroundRequest basic)
     {

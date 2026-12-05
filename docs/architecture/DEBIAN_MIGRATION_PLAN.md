@@ -42,7 +42,7 @@
 | `src/Worker/CRS.Worker.Ipc/{Protocol.cs,BackgroundCommandTracker.cs,VpnContracts.cs,Gateway/}`、`PluginDocumentClient.cs` | 从 `net10.0-windows` IPC 项目抽出可共享的消息、请求控制和 AI 白名单。管道实现和端点身份独立。 | 保留协议版本、大小限制、读取与管理分离、超时后同请求 ID 回读及错误语义。审计身份由系统凭据派生。 |
 | `src/Worker/CRS.Worker.PluginHost/{BackgroundPluginCatalog.cs,BackgroundPluginCatalog.Maintenance.cs,IsolatedPluginSession.cs,IsolatedStorageMigration.cs,RunnerProtocol.cs}`、`src/Worker/CRS.Worker.PluginRunner/` | 保留受信包校验、生命周期、有界协议和标准输入输出通道。`VerifiedContext` 硬编码 `runtimes/win-x64/native/{name}.dll`，Runner 项目目标为 Windows，子进程监督调用 Windows 实现。 | 将 RID/原生库解析、进程启动及资源限制移出通用层。验证清单内加载、散列、路径逃逸/符号链接拒绝、Runner 崩溃、无响应回收和后代进程退出。 |
 | `tests/{Publish-NationalTeamPackage.ps1,Publish-XueqiuWatchPackage.ps1}`、国家队与雪球 `plugin.json` | 两套清单均声明 WPF 入口与后台入口。国家队脚本同时发布 Jobs 和 WPF，并只保留 `win-x64` 原生运行时目录。雪球已有 `-BackgroundOnly` 分支。抽出只含 Jobs 的 Linux 发行与对应清单。 | 检查实际产物不携带 WPF 运行依赖，自带目标 RID 的原生资产。后台入口、Schema、维护入口和受信散列全部能由宿主解析。 |
-| `src/Shared/CRS.Common/Integrity/VerifiedContentLease.cs`、`src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/Infrastructure/{Evidence,ExitAlerts}/` | `VerifiedContentLease` 在 Linux 显式抛出异常，依赖 Windows 文件共享语义及不区分大小写的路径。`RawEvidenceStore`、`PreparedExitAlertEvaluation` 使用它。保留证据散列、验证到提交的稳定性和租约生命周期。 | 设计 Linux 上的受控只读快照或等价机制。验证源文件并发替换、截断、重命名、同名大小写及提交瞬间的证据一致性。相关作业在验收前保持关闭。 |
+| `src/Shared/CRS.Common/Integrity/VerifiedContentLease.cs`、`src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/Infrastructure/{Evidence,ExitAlerts}/` | `RawEvidenceStore` 和 `PreparedExitAlertEvaluation` 共享原件租约。Windows 使用文件共享锁。Linux 使用专用账号的按内容摘要只增量原件库，租约保留已核验句柄，并在复用与提交前复查原件身份。 | 在目标 Linux 验证同字节替换、截断、重命名、大小写路径、符号链接和真实批次提交。上线前记录大规模原件库的复验耗时。 |
 | `src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/Infrastructure/`、`src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/Storage/`、`src/Core/CRS.Infrastructure/{Persistence,Storage/SqlCipher}/` | 保留 SQLite 仓储、版本迁移与事务。两个 Jobs 项目均引用 SQLCipher 包。国家队公开研究域目前使用普通 SQLite，须区分实际连接方式、SQLCipher 原生提供器及历史加密库。 | 在目标 RID 实际装载提供器，覆盖明文/加密库的各自格式、升级、WAL、锁争用及一致性恢复。 |
 | `src/Core/CRS.Application/Abstractions/{IVaultService.cs,IWindowsHelloVerifier.cs}`、`src/Core/CRS.Infrastructure/{Security/VaultManager.cs,Storage/SqlCipher/SqlCipherVaultBackend.LocalUnlock.cs,Storage/SqlCipher/SqlCipherVaultBackend.WindowsHello.cs}` | 应用层 `IVaultService` 已暴露 Hello 状态和方法。抽离本机解锁能力与替代认证接线，保留主密码、恢复、锁定和既有 Windows 行为。 | 测试关闭 Linux 本机快速解锁时的可用认证路径、跨机恢复、错误/过期凭据及锁定时撤销会话。 |
 | `src/Core/CRS.Infrastructure/Configuration/DesktopSettingsStore.cs`、`Exports/{ExportDestinationPolicy.cs,AtomicExport.cs,PasswordProtectedReports.cs}`、`src/Shared/CRS.Documents/Pdf/PdfTextWriter.cs` | 抽离配置根路径、目标路径判等和 PDF 字体选择。`ExportDestinationPolicy` 的 `GetLongPathNameW` 已有 Windows 分支，Linux 仍需校验别名与目录边界。PDF 写入优先匹配 Microsoft YaHei。 | 覆盖 XDG 路径、符号链接及大小写、同文件覆盖、文件原子提交、中文字体/字形、正确和错误密码，以及 XLSX/PDF 密码保护。 |
@@ -112,7 +112,7 @@ Linux 试运行包增加 `crs-worker-trial.service`，使用专用账号、私�
 
 本次 Windows 平台回归使用真实插件 Runner 和 Quartz 验证了默认暂停、手动证据巡检及持久回执。隔离库验证了已启用计划在重开后保持原修订、新任务默认暂停、模拟 429 的冷却跨重开保留，以及同一来源切换域名仍受冷却约束。
 
-Ubuntu 安装验证在隔离网络中使用打包入口分别核对离线和调度模式。调度用例覆盖业务任务默认暂停、雪球动态建计划、手动运行国家队证据巡检、重启保留计划和回执，以及已启用巡检的启动补跑。阶段 2 后续需要实际执行这组验收并补充业务取消、重试和故障恢复证据。实际联网采集、事务升级、生产发行和旧库接管仍需单独验收。
+Ubuntu 安装验收使用打包入口核对离线、调度和恢复模式，也检查显式联网首装与默认网络隔离。调度用例覆盖业务任务默认暂停、雪球动态建计划、手动运行国家队证据巡检、重启保留计划和回执，以及已启用巡检的启动补跑。阶段 2 后续需要实际执行这组验收并补充业务取消、重试和故障恢复证据。实际联网采集、事务升级、生产发行和旧库接管仍需单独验收。
 
 阶段 3 的试运行首装增加全包 `SHA256SUMS` 与架构标记。可信发行指纹独立于收到的包核对，校验覆盖宿主、Runner、插件、原生资产和 systemd 单元。首装脚本先核对原包和暂存副本，再发布 root 持有的程序目录及服务定义，并生成独立试运行凭据。脚本注册服务后由管理员显式启动。Ubuntu 工作流从这个首装入口验证无效服务定义的回退，以及有效安装、健康检查和重启。此入口限定空状态首装，后续仍需验证已有部署的事务升级及业务资料保全。操作入口见 [Linux Worker 迁移验证](../../tests/README.md#linux-worker-迁移验证)。
 
@@ -141,6 +141,22 @@ Windows 冷备导出现在只发布一个 `.crsw` 加密文件，涵盖全部数
 Windows 开发发行已接入显式冷备维护入口。管理员停止普通宿主并取得停写租约后，固定本机维护标记。Windows 服务以原身份启动专用管道，接收已提升管理员的一次性授权和二进制恢复秘密。维护状态跨服务重启保留，并阻止常规调度、原机升级与回退。下一步在真实 Linux 主机完成首装、停写接管、对账与重启，再确认业务计划启用范围。 [源端授权和恢复设计](WORKER_SERVICE_KEY_RECOVERY.md)
 
 跨机验收已接入同一份合成冷备的交接。Windows 运行实际维护程序，使用真实国家队与雪球库结构导出合成原件、计划及未完成命令。Ubuntu 工作流接收这份 Windows 档案，运行 Linux 发行包的暂存入口，再执行 systemd 恢复首装、回读与重启检查。本机以同一 Windows 档案验证了解包和恢复准备。Ubuntu 工作流尚无本轮执行结果。 [跨机交接验证记录](../validation/WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md)
+
+Linux 空库首装可显式使用 `--scheduled`，通过已有的 systemd 环境配置选择调度模式，自动任务初始为暂停。该模式新增本机 root 的 ETF 跟踪池、雪球作者和线索只读命令。雪球线索默认按北京时间当天筛选，支持指定历史日期和分页。原有健康通道继续只返回健康和插件状态。 [本机管理入口](../../tests/README.md#linux-worker-迁移验证)
+
+空库调度首装和恢复式首装可附加 `--online`，使用主机网络。其余首装保留私有网络。联网配置纳入 Linux 发行清单，安装器只接受关闭 `PrivateNetwork` 的固定覆盖。升级校验首装登记、加载配置及候选包，覆盖缺失或多出配置时拒绝停服切换。新建与导入计划须按已验证的范围分别启用。目标主机仍须核验 DNS、实际请求出口、来源授权及冷却恢复，并确认 Windows 停写后再启用 Linux 计划。 [运行选项](../../tests/README.md#linux-worker-迁移验证) · [systemd 网络命名空间](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#PrivateNetwork=)
+
+Linux 调度宿主已提供仅本机 root 使用的雪球登录设置。恢复后的空登录状态可通过 `--xueqiu-login status` 核对，管理员可用 `set` 从标准输入重新配置现有账号的登录信息，也可用 `clear` 清除。凭据进入雪球现有 SQLCipher 库，管理响应仅返回保存时间与平台冷却截止时间。登录配置操作沿用已有冷却状态，管理员可在隔离网络下先完成设置。来源实时访问、凭据有效性和 405 后的恢复仍须在目标环境验收。 [Linux 凭据操作](../../tests/README.md#linux-雪球登录设置)
+
+本机管理员可分页查询加密调度库中尚待外部处理的失败通知，并按执行 ID 对照历史。查询保留队列和渠道处理状态，延期重试与来源等待沿用原有调度分类。合成 Windows 冷备增加一条可与原执行关联的通知，对账覆盖恢复和重启回读。 [失败通知查询](../../tests/README.md#linux-失败通知查询)
+
+Linux 业务调度及恢复式首装可显式使用 `--online --smtp`。SMTP 凭据在目标主机封装并由 systemd 注入，所有外部渠道停用时保留失败队列。启用后复用既有失败通知的稳定消息 ID 和按渠道尝试语义，由 MailKit 强制 TLS 和系统证书校验。本机管理员可检查配置状态并显式发测试邮件。实际 SMTP 受理及收件仍待验收。 [Linux SMTP 配置](../../tests/README.md#linux-smtp-失败通知) · [systemd 加密凭据](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#LoadCredentialEncrypted=)
+
+已安装的业务调度宿主可原位切换隔离网络、联网和联网加 SMTP。模式切换和包升级共用维护租约。事务先核对当前发行指纹与目标凭据，再停止服务、发布受管配置并重读 systemd 属性。切换中断后可续跑或恢复原配置。恢复保持现有业务数据，切换前已停止的服务保持停止。实际 systemd 切换和生产网络访问仍待目标机验收。 [网络切换操作](../../tests/README.md#linux-原位切换网络和-smtp) · [systemd 配置重载](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html#daemon-reload)
+
+调度宿主可同时或单独启用钉钉、PushPlus 和 SMTP。Webhook 复用现有固定 HTTPS 渠道、钉钉加签、响应分类和 429 冷却，凭据在 Linux 目标机重新配置。首装可选 `--online --webhook`，原机可切换到 `online-webhook` 或与 SMTP 并用的 `online-smtp-webhook`。目标机 systemd 装载与真实渠道受理、收件仍待现场验证。 [Webhook 凭据及验证](../../tests/README.md#linux-webhook-失败通知)
+
+国家队份额采集和预警评价已接入 Linux 原件租约。首次核验使用同一只读句柄计算内容 SHA256，按 Linux 的大小写语义区分路径。复用与提交前以 `statx` 核对文件身份、大小和状态变化时间，拒绝发生变化的已核验原件。只增量原件库和专用服务账号是此机制的写入边界，运维修复应在 Worker 停写后进行。Windows 继续持有禁止改写和替换的句柄。 [Linux `statx` 接口](https://man7.org/linux/man-pages/man2/statx.2.html)
 
 | 阶段 | 实施范围 | 放行证据 |
 | --- | --- | --- |

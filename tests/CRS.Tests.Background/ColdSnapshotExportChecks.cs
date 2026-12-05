@@ -310,6 +310,10 @@ internal static class ColdSnapshotExportChecks
             if (nativeMarket)
             {
                 var request = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "RunNow", "crs.national-team", "evidence-integrity");
+                // 先生成真实的终态通知，再保留另一条运行中记录供目标端验证停写接管。
+                var exhausted = schedule.Plans().Single() with { Failures = TaskRetryPolicy.MaximumRetries };
+                var failure = schedule.Begin(exhausted, DateTimeOffset.UtcNow);
+                schedule.End(failure, exhausted, new("AccessBlocked", "synthetic-notice-detail"));
                 schedule.AcceptCommand(request, Admin.Sid);
                 schedule.Begin(schedule.Plans().Single(), DateTimeOffset.UtcNow, request.RequestId);
                 schedule.AcceptCommand(request with { RequestId = Guid.NewGuid(), QueueIfRunning = true }, Admin.Sid);

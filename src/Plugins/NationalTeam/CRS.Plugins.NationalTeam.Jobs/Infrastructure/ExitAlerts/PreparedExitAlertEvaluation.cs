@@ -16,6 +16,7 @@ internal sealed class PreparedExitAlertEvaluation(ExitAlertEvaluationVersion ver
     private int consumed;private long bytes;
     internal ExitAlertEvaluationVersion Version=>version;
     internal IDisposable PinForCommit()=>evidence.PinForCommit();
+    internal void RequireEvidenceCurrent()=>evidence.EnsureCurrent();
     internal IReadOnlyList<Mutation> Consume(object owner,DateTimeOffset now)
     {
         if(!ReferenceEquals(owner,version.Owner)||!evidence.IsActive)throw new InvalidDataException("评价结果不属于当前资料库，或原件稳定租约已结束。");

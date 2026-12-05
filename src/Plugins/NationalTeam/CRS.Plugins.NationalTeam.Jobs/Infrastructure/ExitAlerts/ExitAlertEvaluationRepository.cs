@@ -29,7 +29,9 @@ public sealed partial class MarketRepository:IExitAlertEvaluationRepository
         beforeWrite?.Invoke();using var transaction=db.BeginTransaction();
         if(database.EvaluationVersion()!=plan.Version.DataVersion)throw new WorkAdmissionException("InputsChanged");
         foreach(var mutation in mutations){operationCancellation.ThrowIfCancellationRequested();database.Execute(mutation.Sql,mutation.Args);}
-        operationCancellation.ThrowIfCancellationRequested();transaction.Commit();
+        operationCancellation.ThrowIfCancellationRequested();
+        plan.RequireEvidenceCurrent();
+        transaction.Commit();
     }
     // 聚合入口只转发；预警实现、事务及状态由独立模块负责。
     public ExitAlertOverview EvaluateExitAlerts(bool force=false) => alertStore.EvaluateExitAlerts(force);

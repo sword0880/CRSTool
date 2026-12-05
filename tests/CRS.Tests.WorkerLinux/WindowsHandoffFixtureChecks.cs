@@ -51,6 +51,7 @@ internal static class WindowsHandoffFixtureChecks
                     (key, path, cancellation) =>
                     {
                         VerifyInterruptedWork(preview, key);
+                        VerifyRestoredFailureNotice(preview, key);
                         return File.WriteAllTextAsync(path, "synthetic protector", cancellation);
                     }, token);
                 if (prepared.Staging != receipt || prepared.RestoredFacts != (receipt.SourceAudit.Facts with { EnabledPlans = 0, PendingCommands = 0 }))
@@ -69,7 +70,7 @@ internal static class WindowsHandoffFixtureChecks
     private static void RequireSourceFacts(WindowsSnapshotStageReceipt receipt)
     {
         if (receipt.SourceAudit is not { Files: 6, VerifiableRawFiles: 1,
-            Facts: { TaskPlans: 1, EnabledPlans: 1, PendingCommands: 2, ExecutionRows: 1, BudgetRows: 1,
+            Facts: { TaskPlans: 1, EnabledPlans: 1, PendingCommands: 2, ExecutionRows: 2, BudgetRows: 1,
                 Authors: > 0, PostLeads: 1, MarketFetches: 1, UnresolvedEvidenceHashes: 0, MarketSourcePolicyRows: 1 } })
             throw new InvalidDataException("Windows 合成档案未保留约定的计划、回执、线索及原件。");
     }

@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using CRS.Notifications;
 using CRS.Worker.Ipc;
 using CRS.Worker.Service.Linux;
 
@@ -17,10 +19,19 @@ using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
 try
 {
     if (args is ["--control", var controlRuntime, var expectedUid])
+        return await RunControlAsync(controlRuntime, ParseServiceUid(expectedUid), loginAction: null, stopping.Token);
+
+    if (args is ["--xueqiu-login", var loginAction, var loginRuntime, var loginUid])
+        return await RunControlAsync(loginRuntime, ParseServiceUid(loginUid), loginAction, stopping.Token);
+
+    if (args is ["--check-smtp-configuration" or "--check-webhook-configuration"])
     {
-        if (!uint.TryParse(expectedUid, NumberStyles.None, CultureInfo.InvariantCulture, out var serviceUser) || serviceUser == 0)
-            throw new ArgumentException("需指定 Linux Worker 的非 root 服务 UID。");
-        return await RunControlAsync(controlRuntime, serviceUser, stopping.Token);
+        if (LinuxSocketIdentity.CurrentUser != 0 || !Console.IsInputRedirected)
+            throw new UnauthorizedAccessException("通知凭据检查需要本机管理员和标准输入。");
+        using var stream = Console.OpenStandardInput();
+        if (args[0] == "--check-smtp-configuration") _ = await LinuxSmtpConfiguration.ReadAsync(stream, stopping.Token);
+        else _ = await WebhookSettingsStore.ReadAsync(stream, stopping.Token);
+        return 0;
     }
 
     if (args is ["--verify-windows-snapshot", _, _, _] or ["--stage-windows-snapshot" or "--stage-windows-transfer", _, _, _, _, _]
@@ -92,7 +103,8 @@ try
 }
 catch (OperationCanceledException) when (stopping.IsCancellationRequested)
 {
-    return args is ["--prepare-windows-restore" or "--stage-windows-transfer", ..] ? 130 : 0;
+    return args is ["--control" or "--xueqiu-login" or "--check-smtp-configuration" or "--check-webhook-configuration"
+        or "--prepare-windows-restore" or "--stage-windows-transfer", ..] ? 130 : 0;
 }
 catch (Exception error)
 {
@@ -110,21 +122,13 @@ void Stop(PosixSignalContext context)
 static string RequiredDirectory(string variable) => Environment.GetEnvironmentVariable(variable) is { Length: > 0 } path
     ? path : throw new InvalidOperationException($"缺少 {variable}。");
 
-static async Task<int> RunControlAsync(string directory, uint serviceUser, CancellationToken token)
+static uint ParseServiceUid(string value) => uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var uid) && uid != 0
+    ? uid : throw new ArgumentException("需指定 Linux Worker 的非 root 服务 UID。");
+
+static async Task<int> RunControlAsync(string directory, uint serviceUser, string? loginAction, CancellationToken token)
 {
     if (LinuxSocketIdentity.CurrentUser != 0) throw new UnauthorizedAccessException("Worker 管理命令需要本机 root 身份。");
-    using var input = Console.OpenStandardInput();
-    var buffer = new byte[LinuxWorkerControlPolicy.MaximumRequestBytes + 1];
-    var length = 0;
-    while (length < buffer.Length)
-    {
-        var count = await input.ReadAsync(buffer.AsMemory(length), token);
-        if (count == 0) break;
-        length += count;
-    }
-    if (length == buffer.Length) throw new InvalidDataException("Worker 管理请求超过长度上限。");
-    var request = JsonSerializer.Deserialize<BackgroundRequest>(buffer.AsSpan(0, length))
-        ?? throw new InvalidDataException("Worker 管理请求为空。");
+    var request = loginAction is null ? await ReadControlAsync(token) : await ReadLoginAsync(loginAction, token);
     BackgroundResponse response;
     try { response = await new LinuxWorkerControlClient(directory, serviceUser).SendAsync(request, token); }
     catch (BackgroundServiceException error) when (error.OutcomeUnknown)
@@ -138,4 +142,55 @@ static async Task<int> RunControlAsync(string directory, uint serviceUser, Cance
         "CommandOutcomeUnknown" => 4,
         _ => 3
     };
+}
+
+static Task<BackgroundRequest> ReadControlAsync(CancellationToken token) => ReadInputAsync(LinuxWorkerControlPolicy.MaximumRequestBytes,
+    (buffer, length) => JsonSerializer.Deserialize<BackgroundRequest>(buffer.AsSpan(0, length))
+        ?? throw new InvalidDataException("Worker 管理请求为空。"), token);
+
+static async Task<BackgroundRequest> ReadLoginAsync(string action, CancellationToken token)
+{
+    var command = action switch
+    {
+        "status" => LinuxXueqiuLoginCommands.Status,
+        "set" => LinuxXueqiuLoginCommands.Set,
+        "clear" => LinuxXueqiuLoginCommands.Clear,
+        _ => throw new ArgumentException("雪球登录设置仅支持 status、set、clear。")
+    };
+    string? cookie = null;
+    if (command == LinuxXueqiuLoginCommands.Set)
+    {
+        if (!Console.IsInputRedirected) throw new ArgumentException("雪球登录凭据需要从标准输入管道传入。");
+        cookie = await ReadInputAsync(LinuxXueqiuLoginCommands.MaximumCookieLength + 2, (buffer, length) =>
+        {
+            if (length > 0 && buffer[length - 1] == '\n')
+            {
+                length--;
+                if (length > 0 && buffer[length - 1] == '\r') length--;
+            }
+            if (length is 0 or > LinuxXueqiuLoginCommands.MaximumCookieLength ||
+                buffer.AsSpan(0, length).ContainsAnyExceptInRange((byte)' ', (byte)'~'))
+                throw new InvalidDataException("雪球登录凭据需要一行有效的 Cookie 请求头。");
+            return Encoding.ASCII.GetString(buffer, 0, length);
+        }, token);
+    }
+    return new(WorkerProtocol.Version, Guid.NewGuid(), command, Payload: cookie);
+}
+
+static async Task<T> ReadInputAsync<T>(int maximum, Func<byte[], int, T> parse, CancellationToken token)
+{
+    using var input = Console.OpenStandardInput();
+    var buffer = new byte[maximum + 1];
+    try
+    {
+        var length = 0;
+        while (length < buffer.Length)
+        {
+            var count = await input.ReadAsync(buffer.AsMemory(length), token);
+            if (count == 0) return parse(buffer, length);
+            length += count;
+        }
+        throw new InvalidDataException("Worker 管理请求超过长度上限。");
+    }
+    finally { CryptographicOperations.ZeroMemory(buffer); }
 }
