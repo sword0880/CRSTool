@@ -61,18 +61,20 @@ internal static class LinuxWorkerHost
             var plugins = Path.Combine(programDirectory, "Plugins");
             var trust = Path.Combine(programDirectory, "trusted-background-plugins.json");
             using var sources = scheduled ? OpenSourceBudgets(schedulingState, key) : null;
+            var offlineState = mode == LinuxWorkerMode.OfflineBusiness ? PrivateChild(state, BusinessTrialDirectory) : null;
+            // Runner 启动会把插件已有的来源退避登记到宿主。离线业务也需要本地预算库，目录独立于调度模式。
+            using var offlineSources = offlineState is null ? null : OpenSourceBudgets(offlineState, key);
             using var notifications = scheduled ? await OpenNotificationsAsync(credentials, cancellationToken) : null;
             await using var catalog = new BackgroundPluginCatalog(onUnresponsive: FatalStop,
-                processSessions: package => OpenSession(package, package.Id == Heartbeat ? null : OpenBusinessContext(package.Id, schedulingState)));
+                processSessions: package => OpenSession(package, package.Id == Heartbeat ? null : OpenBusinessContext(package.Id, schedulingState, sources)));
             await catalog.LoadSingleAsync(plugins, trust, Heartbeat, cancellationToken);
             if (catalog.Statuses is not [{ PluginId: Heartbeat, State: "Started" }] ||
                 catalog.Jobs is not [{ PluginId: Heartbeat, Descriptor: { JobId: HeartbeatJob, Diagnostic: true } }])
                 throw new InvalidDataException("心跳插件未能通过装载与诊断任务校验。");
 
             // 离线模式另设目录，业务会话仅参加健康探测。调度模式将已验证的业务任务交给现有运行时。
-            var offlineState = mode == LinuxWorkerMode.OfflineBusiness ? PrivateChild(state, BusinessTrialDirectory) : null;
             await using var business = offlineState is null ? null : new BackgroundPluginCatalog(onUnresponsive: FatalStop,
-                processSessions: package => OpenSession(package, OpenBusinessContext(package.Id, offlineState)));
+                processSessions: package => OpenSession(package, OpenBusinessContext(package.Id, offlineState, offlineSources)));
             if (business is not null) await LoadBusinessAsync(business);
             if (scheduled) await LoadBusinessAsync(catalog);
 
@@ -121,9 +123,9 @@ internal static class LinuxWorkerHost
                 new(plugins, trust, package, () => containment.Prepare(dotnet, runner, browserProcessTree: false),
                     context, diagnostics.Write);
 
-            WorkerPluginContext OpenBusinessContext(string pluginId, string data)
+            WorkerPluginContext OpenBusinessContext(string pluginId, string data, SourceBudgetRegistry? budgets)
             {
-                var context = new WorkerPluginContext(pluginId, data, key, sources: sources);
+                var context = new WorkerPluginContext(pluginId, data, key, sources: budgets);
                 StorageSecurity.RejectLinks(Path.Combine(context.DataDirectory, "runner.lock"));
                 return context;
             }
@@ -135,7 +137,12 @@ internal static class LinuxWorkerHost
                 var statuses = target.Statuses.Where(plugin => plugin.PluginId != Heartbeat).ToArray();
                 if (statuses is not [{ PluginId: NationalTeam, State: "Started" }, { PluginId: Xueqiu, State: "Started" }] ||
                     !target.SupportsQueries(NationalTeam) || !target.SupportsPrivateData(Xueqiu))
+                {
+                    // 启动失败时健康端点尚未监听，只输出受信插件的固定状态和错误分类。
+                    foreach (var status in statuses)
+                        Console.Error.WriteLine($"CRS_WORKER_LINUX_PLUGIN_START:{status.PluginId}:{status.State}:{status.ErrorCode}");
                     throw new InvalidDataException("Linux 业务插件未能通过装载与数据能力校验。");
+                }
             }
         }
         finally { CryptographicOperations.ZeroMemory(key); }

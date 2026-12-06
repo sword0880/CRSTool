@@ -1,6 +1,6 @@
 # CRS Linux 兼容性审计与迁移计划
 
-审计日期为 2026-12-04，基线为本地 CRS `main` 的 `d2f8e58a2df6ff7126ab0a5e7bf2e2b46467ea61`。GitHub `main` 的提交标识与此一致。目标是 Linux，发行版待定，文件名沿用原始交付要求。本文基于项目图、源码、包锁、发行脚本和架构文档进行静态审计，Linux 构建、运行及部署均待验证。
+静态审计日期为 2026-12-04，使用当时本地与 GitHub `main` 共有的基线 `d2f8e58a2df6ff7126ab0a5e7bf2e2b46467ea61`。目标是 Linux，生产发行版待定，文件名沿用原始交付要求。下表基于项目图、源码、包锁、发行脚本和架构文档，Worker 实测结果见[分阶段迁移与放行顺序](#分阶段迁移与放行顺序)。
 
 ## 结论与迁移范围
 
@@ -86,7 +86,7 @@
 
 ## 分阶段迁移与放行顺序
 
-2026-12-04 启动了阶段 1 的 Worker 专项。新增 `CRS.Tests.WorkerLinux`，复用现有插件装载器、Quartz、SQLCipher 任务仓储及消息源码。本机 Windows Release 构建与测试已通过，覆盖心跳触发、加密落盘、重开回读、错误密钥和篡改插件拒绝。已加入 Ubuntu 24.04 x64 自动检查，Linux 执行结果待验收。验证命令见 [Linux Worker 迁移验证](../../tests/README.md#linux-worker-迁移验证)。
+2026-12-04 启动了阶段 1 的 Worker 专项。新增 `CRS.Tests.WorkerLinux`，复用现有插件装载器、Quartz、SQLCipher 任务仓储及消息源码。本机 Windows Release 构建与测试已通过，覆盖心跳触发、加密落盘、重开回读、错误密钥和篡改插件拒绝。Ubuntu 工作流和本机原生验证结果见下文。 [Linux Worker 迁移验证](../../tests/README.md#linux-worker-迁移验证)
 
 阶段 2 已将 [本机通信组件](../../src/Worker/CRS.Worker.Ipc.Linux/) 接入 [Linux 前台试运行宿主](../../src/Worker/CRS.Worker.Service.Linux/)。宿主用现有 Quartz 运行时和 SQLCipher 仓储执行受信心跳，使用专用目录与独占租约保护状态，从私有凭据目录读入密钥，并在收到退出信号后排空运行时。`worker-health.sock` 对同服务 UID 提供只读 `GetHealth`，独立的 `worker-control.sock` 仅接受内核确认的本机 root。两处端点的文件权限均为 `0600`，运行目录归服务 UID 所有，权限为 `0700`。管理客户端同时核对运行目录所有者和连接后取得的对端 UID。 [Linux Unix socket 接口](https://www.man7.org/linux/man-pages/man7/unix.7.html) · [Linux statx 接口](https://man7.org/linux/man-pages/man2/statx.2.html)
 
@@ -156,6 +156,14 @@ Linux 业务调度及恢复式首装可显式使用 `--online --smtp`。SMTP 凭
 
 调度宿主可同时或单独启用钉钉、PushPlus 和 SMTP。Webhook 复用现有固定 HTTPS 渠道、钉钉加签、响应分类和 429 冷却，凭据在 Linux 目标机重新配置。首装可选 `--online --webhook`，原机可切换到 `online-webhook` 或与 SMTP 并用的 `online-smtp-webhook`。目标机 systemd 装载与真实渠道受理、收件仍待现场验证。 [Webhook 凭据及验证](../../tests/README.md#linux-webhook-失败通知)
 
+首轮 Ubuntu 验收的原生发行构建、验包、停写快照、通知模拟及心跳宿主通过，业务 Runner 启动失败使服务首装和恢复用例未执行。代码检查发现离线业务宿主缺少国家队 Runner 启动期所需的本地来源预算。修复将离线预算放在独立的 `offline-business` 状态目录，保留包校验、网络隔离和业务调度暂停。该修复仍待 GitHub 作业复验。 [首轮 Ubuntu 验收](https://github.com/sword0880/CRSTool/actions/runs/47528166078)
+
+本机隔离的 Ubuntu 24.04.5 x86_64 已通过修复版的空库首装和 Windows 合成冷备恢复。systemd 验收覆盖三个插件的健康状态、重启回读、调度默认暂停、证据巡检和事务升级。故意破坏候选包的插件索引后，升级保留 `Starting` 现场并拒绝直接回退。恢复验收确认旧计划暂停，旧机未完成工作转为中断，历史、业务资料及失败通知均可重启后回读。生产目标上的发行、网络与双机接管需独立验收。 [本机 Ubuntu 验证记录](../validation/WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#本机-ubuntu-原生复验)
+
+Ubuntu 原位切换验收发现 systemd 可回收正常停止的服务单元。维护脚本修复后从原 `Starting` 现场完成提交，在同一发行上通过隔离、仅 SMTP、仅 Webhook 和组合模式往返。每次均保留调度库和已完成的心跳回执，三个插件通过健康核对。验收凭据停用，虚拟机断网。 [网络切换复验](../validation/WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#本机-ubuntu-原生复验)
+
+Linux x64 候选包包含验包、首装和升级所需的维护脚本，清单核对覆盖这些文件。Ubuntu 工作流每次构建一份可下载候选包，各首装与恢复作业核对压缩包和发行清单后使用该候选包，便于把验收结果绑定到可供复核的字节。 [候选包及验证入口](../../tests/README.md#linux-worker-迁移验证)
+
 国家队份额采集和预警评价已接入 Linux 原件租约。首次核验使用同一只读句柄计算内容 SHA256，按 Linux 的大小写语义区分路径。复用与提交前以 `statx` 核对文件身份、大小和状态变化时间，拒绝发生变化的已核验原件。只增量原件库和专用服务账号是此机制的写入边界，运维修复应在 Worker 停写后进行。Windows 继续持有禁止改写和替换的句柄。 [Linux `statx` 接口](https://man7.org/linux/man-pages/man2/statx.2.html)
 
 | 阶段 | 实施范围 | 放行证据 |
@@ -167,7 +175,7 @@ Linux 业务调度及恢复式首装可显式使用 `--online --smtp`。SMTP 凭
 | 4. 前端与跨机操作 | 按需求增加 Windows 到 Linux Worker 的远程接入，或交付 Linux 前端与用户保险库。两个目标可以独立规划。 | 远程接入通过身份与授权审计才启用。Linux 前端通过导入、认证、锁定、恢复、税务、绩效和导出的端到端验收。 |
 | 5. AI | 在已验收的 Worker 与身份隔离基础上移植 Gateway、本机 MCP 和实际需要的模型接入。 | 权限、只读查询、审计失败关闭、归档、附件和端点暴露面验收。远程 MCP 另行决策。 |
 
-现有测试多数是可执行项目，先复用 [`tests/README.md`](../../tests/README.md) 的 `dotnet run --project` 入口。以下是阶段 1 候选命令，在选定的 Linux CI/VM 中执行并保存结果。
+Domain、Application、Security、SectorResearch 和 IndustryPe 已在本机 Ubuntu 24.04.5 x86_64 完成锁定还原、Release 构建和独立测试。Ubuntu 持续集成复用这五个测试入口。 [阶段一验证记录](../validation/LINUX_PORTABLE_VALIDATION_20261206.md) · [Linux 阶段一工作流](../../.github/workflows/linux-portable-checks.yml)
 
 ```bash
 dotnet --info

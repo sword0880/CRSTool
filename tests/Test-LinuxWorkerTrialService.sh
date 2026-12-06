@@ -3,7 +3,9 @@ set -euo pipefail
 
 package=$(realpath -- "${1:?需要已打包的 Linux Worker}")
 expected=${2:?需要可信发行清单 SHA256}
-tools_dir=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../tools/background/linux" && pwd)
+trusted_tools=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../tools/background/linux" && pwd)
+bash "$trusted_tools/Verify-WorkerTrialPackage.sh" "$package" "$expected"
+tools_dir=$package/maintenance
 dotnet=$(command -v dotnet)
 account=crs-worker-trial
 unit=$account.service

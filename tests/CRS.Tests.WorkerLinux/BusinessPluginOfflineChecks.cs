@@ -27,12 +27,27 @@ internal static class BusinessPluginOfflineChecks
         var data = Directory.CreateDirectory(Path.Combine(workspace, "business")).FullName;
         using var sources = new SourceBudgetRegistry(new SqliteSourceBudgetStore(data, key.Bytes));
 
+        // 真实环境的离线宿主仍需接受国家队启动时的本地退避登记。用同一 Runner 入口对照缺库与已配置两种情况。
+        if (OperatingSystem.IsWindows())
+        {
+            var unconfigured = new WorkerPluginContext(national.Id, Path.Combine(workspace, "missing-source-budget"), key.Bytes);
+            await using var missing = Create(release, plugins, trust, national, unconfigured);
+            try
+            {
+                await missing.StartAsync(token);
+                throw new InvalidOperationException("缺少宿主来源预算时，国家队 Runner 意外启动。");
+            }
+            catch (RunnerCallException error) when (error.Code == nameof(InvalidDataException))
+            { Console.WriteLine("真实国家队 Runner 在缺少来源预算时拒绝启动。"); }
+        }
+
         // 直接调用真实业务会话的离线操作，避免 Quartz 启动触发网络采集。
         var nationalContext = new WorkerPluginContext(national.Id, data, key.Bytes, sources: sources);
         EtfConfiguration original;
         await using (var first = Create(release, plugins, trust, national, nationalContext))
         {
             await first.StartAsync(token);
+            Require(File.Exists(Path.Combine(data, "source-budgets.db")), "真实国家队 Runner 未获得本地来源预算。");
             original = (await ConfigurationAsync(first, token)).First();
             var payload = JsonSerializer.Serialize(new EtfRequest("watchlist", original.Market, original.Ticker,
                 Name: NationalName, Index: original.IndexGroup, Active: original.Active, Reason: "迁移测试", ConfigurationRevision: original.Revision));

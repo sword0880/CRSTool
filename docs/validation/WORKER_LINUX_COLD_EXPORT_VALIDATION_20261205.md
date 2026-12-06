@@ -79,3 +79,31 @@
 - Bash 语法和 Windows 模拟事务通过。模拟覆盖错误指纹、升级互斥、非受管覆盖拒绝、重载中断续跑、已起服时避免重复启动、健康失败后的配置恢复、保持停止及业务资料保全。文件权限、卷同步和 systemd 响应在本机通过替身验证控制流程。
 - Ubuntu 工作流另用实际服务检查隔离网络与主机网络往返、启用及停用 SMTP、已有执行回执延续、切换期间对起服和包升级的保护。实际 Ubuntu 用例仍待运行。
 - 本轮只更新维护脚本、验收及文档，沿用上一轮包含 SMTP 覆盖的发行指纹，无需生成新服务二进制。
+
+## Linux Webhook 失败通知
+
+- Windows 本地平台测试运行真实的钉钉与 PushPlus 渠道代码，使用合成凭据和模拟 HTTP 响应。验证固定 HTTPS 路由、钉钉加签、权限和配置拒绝、凭据脱敏、模拟受理及 PushPlus 429 冷却。没有向外部渠道发送通知。
+- Linux x64 Release 发行清单核对 125 个文件，包含受管 Webhook 覆盖，SHA256 为 `c607ab436056ef6fefbae8135571b5db04716414df2c1fb655531400a8aeb04f`。包完整性及篡改拒绝、架构门禁、Bash 语法与 Windows 合成冷备按新指纹恢复对账均通过。生产 SMTP 和 Webhook 受理及实际送达仍待目标环境验证。
+- 本机模拟网络事务通过，缺少任一已选凭据时在停服前拒绝切换，SMTP 和 Webhook 的覆盖可独立移除。该模拟使用权限和 systemd 替身，实际验收从已推送提交 `db8f64f` 触发。 [GitHub 验收运行](https://github.com/sword0880/CRSTool/actions/runs/47528166078)
+
+## 首轮 Ubuntu 验收与离线来源预算修复
+
+- 运行 `47528166078` 的 Windows 合成冷备作业成功。七组 Ubuntu 作业都完成了 Linux x64 打包、验包、停写快照、SMTP 与 Webhook 模拟测试、心跳启动、Unix socket 授权及重启回执。七组均在业务 Runner 启动阶段失败，后续 systemd 首装、切换和恢复未运行。 [Ubuntu 通知作业日志](https://github.com/sword0880/CRSTool/actions/runs/47528166078/job/145699853873)
+- 使用 Windows 真实国家队 Runner 的缺预算复现，启动日志显示 `SourceBudgetUnavailableException`。国家队初始化会导入本地来源退避，离线宿主原先未提供预算仓储。Linux 修复在离线业务目录提供独立预算库，调度宿主继续使用原路径。新增验收核对离线目录中的持久预算及启动时的受信插件状态。
+- 本机完整离线回归通过。修复版 Linux x64 包包含 125 个文件，发行清单 SHA256 为 `6f36142183bd646ac6250a63376283386107d507de4e6eab8123134faa4bec4f`。Windows 合成冷备按新指纹再次通过恢复准备与历史对账。
+
+## 本机 Ubuntu 原生复验
+
+- 使用官方 Ubuntu 24.04.5 LTS x86_64 云镜像，SHA256 为 `9a1e3959c9f4ad9d4752101fd4ff9a43191fb7d72e61fa20e033f9fd235ce794`。虚拟机运行 systemd 255.4 和 .NET 10.0.13，通过只读光盘接收同一份候选包和合成资料，全部网卡停用。 [Ubuntu 24.04 云镜像](https://cloud-images.ubuntu.com/releases/noble/release/)
+- 第一轮本机运行通过包完整性与篡改拒绝、停写快照、通知模拟以及 Linux 心跳和 root 管理回执重启回读。平台程序在此后停止输出，正常关闭验收机以便将 systemd 空库安装独立复验。首轮串口记录保存于本地 `artifacts/linux-native-acceptance-20261205/fresh-bios-serial.txt`。
+- 独立 systemd 空库服务用例退出码为 `0`。无效单元安装回退、有效首装、三个受信插件健康、心跳回执重启回读、调度模式默认暂停、雪球登录配置和国家队手动巡检均通过。事务升级通过停写保全、起服和回读，确认升级用包指纹 `1226bdb53e16785f333fb29439df227ed6f5ac058b1c7bedcc7168d4c531fbd9`。该指纹来自在同一候选包中加入测试标记后的升级用包。故意破坏插件索引的候选停在 `Starting`，起服保护仍在并拒绝直接回退。串口记录保存于本地 `artifacts/linux-native-acceptance-20261205/service-first-bios-serial.txt`。
+- Windows 合成档案的 Linux 暂存及真实 systemd 恢复首装均退出 `0`。测试用接收账号先独占合成档案，再按目标指纹暂存。错误恢复秘密被拒，正确秘密通过对账和安装。源档案包含 1 项已启用计划、2 条未完成命令和 2 条执行记录。目标保留历史，暂停旧计划，将未完成命令转为中断，并在重启后核对 ETF 跟踪池、雪球作者和历史线索、失败通知及关联执行。明确选择主机网络配置，虚拟机维持断网。串口记录保存于本地 `artifacts/linux-native-acceptance-20261205/restore-owned-fixture-serial.txt`。
+- 首次完整平台用例通过真实业务 Runner 重启、资源隔离、Unix socket、原件租约和未登记原生库拒绝，随后合成 SQLCipher 历史对账在 120 秒总时限结束时被取消。完整发行用例的总时限增至 4 分钟后，Linux 和 Windows 两侧平台用例均退出 `0`，30 秒快检、业务超时和发行包保持原值。Linux 结果在本地 `artifacts/linux-native-acceptance-20261205/notifications-extended-serial.txt` 的 `platform` 阶段。
+- SMTP 与 Webhook 组合凭据由 systemd 装载，首装、重启、维护保护及升级通过。首次从组合档位切换到仅 Webhook 时，systemd 回收已停止的单元，旧脚本执行 `reset-failed` 收到 `Unit crs-worker-trial.service not loaded`，事务保留在 `Starting`。维护脚本现在重读服务状态，仅对 `failed` 单元执行 `reset-failed`。本地对照模拟拒绝对正常停止的单元调用该命令。
+- 在原验收机保留 `Starting` 记录和业务库，使用修复后的维护脚本执行 `activate-network`。原事务提交后，依次切换到仅 SMTP、组合模式、隔离模式及组合模式，所有事务均为 `Committed`。每一步核对受管覆盖、`PrivateNetwork`、已安装指纹、三个插件的健康、同一心跳执行记录和调度库文件身份。故障模拟在 Linux 和 Windows 均退出 `0`。本机串口记录为 `artifacts/linux-native-acceptance-20261205/network-retry-serial.txt`。实际 SMTP、Webhook 送达和业务来源访问待目标机验收。
+
+## 共用 Linux x64 试运行候选
+
+- 本地候选的 `SHA256SUMS` 有 131 项，包含 `maintenance/` 内六个脚本。发行清单 SHA256 为 `89de0f2e719483885cd0058ffd2b0d0ab79eb0c01bb1c11fd29ab9a5ebd7affa`，本地压缩包 SHA256 为 `6da0c33ab8951b5ceacc4b94f48b8ebcae3595ab5b445d27227f23202ac7f175`。
+- 工作流把两个指纹作为构建作业输出，并在摘要记录源码提交。七个验收档位都下载同一个压缩包，核对压缩包后解压，并用检出的验证器核对发行清单。包往返验证、包内脚本与仓库同版本校验、解包前拒绝压缩包篡改、篡改升级脚本拒绝及 `actionlint` 检查通过。修改后的 GitHub 工作流仍待提交后执行。 [Worker Linux 工作流](../../.github/workflows/worker-linux-checks.yml)
+- 两台断网 Ubuntu 24.04.5 虚拟机核对了同一压缩包指纹。通知机使用包内脚本完成组合通知配置首装、包升级及 SMTP 和 Webhook 档位切换，服务用例和完整平台用例均退出 `0`。恢复机使用同一包完成 Windows 合成冷备暂存、系统服务首装和重启回读，全部退出 `0`。日志位于 `artifacts/linux-native-acceptance-20261205/shared-notifications-serial.txt` 和 `shared-restore-serial.txt`。实际渠道凭据与来源均需在目标机验收。

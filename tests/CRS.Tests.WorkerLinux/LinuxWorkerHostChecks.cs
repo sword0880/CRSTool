@@ -59,6 +59,10 @@ internal static class LinuxWorkerHostChecks
             using var opened = new EncryptedTaskRepository(database, key.Bytes);
             if (opened.Plans().Any(plan => plan.PluginId != "crs.heartbeat"))
                 throw new InvalidOperationException("离线业务插件注册了调度计划。");
+            var offlineBudgets = Path.Combine(state, LinuxWorkerHost.BusinessTrialDirectory, "source-budgets.db");
+            if (!File.Exists(offlineBudgets) || File.Exists(Path.Combine(state, "source-budgets.db")) ||
+                File.Exists(Path.Combine(state, LinuxWorkerHost.ScheduledBusinessDirectory, "source-budgets.db")))
+                throw new InvalidOperationException("离线业务的来源退避没有使用独立资料目录。");
             var data = Path.Combine(state, LinuxWorkerHost.BusinessTrialDirectory, "plugins");
             if (!File.Exists(Path.Combine(data, "crs.national-team", "data", "market.db")) ||
                 !File.Exists(Path.Combine(data, "crs.xueqiu-watch", "opinions.db")))

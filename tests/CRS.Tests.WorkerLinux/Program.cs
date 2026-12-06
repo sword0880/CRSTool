@@ -16,7 +16,8 @@ if (args is ["--windows-handoff-fixture", var handoff, var target, var fingerpri
 
 if (args.Length != 0 && args is not ["--business-package", _])
     throw new ArgumentException("预期 --business-package <试运行包路径>。");
-using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(args.Length == 0 ? 30 : 120));
+// 完整发行用例包含多次 Runner 启停和 SQLCipher 历史库对账，独立于日常诊断快检的时限。
+using var timeout = new CancellationTokenSource(args.Length == 0 ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(4));
 var workspace = Directory.CreateTempSubdirectory("crs-worker-linux-");
 try
 {

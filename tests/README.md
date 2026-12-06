@@ -92,13 +92,15 @@ Linux 宿主检查以非 root 账号执行，覆盖缺少密钥时拒绝创建�
 
 Linux 完整验证使用 `dotnet` 直接运行 Release 测试 DLL，宿主位于专用委派 cgroup 的 `worker-host` 子组。Ubuntu 工作流通过 `systemd-run` 设置 `Delegate=cpu memory pids`、`DelegateSubgroup=worker-host` 和 `KillMode=control-group`。测试使用自己创建的 Runner 组验证实际限额、父进程退出后的后代回收和 Runner 异常退出后重建。启动宿主的目录需包含构建生成的 `Runner/`，缺少委派时启动失败。
 
-`./tests/Publish-LinuxWorkerTrial.ps1 -OutputDirectory <新目录>` 生成带 Runner 和三个后台插件的 Linux x64 试运行包。工作流把该目录作为测试程序的 `--business-package` 参数，以临时状态分别验证真实 Linux 宿主的业务离线启动、健康探测、重启、缺包拒绝及调度隔离，以及 Runner 的国家队 ETF 配置写入、雪球加密库存储、重启读回和原生库白名单。管理用例确认服务 UID 被管理端点断开，并在隔离验证机上通过 `sudo -n` 执行发布包的客户端，覆盖 root 查询、错误服务 UID、命令白名单、持久回执和重启后同 ID 重放。Windows 可传入完整 Windows Worker 开发包复核两项业务读写。
+`./tests/Publish-LinuxWorkerTrial.ps1 -OutputDirectory <新目录>` 生成带 Runner、三个后台插件和 `maintenance/` 脚本的 Linux x64 试运行包。Ubuntu 工作流每次构建一份 `crs-worker-trial-linux-x64`，在作业摘要记录提交、压缩包 SHA256 和 `SHA256SUMS` 的 SHA256。各安装作业下载同一压缩包，先核对压缩包散列，再解压并验证发行清单。下载供审阅时，从同一运行的作业摘要单独取得指纹，并用已核对的仓库验证器验包。候选包保留七天，发布仍需经过正式放行。
+
+工作流把验包目录作为测试程序的 `--business-package` 参数，以临时状态验证真实 Linux 宿主的业务离线启动、健康探测、重启、缺包拒绝及调度隔离，以及 Runner 的国家队 ETF 配置写入、雪球加密库存储、重启读回和原生库白名单。管理用例确认服务 UID 被管理端点断开，并在隔离验证机上通过 `sudo -n` 执行发布包的客户端，覆盖 root 查询、错误服务 UID、命令白名单、持久回执和重启后同 ID 重放。Windows 可传入完整 Windows Worker 开发包复核两项业务读写。
 
 在同一类委派环境使用 `dotnet CRS.Worker.Service.Linux.dll --offline-business` 可试运行国家队和雪球。在三个插件及数据能力均通过启动检查后，`--health` 显示三项状态。业务库位于专用状态目录下的 `offline-business/plugins/`，业务插件仅做离线初始化，Quartz 和本机管理端点处理心跳任务。试运行应使用独立的测试凭据和状态目录。
 
 Linux x64 试运行包附带 `crs-worker-trial.service`，需要 systemd 254+ 和 .NET 10。服务以专用 `crs-worker-trial` 账号运行，程序目录 `/opt/crs-worker-trial` 归 root 管理。安装器用 `systemd-creds` 生成主机绑定的 `/etc/crs-worker-trial/worker-sqlcipher.cred`。systemd 通过 `LoadCredentialEncrypted` 向服务提供运行期凭据 `worker-sqlcipher.key`。宿主接受服务 UID 独占的文件以及 root 持有、ACL 仅授权服务 UID 读取的凭据。
 
-发布脚本输出整个发行清单 `SHA256SUMS` 的 SHA256。将包传到目标机后，从可信渠道另行取得该指纹。可先运行 `bash tools/background/linux/Verify-WorkerTrialPackage.sh <试运行包目录> <可信指纹>` 验证文件清单及内容，再用 `sudo bash tools/background/linux/Install-WorkerTrial.sh <试运行包目录> <可信指纹>` 在干净系统首装。安装会再次校验暂存副本和本机架构，创建专用账号及随机试运行密钥，并注册服务。安装成功后可用 `sudo systemctl start crs-worker-trial.service` 启动离线试运行，再以服务账号用 `--health` 读取健康状态。
+发布脚本输出整个发行清单 `SHA256SUMS` 的 SHA256。将包传到目标机后，从可信渠道另行取得该指纹。先运行 `bash tools/background/linux/Verify-WorkerTrialPackage.sh "$package" "$linux_release_sha256"` 验证文件清单及内容，再用 `sudo bash "$package/maintenance/Install-WorkerTrial.sh" "$package" "$linux_release_sha256"` 在干净系统首装。安装会再次校验暂存副本和本机架构，创建专用账号及随机试运行密钥，并注册服务。安装成功后可用 `sudo systemctl start crs-worker-trial.service` 启动离线试运行，再以服务账号用 `--health` 读取健康状态。下文仓库内的安装和升级入口也可由已验证包中的 `maintenance/` 提供。
 
 Ubuntu 工作流在一次性主机运行 `bash tests/Test-LinuxWorkerTrialPackage.sh <试运行包目录> <可信指纹>` 和 `bash tests/Test-LinuxWorkerTrialService.sh <试运行包目录> <可信指纹>`。包检查覆盖篡改、额外或缺失文件、链接与异常清单路径。安装检查用无效服务定义验证首装失败回退，然后核对已安装指纹、三个插件的健康状态、心跳持久回执、重启回读和正常停止。脚本完成后保留测试资料供排查。已有部署的事务升级和生产数据接管另外验收。
 

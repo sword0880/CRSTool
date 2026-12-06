@@ -168,8 +168,11 @@ finish_network() {
     apply_network "$desired"
     if $locked; then exec {state_fd}<&-; fi
     if [[ $direction == activate ]]; then write_network_phase Starting; fi
-    # 配置已经完整验证，只允许一次明确的启动尝试。清理同一服务之前的启动限额计数。
-    if [[ $network_initial_state == active ]]; then systemctl reset-failed "$unit"; fi
+    # 停止并重载后，正常停止的单元可能已被 systemd 回收。只有实际处于 failed 才清除失败状态。
+    if [[ $network_initial_state == active ]]; then
+        active=$(systemctl show -p ActiveState --value "$unit")
+        if [[ $active == failed ]]; then systemctl reset-failed "$unit"; fi
+    fi
     rm -f -- "$block"
     sync -f "$control"
     if [[ $network_initial_state == active ]] && { ! systemctl start "$unit" || ! wait_health; }; then

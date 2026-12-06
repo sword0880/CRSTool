@@ -4,7 +4,9 @@ set -euo pipefail
 package=$(realpath -e -- "${1:?需要 Linux 试运行包}")
 target=${2:?需要可信 Linux 发行指纹}
 fixture=$(realpath -e -- "${3:?需要恢复夹具目录}")
-tools_dir=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../tools/background/linux" && pwd)
+trusted_tools=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../tools/background/linux" && pwd)
+bash "$trusted_tools/Verify-WorkerTrialPackage.sh" "$package" "$target"
+tools_dir=$package/maintenance
 bundle=$(< "$fixture/bundle-id")
 source_release=$(< "$fixture/windows-source-sha256")
 account=crs-worker-trial

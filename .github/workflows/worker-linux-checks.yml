@@ -61,10 +61,45 @@ jobs:
           if-no-files-found: error
           retention-days: 2
 
+  linux-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      release_sha256: ${{ steps.archive.outputs.release_sha256 }}
+      archive_sha256: ${{ steps.archive.outputs.archive_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish Linux Worker and background plugins
+        shell: pwsh
+        run: |
+          ./tests/Publish-LinuxWorkerTrial.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'crs-linux-trial')
+      - name: Archive the verified Linux x64 candidate
+        id: archive
+        shell: bash
+        run: |
+          package="$RUNNER_TEMP/crs-linux-trial"
+          release=$(sha256sum -- "$package/SHA256SUMS")
+          bash tools/background/linux/Verify-WorkerTrialPackage.sh "$package" "${release%% *}"
+          tar -czf "$RUNNER_TEMP/crs-worker-trial-linux-x64.tar.gz" -C "$package" .
+          archive=$(sha256sum -- "$RUNNER_TEMP/crs-worker-trial-linux-x64.tar.gz")
+          printf 'release_sha256=%s\narchive_sha256=%s\n' "${release%% *}" "${archive%% *}" >> "$GITHUB_OUTPUT"
+          printf 'Linux x64 trial candidate for `%s`\n\n- Archive SHA256 `%s`\n- Release manifest SHA256 `%s`\n' \
+            "$GITHUB_SHA" "${archive%% *}" "${release%% *}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crs-worker-trial-linux-x64
+          path: ${{ runner.temp }}/crs-worker-trial-linux-x64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   worker-linux:
     runs-on: ubuntu-24.04
-    needs: windows-cold-fixture
-    if: ${{ !cancelled() }}
+    needs: [linux-package, windows-cold-fixture]
+    if: ${{ !cancelled() && needs.linux-package.result == 'success' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -77,17 +112,28 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v4
+        with:
+          name: crs-worker-trial-linux-x64
+          path: ${{ runner.temp }}/crs-linux-download
+      - name: Verify and extract the shared Linux candidate
+        shell: bash
+        env:
+          ARCHIVE_SHA256: ${{ needs.linux-package.outputs.archive_sha256 }}
+          RELEASE_SHA256: ${{ needs.linux-package.outputs.release_sha256 }}
+        run: |
+          [[ $ARCHIVE_SHA256 =~ ^[0-9a-f]{64}$ && $RELEASE_SHA256 =~ ^[0-9a-f]{64}$ ]]
+          archive="$RUNNER_TEMP/crs-linux-download/crs-worker-trial-linux-x64.tar.gz"
+          printf '%s  %s\n' "$ARCHIVE_SHA256" "$archive" | sha256sum --strict --check --status
+          package="$RUNNER_TEMP/crs-linux-trial"
+          mkdir -- "$package"
+          tar -xzf "$archive" --no-same-owner --no-same-permissions -C "$package"
+          bash tools/background/linux/Verify-WorkerTrialPackage.sh "$package" "$RELEASE_SHA256"
+          printf '%s\n' "$RELEASE_SHA256" > "$RUNNER_TEMP/crs-linux-trial.sha256"
       - name: Restore Worker platform checks
         run: dotnet restore tests/CRS.Tests.WorkerLinux/CRS.Tests.WorkerLinux.csproj --locked-mode
       - name: Build Worker platform checks
         run: dotnet build tests/CRS.Tests.WorkerLinux/CRS.Tests.WorkerLinux.csproj -c Release --no-restore
-      - name: Publish Linux Worker and background plugins
-        shell: pwsh
-        run: |
-          $package = Join-Path $env:RUNNER_TEMP 'crs-linux-trial'
-          ./tests/Publish-LinuxWorkerTrial.ps1 -OutputDirectory $package
-          (Get-FileHash (Join-Path $package 'SHA256SUMS')).Hash.ToLowerInvariant() |
-            Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'crs-linux-trial.sha256') -Encoding utf8NoBOM
       - name: Verify release package integrity and rejection cases
         shell: bash
         run: bash tests/Test-LinuxWorkerTrialPackage.sh "$RUNNER_TEMP/crs-linux-trial" "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")"

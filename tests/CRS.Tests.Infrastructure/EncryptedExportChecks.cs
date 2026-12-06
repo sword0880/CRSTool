@@ -42,8 +42,24 @@ internal static class EncryptedExportChecks
         using var final=new CancellationTokenSource(); var calls=0;
         Reject<OperationCanceledException>(()=>EncryptedReportFiles.Restore(target,directory,password,final.Token,action=> {if(++calls==2) final.Cancel(); action();})); Clean();
         // 真正关闭保险库会话后，旧导出不得提交或覆盖已经存在的密文。
-        using var vault=new VaultManager(); await vault.CreateAsync(Path.Combine(root,"encrypted-export-vault"),"Synthetic-Vault-Password");
-        await TestStores.Enroll(vault); var guard=vault.CaptureGuard(); calls=0;
+        const string vaultPassword="Synthetic-Vault-Password";
+        var vaultPath=Path.Combine(root,"encrypted-export-vault");
+        using var vault=new VaultManager(); await vault.CreateAsync(vaultPath,vaultPassword);
+        await TestStores.Enroll(vault);
+        if(!OperatingSystem.IsWindows())
+        {
+            // 验证无 Windows 设备槽时，完整认证仍能建立会话，锁定后也不能跳过验证码。
+            if(vault.HasLocalKey(vaultPath)||File.Exists(Path.Combine(vaultPath,"vault.device")))
+                throw new Exception("非 Windows 保险库产生了本机解锁槽。");
+            vault.Lock();
+            try {await vault.BeginLocalUnlockAsync(vaultPath);throw new Exception("非 Windows 保险库接受了本机解锁。");}
+            catch(CrsException) { }
+            await vault.UnlockAsync(vaultPath,vaultPassword);
+            if(vault.IsUnlocked) throw new Exception("主密码通过后漏掉手机验证码。");
+            await TestStores.Authenticate(vault);
+            if(!vault.IsUnlocked) throw new Exception("完整认证未建立保险库会话。");
+        }
+        var guard=vault.CaptureGuard(); calls=0;
         // 第三次守卫才是文件写入完成后的最终提交，确保临时密文清理分支也被覆盖。
         Reject<CrsException>(()=>EncryptedReportFiles.Export(target,result,password,guard:action=> {if(++calls==3) vault.Lock(); guard(action);})); Unchanged(); Clean();
         Console.WriteLine("加密导出通过：密文隐私、Excel／结转恢复、错误密码／篡改／路径／重复拒绝、预取消、恢复提交取消及真实锁定保留原文件。");

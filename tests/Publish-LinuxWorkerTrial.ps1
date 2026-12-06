@@ -50,10 +50,20 @@ function Assert-NativeSqlCipher([string]$directory){
 Publish-Project 'src/Worker/CRS.Worker.Service.Linux' $output
 if(!(Test-Path -LiteralPath (Join-Path $output 'Runner/CRS.Worker.PluginRunner.dll'))){throw '缺少独立 Linux Runner。'}
 Assert-NativeSqlCipher $output
-Copy-Item -LiteralPath (Join-Path $repo 'tools/background/linux/crs-worker-trial.service') -Destination $output
+$maintenanceSource = Join-Path $repo 'tools/background/linux'
+Copy-Item -LiteralPath (Join-Path $maintenanceSource 'crs-worker-trial.service') -Destination $output
 foreach($profile in @('20-worker-online.conf','30-worker-smtp.conf','40-worker-webhook.conf')){
-    $profileText=[IO.File]::ReadAllText((Join-Path $repo "tools/background/linux/$profile"))
+    $profileText=[IO.File]::ReadAllText((Join-Path $maintenanceSource $profile))
     [IO.File]::WriteAllText((Join-Path $output $profile), $profileText.Replace("`r`n", "`n"))
+}
+
+# 现场首装、验包与升级使用和发行清单绑定的同一套维护入口。
+$maintenance = Join-Path $output 'maintenance'
+$null = New-Item -Path $maintenance -ItemType Directory
+foreach ($script in @('Install-WorkerTrial.sh', 'Upgrade-WorkerTrial.sh', 'Verify-WorkerTrialPackage.sh',
+        'WorkerTrialNetwork.sh', 'WorkerTrialNetworkTransaction.sh', 'WorkerTrialSnapshot.sh')) {
+    $scriptText = [IO.File]::ReadAllText((Join-Path $maintenanceSource $script))
+    [IO.File]::WriteAllText((Join-Path $maintenance $script), $scriptText.Replace("`r`n", "`n"))
 }
 
 $heartbeat=@{id='crs.heartbeat';version='2.0.0';hostContract='2.0';backgroundEntry=@{assembly='CRS.Plugins.Heartbeat.dll';type='CRS.Plugins.Heartbeat.HeartbeatEntry'}}

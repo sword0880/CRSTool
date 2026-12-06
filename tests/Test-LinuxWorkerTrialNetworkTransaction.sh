@@ -28,7 +28,7 @@ network_journal=$control/network-transaction
 block=$control/start-blocked
 fixture_fingerprint=$(printf '%064d' 7)
 mkdir -- "$program" "$config" "$state" "$control"
-cp -- "$tools_dir/$unit" "$tools_dir/$worker_online_profile" "$program/"
+cp -- "$tools_dir/$unit" "$tools_dir/$worker_online_profile" "$tools_dir/$worker_smtp_profile" "$tools_dir/$worker_webhook_profile" "$program/"
 cp -- "$program/$unit" "$unit_path"
 printf 'CRS_WORKER_MODE=--scheduled-business\n' > "$config/worker-mode.env"
 printf 'active\n' > "$fixture/active"
@@ -53,17 +53,28 @@ stat() {
 }
 
 systemctl() {
+    local profile path loaded=
     case $1 in
         show)
             case $3 in
                 ActiveState) cat -- "$fixture/active" ;;
                 PrivateNetwork) if [[ -e $unit_path.d/$worker_online_profile ]]; then printf 'no\n'; else printf 'yes\n'; fi ;;
-                DropInPaths) if [[ -e $unit_path.d/$worker_online_profile ]]; then printf '%s\n' "$unit_path.d/$worker_online_profile"; fi ;;
+                DropInPaths)
+                    for profile in "$worker_online_profile" "$worker_smtp_profile" "$worker_webhook_profile"; do
+                        path=$unit_path.d/$profile
+                        if [[ -f $path ]]; then loaded+="${loaded:+ }$path"; fi
+                    done
+                    printf '%s\n' "$loaded"
+                    ;;
                 *) return 1 ;;
             esac
             ;;
         daemon-reload) test ! -e "$fixture/reload-failure" ;;
-        reset-failed) : ;;
+        reset-failed)
+            # systemd 回收已停止的单元时，reset-failed 会报单元未加载。
+            [[ $(< "$fixture/active") == failed ]] || return 1
+            printf 'inactive\n' > "$fixture/active"
+            ;;
         start)
             test ! -e "$block" || return 1
             printf 'active\n' > "$fixture/active"
@@ -77,8 +88,14 @@ verify_release() { [[ $1 == "$program" && $2 == "$fixture_fingerprint" ]] || fai
 check_unit_base() { cmp -s -- "$unit_path" "$program/$unit" || fail '基础单元变化。'; }
 check_release_unit() {
     check_unit_base
-    if [[ ${2:-$network} == online ]]; then worker_check_online_profile "$1/$worker_online_profile"; fi
+    local desired=${2:-$network}
+    if [[ $desired != isolated ]]; then worker_check_online_profile "$1/$worker_online_profile"; fi
+    if worker_network_uses_smtp "$desired"; then worker_check_smtp_profile "$1/$worker_smtp_profile"; fi
+    if worker_network_uses_webhook "$desired"; then worker_check_webhook_profile "$1/$worker_webhook_profile"; fi
 }
+worker_check_notification_credential() { [[ -f $fixture/${1##*/} ]] || fail '缺少模拟凭据。'; }
+worker_verify_notification_credential() { worker_check_notification_credential "$1"; }
+dotnet=fixture-dotnet
 check_unit() { worker_check_loaded_network "$unit" "$unit_path" "$network" "${1:-true}"; }
 wait_health() { [[ $(< "$fixture/active") == active && ! -e $fixture/health-failure ]]; }
 stop_guarded() { touch -- "$block"; printf 'inactive\n' > "$fixture/active"; }
@@ -142,4 +159,19 @@ test "$(worker_read_network_mode "$config" "$unit_path")" = isolated
 test "$(< "$fixture/active")" = inactive
 test "$(wc -l < "$fixture/restarts")" -eq 3
 test "$(< "$state/results")" = history-fixture
-printf '网络事务通过：升级互斥、中断续跑、配置恢复、保持停止和业务资料保全。\n'
+
+touch -- "$fixture/${worker_smtp_credential##*/}"
+reject prepare_network online-smtp-webhook "$fixture_fingerprint"
+test ! -e "$block"
+test "$(worker_read_network_mode "$config" "$unit_path")" = isolated
+touch -- "$fixture/${worker_webhook_credential##*/}"
+prepare_network online-smtp-webhook "$fixture_fingerprint"
+finish_network activate
+test "$(worker_read_network_mode "$config" "$unit_path")" = online-smtp-webhook
+prepare_network online-webhook "$fixture_fingerprint"
+finish_network activate
+test "$(worker_read_network_mode "$config" "$unit_path")" = online-webhook
+test ! -e "$unit_path.d/$worker_smtp_profile"
+test -f "$unit_path.d/$worker_webhook_profile"
+test "$(< "$fixture/active")" = inactive
+printf '网络事务通过：升级互斥、中断续跑、配置恢复、保持停止、资料保全和通知渠道独立切换。\n'

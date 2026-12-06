@@ -6,6 +6,14 @@ expected=${2:?需要可信发行清单 SHA256}
 verifier=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../tools/background/linux" && pwd)/Verify-WorkerTrialPackage.sh
 bash "$verifier" "$source" "$expected"
 
+# 先用检出的受信验证器验包，再运行包内同版本验证器。
+for script in Install-WorkerTrial.sh Upgrade-WorkerTrial.sh Verify-WorkerTrialPackage.sh \
+    WorkerTrialNetwork.sh WorkerTrialNetworkTransaction.sh WorkerTrialSnapshot.sh; do
+    bash -n "$source/maintenance/$script"
+    diff -u --strip-trailing-cr -- "${verifier%/*}/$script" "$source/maintenance/$script"
+done
+bash "$source/maintenance/Verify-WorkerTrialPackage.sh" "$source" "$expected"
+
 temporary_root=$(realpath -- "${TMPDIR:-/tmp}")
 fixture=$(mktemp -d "$temporary_root/crs-worker-package.XXXXXXXX")
 fixture_path=$(realpath -e -- "$fixture")
@@ -28,6 +36,10 @@ reject() {
 printf '\n# changed\n' >> "$fixture/crs-worker-trial.service"
 reject "$expected" '发行文件的 SHA256 不一致'
 cp -- "$source/crs-worker-trial.service" "$fixture/"
+
+printf '\n# changed\n' >> "$fixture/maintenance/Upgrade-WorkerTrial.sh"
+reject "$expected" '发行文件的 SHA256 不一致'
+cp -- "$source/maintenance/Upgrade-WorkerTrial.sh" "$fixture/maintenance/"
 
 for override in 20-worker-online.conf 30-worker-smtp.conf 40-worker-webhook.conf; do
     if [[ -f $source/$override ]]; then

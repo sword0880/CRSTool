@@ -40,6 +40,8 @@ internal sealed partial class SqlCipherVaultBackend
     });
     private void RememberLocalKey(VaultSession candidate)
     {
+        // 本机便捷解锁是 Windows 能力。Linux 仍须先通过主密码和绑定的手机验证码。
+        if(!OperatingSystem.IsWindows()) return;
         using SecretKey key=candidate.CloneKey(); DeviceKeyStore.Save(candidate.DirectoryPath,envelope!.VaultId,key);
     }
 }

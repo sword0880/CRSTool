@@ -1,0 +1,73 @@
+name: Linux portable checks
+
+on:
+  pull_request:
+    paths:
+      - 'src/Core/CRS.Domain/**'
+      - 'src/Core/CRS.Application/**'
+      - 'src/Core/CRS.Infrastructure/**'
+      - 'src/PluginHost/CRS.Plugin.Abstractions/**'
+      - 'src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Core/**'
+      - 'src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/**'
+      - 'src/Shared/CRS.Common/**'
+      - 'src/Shared/CRS.Documents/**'
+      - 'src/Shared/CRS.Security/**'
+      - 'src/Worker/CRS.Worker.Abstractions/**'
+      - 'tests/CRS.Tests.Domain/**'
+      - 'tests/CRS.Tests.Application/**'
+      - 'tests/CRS.Tests.Infrastructure/**'
+      - 'tests/CRS.Tests.Security/**'
+      - 'tests/TestStores.cs'
+      - 'tests/fixtures/ibkr_activity.xml'
+      - 'tests/fixtures/ibkr_reconciliation.xml'
+      - 'tests/Plugin/CRS.Tests.IndustryPe/**'
+      - 'tests/Plugin/CRS.Tests.SectorResearch/**'
+      - 'Directory.Build.props'
+      - 'Directory.Packages.props'
+      - '.github/workflows/linux-portable-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: CRS.Tests.Domain
+            directory: tests
+          - project: CRS.Tests.Application
+            directory: tests
+          - project: CRS.Tests.Security
+            directory: tests
+          - project: CRS.Tests.Infrastructure
+            directory: tests
+          - project: CRS.Tests.SectorResearch
+            directory: tests/Plugin
+          - project: CRS.Tests.IndustryPe
+            directory: tests/Plugin
+    env:
+      TZ: UTC
+      TEST_PROJECT: ${{ matrix.directory }}/${{ matrix.project }}/${{ matrix.project }}.csproj
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore locked test dependencies
+        run: dotnet restore "$TEST_PROJECT" --locked-mode
+      - name: Build and run the existing portable checks
+        if: matrix.project != 'CRS.Tests.Infrastructure'
+        run: dotnet run --project "$TEST_PROJECT" -c Release --no-restore
+      - name: Verify broker evidence, Excel, and authenticated encrypted storage
+        if: matrix.project == 'CRS.Tests.Infrastructure'
+        shell: bash
+        run: |
+          dotnet build "$TEST_PROJECT" -c Release --no-restore
+          for check in --broker-source-facts --tax-provenance --excel-documents --encrypted-export-only; do
+            dotnet run --project "$TEST_PROJECT" -c Release --no-build -- "$check"
+          done
