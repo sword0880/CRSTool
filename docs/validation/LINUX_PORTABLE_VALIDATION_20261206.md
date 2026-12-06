@@ -17,4 +17,16 @@
 
 设备登录槽由 Windows 认证路径保存。Ubuntu 上加密导出回归通过锁定、拒绝设备解锁、仅主密码时继续等待手机验证码，以及验证码通过后恢复业务会话。IBKR 税务依据通过 16 项，覆盖 SQLCipher 持久化、冻结、旧记录和备份恢复。Windows 加密导出与 Windows Hello 策略复验通过。
 
-Ubuntu 上富途推进到补选 PDF 收入后的汇总断言，复现 Windows 的失败。工作流纳入已通过的四项 Infrastructure 专项。Linux 中文密码 PDF 仍需解决字体加载。原始构建及复验日志分别为 `artifacts/linux-native-acceptance-20261205/portable-native-20261206-serial.txt` 和 `portable-vault-native-20261206-serial.txt`。
+Ubuntu 上富途推进到补选 PDF 收入后的汇总断言，复现 Windows 的失败。原始构建及复验日志分别为 `artifacts/linux-native-acceptance-20261205/portable-native-20261206-serial.txt` 和 `portable-vault-native-20261206-serial.txt`。
+
+## 中文密码 PDF
+
+Noto 中文字体在本轮对照中可渲染文字，独立读取时有些汉字映射为部首码位，中文复核和页码的逐字断言失败。文泉驿正黑在同一 SkiaSharp／PdfPig 回归中逐字通过，因此用于 Linux 默认字体和 CI 夹具。CI 核对字体归档指纹并只解出文件。 [文泉驿字体归档与校验值](https://packages.debian.org/uk/trixie/all/fonts-wqy-zenhei/download)
+
+Ubuntu 原生 Release 构建、默认字体和带空格的显式字体路径用例均退出 `0`。用例覆盖错误配置拒绝、Excel AES-256、错误密码拒绝、独立解密后逐字回读中文复核和第二页页码、金额和账户标记、页边距，以及锁定和取消时保留旧文件。Windows 版本同一文档回归通过。Ubuntu 串口记录为 `artifacts/linux-native-acceptance-20261205/portable-wqy-20261206-serial.txt`。CI 纳入已通过的五项 Infrastructure 专项。
+
+## Windows 本机 Worker 开发包
+
+2026-12-06 本机 `CRSBackgroundService` 的事务升级已进入 `Committed`，维护 ID 为 `0b79775e9070455fbe88b8a103c7be00`。候选和安装后的 `release.json` SHA256 均为 `DE9950D89D03E1F91516C898E74DB3EE6CA89A2D4274F61D3E58F411FDA88EA7`。关键校验包括 235 项发行清单、原服务密钥摘要、1712 项停写快照，以及三个插件全部 `Started`。升级前后的十条计划字段一致，进程从 `32724` 切换到 `4988`。Windows 候选的完整离线业务回归通过。
+
+首页最多返回十条，新运行记录进入后保留六条前次样本。随后用停写快照最近 16 条完成事件，以任务、结果和完成时间核对本机按北京时间分页的 IPC，16 条均唯一匹配。脱敏回执位于本地 `artifacts/linux-native-acceptance-20261205/portable-font-worker-maintenance-20261206.json` 和 `artifacts/linux-native-acceptance-20261205/portable-font-worker-history-readback-20261206.json`。

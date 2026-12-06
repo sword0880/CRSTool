@@ -14,6 +14,23 @@
 
 发布时先将 `src/Worker/WorkerVersion.props` 提升到新的三段版本。GitHub 管理员配置受保护的 `worker-release` 环境和 `WORKER_RELEASE_PFX_BASE64`、`WORKER_RELEASE_PFX_PASSWORD` 两个环境密钥，再从 `main` 手动运行 **Publish CRS Worker**，填写发行版本和已验证的可升级来源版本。工作流构建项目、签署发行清单并发布固定名称的安装包。签名证书私钥由发布环境保管。
 
+### Linux 签名候选
+
+在 `main` 手动运行 **Sign CRS Linux Worker candidate**。工作流复用 Worker Linux 七档验收，通过后在现有的 `worker-release` 环境签名。管理员须另行配置代码签名证书 DER 的 SHA256，变量名为 `WORKER_LINUX_PUBLISHER_SHA256`。使用内部 CA 时，可为签名后复验设置 `WORKER_LINUX_TRUSTED_CA_PEM`。工作流上传候选压缩包、签名回执和 CMS 分离签名为一个可下载的 Actions 产物。
+
+在目标机普通用户的私有工作目录，用受信仓库中的验签脚本展开候选。发布者证书指纹来自发布管理员的独立渠道。目标系统须信任签名证书链。若使用内部 CA，可将独立获得的 CA 文件路径设为 `SSL_CERT_FILE`。
+
+```bash
+bash tools/background/linux/Expand-WorkerLinuxCandidate.sh \
+  "$bundle/crs-worker-trial-linux-x64.tar.gz" \
+  "$bundle/linux-candidate.txt" "$bundle/linux-candidate.txt.p7s" \
+  "$publisher_sha256" "$private_work/candidate"
+```
+
+验签输出包括签名绑定的版本、源码提交、压缩包和内部清单指纹。核对预期版本和提交后，用输出的 `manifest_sha256` 作为同一候选目录的可信清单指纹，进入现有的 Linux 首装、事务升级或恢复式首装。生产上线还需满足 [发布验收](../validation/RELEASE_ACCEPTANCE.md)。 [Linux 操作入口](../../tests/README.md#linux-worker-迁移验证) · [OpenSSL CMS 校验](https://docs.openssl.org/3.0/man1/openssl-cms/)
+
+### Windows 安装与升级
+
 `tools/background/Install-Service.ps1`只安装到不存在的程序目录，并拒绝覆盖已有服务。正式包使用外部指定的发布者指纹验证release.json的CMS分离签名，再验证所有登记文件；开发模式必须显式指定AllowDevelopmentPackage。卸载保留数据不等于支持任意二进制重装或回退。
 
 已接入的升级入口为`tools/background/Upgrade-Service.ps1`，恢复入口为`Recover-Service.ps1`，共享`WorkerUpgradeTransaction.psm1`和`WorkerMaintenance.psm1`。入口与模块随新发行包提供；维护入口需要PowerShell7和管理员，固定服务名称、ProgramFiles程序路径、ProgramData数据路径及LocalService身份，不能自定义正式目标目录。正式维护使用外部指定发布者验证CMS，开发包必须显式豁免；生产版本须递增，候选还必须声明maintenanceFormat=1及允许的upgradeFromVersions。安装、升级与恢复共用发行包验证，拒绝越界/链接/备用数据流、重复目标、未登记文件及哈希变化。

@@ -45,7 +45,7 @@
 | `src/Shared/CRS.Common/Integrity/VerifiedContentLease.cs`、`src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/Infrastructure/{Evidence,ExitAlerts}/` | `RawEvidenceStore` 和 `PreparedExitAlertEvaluation` 共享原件租约。Windows 使用文件共享锁。Linux 使用专用账号的按内容摘要只增量原件库，租约保留已核验句柄，并在复用与提交前复查原件身份。 | 在目标 Linux 验证同字节替换、截断、重命名、大小写路径、符号链接和真实批次提交。上线前记录大规模原件库的复验耗时。 |
 | `src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/Infrastructure/`、`src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/Storage/`、`src/Core/CRS.Infrastructure/{Persistence,Storage/SqlCipher}/` | 保留 SQLite 仓储、版本迁移与事务。两个 Jobs 项目均引用 SQLCipher 包。国家队公开研究域目前使用普通 SQLite，须区分实际连接方式、SQLCipher 原生提供器及历史加密库。 | 在目标 RID 实际装载提供器，覆盖明文/加密库的各自格式、升级、WAL、锁争用及一致性恢复。 |
 | `src/Core/CRS.Application/Abstractions/{IVaultService.cs,IWindowsHelloVerifier.cs}`、`src/Core/CRS.Infrastructure/{Security/VaultManager.cs,Storage/SqlCipher/SqlCipherVaultBackend.LocalUnlock.cs,Storage/SqlCipher/SqlCipherVaultBackend.WindowsHello.cs}` | 应用层 `IVaultService` 已暴露 Hello 状态和方法。抽离本机解锁能力与替代认证接线，保留主密码、恢复、锁定和既有 Windows 行为。 | 测试关闭 Linux 本机快速解锁时的可用认证路径、跨机恢复、错误/过期凭据及锁定时撤销会话。 |
-| `src/Core/CRS.Infrastructure/Configuration/DesktopSettingsStore.cs`、`Exports/{ExportDestinationPolicy.cs,AtomicExport.cs,PasswordProtectedReports.cs}`、`src/Shared/CRS.Documents/Pdf/PdfTextWriter.cs` | 抽离配置根路径、目标路径判等和 PDF 字体选择。`ExportDestinationPolicy` 的 `GetLongPathNameW` 已有 Windows 分支，Linux 仍需校验别名与目录边界。PDF 写入优先匹配 Microsoft YaHei。 | 覆盖 XDG 路径、符号链接及大小写、同文件覆盖、文件原子提交、中文字体/字形、正确和错误密码，以及 XLSX/PDF 密码保护。 |
+| `src/Core/CRS.Infrastructure/Configuration/DesktopSettingsStore.cs`、`Exports/{ExportDestinationPolicy.cs,AtomicExport.cs,PasswordProtectedReports.cs}`、`src/Shared/CRS.Documents/Pdf/` | 抽离配置根路径、目标路径判等和 PDF 字体选择。`ExportDestinationPolicy` 的 `GetLongPathNameW` 已有 Windows 分支，Linux 仍需校验别名与目录边界。Linux PDF 允许指定中文字体文件。 | 覆盖 XDG 路径、符号链接及大小写、同文件覆盖、文件原子提交、中文字体/字形、正确和错误密码，以及 XLSX/PDF 密码保护。 |
 | `src/Shared/CRS.Common/Time/BeijingClock.cs`、`src/Worker/CRS.Worker.Service/{Runtime,Maintenance,ExchangeRates}/` | `BeijingClock.ZoneId` 为 `China Standard Time`，多个 Quartz 调用用保存的时区 ID 创建触发器。统一解析 Windows/IANA ID，兼容已有计划。 | 验证 `Asia/Shanghai`、历史 ID、跨日、来源市场时区和不同宿主 `TZ`，比较下一次触发时间及记录的业务日期。 |
 | `src/Shared/CRS.Notifications/`、`src/Worker/CRS.Worker.Service/Network/{WorkerVpn.cs,BackgroundRuntime.Vpn.cs}` | 通知合约、MailKit SMTP、Webhook 分发和作业代理编排可保留。通知设置及 VPN 订阅含 DPAPI，VPN 引擎和系统身份接线应隔离。 | 验证 SMTP TLS、Webhook 错误与脱敏、明确的代理选择、节点不可用行为。目标 Linux 引擎包需核对版本、架构及散列。 |
 | `src/AI/{CRS.AI.Query,CRS.AI.Infrastructure,CRS.AI.Gateway,CRS.AI.Client,CRS.AI.Models}/` | 五个项目目标为 `net10.0-windows`。拆出工具策略、响应映射、模型供应商 HTTP、附件处理、MCP loopback 和审计规则。保留 IPC 端口，替换服务发现、Windows 身份、ACL 和凭据存储。 | 对只读 ETF 工具、限额、审计落盘失败、禁止任意文件/SQL、附件限制及日志内容做回归。 |
@@ -67,7 +67,7 @@
 
 | 依赖 | 当前证据 | 目标环境验证 |
 | --- | --- | --- |
-| .NET 与项目图 | 根默认 `net10.0`，WPF 使用 `net10.0-windows10.0.19041.0`，Worker/通知/部分 AI 是 `net10.0-windows`。根启用警告即错误、集中版本及包锁。 | 先确定一个发行版、版本和 `linux-x64` 作为首个支持矩阵。Debian 12/13 是候选，也可选其他受支持的发行版。先用独立项目清单建立 Linux 构建门禁，锁定还原并保留 Windows CI。需要 ARM64 时单独验收。 [Microsoft .NET Linux 安装](https://learn.microsoft.com/en-us/dotnet/core/install/linux) · [WPF 平台范围](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/overview/) |
+| .NET 与项目图 | 根默认 `net10.0`，WPF 使用 `net10.0-windows10.0.19041.0`。Linux Worker 使用独立宿主和 Runner。根启用警告即错误、集中版本及包锁。 | Ubuntu 24.04 x86_64 已用作本机验收基线。目标发行版可另选，需具备 .NET 10、systemd 254+ 和委派的 cgroup v2，并在目标机复跑原生依赖、安装与接管验收。ARM64 需要独立制包和验收。 [Microsoft .NET Linux 安装](https://learn.microsoft.com/en-us/dotnet/core/install/linux) · [WPF 平台范围](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/overview/) |
 | SQLCipher / SQLite | `Microsoft.Data.Sqlite.Core` 10.0.12、`SQLitePCLRaw.bundle_e_sqlcipher` 2.1.11、Dapper 2.1.89，Worker 包锁含 `SQLitePCLRaw.lib.e_sqlcipher`。 | 在目标 RID 解包、检查 ELF 及共享库依赖，并从实际发布目录启动。验证 `PRAGMA cipher_version`、旧库密钥验证、受保护的控制库、公开库、WAL 恢复、错误密钥和明文拒绝。 |
 | PDF/Excel | `CRS.Documents` 依赖 PdfPig、PDFsharp、NPOI、SkiaSharp。包锁已有 `SkiaSharp.NativeAssets.Linux.NoDependencies` 3.119.4。 | 验证原生资产能从发布包加载、中文字体可用及导出可读。用实际阅读器和自动测试校验密码保护。 |
 | HTTP、时区与文件系统 | `Quartz` 4.1.0、MailKit、平台 CA、ICU/时区数据，以及 Windows 文件语义出现在实际代码中。 | 用目标系统验证 CA、代理/TLS、中文/编码、TZ、区分大小写、权限与同卷原子替换。使用实际本地文件系统复核 SQLite 锁及快照。 |
@@ -77,7 +77,7 @@
 
 | 数据域 | 建议迁移路径 | 必须通过的验证 |
 | --- | --- | --- |
-| Worker 任务、计划、执行及来源预算 | 优先空库演练，再决定是否保留既有历史。要接管旧数据，先完成有授权的 ServiceKey 跨机恢复/重新封装能力，再从停写后的可核验快照迁入。现有设计的目标机暂存和激活仍有未完成项。 [ServiceKey 跨机恢复](WORKER_SERVICE_KEY_RECOVERY.md) | 在干净 Linux 主机从加密快照恢复并实读。核对计划、作业 ID、预算、回执、下一触发时间和散列。旧 Worker 停写后再激活新 Worker。 |
+| Worker 任务、计划、执行及来源预算 | 优先空库演练，再决定是否保留既有历史。冷备档案暂存、ServiceKey 重新封装和 Linux 恢复式首装已通过合成资料演练。真实旧库须在确认源端停写后按授权流程导出、传输并恢复。 [ServiceKey 跨机恢复](WORKER_SERVICE_KEY_RECOVERY.md) | 在选定 Linux 主机核对计划、作业 ID、预算、回执、下一触发时间和散列。恢复后保持全部旧计划暂停。确认旧 Worker 停写、业务资料对账及来源与通知验证后，再按范围启用 Linux 计划。 |
 | 国家队与雪球插件 | 按插件和 Schema 版本确认普通库、加密库、全文原件、归档、索引及清单的实际路径与密钥来源，统一做一致性快照。 | 核对原件/文章计数、历史查询、索引、缺口状态和版本。重复导入无重复业务事实。 |
 | 个人保险库 | 完整交互阶段再以用户授权的加密备份、主密码及受支持恢复流程验收。设备绑定槽需重新建立。 [保险库指南](../guides/VAULT_GUIDE.md) | 在目标端验证恢复、登录、账本、冻结税务结果、历史证据和受保护导出。禁止把密钥交给公开数据 Worker 或 AI Gateway。 |
 | 外部服务凭据 | 由操作者在目标机重新配置，或走明确授权、具备审计的迁移入口。 | 凭据不进入发行包、普通日志或明文迁移文件。验证轮换、丢失和拒绝路径。 |
@@ -150,7 +150,7 @@ Linux 调度宿主已提供仅本机 root 使用的雪球登录设置。恢复�
 
 本机管理员可分页查询加密调度库中尚待外部处理的失败通知，并按执行 ID 对照历史。查询保留队列和渠道处理状态，延期重试与来源等待沿用原有调度分类。合成 Windows 冷备增加一条可与原执行关联的通知，对账覆盖恢复和重启回读。 [失败通知查询](../../tests/README.md#linux-失败通知查询)
 
-Linux 业务调度及恢复式首装可显式使用 `--online --smtp`。SMTP 凭据在目标主机封装并由 systemd 注入，所有外部渠道停用时保留失败队列。启用后复用既有失败通知的稳定消息 ID 和按渠道尝试语义，由 MailKit 强制 TLS 和系统证书校验。本机管理员可检查配置状态并显式发测试邮件。实际 SMTP 受理及收件仍待验收。 [Linux SMTP 配置](../../tests/README.md#linux-smtp-失败通知) · [systemd 加密凭据](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#LoadCredentialEncrypted=)
+Linux 业务调度及恢复式首装可显式使用 `--online --smtp`。SMTP 凭据在目标主机封装并由 systemd 注入，所有外部渠道停用时保留失败队列。启用后复用既有失败通知的稳定消息 ID 和按渠道尝试语义，由 MailKit 强制 TLS 和系统证书校验。隔离 Ubuntu 已通过回环 SMTP 的 TLS 受理和实际收件。恢复旧库前，在目标机的空库演练中验证正式中继、证书吊销信息可达及指定收件方收到邮件。 [Linux SMTP 配置](../../tests/README.md#linux-smtp-失败通知) · [回环线路验收](../validation/WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#smtp-回环线路验收)
 
 已安装的业务调度宿主可原位切换隔离网络、联网和联网加 SMTP。模式切换和包升级共用维护租约。事务先核对当前发行指纹与目标凭据，再停止服务、发布受管配置并重读 systemd 属性。切换中断后可续跑或恢复原配置。恢复保持现有业务数据，切换前已停止的服务保持停止。实际 systemd 切换和生产网络访问仍待目标机验收。 [网络切换操作](../../tests/README.md#linux-原位切换网络和-smtp) · [systemd 配置重载](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html#daemon-reload)
 
@@ -164,6 +164,8 @@ Ubuntu 原位切换验收发现 systemd 可回收正常停止的服务单元。�
 
 Linux x64 候选包包含验包、首装和升级所需的维护脚本，清单核对覆盖这些文件。Ubuntu 工作流每次构建一份可下载候选包，各首装与恢复作业核对压缩包和发行清单后使用该候选包，便于把验收结果绑定到可供复核的字节。 [候选包及验证入口](../../tests/README.md#linux-worker-迁移验证)
 
+签名候选工作流在 Linux 验收通过后，为同一份 x64 压缩包的版本、提交及压缩包和内部清单指纹签署 CMS 回执。目标机核对签名链、代码签名用途和独立取得的发布者证书指纹，再展开压缩包并验证发行清单。正式证书和目标机验收仍是生产放行门槛。 [签名候选操作](../deployment/WORKER_UPGRADE_AND_RECOVERY.md#linux-签名候选)
+
 国家队份额采集和预警评价已接入 Linux 原件租约。首次核验使用同一只读句柄计算内容 SHA256，按 Linux 的大小写语义区分路径。复用与提交前以 `statx` 核对文件身份、大小和状态变化时间，拒绝发生变化的已核验原件。只增量原件库和专用服务账号是此机制的写入边界，运维修复应在 Worker 停写后进行。Windows 继续持有禁止改写和替换的句柄。 [Linux `statx` 接口](https://man7.org/linux/man-pages/man2/statx.2.html)
 
 | 阶段 | 实施范围 | 放行证据 |
@@ -176,6 +178,12 @@ Linux x64 候选包包含验包、首装和升级所需的维护脚本，清单�
 | 5. AI | 在已验收的 Worker 与身份隔离基础上移植 Gateway、本机 MCP 和实际需要的模型接入。 | 权限、只读查询、审计失败关闭、归档、附件和端点暴露面验收。远程 MCP 另行决策。 |
 
 Domain、Application、Security、SectorResearch 和 IndustryPe 已在本机 Ubuntu 24.04.5 x86_64 完成锁定还原、Release 构建和独立测试。Ubuntu 持续集成复用这五个测试入口。 [阶段一验证记录](../validation/LINUX_PORTABLE_VALIDATION_20261206.md) · [Linux 阶段一工作流](../../.github/workflows/linux-portable-checks.yml)
+
+Infrastructure 的 IBKR 来源事实与税务依据、Excel 及加密导出通过 Ubuntu 原生验证。Linux 保险库完成主密码和验证码验证后可以进入加密库会话，设备密钥槽由 Windows 认证路径维护。富途历史重算仍存在两平台共同的汇总差异。 [阶段一验证记录](../validation/LINUX_PORTABLE_VALIDATION_20261206.md)
+
+Linux 中文密码 PDF 通过文泉驿正黑的默认查找、显式字体文件配置、独立解密和逐字回读，包含分页、金额、取消与锁定用例。 [字体配置](../../src/Shared/CRS.Documents/README.md) · [中文 PDF 验证](../validation/LINUX_PORTABLE_VALIDATION_20261206.md#中文密码-pdf)
+
+共享文档更新后，Linux x64 试运行包重新通过发行校验、完整 Worker 平台用例，并在两台干净的断网 Ubuntu 主机复验空库调度首装、事务升级、通知配置切换，以及 Windows 合成冷备恢复和重启回读。Windows 本机开发服务也已完成同批改动的事务升级、停写快照核对及 IPC 历史回读。 [Linux 候选记录](../validation/WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#共用-linux-x64-试运行候选) · [Windows 开发包回执](../validation/LINUX_PORTABLE_VALIDATION_20261206.md#windows-本机-worker-开发包)
 
 ```bash
 dotnet --info

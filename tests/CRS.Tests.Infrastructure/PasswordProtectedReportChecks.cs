@@ -20,6 +20,20 @@ internal static class PasswordProtectedReportChecks
             Summary=new(123.45m,0,0,24.69m,0,0,24.69m),EstimatedTopUpCny=24.69m,UnknownGainCount=1};
         var reviews=new[]{new ReviewNote(marker,"合成复核",string.Concat(Enumerable.Repeat("中文长复核说明，用于验证自动换行和多页内容完整。",100)),"2026-11-05T00:00:00Z")};
         var exporter=new ExcelReportExporter();
+        if(OperatingSystem.IsLinux())
+        {
+            // 验证错误配置明确失败，并恢复原设置供下面的中文加密 PDF 正例使用。
+            const string variable="CRS_PDF_FONT_FILE";
+            var originalFont=Environment.GetEnvironmentVariable(variable);
+            try
+            {
+                Environment.SetEnvironmentVariable(variable,"relative-font.otf");
+                using var invalidPdf=new MemoryStream();
+                Reject<InvalidDataException>(()=>PdfTextWriter.Write(invalidPdf,[new PdfParagraph("中文")]));
+                if(invalidPdf.Length!=0) throw new Exception("无效的中文字体配置留下了 PDF 内容。");
+            }
+            finally {Environment.SetEnvironmentVariable(variable,originalFont);}
+        }
         // 模拟生成器退化成明文：保存前的独立读取验证必须拒绝，而不能依赖按钮状态。
         using(var plainExcel=new MemoryStream())
         using(var writer=new ExcelWriter())
@@ -56,8 +70,14 @@ internal static class PasswordProtectedReportChecks
             var text=string.Concat(document.GetPages().Select(p=>p.Text));
             if(document.GetPages().Any(p=>p.Letters.Any(l=>l.BoundingBox.Left<35 || l.BoundingBox.Right>560 || l.BoundingBox.Bottom<12 || l.BoundingBox.Top>800)))
                 throw new Exception("PDF 文字越过页边距。");
-            if(document.NumberOfPages<2 || !text.Contains(marker) || !text.Contains("123.45") || !text.Contains("不可确定")
-                || !text.Contains("中文长复核") || !text.Contains("第 2 页")) throw new Exception("独立 PDF 读取丢失中文、金额、未知状态或分页。");
+            var checks=new (string Label,bool Passed)[]
+            {
+                ("多页",document.NumberOfPages>=2),("账户标记",text.Contains(marker)),("金额",text.Contains("123.45")),
+                ("未知状态",text.Contains("不可确定")),("中文复核",text.Contains("中文长复核")),
+                ("页码",document.NumberOfPages>=2 && document.GetPage(2).Text.Contains("第 2 页"))
+            };
+            var failed=checks.Where(check=>!check.Passed).Select(check=>check.Label).ToArray();
+            if(failed.Length>0) throw new Exception($"独立 PDF 读取缺少 {string.Join("、",failed)}。");
         }
         if(Encoding.UTF8.GetString(File.ReadAllBytes(pdf)).Contains(marker)) throw new Exception("加密 PDF 泄露账户文字。");
         foreach(var format in new[]{TaxDocumentFormat.Excel,TaxDocumentFormat.Pdf})

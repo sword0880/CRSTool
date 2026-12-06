@@ -32,8 +32,7 @@ public static class PdfTextWriter
     public static void Write(Stream destination, IEnumerable<PdfParagraph> paragraphs, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
-        using var typeface = SKFontManager.Default.MatchFamily("Microsoft YaHei")
-            ?? throw new InvalidDataException("缺少 Microsoft YaHei 中文字体，无法生成 PDF。");
+        using var typeface = PdfChineseTypeface.Open();
         using var normal = new SKFont(typeface, 11);
         using var heading = new SKFont(typeface, 15);
         using var paint = new SKPaint { Color = SKColors.Black, IsAntialias = true };

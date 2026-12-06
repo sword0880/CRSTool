@@ -29,4 +29,6 @@ writer.Write(output,cancellation);
 
 金额转Excel数值沿用已有double输出，仅用于报告显示；计算仍由业务层decimal负责。原生文件加密统一使用 `ExcelWriter.WritePasswordProtected` 与 `PdfTextWriter.WritePasswordProtected`，输出仍为 `.xlsx`／`.pdf`，打开文件需要密码。Excel 格式限制最多255个字符；PDF最多127个UTF-8字节，超限明确拒绝，不截断。密码仅在单次调用内使用，不持久化。PDF 明文缓冲有界且释放时尽力清零；第三方内存副本不保证彻底擦除。
 
+Windows PDF 使用系统微软雅黑。Linux PDF 默认查找文泉驿正黑，也可通过进程环境变量 `CRS_PDF_FONT_FILE` 指定可信中文字体文件的绝对路径。有些 Linux 原生包不含 Fontconfig，可直接指定 `wqy-zenhei.ttc`。配置无效或缺少必要中文、页码和数字字形时停止导出。其他字体的中文复制和搜索需单独核对。 [文泉驿正黑](https://packages.debian.org/source/stable/fonts-wqy-zenhei)
+
 权限、锁定、密码来源、应用密码强度、原子提交和目标文件保护仍由调用方协调。`.crsexport` 是业务归档容器，继续由基础设施协调。

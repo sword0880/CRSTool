@@ -20,7 +20,9 @@
 | AI/附件专项 | PR #46 最新 WPF run 45927491641：AI/OpenAI 工具一致性、MCP fileParams/会话生命周期和架构依赖步骤通过 | 最新代码树的 WPF 完整工作流 79/79 步骤通过 |
 | Worker 更新与监督验收 | PR #46；[WPF run 45927491641](https://github.com/sword0880/CRSTool/actions/runs/45927491641) | Worker 更新服务边界、发行检查/下载完整性、安装状态、临时包清理、架构门禁及插件监督专项通过；正式服务安装仍另验 |
 | Worker 升级恢复（历史专项） | run 43423000041（2026-11-13 代码基线） | 18/18 自动化升级/恢复检查通过；仅作历史证据，不替代 PR #46 代码树或目标生产服务安装回执 |
-| Linux Worker 候选和冷备接管 | [2026-12-05 Ubuntu 验证](WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#本机-ubuntu-原生复验) | 隔离 Ubuntu 通过空库首装、事务升级、网络档位切换以及 Windows 合成冷备恢复与重启回读。生产发行和真实双机接管仍待验收。 |
+| Linux Worker 候选和冷备接管 | [共用 x64 候选验收](WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#共用-linux-x64-试运行候选) | 隔离 Ubuntu 在同一份候选上通过空库首装、事务升级、通知配置切换以及 Windows 合成冷备恢复与重启回读。生产发行和真实双机接管仍待验收。 |
+| Linux Worker SMTP | [回环线路验收](WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#smtp-回环线路验收) | 真实 Worker 通过强制 TLS 投递测试邮件与合成冷备恢复的失败通知。正式中继受理和指定收件方回执待目标机验收。 |
+| 跨平台文档与本机 Worker 开发部署 | [2026-12-06 阶段一验证](LINUX_PORTABLE_VALIDATION_20261206.md) | Windows 与 Ubuntu 的中文密码文档回归通过。Windows 本机开发升级已提交并核对密钥、快照及 IPC。富途历史重算的汇总差异仍可在两平台复现。 |
 | NationalTeam | 2026-10-31 正式数据与保全快照 | 覆盖、审核和模型有效性仍未完成 |
 
 ## 3. 发布前必须完成

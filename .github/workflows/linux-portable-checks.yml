@@ -63,11 +63,23 @@ jobs:
       - name: Build and run the existing portable checks
         if: matrix.project != 'CRS.Tests.Infrastructure'
         run: dotnet run --project "$TEST_PROJECT" -c Release --no-restore
+      - name: Verify the upstream CJK font fixture
+        if: matrix.project == 'CRS.Tests.Infrastructure'
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/fonts-wqy-zenhei_0.9.45-8_all.deb"
+          curl --fail --silent --show-error --location --retry 2 --max-time 90 --output "$archive" \
+            'https://deb.debian.org/debian/pool/main/f/fonts-wqy-zenhei/fonts-wqy-zenhei_0.9.45-8_all.deb'
+          printf '%s  %s\n' 'cfed2c29164ff2f133e40ed2046610b172b8618d174840936ac4ec9b6fd668e7' "$archive" | sha256sum --strict --check
+          dpkg-deb --extract "$archive" "$RUNNER_TEMP/crs-pdf-font"
+          font="$RUNNER_TEMP/crs-pdf-font/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
+          test -f "$font"
+          printf 'CRS_PDF_FONT_FILE=%s\n' "$font" >> "$GITHUB_ENV"
       - name: Verify broker evidence, Excel, and authenticated encrypted storage
         if: matrix.project == 'CRS.Tests.Infrastructure'
         shell: bash
         run: |
           dotnet build "$TEST_PROJECT" -c Release --no-restore
-          for check in --broker-source-facts --tax-provenance --excel-documents --encrypted-export-only; do
+          for check in --broker-source-facts --tax-provenance --excel-documents --encrypted-export-only --password-documents-only; do
             dotnet run --project "$TEST_PROJECT" -c Release --no-build -- "$check"
           done

@@ -20,11 +20,19 @@ on:
       - 'tests/Test-LinuxWorkerTrialSnapshot.sh'
       - 'tests/Test-LinuxWorkerTrialNetworkTransaction.sh'
       - 'tests/Test-LinuxWorkerTrialRestore.sh'
+      - 'tests/Test-LinuxWorkerSignedCandidate.sh'
+      - 'tools/background/New-LinuxWorkerCandidateSignature.ps1'
       - 'tools/background/linux/**'
       - 'Directory.Build.props'
       - 'Directory.Packages.props'
       - '.github/workflows/worker-linux-checks.yml'
   workflow_dispatch:
+  workflow_call:
+    outputs:
+      archive_sha256:
+        value: ${{ jobs.linux-package.outputs.archive_sha256 }}
+      release_sha256:
+        value: ${{ jobs.linux-package.outputs.release_sha256 }}
 
 permissions:
   contents: read
@@ -140,6 +148,12 @@ jobs:
       - name: Verify Worker snapshots and tamper rejection
         shell: bash
         run: bash tests/Test-LinuxWorkerTrialSnapshot.sh
+      - name: Verify the signed candidate with a disposable certificate
+        if: matrix.installation == 'fresh'
+        shell: bash
+        run: |
+          bash tests/Test-LinuxWorkerSignedCandidate.sh "$RUNNER_TEMP/crs-linux-download/crs-worker-trial-linux-x64.tar.gz" \
+            "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")"
       - name: Verify network transaction interruption and recovery
         if: matrix.installation == 'scheduled'
         shell: bash

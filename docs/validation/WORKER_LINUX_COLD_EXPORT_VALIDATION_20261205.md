@@ -107,3 +107,19 @@
 - 本地候选的 `SHA256SUMS` 有 131 项，包含 `maintenance/` 内六个脚本。发行清单 SHA256 为 `89de0f2e719483885cd0058ffd2b0d0ab79eb0c01bb1c11fd29ab9a5ebd7affa`，本地压缩包 SHA256 为 `6da0c33ab8951b5ceacc4b94f48b8ebcae3595ab5b445d27227f23202ac7f175`。
 - 工作流把两个指纹作为构建作业输出，并在摘要记录源码提交。七个验收档位都下载同一个压缩包，核对压缩包后解压，并用检出的验证器核对发行清单。包往返验证、包内脚本与仓库同版本校验、解包前拒绝压缩包篡改、篡改升级脚本拒绝及 `actionlint` 检查通过。修改后的 GitHub 工作流仍待提交后执行。 [Worker Linux 工作流](../../.github/workflows/worker-linux-checks.yml)
 - 两台断网 Ubuntu 24.04.5 虚拟机核对了同一压缩包指纹。通知机使用包内脚本完成组合通知配置首装、包升级及 SMTP 和 Webhook 档位切换，服务用例和完整平台用例均退出 `0`。恢复机使用同一包完成 Windows 合成冷备暂存、系统服务首装和重启回读，全部退出 `0`。日志位于 `artifacts/linux-native-acceptance-20261205/shared-notifications-serial.txt` 和 `shared-restore-serial.txt`。实际渠道凭据与来源均需在目标机验收。
+
+2026-12-06 共享文档组件改动后重新生成候选。带文泉驿正黑默认选择的 Linux x64 试运行包通过发行清单和篡改拒绝，发行清单 SHA256 为 `15b3c8c6a7d5068b190a8823def7b086ef30dc66e88cc60aa86be50851ebe19a`，本地压缩包 SHA256 为 `94c5036a3dfb27627485180c76aab28b4c55892eda2d10f01c0b6f9a50ffa5d0`。 [共享文档验证](LINUX_PORTABLE_VALIDATION_20261206.md#中文密码-pdf)
+
+断网 Ubuntu 再次校验该压缩包和发行清单。完整 Worker 平台用例退出 `0`，覆盖真实 Runner、业务调度隔离、Unix socket 授权、进程回收、Linux 原件租约和原生依赖完整性。虚拟机退出 `0`，串口记录为 `artifacts/linux-native-acceptance-20261205/portable-wqy-worker-linux-20261206-serial.txt`。
+
+以干净虚拟盘启动的断网 Ubuntu 恢复机再次核对同一新版压缩包。验包、停写快照、同一份 Windows 合成档案重新暂存及实际 systemd 恢复式首装均退出 `0`。保留历史和失败通知，旧计划处于暂停，原未完成命令转为中断。重启后通过本机管理端回读原数据。串口记录为 `artifacts/linux-native-acceptance-20261205/portable-wqy-exact-restore-serial.txt`。
+
+另一台干净虚拟盘使用同一压缩包完成调度首装和组合通知配置。实装指纹为 `15b3c8c6…`，同包增加测试标记后的事务升级指纹为 `daea5360052e930d5dd18212e301892a4afa10198d26e59500bac9fd25e720f4`。通知切换、重启和回执回读通过。破坏插件索引的候选在健康检查失败后保留 `Starting`，并拒绝直接回退。systemd 服务及完整平台用例均退出 `0`，两台虚拟机正常关机。串口记录为 `artifacts/linux-native-acceptance-20261205/portable-wqy-exact-notifications-serial.txt`。
+
+## SMTP 回环线路验收
+
+使用已恢复的 Ubuntu 24.04.5 x86_64 和同一实装发行指纹 `15b3c8c6…`。虚拟机无网卡，SMTP 收件端和证书吊销列表端点仅监听 `127.0.0.1`。Worker 通过 systemd 封装和加载 SMTP 配置，使用正式的 MailKit `StartTls` 传输。
+
+首轮自动投递记录为 `Failed`，收件端无邮件，原通知条目从待处理队列移除。独立管理员复测收到 `TlsVerificationFailed`。测试证书增加可访问的吊销列表后，运行中的 Worker 从回环端点获取列表，SMTP 返回 `SmtpAccepted / ServerAccepted`，收件端保存一封经 TLS 1.3 传输的测试邮件。串口记录为 `artifacts/linux-native-acceptance-20261205/portable-wqy-smtp-inspect-serial.txt` 和 `portable-wqy-smtp-crl-check-serial.txt`。 [MailKit 证书吊销校验](https://mimekit.net/docs/html/P_MailKit_MailService_CheckCertificateRevocation.htm)
+
+在另一块干净虚拟盘重新恢复同一 Windows 合成档案。Worker 使用 TLS 自动投递一封失败通知，收件端核对邮件 ID、来源受限分类、原执行及收件地址。管理员测试邮件随后送达。证书名称不匹配时返回 `TlsVerificationFailed`，未增加收件。Worker 重启并经过一轮调度协调后，收件端仍只有上述两封邮件，待处理队列为空。测试最终退出 `0`，实装发行指纹保持一致。串口记录为 `artifacts/linux-native-acceptance-20261205/portable-wqy-smtp-clean-serial.txt`。正式 SMTP 中继、认证与指定收件方的回执待目标机验收。

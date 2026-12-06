@@ -59,7 +59,7 @@ PR #46 已于 2026-11-27 合并。最新 Windows 工作流针对 PR head `1088ae
 - 税务计算独立 Golden Dataset、独立人工金额签认和完整真实案例复核仍未完成。
 - 投资绩效的真实期初净值、价格、现金流/转仓完整性及独立金额对账仍未通过。
 - Worker 程序代次/Schema 升级、ServiceKey 跨机器/服务身份恢复、生产签名、断电/磁盘满和真实安装生命周期仍有未关闭门槛。
-- 2026-12-05 Linux Worker 在隔离的 Ubuntu 24.04.5 x86_64 通过空库首装、事务升级、网络档位切换和 Windows 合成冷备恢复。目标系统上的生产发行、真实来源及通知、Windows 停写后的双机接管仍待验收。 [Linux Worker 验证](../validation/WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#本机-ubuntu-原生复验)
+- 2026-12-06 同一份 Linux x64 候选通过隔离 Ubuntu 的空库首装、事务升级、通知配置切换和 Windows 合成冷备恢复。真实 Worker 的 SMTP 回环握手和测试邮件收件已通过。正式发行、目标机的真实来源与通知，以及 Windows 停写后的双机接管仍待验收。 [Linux Worker 验证](../validation/WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#共用-linux-x64-试运行候选)
 - 最新 PR #46 的 WPF CI 中，插件监督与持久执行专项已通过；正式 Worker 安装、真实 Windows SCM 生命周期、OS 权限隔离和灾备仍未验收。不能以 CI 通过替代生产生命周期验收。
 - NationalTeam 的真实来源覆盖、ETF 披露审核、具名持仓、市场周期样本外验证和正式通知仍未完成。
 - AI 外部连接、ChatGPT 真实 fileParams、生产 Gateway/Worker 配套部署、用户级身份和数据外发审查仍未完成。

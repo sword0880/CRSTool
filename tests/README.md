@@ -74,6 +74,10 @@ dotnet run --project tests/Plugin/CRS.Tests.PluginRecovery -c Release -- --ui-vi
 
 # CRS 验证项目
 
+## Linux 阶段一验证
+
+[Ubuntu 工作流](../.github/workflows/linux-portable-checks.yml)复用现有 Domain、Application、Security、SectorResearch、IndustryPe 以及 Infrastructure 的可移植专项。Linux 密码文档专项使用文泉驿正黑，可通过 `CRS_PDF_FONT_FILE` 配置 `wqy-zenhei.ttc` 的绝对路径。项目还原、合成输入、通过结果和已知失败见[阶段一验证记录](../docs/validation/LINUX_PORTABLE_VALIDATION_20261206.md)。
+
 ## Linux Worker 迁移验证
 
 在仓库根目录执行 `dotnet restore tests/CRS.Tests.WorkerLinux --locked-mode`。Windows 可运行 `dotnet run --project tests/CRS.Tests.WorkerLinux -c Release --no-restore`，在临时目录验证现有心跳插件的受信加载、Quartz 调度与时区、SQLCipher 持久命令、错误密钥拒绝及重开回读。Linux 用例由 [Ubuntu 24.04 工作流](../.github/workflows/worker-linux-checks.yml) 在委派环境中执行，正式支持的发行版仍待确定。完整 Worker 服务、权限与数据接管的后续门槛见 [Linux 迁移计划](../docs/architecture/DEBIAN_MIGRATION_PLAN.md)。
@@ -231,6 +235,8 @@ jq -nc --arg request "$(cat /proc/sys/kernel/random/uuid)" \
 ```
 
 在空库调度或恢复首装命令的 `--online` 后追加 `--smtp`。安装器只校验配置，服务启动后才处理待投递通知，包括恢复包内尚未处理的失败项。配置仅接受 `StartTls` 和 `SslOnConnect`。用 `--control` 发送无附加字段的 `GetEmailSettings` 查看配置及口令存在标记，发送 `TestEmailSettings` 会提交一封真实测试邮件。`SmtpAccepted` 表示服务器受理。结果未知时先核对邮件系统，避免重复发送。
+
+恢复的状态中含有待投递通知时，先在同一网络和证书配置的空库或测试环境使用 `TestEmailSettings`，核对 TLS、证书吊销信息访问、服务器受理和实际收件。失败通知按渠道记录尝试，错误证书也会消耗一次自动尝试。目标机收到 `TlsVerificationFailed` 时，核对证书名称、信任链和吊销信息是否可从服务网络取得。 [MailKit 证书吊销校验](https://mimekit.net/docs/html/P_MailKit_MailService_CheckCertificateRevocation.htm)
 
 已选择 SMTP 的服务可更换加密文件并重启以轮换凭据。使用 `{"Enabled":false}` 封装并重启会停用邮件并保留待处理队列。原机升级校验并保留受管 SMTP 覆盖。 [systemd-creds 封装与主机绑定](https://www.freedesktop.org/software/systemd/man/latest/systemd-creds.html#--with-key=)
 
