@@ -49,6 +49,7 @@ dotnet publish src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj `
 ```
 
 - 上述命令需要以实际源码 `.csproj` 和包锁配置校验。发布包保留运行所需的配置/资源，不包含私人的 `crs.db`、`settings.json`、日志、报表、样本、密钥或任何真实券商文件。
+- 本地桌面候选可用 `tests/Publish-Plugins.ps1 -DesktopOnly -OutputDirectory <新目录>` 打包，包含国家队与雪球的 WPF 入口。后台 Jobs 及其依赖随 Worker 安装。此命令生成框架依赖的开发候选，正式签名和分发方式按对应发行版本验收。
 - **暂不默认启用 `PublishSingleFile=true`、裁剪（trimming）或 Native AOT**。WPF/XAML、反射、动态资源及 SQLCipher 原生库在这些优化下需专门测试；“一个 EXE”不应优先于正确打包和故障诊断。
 - `self-contained` 带来应用内置运行时的安全维护责任；.NET 运行时安全更新不会自动修补已经交付的独立包，须通过新版本重新发布。
 - 初期以 `win-x64` 为发布基线。`win-arm64` 或 x86 只在确有需求且已验证所有依赖（特别是 SQLCipher 原生 DLL）后开放。

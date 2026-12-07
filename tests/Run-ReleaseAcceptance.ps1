@@ -1,7 +1,9 @@
 param([switch]$SkipBuild, [switch]$Smoke, [switch]$ReuseBenchmark, [string]$CoverageTool, [string]$RealManifest, [string]$LocalRealDirectory, [string]$IbkrRealDirectory,
+    [switch]$SkipCoverage,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '../artifacts/acceptance'))
 $ErrorActionPreference = 'Stop'
 $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$verificationBinary = Join-Path $repository 'tests/CRS.Tests.Verification/bin/Release/net10.0-windows/CRS.Tests.Verification.dll'
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $oldTemp = $env:TEMP; $oldTmp = $env:TMP; $oldTelemetry = $env:DOTNET_COVERAGE_TELEMETRY_OPTOUT
@@ -19,23 +21,27 @@ try {
     } else { $checks.Build = 'skipped_existing_release_binaries' }
     & (Join-Path $PSScriptRoot 'Verify-Architecture.ps1') -RepositoryRoot $repository *> (Join-Path $output 'architecture.log')
     $checks.Architecture = 'passed'
-    $collector = $(if ($CoverageTool) {[IO.Path]::GetFullPath($CoverageTool)} else {Join-Path $repository '.tools/dotnet-coverage.exe'})
-    if (-not (Test-Path -LiteralPath $collector)) {
-        $command = Get-Command dotnet-coverage -ErrorAction SilentlyContinue
-        $collector = $(if ($command) { $command.Source } else { $null })
-    }
-    if (-not $collector) {
-        # NuGet 下载不可用时允许使用已安装 Visual Studio 的官方覆盖率命令行工具。
-        $locator = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-        if (Test-Path -LiteralPath $locator) {
-            $found = @(& $locator -latest -products '*' -find 'Common7/IDE/Extensions/Microsoft/CodeCoverage.Console/Microsoft.CodeCoverage.Console.exe')
-            if ($found.Count -gt 0) { $collector=$found[0] }
+    $collector = $null
+    if (-not $SkipCoverage) {
+        $collector = $(if ($CoverageTool) {[IO.Path]::GetFullPath($CoverageTool)} else {Join-Path $repository '.tools/dotnet-coverage.exe'})
+        if (-not (Test-Path -LiteralPath $collector)) {
+            $command = Get-Command dotnet-coverage -ErrorAction SilentlyContinue
+            $collector = $(if ($command) { $command.Source } else { $null })
+        }
+        if (-not $collector) {
+            # NuGet 下载不可用时允许使用已安装 Visual Studio 的官方覆盖率命令行工具。
+            $locator = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+            if (Test-Path -LiteralPath $locator) {
+                $found = @(& $locator -latest -products '*' -find 'Common7/IDE/Extensions/Microsoft/CodeCoverage.Console/Microsoft.CodeCoverage.Console.exe')
+                if ($found.Count -gt 0) { $collector=$found[0] }
+            }
         }
     }
     $coverageFiles = @()
     foreach ($name in @('Domain','Application','Security','Infrastructure','Wpf','Verification')) {
         $framework = $(if ($name -eq 'Wpf') {'net10.0-windows10.0.19041.0'} else {'net10.0'})
-        $binary = Join-Path $repository "tests/CRS.Tests.$name/bin/Release/$framework/CRS.Tests.$name.dll"
+        $binary = if ($name -eq 'Verification') { $verificationBinary }
+            else { Join-Path $repository "tests/CRS.Tests.$name/bin/Release/$framework/CRS.Tests.$name.dll" }
         $log = Join-Path $output "$name.log"
         if ($collector) {
             $coverageFile = Join-Path $output "$name.coverage"
@@ -50,7 +56,7 @@ try {
         if (-not (Test-Path -LiteralPath (Join-Path $output 'benchmark.json'))) { throw '没有可复用的性能报告。' }
         $checks.Benchmark = 'existing_measurement_reused_check_original_timestamp'
     } else {
-        & dotnet (Join-Path $repository 'tests/CRS.Tests.Verification/bin/Release/net10.0/CRS.Tests.Verification.dll') --benchmark $output *> (Join-Path $output 'benchmark.log')
+        & dotnet $verificationBinary --benchmark $output *> (Join-Path $output 'benchmark.log')
         if ($LASTEXITCODE -ne 0) { throw '性能样本正确性验证失败，请查看 benchmark.log。' }
         $checks.Benchmark = 'measured_synthetic_no_threshold_agreed'
     }
@@ -59,19 +65,19 @@ try {
     $checks.ProjectLicense = $(if (Test-Path -LiteralPath (Join-Path $repository 'LICENSE')) {'present_review_pending'} else {'missing_owner_decision_required'})
     $checks.Privacy = 'automated_local_storage_and_proof_tests_passed_release_review_pending'
     if ($RealManifest) {
-        & dotnet (Join-Path $repository 'tests/CRS.Tests.Verification/bin/Release/net10.0/CRS.Tests.Verification.dll') --accept-real $RealManifest $output *> (Join-Path $output 'real-sample.log')
+        & dotnet $verificationBinary --accept-real $RealManifest $output *> (Join-Path $output 'real-sample.log')
         if ($LASTEXITCODE -ne 0) { throw '真实全年样本验收不通过，请查看 real-sample.log。' }
         $checks.RealSample = 'expected_values_matched_provenance_owner_attested'
     } else { $checks.RealSample = 'independent_expected_values_not_provided' }
     # 技术往返与独立金额签认分开，真实原件不会因缺少人工基准而被误标成未提供。
     if ($LocalRealDirectory) {
-        & dotnet (Join-Path $repository 'tests/CRS.Tests.Verification/bin/Release/net10.0/CRS.Tests.Verification.dll') --verify-local-real $LocalRealDirectory (Join-Path $repository 'src/Desktop/CRS.Desktop.Wpf/config') $output *> (Join-Path $output 'local-real-samples.log')
+        & dotnet $verificationBinary --verify-local-real $LocalRealDirectory (Join-Path $repository 'src/Desktop/CRS.Desktop.Wpf/config') $output *> (Join-Path $output 'local-real-samples.log')
         if ($LASTEXITCODE -ne 0) { throw '真实样本技术往返验收失败，请查看 local-real-samples.log。' }
         $checks.RealSampleTechnical = 'futu_2021_2025_persistence_replay_passed_originals_unchanged'
     } else { $checks.RealSampleTechnical = 'not_run' }
     # 新开户年度与单日报告仅用于真实资料技术验证，不提升为全年金额验收。
     if ($IbkrRealDirectory) {
-        & dotnet (Join-Path $repository 'tests/CRS.Tests.Verification/bin/Release/net10.0/CRS.Tests.Verification.dll') --verify-ibkr-real $IbkrRealDirectory (Join-Path $repository 'src/Desktop/CRS.Desktop.Wpf/config') $output *> (Join-Path $output 'ibkr-real-samples.log')
+        & dotnet $verificationBinary --verify-ibkr-real $IbkrRealDirectory (Join-Path $repository 'src/Desktop/CRS.Desktop.Wpf/config') $output *> (Join-Path $output 'ibkr-real-samples.log')
         if ($LASTEXITCODE -ne 0) { throw 'IBKR 真实样本技术验收失败，请查看 ibkr-real-samples.log。' }
         $checks.IbkrRealSampleTechnical = 'persistence_replay_passed_originals_unchanged_incomplete_period_review_pending'
     } else { $checks.IbkrRealSampleTechnical = 'not_run' }
@@ -92,7 +98,7 @@ try {
         [xml]$coverage = Get-Content -LiteralPath (Join-Path $output 'coverage.cobertura.xml') -Raw
         $checks.Coverage = [ordered]@{Status='collected_no_acceptance_threshold_agreed'; Tool=[IO.Path]::GetFileName($collector)
             LinesCovered=$coverage.coverage.'lines-covered'; LinesValid=$coverage.coverage.'lines-valid'; LineRate=$coverage.coverage.'line-rate'}
-    } else { $checks.Coverage = 'not_collected_tool_unavailable' }
+    } else { $checks.Coverage = if ($SkipCoverage) {'skipped'} else {'not_collected_tool_unavailable'} }
 } catch {
     $checks.Failure = $_.Exception.Message
     throw
