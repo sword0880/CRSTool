@@ -13,7 +13,7 @@
 
 [GitHub Releases](https://github.com/sword0880/CRSTool/releases) 当前公开版本为 Windows Worker `worker-v2.0.0-preview.1`。桌面和 Linux Worker 的 GitHub 更新接入见[发行计划](../specifications/RELEASE_PLAN.md#81-github-更新接入)。
 
-本地验收已通过架构、Domain、Application、Security 和 67 项 Verification。富途历史重算夹具统一汇率来源后通过 28 项专项。WPF 开发候选采用 `-DesktopOnly` 打包，实际窗口验证国家队与雪球两个插件加载、导航切换和插件管理。完整启动冒烟受在线行情服务不可用影响，尚未取得通过结果。
+本地架构检查、六组回归及合成性能采样通过，Verification 包含 67 项，富途历史重算夹具统一汇率来源后通过 28 项专项。WPF 开发候选采用 `-DesktopOnly` 打包，实际窗口验证概览、国家队与雪球两个插件加载、导航切换和插件管理。完整启动冒烟受在线行情服务不可用影响。桌面依赖清单已采集 78 个包的许可证元数据，分发审核待完成。
 
 ## 1. 当前结论依据
 
