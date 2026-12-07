@@ -50,8 +50,8 @@ internal static class FutuTaxProvenanceChecks
         using var vault=new VaultManager();await vault.CreateAsync(Path.Combine(root,"vault"),"Synthetic-Futu-Provenance-2026");await TestStores.Enroll(vault);
         vault.Repository.Save(result);var loaded=vault.Repository.Load(result.SnapshotId);
         Check(loaded.ImportProvenance!.SequenceEqual(result.ImportProvenance!),"SQLCipher历史保留交易及收入版本");
-        File.WriteAllText(Path.Combine(root,"exchange_rate.json"),"""{"2025":{"CNY":1,"HKD":1,"USD":1}}""");
-        var workflow = new DesktopWorkflow(new DesktopOperations(vault.Repository,root,vault));
+        var operations = new DesktopOperations(vault.Repository,root,vault);
+        var workflow = new DesktopWorkflow(operations);
         var request = new DesktopCalculationRequest([trades,income],2025,"FUTU",true,true,false,null,false);
         var imported = (await workflow.ImportAsync(request, (_, _) => Task.FromResult(ImportDecision.SaveNew), default))!.Result;
         var importedPlan = await workflow.PrepareHistoricalRecalculationAsync(imported.SnapshotId,default);
@@ -63,7 +63,9 @@ internal static class FutuTaxProvenanceChecks
             "删除本地 Excel 原件后仍可从保险库重算");
 
         // 模拟旧版只保存收入结果与摘要，交易原件仍可由已归档的绩效文档读取。
-        var source = service.Calculate([trades,pdf],2025,true,true);
+        // 补选原件回归使用与桌面新算相同的汇率来源，避免把汇率差异误报为原件修复失败。
+        var historicalRates = await operations.LoadRatesAsync(2025, default);
+        var source = operations.CreateCalculator(historicalRates, "FUTU", 2025).Calculate([trades,pdf],2025,true,true);
         vault.Repository.Save(source);
         var plan = await workflow.PrepareHistoricalRecalculationAsync(source.SnapshotId,default);
         var missing = plan.Originals.Single(original => !original.InVault);

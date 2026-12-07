@@ -18,6 +18,12 @@
 
 在 `main` 手动运行 **Sign CRS Linux Worker candidate**。工作流复用 Worker Linux 七档验收，通过后在现有的 `worker-release` 环境签名。管理员须另行配置代码签名证书 DER 的 SHA256，变量名为 `WORKER_LINUX_PUBLISHER_SHA256`。使用内部 CA 时，可为签名后复验设置 `WORKER_LINUX_TRUSTED_CA_PEM`。工作流上传候选压缩包、签名回执和 CMS 分离签名为一个可下载的 Actions 产物。
 
+首次启用时，先在 GitHub 配置受保护的 `worker-release`，并登记上一节的 PFX 环境密钥。管理员可用下列命令从发布证书的公有 PEM 计算指纹。目标机通过独立渠道取得该指纹和所需 CA 证书。
+
+```bash
+openssl x509 -in publisher.pem -outform DER | sha256sum
+```
+
 在目标机普通用户的私有工作目录，用受信仓库中的验签脚本展开候选。发布者证书指纹来自发布管理员的独立渠道。目标系统须信任签名证书链。若使用内部 CA，可将独立获得的 CA 文件路径设为 `SSL_CERT_FILE`。
 
 ```bash

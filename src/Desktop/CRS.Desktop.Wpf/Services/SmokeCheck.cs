@@ -112,15 +112,19 @@ internal static class SmokeCheck
             if(shell.Settings.WindowsHelloEnabled || !shell.Settings.PhoneVerificationEnabled || shell.Settings.HasLoginMethodChanges)
                 throw new InvalidOperationException("手机单选控件没有恢复当前验证方式。");
             var authenticationWindow=new VaultWindow(new VaultViewModel(vault!,settings!,new SmokeInteraction()));
-            if(authenticationWindow.Title!="身份验证") throw new InvalidOperationException("验证窗口标题未更新。");
+            if (authenticationWindow.Title != ProductIdentity.SecurityAccessTitle)
+                throw new InvalidOperationException("验证窗口未采用安全访问标题。");
             authenticationWindow.Close();
             await shell.Settings.SaveCommand.ExecuteAsync(null);
             shell.Settings.Reload();
             if (shell.Settings.LogRetentionFiles != 9 || (await useCasesForSettings()).Count != 1)
                 throw new InvalidOperationException("设置未保存，或改变了当前历史数据库。");
             if (imagePath is not null) Capture(settingsWindow, VariantPath(imagePath, "settings"));
-            var managementButton=(Wpf.Ui.Controls.Button)settingsWindow.FindName("DatabaseManagementButton");
-            if(!managementButton.IsVisible)throw new InvalidOperationException("设置中没有数据库与备份管理入口。");
+            shell.Settings.SelectedSection = shell.Settings.Sections.Single(section => section.Key == "storage");
+            settingsWindow.UpdateLayout();
+            var storageSection = (Views.Settings.StorageSettingsView)settingsWindow.FindName("StorageSection");
+            if (storageSection.FindName("DatabaseManagementButton") is not Wpf.Ui.Controls.Button { IsVisible: true } managementButton)
+                throw new InvalidOperationException("设置中没有数据库与备份管理入口。");
             if(((Wpf.Ui.Controls.NavigationView)window.FindName("Navigation")).FooterMenuItems.OfType<Wpf.Ui.Controls.NavigationViewItem>().Any(i=>Equals(i.Content,"保险库与备份")))throw new InvalidOperationException("数据库与备份仍显示在左侧菜单。");
             managementButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             if(!settingsWindow.OpenDatabaseManagement)throw new InvalidOperationException("设置入口未请求数据库与备份管理。");
@@ -283,7 +287,8 @@ internal static class SmokeCheck
                 // 换机限制会话后再遇到系统锁屏，应能重复清理而不复用敏感模型。
                 window.PrepareLock(); window.PrepareLock();
                 if(window.DataContext is not null || shell.State.HasResult) throw new InvalidOperationException("锁定未清除敏感工作区。");
-                if(gate.Title!="身份验证")throw new InvalidOperationException("锁定后未使用身份验证窗体。");
+                if (gate.Title != ProductIdentity.SecurityAccessTitle)
+                    throw new InvalidOperationException("锁定后未使用安全访问窗体。");
                 if(bindingErrors.Errors.Count>0) throw new InvalidOperationException("保险库绑定出现错误。");
             }
         }

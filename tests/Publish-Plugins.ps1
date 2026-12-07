@@ -1,4 +1,5 @@
-param([string]$OutputDirectory = "$PSScriptRoot/../artifacts/plugin-preview", [switch]$IncludeDemo, [ValidateSet('Debug','Release')][string]$Configuration='Release')
+param([string]$OutputDirectory = "$PSScriptRoot/../artifacts/plugin-preview", [switch]$IncludeDemo, [ValidateSet('Debug','Release')][string]$Configuration='Release',
+    [switch]$DesktopOnly)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $destination = [IO.Path]::GetFullPath($OutputDirectory)
@@ -6,20 +7,21 @@ New-Item -ItemType Directory -Force -Path $destination | Out-Null
 dotnet publish "$repo/src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj" -c $Configuration --no-restore -m:1 -p:SyncDevelopmentPlugins=false -o $destination
 if ($LASTEXITCODE -ne 0) { throw 'Host publish failed' }
 $definitions = @(
-    @{Id='crs.national-team';Version='2.0.0';PublishScript='Publish-NationalTeamPackage.ps1'}
-    @{Id='crs.xueqiu-watch';Version='1.0.0';PublishScript='Publish-XueqiuWatchPackage.ps1'}
+    @{Id='crs.national-team';Version='2.0.0';PublishScript='Publish-NationalTeamPackage.ps1';DesktopProject='NationalTeam/CRS.Plugins.NationalTeamWatch'}
+    @{Id='crs.xueqiu-watch';Version='1.0.0';PublishScript='Publish-XueqiuWatchPackage.ps1';DesktopProject='XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'}
 )
-if ($IncludeDemo) { $definitions += @{Id='crs.demo';Version='1.0.0';Project='CRS.Plugins.Demo'} }
+if ($IncludeDemo) { $definitions += @{Id='crs.demo';Version='1.0.0';DesktopProject='CRS.Plugins.Demo'} }
 $index = @()
 foreach ($definition in $definitions) {
     $version=$definition.Version
     $relative = "$($definition.Id)/$version"
     $package = Join-Path $destination "Plugins/$relative"
     if (Test-Path -LiteralPath $package) { throw "Use a new output directory; immutable package already exists: $package" }
-    if($definition.PublishScript){
+    if($definition.PublishScript -and -not $DesktopOnly){
         & (Join-Path $PSScriptRoot $definition.PublishScript) -OutputDirectory $package -Configuration $Configuration
     }else{
-        dotnet publish "$repo/src/Plugins/$($definition.Project)/$($definition.Project).csproj" -c $Configuration --no-restore -m:1 -o $package
+        # 桌面运行目录只打包桌面入口，Jobs 及其依赖随 Worker 安装。
+        dotnet publish (Join-Path $repo "src/Plugins/$($definition.DesktopProject)") -c $Configuration --no-restore -m:1 -o $package
     }
     if ($LASTEXITCODE -ne 0) { throw 'Plugin publish failed' }
     # 预览针对Windows x64；生成可信文件索引前删除其他平台的原生资源。

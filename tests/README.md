@@ -112,6 +112,8 @@ Ubuntu 工作流在一次性主机运行 `bash tests/Test-LinuxWorkerTrialPackag
 
 Ubuntu 工作流验证快照完整性、准备阶段恢复、候选切换后回执连续，以及候选启动失败后拒绝旧版恢复。测试使用同一构建的不同发行指纹和受控坏包，验证试运行升级机制。实际生产 Schema 升级及数据接管仍需单独验收。
 
+服务用例也从已安装的 `maintenance/Upgrade-WorkerTrial.sh` 启动升级，确保移动旧程序目录后仍能完成发行校验。执行维护前保留一份目录独立的已验签候选或受信仓库。若断电发生在旧程序目录已移走与新目录就位之间，按事务状态使用这份外部维护入口回查并续跑。
+
 Windows 源机从已安装 Worker 目录使用管理员 PowerShell 运行 `Enter-WorkerColdRecovery.ps1 -Action Enter -TrustedPublisherThumbprint <受信发布者指纹>`。本机开发发行显式使用 `-AllowDevelopmentPackage`。入口停止普通 Worker，登记只允许冷备请求的维护模式，并输出源发行指纹。只在明确决定继续使用 Windows 调度时运行同一脚本的 `-Action ResumeWindows`。
 
 在已提升的 Windows 命令提示符运行如下命令。恢复秘密是单独保管的 32 字节随机二进制文件，包标识使用带连字符的 GUID。成功回执提供文件名，加密包位于安装脚本返回的 `EncryptedOutputDirectory`。

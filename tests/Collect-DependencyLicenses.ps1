@@ -4,9 +4,18 @@ $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $inventory = @{}
-# 按生产项目实际还原结果收集所有传递依赖，不能只检查集中声明的直接引用。
-foreach ($project in @('CRS.Domain','CRS.Application','CRS.Security','CRS.Infrastructure','CRS.Desktop.Wpf')) {
-    $assets = Get-Content -LiteralPath (Join-Path $repository "src/$project/obj/project.assets.json") -Raw | ConvertFrom-Json -AsHashtable
+# 按桌面与发行插件实际还原结果收集所有传递依赖。
+$projects = @(
+    'src/Core/CRS.Domain'
+    'src/Core/CRS.Application'
+    'src/Shared/CRS.Security'
+    'src/Core/CRS.Infrastructure'
+    'src/Desktop/CRS.Desktop.Wpf'
+    'src/Plugins/NationalTeam/CRS.Plugins.NationalTeamWatch'
+    'src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'
+)
+foreach ($project in $projects) {
+    $assets = Get-Content -LiteralPath (Join-Path $repository "$project/obj/project.assets.json") -Raw | ConvertFrom-Json -AsHashtable
     foreach ($entry in $assets.libraries.GetEnumerator()) {
         if ($entry.Value.type -ne 'package' -or $inventory.ContainsKey($entry.Key)) { continue }
         $packageDirectory = $null

@@ -252,7 +252,8 @@ upgrade restore-previous
 test "$(execution_id)" = "$saved_execution"
 check_network
 sudo systemctl reset-failed "$unit"
-upgrade upgrade "$upgrade_candidate" "$upgrade_digest" "$expected"
+# 使用已安装的维护入口。切换时该程序目录会移动，剩余校验必须继续运行。
+sudo bash "$install/maintenance/Upgrade-WorkerTrial.sh" upgrade "$upgrade_candidate" "$upgrade_digest" "$expected"
 test "$(execution_id)" = "$saved_execution"
 test "$(systemctl show -p DropInPaths --value "$unit")" = "$expected_override"
 check_network

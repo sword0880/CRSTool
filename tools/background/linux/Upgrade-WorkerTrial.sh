@@ -21,6 +21,8 @@ tools_dir=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$tools_dir/WorkerTrialSnapshot.sh"
 source "$tools_dir/WorkerTrialNetwork.sh"
 source "$tools_dir/WorkerTrialNetworkTransaction.sh"
+# 激活会移走当前发行目录。在切换前加载验包函数，后续可核对已移动的两个版本。
+source "$tools_dir/Verify-WorkerTrialPackage.sh"
 
 private_root() {
     [[ ! -L $1 ]] || fail "维护目录不可为链接：$1"
@@ -28,7 +30,7 @@ private_root() {
     [[ $(stat -c '%u:%a' -- "$1") == 0:700 ]] || fail "维护目录权限不符：$1"
 }
 
-verify_release() { bash "$tools_dir/Verify-WorkerTrialPackage.sh" "$1" "$2"; }
+verify_release() { worker_verify_trial_package "$1" "$2"; }
 
 check_unit_base() {
     [[ -f $unit_path && ! -L $unit_path ]] || fail '找不到首装登记的 systemd 单元。'

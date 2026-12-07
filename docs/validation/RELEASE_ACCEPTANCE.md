@@ -1,11 +1,23 @@
 # 当前发布验收
 
 > **结论：No-Go / ReleaseApproved=false**  
-> 快照日期：2026-11-27。文档整理不会改变发布批准状态。
+> 快照日期：2026-12-07。
+
+## 2026-12-07 GitHub 发布预检
+
+| 发行对象 | 已核对的证据 | 待关闭事项 |
+| --- | --- | --- |
+| Windows Worker x64 | `aa96579` 的[升级和恢复检查](https://github.com/sword0880/CRSTool/actions/runs/47738681136)通过，覆盖签名包校验、冷备恢复和升级事务。本地开发发行清单的 235 个文件通过验证。 | 已创建仅允许 `main` 的 [`worker-release` 环境](https://github.com/sword0880/CRSTool/settings/environments/29817144980/edit)，待配置正式签名。若要从已安装的 `2.0.0` 开发版在线升级，正式版本需高于 `2.0.0`，并验收该升级路径。 |
+| Linux Worker x64 | `aa96579` 的[候选检查](https://github.com/sword0880/CRSTool/actions/runs/47721284292)九个作业通过。 | 正式发布者证书及证书指纹配置、目标机签名包验收和真实资料接管待完成。 |
+| WPF 桌面 x64 | `aa96579` 的[完整工作流](https://github.com/sword0880/CRSTool/actions/runs/47738637677)发现雪球原帖硬编码颜色。共享主题修复见 [PR #47](https://github.com/sword0880/CRSTool/pull/47)，修复后的 [WPF 工作流](https://github.com/sword0880/CRSTool/actions/runs/47738962021)通过。 | 正式桌面包可信签名、分发验收和独立金额签认待完成。 |
+
+[GitHub Releases](https://github.com/sword0880/CRSTool/releases) 当前公开版本为 Windows Worker `worker-v2.0.0-preview.1`。桌面和 Linux Worker 的 GitHub 更新接入见[发行计划](../specifications/RELEASE_PLAN.md#81-github-更新接入)。
+
+本地架构检查、六组回归及合成性能采样通过，Verification 包含 67 项，富途历史重算夹具统一汇率来源后通过 28 项专项。WPF 开发候选采用 `-DesktopOnly` 打包，实际窗口验证概览、国家队与雪球两个插件加载、导航切换和插件管理。完整启动冒烟受在线行情服务不可用影响。桌面依赖清单已采集 78 个包的许可证元数据，分发审核待完成。
 
 ## 1. 当前结论依据
 
-1. **当前代码基线的自动化 CI 已通过。** PR #46 已于 2026-11-27 合并；其 head `1088ae428312ac9f5601f7a6e4cb9c35d7633069` 与 main 合并提交 `3497e22fbc3f660af73d2a02b4d3eb377d2095c4` 的 Git Tree SHA 均为 `b9197d5a0877e53e73e30c1c73187afda7e63c2b`。最新 WPF UI 工作流 [run 45927491641](https://github.com/sword0880/CRSTool/actions/runs/45927491641) **79/79 步骤通过**，包含 Release Build、Worker 更新发现/下载完整性、税务与绩效原子导入、雪球 API/回补/迁移、官方年度汇率数据库读取、AI/MCP 附件、架构依赖及 Worker 插件监督回归。较早的 Worker PluginRunner [run 43422999954](https://github.com/sword0880/CRSTool/actions/runs/43422999954) 11/11、Worker 升级恢复 [run 43423000041](https://github.com/sword0880/CRSTool/actions/runs/43423000041)、NationalTeam storage maintenance [run 43422999950](https://github.com/sword0880/CRSTool/actions/runs/43422999950) 是旧代码基线的专项证据。CI 通过不代表正式 Worker 已部署或其他业务/安全发布门槛已关闭。
+1. **PR #46 代码基线的自动化 CI 已通过。** PR #46 已于 2026-11-27 合并；其 head `1088ae428312ac9f5601f7a6e4cb9c35d7633069` 与 main 合并提交 `3497e22fbc3f660af73d2a02b4d3eb377d2095c4` 的 Git Tree SHA 均为 `b9197d5a0877e53e73e30c1c73187afda7e63c2b`。该次 WPF UI 工作流 [run 45927491641](https://github.com/sword0880/CRSTool/actions/runs/45927491641) **79/79 步骤通过**，包含 Release Build、Worker 更新发现/下载完整性、税务与绩效原子导入、雪球 API/回补/迁移、官方年度汇率数据库读取、AI/MCP 附件、架构依赖及 Worker 插件监督回归。较早的 Worker PluginRunner [run 43422999954](https://github.com/sword0880/CRSTool/actions/runs/43422999954) 11/11、Worker 升级恢复 [run 43423000041](https://github.com/sword0880/CRSTool/actions/runs/43423000041)、NationalTeam storage maintenance [run 43422999950](https://github.com/sword0880/CRSTool/actions/runs/43422999950) 是旧代码基线的专项证据。CI 通过不代表正式 Worker 已部署或其他业务/安全发布门槛已关闭。
 2. **正式部署证据落后于当前 main。** 最后可确认的正式 Worker 代次记录为 2026-10-31；没有本次核验后取得的新 head 正式安装回执。不得把 main 上的代码当作生产环境已运行。
 3. **税务与绩效的独立业务正确性仍未签认。** 真实样本解析或内部回归通过不能替代独立金额 Golden Dataset、原币逐项对账和人工签认。
 4. **NationalTeam 金融资料与模型仍有缺口。** 最近正式证据快照为 2026-10-31；ETF 历史覆盖、连续采集、报告原件、具名持仓、市场周期/广度和样本外有效性未满足完整发布条件。
@@ -22,6 +34,8 @@
 | Worker 升级恢复（历史专项） | run 43423000041（2026-11-13 代码基线） | 18/18 自动化升级/恢复检查通过；仅作历史证据，不替代 PR #46 代码树或目标生产服务安装回执 |
 | Linux Worker 候选和冷备接管 | [共用 x64 候选验收](WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#共用-linux-x64-试运行候选) | 隔离 Ubuntu 在同一份候选上通过空库首装、事务升级、通知配置切换以及 Windows 合成冷备恢复与重启回读。生产发行和真实双机接管仍待验收。 |
 | Linux Worker SMTP | [回环线路验收](WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#smtp-回环线路验收) | 真实 Worker 通过强制 TLS 投递测试邮件与合成冷备恢复的失败通知。正式中继受理和指定收件方回执待目标机验收。 |
+| Linux Worker 签名与 GitHub 验收 | [2026-12-07 GitHub 候选验收](WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#2026-12-07-github-候选验收) | Worker 九个作业在同一提交通过，试验签名在干净 Ubuntu 完成验签与真实首装。正式发布证书、目标机和真实业务接管待验收。 |
+| Linux Worker 升级故障恢复 | [硬断电验收](WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#linux-升级硬断电验收) · [空间不足验收](WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#linux-升级空间不足验收) | 隔离 Ubuntu 验证断电重启、候选暂存与停写快照空间不足。修复已安装入口后通过真实升级。增量还需 GitHub CI 复跑和目标机验收。 |
 | 跨平台文档与本机 Worker 开发部署 | [2026-12-06 阶段一验证](LINUX_PORTABLE_VALIDATION_20261206.md) | Windows 与 Ubuntu 的中文密码文档回归通过。Windows 本机开发升级已提交并核对密钥、快照及 IPC。富途历史重算的汇总差异仍可在两平台复现。 |
 | NationalTeam | 2026-10-31 正式数据与保全快照 | 覆盖、审核和模型有效性仍未完成 |
 

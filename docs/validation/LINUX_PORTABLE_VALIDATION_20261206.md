@@ -10,8 +10,10 @@
 
 ## Ubuntu 原生验证
 
-- Domain、Application、Security、SectorResearch 和 IndustryPe 的锁定还原、Release 构建及测试退出码均为 `0`。覆盖 FIFO、税额与绩效基线、冻结/重放、取消和会话锁定、密码学与 TOTP、行业估值的时点与缺口语义。IndustryPe 通过 64 项隔离解析、事务和来源冷却检查。新工作流复用这五个测试入口，远端运行仍待验证。 [Linux 阶段一工作流](../../.github/workflows/linux-portable-checks.yml)
+- Domain、Application、Security、SectorResearch 和 IndustryPe 的锁定还原、Release 构建及测试退出码均为 `0`。覆盖 FIFO、税额与绩效基线、冻结/重放、取消和会话锁定、密码学与 TOTP、行业估值的时点与缺口语义。IndustryPe 通过 64 项隔离解析、事务和来源冷却检查。工作流复用这五个测试入口。 [Linux 阶段一工作流](../../.github/workflows/linux-portable-checks.yml)
 - Infrastructure 原生锁定还原和 Release 构建通过。IBKR 来源事实、XLS/XLSX 读写与格式契约用例退出 `0`，后者通过 29 项。首轮 IBKR 税务依据、富途税务依据和加密导出在 `SqlCipherVaultBackend.Promote()` 写入 Windows 设备密钥时失败。独立密码文档用例在 `PdfTextWriter` 查找 `Microsoft YaHei` 时失败。
+
+2026-12-07 GitHub 在提交 `aa96579cc99a393bcfa2e4f423dd14c96ec7ef7c` 完成六档 Linux 可移植性检查。Infrastructure 的固定字体验证及已列入流程的五项专项均通过。富途历史重算仍保留为开放问题。 [Linux portable checks #1](https://github.com/sword0880/CRSTool/actions/runs/47721336325)
 
 ## 保险库认证路径复验
 

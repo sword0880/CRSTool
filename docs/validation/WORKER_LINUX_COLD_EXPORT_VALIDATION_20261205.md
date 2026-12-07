@@ -105,7 +105,7 @@
 ## 共用 Linux x64 试运行候选
 
 - 本地候选的 `SHA256SUMS` 有 131 项，包含 `maintenance/` 内六个脚本。发行清单 SHA256 为 `89de0f2e719483885cd0058ffd2b0d0ab79eb0c01bb1c11fd29ab9a5ebd7affa`，本地压缩包 SHA256 为 `6da0c33ab8951b5ceacc4b94f48b8ebcae3595ab5b445d27227f23202ac7f175`。
-- 工作流把两个指纹作为构建作业输出，并在摘要记录源码提交。七个验收档位都下载同一个压缩包，核对压缩包后解压，并用检出的验证器核对发行清单。包往返验证、包内脚本与仓库同版本校验、解包前拒绝压缩包篡改、篡改升级脚本拒绝及 `actionlint` 检查通过。修改后的 GitHub 工作流仍待提交后执行。 [Worker Linux 工作流](../../.github/workflows/worker-linux-checks.yml)
+- 工作流把两个指纹作为构建作业输出，并在摘要记录源码提交。七个验收档位都下载同一个压缩包，核对压缩包后解压，并用检出的验证器核对发行清单。包往返验证、包内脚本与仓库同版本校验、解包前拒绝压缩包篡改、篡改升级脚本拒绝及 `actionlint` 检查通过。 [Worker Linux 工作流](../../.github/workflows/worker-linux-checks.yml)
 - 两台断网 Ubuntu 24.04.5 虚拟机核对了同一压缩包指纹。通知机使用包内脚本完成组合通知配置首装、包升级及 SMTP 和 Webhook 档位切换，服务用例和完整平台用例均退出 `0`。恢复机使用同一包完成 Windows 合成冷备暂存、系统服务首装和重启回读，全部退出 `0`。日志位于 `artifacts/linux-native-acceptance-20261205/shared-notifications-serial.txt` 和 `shared-restore-serial.txt`。实际渠道凭据与来源均需在目标机验收。
 
 2026-12-06 共享文档组件改动后重新生成候选。带文泉驿正黑默认选择的 Linux x64 试运行包通过发行清单和篡改拒绝，发行清单 SHA256 为 `15b3c8c6a7d5068b190a8823def7b086ef30dc66e88cc60aa86be50851ebe19a`，本地压缩包 SHA256 为 `94c5036a3dfb27627485180c76aab28b4c55892eda2d10f01c0b6f9a50ffa5d0`。 [共享文档验证](LINUX_PORTABLE_VALIDATION_20261206.md#中文密码-pdf)
@@ -123,3 +123,34 @@
 首轮自动投递记录为 `Failed`，收件端无邮件，原通知条目从待处理队列移除。独立管理员复测收到 `TlsVerificationFailed`。测试证书增加可访问的吊销列表后，运行中的 Worker 从回环端点获取列表，SMTP 返回 `SmtpAccepted / ServerAccepted`，收件端保存一封经 TLS 1.3 传输的测试邮件。串口记录为 `artifacts/linux-native-acceptance-20261205/portable-wqy-smtp-inspect-serial.txt` 和 `portable-wqy-smtp-crl-check-serial.txt`。 [MailKit 证书吊销校验](https://mimekit.net/docs/html/P_MailKit_MailService_CheckCertificateRevocation.htm)
 
 在另一块干净虚拟盘重新恢复同一 Windows 合成档案。Worker 使用 TLS 自动投递一封失败通知，收件端核对邮件 ID、来源受限分类、原执行及收件地址。管理员测试邮件随后送达。证书名称不匹配时返回 `TlsVerificationFailed`，未增加收件。Worker 重启并经过一轮调度协调后，收件端仍只有上述两封邮件，待处理队列为空。测试最终退出 `0`，实装发行指纹保持一致。串口记录为 `artifacts/linux-native-acceptance-20261205/portable-wqy-smtp-clean-serial.txt`。正式 SMTP 中继、认证与指定收件方的回执待目标机验收。
+
+## Linux 候选签名验收
+
+使用一次性代码签名证书签署已离线验收的 x64 候选。签名工具拒绝与验收作业输出不符的压缩包 SHA256。隔离 Ubuntu 使用普通账号和 OpenSSL 验签后才展开，核对了签名绑定的压缩包和内部发行清单。错误发布者、未信任的根、仅有服务器认证用途的证书、被改写的回执、压缩包内容变化、签名有效但内部清单指纹错误，以及目标目录已存在均被拒绝。串口用例退出 `0`。证据位于 `artifacts/linux-native-acceptance-20261205/signed-linux-candidate-20261206-serial.txt`。 [签名候选入口](../deployment/WORKER_UPGRADE_AND_RECOVERY.md#linux-签名候选)
+
+2026-12-07 用相同试验签名包在干净 Ubuntu 上走普通账号验签、展开、真实 systemd 调度首装和启动。实装清单 SHA256 为 `15b3c8c6a7d5068b190a8823def7b086ef30dc66e88cc60aa86be50851ebe19a`，健康进程与 systemd PID 一致，三个插件启动成功，九条计划保持暂停。串口退出 `0`，证据位于 `artifacts/linux-native-acceptance-20261205/signed-linux-install-20261207-serial.txt`。
+
+## 2026-12-07 GitHub 候选验收
+
+提交 `aa96579cc99a393bcfa2e4f423dd14c96ec7ef7c` 的 Worker Linux 作业全部通过。Windows 冷备导出和 Linux 打包成功，七个 Linux 安装档位使用同一候选。其中 `fresh` 档位成功执行一次性证书的签名和拒绝回归，`restore` 与 `restore-online` 均使用同次 Windows 作业产出的合成档案恢复。 [Worker Linux checks #2](https://github.com/sword0880/CRSTool/actions/runs/47721284292)
+
+- GitHub 试运行包产物 `16017042836` 的外层 ZIP SHA256 为 `1a6333db43c16bfecd8058ecf048ca0ea18c9430614d3a47c95302405892c719`。
+- 供 Linux 复验的内层压缩包 SHA256 为 `e9f1b6a3e351e6e395cf71f16837517957c10c534221d64e89d8525895fd8701`，发行清单 SHA256 为 `6e82e9c48608487fc08677ddc3e728729b801c96d7bd3e2b4605e6039211bbdb`。
+- 本机已独立核对外层 ZIP、内层压缩包和包内清单三个指纹，保存为 `artifacts/linux-native-acceptance-20261205/crs-worker-linux-x64-47721284292-verified.zip`。
+- 2026-12-07 检查到 GitHub 尚无 `worker-release` 环境。正式签发需先配置受保护环境及受信发布证书。实际目标机上的中继、来源和两机停写接管继续单独验收。 [发布环境设置](https://github.com/sword0880/CRSTool/settings/environments)
+
+## Linux 升级硬断电验收
+
+2026-12-07 在断网 Ubuntu 的合成磁盘副本，将本机基线 `15b3c8c6…` 升级到 GitHub 验收产物 `6e82e9c4…`。VirtualBox 在两个已确认的检查点执行虚拟机硬关机。第一处为 `Ready`，重启时 systemd 保持停启保护，停写快照通过核对，恢复原发行后读回原心跳回执。
+
+从已安装目录发起第二次激活时，原脚本在移动旧程序目录后找不到其中的验包脚本。事务保留在 `Switching`。隔离机重启后核对停写保护及快照，使用外部已验包中的维护入口沿原事务继续。修复在移动目录前加载原有验包函数，并将已安装的维护入口纳入 Linux 服务回归。
+
+第二处断电点为候选在 `Starting` 已启动并写入新心跳回执。硬关机后回读到新旧两条回执，原密钥和停写快照通过核对，直接恢复旧发行被拒。以原候选指纹执行 `retry-candidate`，事务到达 `Committed`，三个插件通过健康检查。串口记录为 `artifacts/linux-native-acceptance-20261205/linux-powerloss-20261207-*-serial.txt`。
+
+修复后的 Linux 试运行包发行清单 SHA256 为 `2d9694eeab4a738e946b6689247255cbd979b6eed766d4fab15ae98557bfafc5`，压缩包 SHA256 为 `0cf096a5ef7e648be07f104e4f3a5d25f05a6a65fe1fff7779ed206fb76e0052`。另一台断网 Ubuntu 通过验包及篡改拒绝，先用外部入口安装修复包，再用已安装的维护入口切换到同包加测试标记的候选。两次都到达 `Committed`，三个插件正常，服务密钥和同一原心跳回执保持一致。串口退出 `0`，记录位于 `artifacts/linux-native-acceptance-20261205/relocatable-maintenance-upgrade-20261207-serial.txt`。该增量仍待 GitHub CI 复跑。
+
+同一修复包还在干净的断网 Ubuntu 虚拟机执行了仓库的验包、停写快照、网络事务及 `--scheduled` 服务回归。调度首装、已安装入口升级、网络档位切换及回执回读均通过。破坏插件索引的候选按预期启动失败，事务停在 `Starting` 并拒绝恢复旧版。完整用例退出 `0`，虚拟机正常关机。串口记录位于 `artifacts/linux-native-acceptance-20261205/relocatable-full-suite-20261207-serial.txt`。
+
+## Linux 升级空间不足验收
+
+在上述断网验收机用独立的限容 ext4 文件系统引发真实写入失败。候选暂存空间不足时，当前服务保持原 PID 和已提交事务。停服后快照写满时，事务停在 `Prepared`，起服保护有效。释放试验占位空间后通过 `restore-previous` 恢复原发行，并核对服务密钥、合成原件的散列和两条原执行回执。复验退出 `0`，记录位于 `artifacts/linux-native-acceptance-20261205/linux-enospc-20261207-trace-serial.txt`。目标机仍需复核实际存储布局及容量。

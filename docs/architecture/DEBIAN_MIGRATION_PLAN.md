@@ -140,7 +140,7 @@ Windows 冷备导出现在只发布一个 `.crsw` 加密文件，涵盖全部数
 
 Windows 开发发行已接入显式冷备维护入口。管理员停止普通宿主并取得停写租约后，固定本机维护标记。Windows 服务以原身份启动专用管道，接收已提升管理员的一次性授权和二进制恢复秘密。维护状态跨服务重启保留，并阻止常规调度、原机升级与回退。下一步在真实 Linux 主机完成首装、停写接管、对账与重启，再确认业务计划启用范围。 [源端授权和恢复设计](WORKER_SERVICE_KEY_RECOVERY.md)
 
-跨机验收已接入同一份合成冷备的交接。Windows 运行实际维护程序，使用真实国家队与雪球库结构导出合成原件、计划及未完成命令。Ubuntu 工作流接收这份 Windows 档案，运行 Linux 发行包的暂存入口，再执行 systemd 恢复首装、回读与重启检查。本机以同一 Windows 档案验证了解包和恢复准备。Ubuntu 工作流尚无本轮执行结果。 [跨机交接验证记录](../validation/WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md)
+跨机验收使用同一份合成冷备交接。Windows 运行实际维护程序，使用真实国家队与雪球库结构导出合成原件、计划及未完成命令。2026-12-07 GitHub 的两个 Ubuntu 恢复档位收到同一 Windows 档案，均通过 Linux 暂存、systemd 恢复首装及重启回读。目标机实际业务接管仍需用源端停写后的档案复验。 [跨机交接验证记录](../validation/WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#2026-12-07-github-候选验收)
 
 Linux 空库首装可显式使用 `--scheduled`，通过已有的 systemd 环境配置选择调度模式，自动任务初始为暂停。该模式新增本机 root 的 ETF 跟踪池、雪球作者和线索只读命令。雪球线索默认按北京时间当天筛选，支持指定历史日期和分页。原有健康通道继续只返回健康和插件状态。 [本机管理入口](../../tests/README.md#linux-worker-迁移验证)
 
@@ -156,7 +156,7 @@ Linux 业务调度及恢复式首装可显式使用 `--online --smtp`。SMTP 凭
 
 调度宿主可同时或单独启用钉钉、PushPlus 和 SMTP。Webhook 复用现有固定 HTTPS 渠道、钉钉加签、响应分类和 429 冷却，凭据在 Linux 目标机重新配置。首装可选 `--online --webhook`，原机可切换到 `online-webhook` 或与 SMTP 并用的 `online-smtp-webhook`。目标机 systemd 装载与真实渠道受理、收件仍待现场验证。 [Webhook 凭据及验证](../../tests/README.md#linux-webhook-失败通知)
 
-首轮 Ubuntu 验收的原生发行构建、验包、停写快照、通知模拟及心跳宿主通过，业务 Runner 启动失败使服务首装和恢复用例未执行。代码检查发现离线业务宿主缺少国家队 Runner 启动期所需的本地来源预算。修复将离线预算放在独立的 `offline-business` 状态目录，保留包校验、网络隔离和业务调度暂停。该修复仍待 GitHub 作业复验。 [首轮 Ubuntu 验收](https://github.com/sword0880/CRSTool/actions/runs/47528166078)
+首轮 Ubuntu 验收发现离线宿主缺少国家队 Runner 启动期所需的本地来源预算。修复将离线预算放在独立的 `offline-business` 状态目录，保留包校验、网络隔离和业务调度暂停。复验的七个 Linux 档位均完成业务 Runner 启动并通过。 [首轮验收](https://github.com/sword0880/CRSTool/actions/runs/47528166078) · [GitHub 复验](https://github.com/sword0880/CRSTool/actions/runs/47721284292)
 
 本机隔离的 Ubuntu 24.04.5 x86_64 已通过修复版的空库首装和 Windows 合成冷备恢复。systemd 验收覆盖三个插件的健康状态、重启回读、调度默认暂停、证据巡检和事务升级。故意破坏候选包的插件索引后，升级保留 `Starting` 现场并拒绝直接回退。恢复验收确认旧计划暂停，旧机未完成工作转为中断，历史、业务资料及失败通知均可重启后回读。生产目标上的发行、网络与双机接管需独立验收。 [本机 Ubuntu 验证记录](../validation/WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#本机-ubuntu-原生复验)
 
@@ -165,6 +165,8 @@ Ubuntu 原位切换验收发现 systemd 可回收正常停止的服务单元。�
 Linux x64 候选包包含验包、首装和升级所需的维护脚本，清单核对覆盖这些文件。Ubuntu 工作流每次构建一份可下载候选包，各首装与恢复作业核对压缩包和发行清单后使用该候选包，便于把验收结果绑定到可供复核的字节。 [候选包及验证入口](../../tests/README.md#linux-worker-迁移验证)
 
 签名候选工作流在 Linux 验收通过后，为同一份 x64 压缩包的版本、提交及压缩包和内部清单指纹签署 CMS 回执。目标机核对签名链、代码签名用途和独立取得的发布者证书指纹，再展开压缩包并验证发行清单。正式证书和目标机验收仍是生产放行门槛。 [签名候选操作](../deployment/WORKER_UPGRADE_AND_RECOVERY.md#linux-签名候选)
+
+隔离 Ubuntu 在 `Ready` 和候选已写入回执的 `Starting` 各经历一次硬断电。重启后分别验证原版恢复和同一候选续跑，核对了停写快照、原密钥及执行回执。已修复从安装目录发起升级时验包脚本被移动的问题，并在真实 systemd 复验。 [断电及修复验收](../validation/WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#linux-升级硬断电验收)
 
 国家队份额采集和预警评价已接入 Linux 原件租约。首次核验使用同一只读句柄计算内容 SHA256，按 Linux 的大小写语义区分路径。复用与提交前以 `statx` 核对文件身份、大小和状态变化时间，拒绝发生变化的已核验原件。只增量原件库和专用服务账号是此机制的写入边界，运维修复应在 Worker 停写后进行。Windows 继续持有禁止改写和替换的句柄。 [Linux `statx` 接口](https://man7.org/linux/man-pages/man2/statx.2.html)
 
