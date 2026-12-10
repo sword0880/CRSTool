@@ -25,7 +25,17 @@ jobs:
         run: |
           dotnet build CRS.sln -c Release --no-restore -m:1
           if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
-          ./tests/Run-ReleaseAcceptance.ps1 -SkipBuild -SkipCoverage -OutputDirectory (Join-Path $env:RUNNER_TEMP 'acceptance')
+          $acceptance = Join-Path $env:RUNNER_TEMP 'acceptance'
+          try {
+            ./tests/Run-ReleaseAcceptance.ps1 -SkipBuild -SkipCoverage -OutputDirectory $acceptance
+          } catch {
+            foreach ($log in Get-ChildItem -LiteralPath $acceptance -Filter '*.log' -File) {
+              Write-Output "::group::$($log.Name)"
+              Get-Content -LiteralPath $log.FullName -Tail 35
+              Write-Output '::endgroup::'
+            }
+            throw
+          }
       - name: Package and smoke-test the published desktop and plugins
         shell: pwsh
         run: |
