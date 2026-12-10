@@ -4,6 +4,7 @@
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <AssemblyName>CRS.Desktop.Wpf</AssemblyName>
+    <Version>1.0.0</Version>
     <ApplicationIcon>Assets/Brand/XiaoCaiNiu.ico</ApplicationIcon>
     <!-- Windows 文件属性采用产品全称，程序集技术标识继续使用 CRS。 -->
     <Product>小财牛</Product>

@@ -12,11 +12,13 @@
 
 安装需要 Windows x64、系统级 PowerShell 7 以及注册表 `HKLM\SOFTWARE\CRS\WorkerUpdates` 的字符串值 `PublisherThumbprint`。管理员从独立的受信发布者渠道核对证书指纹后设置此值，目标机器还须信任发布者证书链。桌面发现新版本时会提示，但只有配置受信发布者后才启用安装。已有开发包须与已确认的本机维护清单匹配才能转入签名发行，候选包始终需要正式签名和更高版本。
 
-发布时先将 `src/Worker/WorkerVersion.props` 提升到新的三段版本。GitHub 管理员配置受保护的 `worker-release` 环境和 `WORKER_RELEASE_PFX_BASE64`、`WORKER_RELEASE_PFX_PASSWORD` 两个环境密钥，再从 `main` 手动运行 **Publish CRS Worker**，填写发行版本和已验证的可升级来源版本。工作流构建项目、签署发行清单并发布固定名称的安装包。签名证书私钥由发布环境保管。
+发布时先将 `src/Worker/WorkerVersion.props` 提升到新的三段版本。GitHub 管理员配置受保护的 `worker-release` 环境和 `WORKER_RELEASE_PFX_BASE64`、`WORKER_RELEASE_PFX_PASSWORD` 两个环境密钥，再从 `main` 手动运行 **Publish CRS Worker**，填写发行版本和已验证的可升级来源版本。工作流等待 Windows 包校验与 Linux 候选签名验收通过后，将同一提交的两套 x64 安装包、Linux 签名回执和 SHA-256 清单上传到同一个 GitHub Release。签名证书私钥由发布环境保管。内部签名发行的目标机须先经发布管理员核验并配置发布者证书链和指纹。
 
 ### Linux 签名候选
 
 在 `main` 手动运行 **Sign CRS Linux Worker candidate**。工作流复用 Worker Linux 七档验收，通过后在现有的 `worker-release` 环境签名。管理员须另行配置代码签名证书 DER 的 SHA256，变量名为 `WORKER_LINUX_PUBLISHER_SHA256`。使用内部 CA 时，可为签名后复验设置 `WORKER_LINUX_TRUSTED_CA_PEM`。工作流上传候选压缩包、签名回执和 CMS 分离签名为一个可下载的 Actions 产物。
+
+从 GitHub Releases 安装时使用 `CRS.Worker.Service-linux-x64.tar.gz`、`linux-candidate.txt` 和 `linux-candidate.txt.p7s`，将下方示例中的归档名称换成下载的发行文件名。
 
 首次启用时，先在 GitHub 配置受保护的 `worker-release`，并登记上一节的 PFX 环境密钥。管理员可用下列命令从发布证书的公有 PEM 计算指纹。目标机通过独立渠道取得该指纹和所需 CA 证书。
 

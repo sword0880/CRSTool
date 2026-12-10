@@ -289,7 +289,7 @@
         "dependencies": {
           "CRS.Plugin.Wpf": "[1.0.0, )",
           "CRS.Plugins.NationalTeam.Core": "[2.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.0, )",
+          "CRS.Worker.Ipc": "[2.0.1, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "DataGridExtensions": "[2.9.1, )",
           "LiveChartsCore.SkiaSharpView.WPF": "[2.0.5, )",

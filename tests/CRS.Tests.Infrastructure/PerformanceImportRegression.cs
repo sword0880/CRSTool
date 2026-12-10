@@ -24,7 +24,21 @@ internal static class PerformanceImportRegression
         }
         var json=JsonSerializer.Serialize(results);var path=Path.Combine(Folder,"performance-imports-v1.json");
         if(capture)File.WriteAllText(path,json);
-        else if(File.ReadAllText(path)!=json)throw new Exception("券商冻结事实出现逐字段差异，请独立审查解析变化。");
+        else
+        {
+            var expected=File.ReadAllText(path);
+            if(expected!=json)
+            {
+                var offset=0;
+                var sharedLength=Math.Min(expected.Length,json.Length);
+                while(offset<sharedLength && expected[offset]==json[offset])offset++;
+                // Only these synthetic fixtures are compared here. Keep the CI diagnostic bounded.
+                var start=Math.Max(0,offset-56);
+                var expectedContext=expected.Substring(start,Math.Min(128,expected.Length-start));
+                var actualContext=json.Substring(start,Math.Min(128,json.Length-start));
+                throw new Exception($"券商冻结事实出现逐字段差异（偏移 {offset}）。基准：{expectedContext} 实际：{actualContext}");
+            }
+        }
         Console.WriteLine("券商冻结回归通过：IBKR/FUTU 完整事实、来源和取消边界。");
     }
     private static void CreateFutu(string path)

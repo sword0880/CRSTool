@@ -3,6 +3,18 @@
 > **结论：No-Go / ReleaseApproved=false**  
 > 快照日期：2026-12-07。
 
+## 2026-12-10 WPF 桌面内部发行
+
+Windows x64 的[小财牛桌面 1.0.0 内部签名正式版](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.0)已发布，发行标签绑定提交 `b115a8c`。[发行工作流](https://github.com/sword0880/CRSTool/actions/runs/48503603679)通过 Release 构建、架构与六组合成回归，Verification 共 67 项。桌面发行包通过概览启动和国家队、雪球插件导航检查，包含依赖许可清单。EXE 的 Authenticode 和 ZIP 校验清单的分离签名均已验证，GitHub 上的 ZIP SHA-256 与签发记录一致。
+
+该包需要 .NET 10 Desktop Runtime x64。请用独立核对过的发布者证书链和指纹校验签名及 ZIP 的 SHA-256。后台任务使用 Windows Worker 2.0.1。目标机验收、独立业务签认及公开分发审核仍待完成。
+
+## 2026-12-10 Worker 内部签名
+
+Windows 和 Linux x64 的 [Worker 2.0.1 内部签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)已发布。两套资产绑定提交 `7b91ff0`，包含 Linux 签名回执及 SHA-256 清单。[发行工作流](https://github.com/sword0880/CRSTool/actions/runs/48447484171)的 12 项作业全部通过。首次发行运行因复用工作流中的签名凭据为空而停止，修复见 [PR #49](https://github.com/sword0880/CRSTool/pull/49)。
+
+受保护的 `worker-release` 环境保管内部签名凭据。目标机先核验并配置发布者证书链和指纹，再按[安装与升级指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)核对健康、插件和已安装的发行指纹。GitHub 的公开产品验收结论见下文，以上记录覆盖 Worker 的内部发行。
+
 ## 2026-12-07 GitHub 发布预检
 
 | 发行对象 | 已核对的证据 | 待关闭事项 |
@@ -11,7 +23,7 @@
 | Linux Worker x64 | `aa96579` 的[候选检查](https://github.com/sword0880/CRSTool/actions/runs/47721284292)九个作业通过。 | 正式发布者证书及证书指纹配置、目标机签名包验收和真实资料接管待完成。 |
 | WPF 桌面 x64 | `aa96579` 的[完整工作流](https://github.com/sword0880/CRSTool/actions/runs/47738637677)发现雪球原帖硬编码颜色。共享主题修复见 [PR #47](https://github.com/sword0880/CRSTool/pull/47)，修复后的 [WPF 工作流](https://github.com/sword0880/CRSTool/actions/runs/47738962021)通过。 | 正式桌面包可信签名、分发验收和独立金额签认待完成。 |
 
-[GitHub Releases](https://github.com/sword0880/CRSTool/releases) 当前公开版本为 Windows Worker `worker-v2.0.0-preview.1`。桌面和 Linux Worker 的 GitHub 更新接入见[发行计划](../specifications/RELEASE_PLAN.md#81-github-更新接入)。
+预检时 [GitHub Releases](https://github.com/sword0880/CRSTool/releases) 仅有 Windows Worker `worker-v2.0.0-preview.1`。桌面和 Linux Worker 的 GitHub 更新接入见[发行计划](../specifications/RELEASE_PLAN.md#81-github-更新接入)。
 
 本地架构检查、六组回归及合成性能采样通过，Verification 包含 67 项，富途历史重算夹具统一汇率来源后通过 28 项专项。WPF 开发候选采用 `-DesktopOnly` 打包，实际窗口验证概览、国家队与雪球两个插件加载、导航切换和插件管理。完整启动冒烟受在线行情服务不可用影响。桌面依赖清单已采集 78 个包的许可证元数据，分发审核待完成。
 

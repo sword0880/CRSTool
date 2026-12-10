@@ -1,3 +1,4 @@
+using System.Globalization;
 using CRS.Domain.Performance;
 using static CRS.Infrastructure.PerformanceBrokerMapping;
 namespace CRS.Infrastructure;
@@ -51,7 +52,9 @@ internal static class FutuPerformanceAdapter
             foreach(var cash in imported.CashChecks.Where(c=>c.Account==raw)) {var value=date.Year<year?cash.Starting:cash.ReportedEnding;comps.Add(new(value<0?"Liability":"Cash",cash.Currency,value is null?null:Math.Abs(value.Value)));}
             if(!comps.Any(c=>c.Kind is "Cash" or "Liability"))comps.Add(new("Cash","HKD",null));
             if(!imported.Sources.Any(s=>s.Account==raw && s.HasPositions))comps.Add(new("Security","HKD",null));
-            navs.Add(new(input.Sha256+":"+ids[raw]+":"+date,ids[raw],End(date),date,ValuationMoment.EndOfDay,comps.ToArray(),Source("证券持仓/资金总览"),PerformanceQuality.Reconstructed));
+            // 延续已冻结的日期格式，估值标识不随宿主区域设置变化。
+            var dateKey=date.ToString("yyyy'/'MM'/'dd",CultureInfo.InvariantCulture);
+            navs.Add(new(input.Sha256+":"+ids[raw]+":"+dateKey,ids[raw],End(date),date,ValuationMoment.EndOfDay,comps.ToArray(),Source("证券持仓/资金总览"),PerformanceQuality.Reconstructed));
         }
         // 原件不含市值的持仓留空，用户可离线补行情；年度收入主表不再叠加到现金事件。
         return new(){Accounts=accounts,Events=events.Select(e=>e with{Quality=PerformanceQuality.Reconstructed}).ToArray(),Valuations=navs.ToArray(),Coverage=imported.Sources.Select(s=>new PerformanceCoverage(ids[s.Account],s.Start,s.End,s.HasCash && imported.CashChecks.Where(c=>c.Account==s.Account).Any() && imported.CashChecks.Where(c=>c.Account==s.Account).All(c=>c.Status=="一致"),Source("资金进出/资金总览"))).ToArray()};

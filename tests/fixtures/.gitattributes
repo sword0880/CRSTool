@@ -1,0 +1,3 @@
+# The frozen performance baseline hashes the original bytes of these IBKR fixtures.
+ibkr_activity.xml text eol=crlf
+ibkr_reconciliation.xml text eol=crlf

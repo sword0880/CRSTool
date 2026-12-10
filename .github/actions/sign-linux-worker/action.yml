@@ -1,0 +1,46 @@
+name: Sign Linux Worker
+description: Sign a verified Worker archive and independently verify the release receipt.
+inputs:
+  archive_sha256:
+    description: SHA-256 from the Linux package job.
+    required: true
+  manifest_sha256:
+    description: SHA-256 of the internal release manifest.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Sign the archive receipt using the protected code-signing certificate
+      shell: pwsh
+      env:
+        ARCHIVE_SHA256: ${{ inputs.archive_sha256 }}
+        MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+      run: |
+        if ($env:EXPECTED_PUBLISHER -notmatch '^[0-9a-f]{64}$') { throw 'Configure the independently verified Linux publisher certificate pin.' }
+        if (!$env:WORKER_RELEASE_PFX_BASE64) { throw 'The protected Worker signing certificate is required.' }
+        $version=([xml](Get-Content -Raw src/Worker/WorkerVersion.props)).Project.PropertyGroup.Version
+        $key=[Convert]::FromBase64String($env:WORKER_RELEASE_PFX_BASE64)
+        try {
+            $certificate=[Security.Cryptography.X509Certificates.X509CertificateLoader]::LoadPkcs12(
+                $key,$env:WORKER_RELEASE_PFX_PASSWORD,[Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
+            try {
+                $publisher=[Convert]::ToHexString($certificate.GetCertHash([Security.Cryptography.HashAlgorithmName]::SHA256))
+                if ($publisher -ne $env:EXPECTED_PUBLISHER) { throw 'The signing certificate does not match the release environment pin.' }
+                ./tools/background/New-LinuxWorkerCandidateSignature.ps1 `
+                    -Archive (Join-Path $env:RUNNER_TEMP 'unsigned-linux-candidate/crs-worker-trial-linux-x64.tar.gz') `
+                    -ArchiveSha256 $env:ARCHIVE_SHA256 -ManifestSha256 $env:MANIFEST_SHA256 `
+                    -Commit $env:GITHUB_SHA -Version $version -Certificate $certificate `
+                    -OutputDirectory (Join-Path $env:RUNNER_TEMP 'signed-linux-candidate')
+            } finally { $certificate.Dispose() }
+        } finally { [Array]::Clear($key) }
+    - name: Independently verify the signed artifact before upload
+      shell: bash
+      run: |
+        if [[ -n $TRUSTED_CA_PEM ]]; then
+          printf '%s\n' "$TRUSTED_CA_PEM" > "$RUNNER_TEMP/worker-trusted-ca.pem"
+          export SSL_CERT_FILE="$RUNNER_TEMP/worker-trusted-ca.pem"
+        fi
+        signed="$RUNNER_TEMP/signed-linux-candidate"
+        bash tools/background/linux/Expand-WorkerLinuxCandidate.sh \
+          "$signed/crs-worker-trial-linux-x64.tar.gz" "$signed/linux-candidate.txt" "$signed/linux-candidate.txt.p7s" \
+          "$EXPECTED_PUBLISHER" "$RUNNER_TEMP/verified-linux-candidate"

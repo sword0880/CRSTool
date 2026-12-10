@@ -9,7 +9,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.AI.Contracts": "[0.1.0, )",
-          "CRS.Worker.Ipc": "[2.0.0, )"
+          "CRS.Worker.Ipc": "[2.0.1, )"
         }
       },
       "crs.common": {
