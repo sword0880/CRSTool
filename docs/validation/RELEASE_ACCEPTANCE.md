@@ -3,6 +3,10 @@
 > **结论：No-Go / ReleaseApproved=false**  
 > 快照日期：2026-12-07。
 
+## 2026-12-10 Worker 内部签名
+
+受保护的 `worker-release` 环境已配置内部签名用证书及 Linux 的发布者指纹和信任链。提交 `c1a005d` 的 [Linux 签名候选](https://github.com/sword0880/CRSTool/actions/runs/47761528549)已通过 GitHub 构建、签名和复验。该产物用于候选验证。Windows 与 Linux 的 `2.0.1` 发行从同一提交重新构建、验收和签名，目标机仍需按[安装与升级指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)核对部署回执。
+
 ## 2026-12-07 GitHub 发布预检
 
 | 发行对象 | 已核对的证据 | 待关闭事项 |
