@@ -2,6 +2,7 @@ using CRS.Application.Abstractions;
 using CRS.Domain;
 using CRS.Infrastructure;
 using NPOI.XSSF.UserModel;
+using SkiaSharp;
 using UglyToad.PdfPig.Core;
 using UglyToad.PdfPig.Fonts.Standard14Fonts;
 using UglyToad.PdfPig.Writer;
@@ -196,7 +197,7 @@ internal static class FutuVerification
             Assert(db.History().Count == 1 && db.Load(r.SnapshotId).AnnualIncome.Count == 1);
         });
         check("FUTU-021 中文 PDF 固定表头与金额校验", () => {
-            var path = ChinesePdf(workspace); if (path is null) throw new Exception("中文字体缺失，未完成中文 PDF 布局验收");
+            var path = ChinesePdf(workspace);
             var data = new FutuImporter(2025).Parse([path]); Assert(data.AnnualIncome.Single().Dividend == 100 && data.AnnualIncome.Single().Interest == 5 && data.AnnualIncome.Single().Currency == "USD");
         });
         check("FUTU-022 数值型碎股科学计数法不丢失", () => {
@@ -267,14 +268,28 @@ internal static class FutuVerification
         var path = Path.Combine(workspace, "2025-test.pdf"); File.WriteAllBytes(path, builder.Build()); return path;
     }
     /// <summary>使用本机中文字体生成旧版中文税表测试布局，不把字体复制进仓库。</summary>
-    private static string? ChinesePdf(string workspace)
+    private static string ChinesePdf(string workspace)
     {
-        var fontPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "STFANGSO.TTF"); if (!File.Exists(fontPath)) return null;
-        var builder = new PdfDocumentBuilder(); var font = builder.AddTrueTypeFont(File.ReadAllBytes(fontPath)); var page = builder.AddPage(800, 800);
         var fields = new[] { "牛牛号", "年份", "账户名称", "全年股息", "全年利息", "全年其他收入", "币种" };
         var values = new[] { "123456", "2025", "合成账户", "100", "5", "0", "USD" };
-        for (var i = 0; i < fields.Length; i++) { page.AddText(fields[i], 10, new PdfPoint(20 + i * 100, 650), font); page.AddText(values[i], 10, new PdfPoint(20 + i * 100, 625), font); }
-        var path = Path.Combine(workspace, "2025-chinese-test.pdf"); File.WriteAllBytes(path, builder.Build()); return path;
+        // Match the Chinese font already exercised by the Windows PDF export tests.
+        using var typeface = SKFontManager.Default.MatchFamily("Microsoft YaHei");
+        using var font = new SKFont(typeface, 10);
+        if (!font.ContainsGlyphs(string.Concat(fields.Concat(values))))
+            throw new InvalidOperationException("中文字体缺失，未完成中文 PDF 布局验收");
+        using var paint = new SKPaint { Color = SKColors.Black, IsAntialias = true };
+        var path = Path.Combine(workspace, "2025-chinese-test.pdf");
+        using var output = File.Create(path);
+        using var document = SKDocument.CreatePdf(output) ?? throw new InvalidOperationException("无法生成中文 PDF 测试文件。");
+        var canvas = document.BeginPage(800, 800);
+        for (var i = 0; i < fields.Length; i++)
+        {
+            canvas.DrawText(fields[i], 20 + i * 100, 150, font, paint);
+            canvas.DrawText(values[i], 20 + i * 100, 175, font, paint);
+        }
+        document.EndPage();
+        document.Close();
+        return path;
     }
     /// <summary>执行独立预期断言。</summary>
     private static void Assert(bool condition) { if (!condition) throw new Exception("富途断言不满足"); }
