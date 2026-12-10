@@ -4,18 +4,27 @@
 
 小财牛（工程标识 CRSTool）是面向个人的 Windows 本地投资分析与税务辅助工具，覆盖券商数据导入、交易与 FIFO 成本核对、税额辅助计算、投资绩效，以及独立后台的公开市场研究。计算与预警不代表税务申报或投资建议；程序不自动报税、不执行交易。
 
-## 当前项目状态（2026-11-27）
+## 下载与安装
 
-- 技术基线：Windows 10 及以上、.NET 10、WPF；后台使用独立 Windows Service 与 Worker IPC。
+| 组件 | GitHub 发行 | 运行要求 |
+| --- | --- | --- |
+| WPF 桌面 1.0.0 | [Windows x64 ZIP](https://github.com/sword0880/CRSTool/releases/download/desktop-v1.0.0/CRS.Desktop.Wpf-1.0.0-win-x64.zip) · [签名与校验文件](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.0) | Windows 10 build 19041 或更新版本，.NET 10 Desktop Runtime x64 |
+| Worker 2.0.1 | [Windows x64 和 Linux x64 安装包](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1) | 按平台核对[安装与升级要求](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md) |
+
+发行包采用 CRS 内部签名。请从独立渠道核对发布者证书链和指纹，再核验 ZIP 的 SHA-256 与签名。桌面版解压到新目录后运行 `CRS.Desktop.Wpf.exe`。本机后台任务使用 Windows Worker。
+
+## 当前项目状态（2026-12-10）
+
+- 技术基线包括 .NET 10、Windows WPF 桌面端以及 Windows Service 和 Linux systemd Worker。
 - Worker 更新：PR #46 已合并。新增 `WorkerUpdateService` 统一 GitHub 更新检查、异常分类、安装环境门禁、下载/安装协调及临时 ZIP 生命周期；ViewModel 只负责界面状态、命令和结果展示。
 - 历史汇率复算：用户显式发起历史复算时，按复算时加载的年度汇率提供方生成新结果并关联原任务；原历史结果不被覆盖。专项测试已注入独立官方年末快照。
 - 雪球观点追踪：仅跟踪指定作者，直接使用雪球时间线和原帖详情 API；按股票聚合；Google Alerts、Google RSS 和浏览器自动化不属于当前实现。
 - AI：MCP / OpenAI 双入口、只读工具、模型适配及 WPF/MCP 统一附件处理代码已合并 main。MCP 当前仍是本机 loopback；远程 ChatGPT 连接、真实账号附件往返和生产部署尚未验收。
 - 附件：首版仅支持 UTF-8 TXT、MD、CSV、JSON；不将原始文件或解析正文持久化到 CRS 聊天历史。
-- 最新自动化验证：[PR #46 Windows CI](https://github.com/sword0880/CRSTool/actions/runs/45927491641) 通过，79/79 步骤成功；PR head 与 main 合并提交的 Git Tree 一致。
-- 发布：ReleaseApproved 仍为 false（No-Go）。最新 CI 通过不等于正式 Worker 已部署，也不替代税务金额、绩效、数据覆盖和生产安全验收。
+- 桌面发行通过六组合成回归和实际包启动、插件导航检查；Worker 发行的 12 个作业通过。[桌面流水线](https://github.com/sword0880/CRSTool/actions/runs/48503603679) · [Worker 流水线](https://github.com/sword0880/CRSTool/actions/runs/48447484171)。
+- 内部签名包已发布。目标机安装、独立业务金额签认和公开分发审核待完成。桌面与 Linux Worker 的应用内更新仍在计划中。 [发布验收](docs/validation/RELEASE_ACCEPTANCE.md)
 
-## 启动
+## 从源码启动
 
 环境：Windows 10（build 19041）或更新版本、.NET 10 SDK。打开 CRS.sln，选择 CRS.Desktop.Wpf，或在仓库根目录执行：
 
