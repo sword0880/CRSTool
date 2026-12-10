@@ -1,10 +1,10 @@
 # 当前架构状态
 
-> 状态快照：2026-11-27。本文是当前状态汇总，不是逐日开发日志。历史证据保留在 Git 提交和对应专项验证文档中；任何没有可复核回执的事项均标记为未验收。
+> 状态快照：2026-12-10。历史证据保留在 Git 提交和专项验证文档中。
 
 ## 1. 仓库与近期合并
 
-- 当前分支：main；核对基线：`3497e22fbc3f660af73d2a02b4d3eb377d2095c4`（PR #46 合并提交）。
+- 当前分支为 main。内部发行基线分别为 WPF `b115a8c` 和 Worker `7b91ff0`。[桌面发行](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.0) · [Worker 发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)。
 - PR #34：助手截图、输入区和导航体验优化，已合并。
 - PR #35：WPF/MCP 统一附件支持，已合并。
 - PR #36：同步 AI Gateway、MCP 和附件文档状态，已合并；该 PR 仅修改 Markdown。
@@ -55,12 +55,12 @@ PR #46 已于 2026-11-27 合并。最新 Windows 工作流针对 PR head `1088ae
 
 ## 4. 发布与主要风险
 
-- 当前发布结论：**ReleaseApproved=false / No-Go**。
+- Windows WPF 1.0.0 和 Windows/Linux Worker 2.0.1 的内部签名发行已完成。公开产品放行仍为 `ReleaseApproved=false`，目标机验收见[发布验收](../validation/RELEASE_ACCEPTANCE.md)。
 - 税务计算独立 Golden Dataset、独立人工金额签认和完整真实案例复核仍未完成。
 - 投资绩效的真实期初净值、价格、现金流/转仓完整性及独立金额对账仍未通过。
 - Worker 程序代次/Schema 升级、ServiceKey 跨机器/服务身份恢复、生产签名、断电/磁盘满和真实安装生命周期仍有未关闭门槛。
-- 2026-12-06 同一份 Linux x64 候选通过隔离 Ubuntu 的空库首装、事务升级、通知配置切换和 Windows 合成冷备恢复。真实 Worker 的 SMTP 回环握手和测试邮件收件已通过。正式发行、目标机的真实来源与通知，以及 Windows 停写后的双机接管仍待验收。 [Linux Worker 验证](../validation/WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#共用-linux-x64-试运行候选)
-- 最新 PR #46 的 WPF CI 中，插件监督与持久执行专项已通过；正式 Worker 安装、真实 Windows SCM 生命周期、OS 权限隔离和灾备仍未验收。不能以 CI 通过替代生产生命周期验收。
+- Linux x64 试运行候选已在隔离 Ubuntu 验证首装、事务升级、合成冷备恢复与测试通知。Worker 2.0.1 已具备正式内部签名资产，真实来源与通知、跨机接管及计划互斥仍待目标环境验证。 [Linux Worker 验证](../validation/WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#共用-linux-x64-试运行候选)
+- PR #46 的 WPF CI 已通过插件监督与持久执行专项。Worker 2.0.1 仍需目标 Windows SCM 生命周期、OS 权限隔离和灾备演练的实机回执。
 - NationalTeam 的真实来源覆盖、ETF 披露审核、具名持仓、市场周期样本外验证和正式通知仍未完成。
 - AI 外部连接、ChatGPT 真实 fileParams、生产 Gateway/Worker 配套部署、用户级身份和数据外发审查仍未完成。
 
