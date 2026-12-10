@@ -3,6 +3,12 @@
 > **结论：No-Go / ReleaseApproved=false**  
 > 快照日期：2026-12-07。
 
+## 2026-12-10 WPF 桌面内部发行
+
+Windows x64 的[小财牛桌面 1.0.0 内部签名正式版](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.0)已发布，发行标签绑定提交 `b115a8c`。[发行工作流](https://github.com/sword0880/CRSTool/actions/runs/48503603679)通过 Release 构建、架构与六组合成回归，Verification 共 67 项。桌面发行包通过概览启动和国家队、雪球插件导航检查，包含依赖许可清单。EXE 的 Authenticode 和 ZIP 校验清单的分离签名均已验证，GitHub 上的 ZIP SHA-256 与签发记录一致。
+
+该包需要 .NET 10 Desktop Runtime x64。请用独立核对过的发布者证书链和指纹校验签名及 ZIP 的 SHA-256。后台任务使用 Windows Worker 2.0.1。目标机验收、独立业务签认及公开分发审核仍待完成。
+
 ## 2026-12-10 Worker 内部签名
 
 Windows 和 Linux x64 的 [Worker 2.0.1 内部签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)已发布。两套资产绑定提交 `7b91ff0`，包含 Linux 签名回执及 SHA-256 清单。[发行工作流](https://github.com/sword0880/CRSTool/actions/runs/48447484171)的 12 项作业全部通过。首次发行运行因复用工作流中的签名凭据为空而停止，修复见 [PR #49](https://github.com/sword0880/CRSTool/pull/49)。
