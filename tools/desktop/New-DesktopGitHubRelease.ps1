@@ -110,12 +110,16 @@ try {
     $signature = $cms.Encode()
     $verified = [Security.Cryptography.Pkcs.SignedCms]::new($checksumContent, $true)
     $verified.Decode($signature)
-    $verified.CheckSignature($ca, $false)
-    if ($verified.SignerInfos.Count -ne 1 -or $verified.SignerInfos[0].Certificate.Thumbprint -ne $certificate.Thumbprint) {
+    # Validate the CMS bytes here. The private CA chain and SHA-256 pin were
+    # verified above because this internal CA does not provide a CRL endpoint.
+    $verified.CheckSignature($true)
+    if ($verified.SignerInfos.Count -ne 1 -or
+        [Convert]::ToHexString($verified.SignerInfos[0].Certificate.GetCertHash([Security.Cryptography.HashAlgorithmName]::SHA256)) -ne $actual) {
         throw '桌面发行清单签名复验失败。'
     }
     [IO.File]::WriteAllBytes((Join-Path $output 'SHA256SUMS.txt.p7s'), $signature)
     Write-Output 'Verified the detached signature of the desktop archive checksum.'
+    Write-Output "Desktop archive SHA-256: $digest"
 } finally {
     if ($addedLeaf) { $personalStore.Remove($certificate) }
     if ($addedRoot) { $rootStore.Remove($root) }
