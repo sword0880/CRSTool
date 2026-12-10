@@ -50,6 +50,8 @@ dotnet publish src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj `
 
 - 上述命令需要以实际源码 `.csproj` 和包锁配置校验。发布包保留运行所需的配置/资源，不包含私人的 `crs.db`、`settings.json`、日志、报表、样本、密钥或任何真实券商文件。
 - 本地桌面候选可用 `tests/Publish-Plugins.ps1 -DesktopOnly -OutputDirectory <新目录>` 打包，包含国家队与雪球的 WPF 入口。后台 Jobs 及其依赖随 Worker 安装。此命令生成框架依赖的开发候选，正式签名和分发方式按对应发行版本验收。
+- `desktop-v1.0.0` 自用内部发行采用同一框架依赖的 Windows x64 目录包，运行前安装 .NET 10 Desktop Runtime x64。**Publish CRS Desktop** 工作流执行合成回归、实际包概览和插件导航冒烟，再使用 `worker-release` 环境进行 Authenticode 签名，并签署整个 ZIP 的 SHA-256 清单。ZIP 还包含已采集的第三方依赖声明。
+- 目标机从发布管理员独立核验内部证书链和发布者指纹，验证清单签名和 ZIP 的 SHA-256，再解压到新目录并核对 `CRS.Desktop.Wpf.exe` 的 Authenticode 签名。后台功能使用配套的 Windows Worker 2.0.1。独立业务签认、公开分发审核与目标电脑验收仍按发布验收清单记录。
 - **暂不默认启用 `PublishSingleFile=true`、裁剪（trimming）或 Native AOT**。WPF/XAML、反射、动态资源及 SQLCipher 原生库在这些优化下需专门测试；“一个 EXE”不应优先于正确打包和故障诊断。
 - `self-contained` 带来应用内置运行时的安全维护责任；.NET 运行时安全更新不会自动修补已经交付的独立包，须通过新版本重新发布。
 - 初期以 `win-x64` 为发布基线。`win-arm64` 或 x86 只在确有需求且已验证所有依赖（特别是 SQLCipher 原生 DLL）后开放。

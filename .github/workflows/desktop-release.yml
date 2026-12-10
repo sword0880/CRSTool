@@ -1,0 +1,93 @@
+name: Publish CRS Desktop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore locked dependencies
+        run: dotnet restore CRS.sln --locked-mode -m:1
+      - name: Build and verify the internal release
+        shell: pwsh
+        run: |
+          dotnet build CRS.sln -c Release --no-restore -m:1
+          if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
+          ./tests/Run-ReleaseAcceptance.ps1 -SkipBuild -SkipCoverage -OutputDirectory (Join-Path $env:RUNNER_TEMP 'acceptance')
+      - name: Package and smoke-test the published desktop and plugins
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = Join-Path $env:RUNNER_TEMP 'desktop'
+          ./tests/Publish-Plugins.ps1 -DesktopOnly -OutputDirectory $package
+          $desktop = Join-Path $package 'CRS.Desktop.Wpf.dll'
+          foreach ($mode in '--overview-only', '--navigation-plugins-only') {
+            dotnet $desktop --smoke-test $mode
+            if ($LASTEXITCODE -ne 0) { throw "Packaged desktop smoke test failed ($mode)." }
+          }
+          $notices = Join-Path $env:RUNNER_TEMP 'acceptance/licenses'
+          Copy-Item -LiteralPath $notices -Destination (Join-Path $package 'ThirdPartyNotices') -Recurse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-package
+          path: ${{ runner.temp }}/desktop
+          if-no-files-found: error
+          retention-days: 2
+
+  publish:
+    needs: package
+    runs-on: windows-latest
+    environment: worker-release
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-package
+          path: ${{ runner.temp }}/desktop
+      - name: Sign the desktop executable and package checksum
+        shell: pwsh
+        env:
+          WORKER_RELEASE_PFX_BASE64: ${{ secrets.WORKER_RELEASE_PFX_BASE64 }}
+          WORKER_RELEASE_PFX_PASSWORD: ${{ secrets.WORKER_RELEASE_PFX_PASSWORD }}
+          EXPECTED_PUBLISHER: ${{ vars.WORKER_LINUX_PUBLISHER_SHA256 }}
+          TRUSTED_CA_PEM: ${{ vars.WORKER_LINUX_TRUSTED_CA_PEM }}
+        run: |
+          ./tools/desktop/New-DesktopGitHubRelease.ps1 -PackageDirectory (Join-Path $env:RUNNER_TEMP 'desktop') `
+            -OutputDirectory (Join-Path $env:RUNNER_TEMP 'desktop-release')
+      - name: Publish the signed desktop release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = [xml](Get-Content -Raw src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj)
+          $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+          $release = Join-Path $env:RUNNER_TEMP 'desktop-release'
+          $assets = (Get-ChildItem -LiteralPath $release -File).FullName
+          $notes = @'
+          小财牛 Windows x64 桌面版，使用 CRS 内部证书签名，供自用环境部署。下载链接可公开访问。
+
+          需要 .NET 10 Desktop Runtime（x64）。校验 ZIP 的 SHA-256，并用已独立核验的内部发布者证书验证签名后，将 ZIP 解压到新目录，运行 CRS.Desktop.Wpf.exe。
+          包含国家队和雪球桌面插件。后台任务需单独安装配套的 [CRS Worker 2.0.1](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)。
+
+          桌面支持辅助核算和资料核对。独立业务金额签认、公开分发许可审核和目标电脑验收状态见[发布验收记录](https://github.com/sword0880/CRSTool/blob/main/docs/validation/RELEASE_ACCEPTANCE.md)。
+          '@
+          gh release create "desktop-v$version" @assets --target $env:GITHUB_SHA --title "小财牛桌面版 $version（内部签名）" --notes $notes --latest=false
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not publish the desktop release.' }
