@@ -1,6 +1,6 @@
 # Worker 升级与恢复约束
 
-状态：部分实现（2026-10-16）。ARCH-002已接入离线升级/恢复脚本及Worker启动保护，完整SCM/生产签名/断电矩阵仍未关闭；ARCH-005跨机恢复部分仍为Proposed。代码与证据见[当前架构](../architecture/CURRENT_ARCHITECTURE.md)及[整改记录](../implementation/ARCHITECTURE_IMPLEMENTATION.md#arch-remediation)。
+状态更新于 2026-12-10。[Worker 2.0.1](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1) 已发布 Windows/Linux x64 内部签名包。目标机的 SCM/systemd 生命周期、断电/磁盘满及跨机恢复仍按[发布验收](../validation/RELEASE_ACCEPTANCE.md)取证。
 
 ## 当前可执行边界
 

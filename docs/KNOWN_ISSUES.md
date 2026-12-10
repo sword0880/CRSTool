@@ -1,8 +1,8 @@
 # 当前问题与验收缺口
 
-> 更新：2026-11-27。只保留仍未关闭的问题。历史过程记录可通过 Git 历史追溯；各问题关闭前必须附带当前 head 的测试或正式环境证据。
+> 更新：2026-12-10。各问题关闭前须附当前发行或目标环境的可复核证据。
 
-## P0 — 阻止正式发布
+## P0 — 阻止公开产品放行
 
 | 编号 | 当前问题 | 关闭条件 / 证据入口 |
 | --- | --- | --- |
@@ -16,7 +16,7 @@
 | 编号 | 当前问题 | 关闭条件 / 证据入口 |
 | --- | --- | --- |
 
-| P1-02 | 最新 main 代码与最后已确认的正式 Worker 安装版本不一致。 | 获取新 head 对应的正式安装回执，验证版本、服务身份、IPC 协议、数据保全和回滚；在此之前不得把 main 代码视为已部署。最后已知正式代次记录于 2026-10-31。 |
+| P1-02 | [Worker 2.0.1](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1) 双平台包已发行，目标机部署回执待补。 | 按 Windows 和 Linux 分别保存版本、发行指纹、服务健康和插件状态，验证数据保全与回滚。 |
 | P1-03 | 投资绩效缺少独立真实金额对账。 | 补齐真实期初净值、价格、现金流/转仓和原币逐项容差，独立核对 TWR/XIRR。见 [绩效验收](validation/PERFORMANCE_ACCEPTANCE.md)。 |
 | P1-04 / SEC-09 | 公开版安全发布门槛未关闭。 | 完成生产签名、依赖许可证/NOTICE、隐私告知、发行包敏感扫描、真实跨设备恢复和离线安全验收。见 [安全规范](specifications/security/README.md)。 |
 | P1-05 | AI 双入口已进入 main，但远程连接和生产安全边界未验收。 | 完成目标账号/地区策略核验、远程 HTTPS 或 Secure MCP Tunnel、真实 ChatGPT 工具调用、撤权、服务账户/ACL、审计归档与备份恢复；附件 fileParams 必须真实账号端到端通过。见 [AI 架构](architecture/AI_GATEWAY_MCP_ARCHITECTURE.md) 和 [AI 实施记录](implementation/AI_DUAL_ENTRY_POC.md)。 |
@@ -24,6 +24,7 @@
 | P1-07 / ARCH-207 | 每插件 Runner 与结果未知终态闭环已进入 main 并通过自动化 CI；仍未完成正式 Worker 安装、真实 Windows SCM 生命周期和 OS 权限隔离。独立进程不等于安全沙箱。 | 取得新 head 的正式安装回执；完成启动/升级/卸载、SCM 生命周期、服务身份、独立 ACL、密钥边界和网络隔离评审。当前最新 WPF CI [run 45927491641](https://github.com/sword0880/CRSTool/actions/runs/45927491641) 的插件监督步骤通过；旧版专项证据见 [Runner run 43422999954](https://github.com/sword0880/CRSTool/actions/runs/43422999954) 和 [Worker upgrade run 43423000041](https://github.com/sword0880/CRSTool/actions/runs/43423000041)。正式安装和 SCM 生命周期仍须独立验收。见 [插件进程隔离](architecture/WORKER_PLUGIN_PROCESS_ISOLATION.md)。 |
 | P1-08 / ARCH-208 | 券商不可变来源事实仍未形成完整、可跨版本复核的税务/绩效事实账本。 | 完成 IBKR/FUTU 原件与解析版本追溯、类型化事实、Tax/Performance 独立投影差异、幂等重导入及独立真实 Golden 样本；不得把版本字段通过等同于金额正确性验收。见 [券商来源事实](architecture/BROKER_SOURCE_FACTS.md)。 |
 | P1-09 / ARCH-209 | 宿主共享来源预算已接入并通过有限隔离负载，但跨日负载、真实 Worker 部署/源站恢复和物理故障仍未验收。 | 提供多插件共享限流、429/403 冷却、跨日排队/重试、真实服务重启和源站恢复证据；同时完成查询竞争与维护排空的容量测量。见 [共享来源预算](architecture/SHARED_SOURCE_BUDGETS.md)、[查询性能](implementation/QUERY_PERFORMANCE.md)。 |
+| P1-10 | WPF 1.0.0 目标机安装和独立升级验收待完成，桌面与 Linux Worker 的应用内更新待实现。 | 验证桌面签名、启动、插件及旧数据；按[发行计划](specifications/RELEASE_PLAN.md#81-github-更新接入)实现更新并验证失败回滚和数据保全。 |
 
 ## 最近关闭问题
 
