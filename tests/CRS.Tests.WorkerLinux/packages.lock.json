@@ -191,7 +191,7 @@
       "crs.worker.service.linux": {
         "type": "Project",
         "dependencies": {
-          "CRS.Worker.Ipc.Linux": "[2.0.0, )",
+          "CRS.Worker.Ipc.Linux": "[2.0.1, )",
           "CRS.Worker.PluginHost": "[2.0.0, )",
           "MailKit": "[4.17.0, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",

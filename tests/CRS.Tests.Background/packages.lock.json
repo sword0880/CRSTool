@@ -363,7 +363,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.Notifications": "[1.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.0, )",
+          "CRS.Worker.Ipc": "[2.0.1, )",
           "CRS.Worker.PluginHost": "[2.0.0, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "Microsoft.Extensions.Hosting": "[8.0.0, )",

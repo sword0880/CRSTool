@@ -2,6 +2,7 @@ name: Sign CRS Linux Worker candidate
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
