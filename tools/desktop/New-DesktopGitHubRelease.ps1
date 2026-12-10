@@ -4,6 +4,9 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory
 )
 $ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+    throw '桌面签名须在 GitHub 托管的临时 Windows 构建机运行。'
+}
 $package = (Get-Item -LiteralPath $PackageDirectory).FullName
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 $boundary = $package.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
@@ -50,7 +53,8 @@ try {
 $ca = [Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
 $chain = [Security.Cryptography.X509Certificates.X509Chain]::new()
 $personalStore = [Security.Cryptography.X509Certificates.X509Store]::new('My', 'CurrentUser')
-$rootStore = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'CurrentUser')
+# The user root store can show a confirmation dialog on a headless runner.
+$rootStore = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
 $addedLeaf = $false
 $addedRoot = $false
 try {
@@ -65,6 +69,7 @@ try {
     $chain.ChainPolicy.RevocationMode = 'NoCheck'
     $null = $chain.ChainPolicy.ApplicationPolicy.Add([Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3'))
     if (!$chain.Build($certificate)) { throw '内部发布者证书的代码签名链验证失败。' }
+    Write-Output 'Verified the pinned signing certificate and its private trust chain.'
     $root = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate
     $rootStore.Open('ReadWrite')
     if ($rootStore.Certificates.Thumbprint -notcontains $root.Thumbprint) {
@@ -78,6 +83,7 @@ try {
     $personalStore.Add($certificate)
     $addedLeaf = $true
 
+    Write-Output 'Signing the desktop executable with Windows SignTool.'
     & $signTool.FullName sign /s My /sha1 $certificate.Thumbprint /fd SHA256 $desktop
     if ($LASTEXITCODE -ne 0) { throw '桌面 Authenticode 签名失败。' }
     & $signTool.FullName verify /pa $desktop
@@ -109,6 +115,7 @@ try {
         throw '桌面发行清单签名复验失败。'
     }
     [IO.File]::WriteAllBytes((Join-Path $output 'SHA256SUMS.txt.p7s'), $signature)
+    Write-Output 'Verified the detached signature of the desktop archive checksum.'
 } finally {
     if ($addedLeaf) { $personalStore.Remove($certificate) }
     if ($addedRoot) { $rootStore.Remove($root) }

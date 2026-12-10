@@ -73,6 +73,7 @@ jobs:
           path: ${{ runner.temp }}/desktop
       - name: Sign the desktop executable and package checksum
         shell: pwsh
+        timeout-minutes: 4
         env:
           WORKER_RELEASE_PFX_BASE64: ${{ secrets.WORKER_RELEASE_PFX_BASE64 }}
           WORKER_RELEASE_PFX_PASSWORD: ${{ secrets.WORKER_RELEASE_PFX_PASSWORD }}
