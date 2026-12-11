@@ -24,7 +24,7 @@
 | P1-07 / ARCH-207 | 每插件 Runner 与结果未知终态闭环已进入 main 并通过自动化 CI；仍未完成正式 Worker 安装、真实 Windows SCM 生命周期和 OS 权限隔离。独立进程不等于安全沙箱。 | 取得新 head 的正式安装回执；完成启动/升级/卸载、SCM 生命周期、服务身份、独立 ACL、密钥边界和网络隔离评审。当前最新 WPF CI [run 45927491641](https://github.com/sword0880/CRSTool/actions/runs/45927491641) 的插件监督步骤通过；旧版专项证据见 [Runner run 43422999954](https://github.com/sword0880/CRSTool/actions/runs/43422999954) 和 [Worker upgrade run 43423000041](https://github.com/sword0880/CRSTool/actions/runs/43423000041)。正式安装和 SCM 生命周期仍须独立验收。见 [插件进程隔离](architecture/WORKER_PLUGIN_PROCESS_ISOLATION.md)。 |
 | P1-08 / ARCH-208 | 券商不可变来源事实仍未形成完整、可跨版本复核的税务/绩效事实账本。 | 完成 IBKR/FUTU 原件与解析版本追溯、类型化事实、Tax/Performance 独立投影差异、幂等重导入及独立真实 Golden 样本；不得把版本字段通过等同于金额正确性验收。见 [券商来源事实](architecture/BROKER_SOURCE_FACTS.md)。 |
 | P1-09 / ARCH-209 | 宿主共享来源预算已接入并通过有限隔离负载，但跨日负载、真实 Worker 部署/源站恢复和物理故障仍未验收。 | 提供多插件共享限流、429/403 冷却、跨日排队/重试、真实服务重启和源站恢复证据；同时完成查询竞争与维护排空的容量测量。见 [共享来源预算](architecture/SHARED_SOURCE_BUDGETS.md)、[查询性能](implementation/QUERY_PERFORMANCE.md)。 |
-| P1-10 | WPF 1.0.0 目标机安装和独立升级验收待完成，桌面与 Linux Worker 的应用内更新待实现。 | 验证桌面签名、启动、插件及旧数据；按[发行计划](specifications/RELEASE_PLAN.md#81-github-更新接入)实现更新并验证失败回滚和数据保全。 |
+| P1-10 | WPF 目标机升级验收待完成。Linux Worker 的应用内更新待实现。 | 用启用桌面更新的客户端跨版本验证证书、安装、启动、快捷方式、插件和旧数据，演练启动保留的旧版。见[发行计划](specifications/RELEASE_PLAN.md#81-github-更新接入)。 |
 
 ## 最近关闭问题
 

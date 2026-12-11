@@ -161,5 +161,26 @@ public partial class App : System.Windows.Application
         locking=false; awaitingUnlock=true; try {OpenWorkspace();} finally {awaitingUnlock=false;}
     }
     /// <summary>退出时清空日志资源，令牌随窗口会话释放。</summary>
-    protected override void OnExit(ExitEventArgs e) {idle?.Stop(); try {workspace?.PrepareLock();} catch { /* 退出时继续释放保险库；附件正文不会写入持久存储。 */ } Microsoft.Win32.SystemEvents.SessionSwitch-=SessionChanged; Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged; System.Windows.Input.InputManager.Current.PreProcessInput-=InputActivity; vault?.Dispose(); DesktopComposition.Shutdown(); base.OnExit(e); }
+    protected override void OnExit(ExitEventArgs e) {idle?.Stop(); try {workspace?.PrepareLock();} catch { /* 退出时继续释放保险库；附件正文不会写入持久存储。 */ } Microsoft.Win32.SystemEvents.SessionSwitch-=SessionChanged; Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged; System.Windows.Input.InputManager.Current.PreProcessInput-=InputActivity; vault?.Dispose(); DesktopComposition.Shutdown(); base.OnExit(e); LaunchUpdatedDesktop(); }
+
+    private string? updatedDesktopExecutable;
+
+    internal void RestartWithDesktopUpdate(string executable) => updatedDesktopExecutable = executable;
+
+    private void LaunchUpdatedDesktop()
+    {
+        if (updatedDesktopExecutable is not { } executable) return;
+        try
+        {
+            using var launched = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable)
+            {
+                WorkingDirectory = System.IO.Path.GetDirectoryName(executable)!,
+                UseShellExecute = false
+            });
+        }
+        catch (Exception)
+        {
+            System.Windows.MessageBox.Show("请从开始菜单打开「小财牛 (CRSTool)」。", "新版本未能启动");
+        }
+    }
 }
