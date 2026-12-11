@@ -22,7 +22,7 @@
 - AI：MCP / OpenAI 双入口、只读工具、模型适配及 WPF/MCP 统一附件处理代码已合并 main。MCP 当前仍是本机 loopback；远程 ChatGPT 连接、真实账号附件往返和生产部署尚未验收。
 - 附件：首版仅支持 UTF-8 TXT、MD、CSV、JSON；不将原始文件或解析正文持久化到 CRS 聊天历史。
 - 桌面发行通过六组合成回归和实际包启动、插件导航检查；Worker 发行的 12 个作业通过。[桌面流水线](https://github.com/sword0880/CRSTool/actions/runs/48503603679) · [Worker 流水线](https://github.com/sword0880/CRSTool/actions/runs/48447484171)。
-- 内部签名包已发布。目标机安装、独立业务金额签认和公开分发审核待完成。桌面与 Linux Worker 的应用内更新仍在计划中。 [发布验收](docs/validation/RELEASE_ACCEPTANCE.md)
+- 内部签名包已发布。目标机安装、独立业务金额签认和公开分发审核待完成。WPF 更新功能已接入源码。已发行的 1.0.0 需先手动换到支持更新的后续版本。Linux Worker 应用内更新仍在计划中。 [发布验收](docs/validation/RELEASE_ACCEPTANCE.md)
 
 ## 从源码启动
 
