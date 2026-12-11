@@ -43,3 +43,6 @@ try {
     $rsa.Dispose()
     [IO.Directory]::Delete($stage, $true)
 }
+
+# The last verifier invocation is expected to reject the modified manifest.
+exit 0
