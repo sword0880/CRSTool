@@ -1,6 +1,3 @@
-using System.IO;
-using System.Net;
-using System.Net.Http;
 using System.Windows;
 using CRS.DesktopClient.Services;
 using CRS.DesktopClient.ViewModels;
@@ -59,16 +56,8 @@ public partial class MainWindow
         catch (Exception error)
         {
             if (forceClose) return;
-            var message = error switch
-            {
-                HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests }
-                    => "GitHub 暂时拒绝或限制请求。请稍后重试，或从发行页手动下载。",
-                HttpRequestException => "无法连接 GitHub 或下载发行文件。请检查网络后重试。",
-                OperationCanceledException => "检查或下载桌面更新超时，请重试。",
-                InvalidDataException or InvalidOperationException => error.Message,
-                _ => "桌面更新未能完成。请检查磁盘空间、目录权限或该版本是否已经安装。"
-            };
-            MessageBox.Show(this, message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, DesktopUpdateService.DescribeFailure(error), title,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {
