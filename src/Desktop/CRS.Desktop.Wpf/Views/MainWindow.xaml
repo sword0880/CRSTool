@@ -32,6 +32,7 @@
      </ui:NavigationViewItem>
     </ui:NavigationView.MenuItems>
     <ui:NavigationView.FooterMenuItems>
+     <ui:NavigationViewItem x:Name="DesktopUpdateItem" Content="检查桌面更新" Icon="{ui:SymbolIcon ArrowDownload24}" Click="OnDesktopUpdate" IsEnabled="{Binding State.IsIdle}" ToolTip="检查桌面更新" AutomationProperties.Name="检查桌面更新"/>
      <ui:NavigationViewItem Content="设置" Icon="{ui:SymbolIcon Settings24}" Click="OnSettings" IsEnabled="{Binding State.IsIdle}" ToolTip="设置" AutomationProperties.Name="打开统一设置"/>
      <!-- 数据库与备份统一从设置进入；主动锁定不能被后台忙碌状态挡住。 -->
      <ui:NavigationViewItem Content="锁定" Icon="{ui:SymbolIcon LockClosed24}" Click="OnLock"/>
