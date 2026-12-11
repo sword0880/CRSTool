@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -28,6 +29,16 @@ internal sealed class DesktopUpdateService(HttpClient http)
     internal static DesktopUpdateService Shared { get; } = new(CreateClient());
     internal static Version CurrentVersion { get; } = typeof(DesktopUpdateService).Assembly.GetName().Version is { } version
         ? new Version(version.Major, version.Minor, version.Build) : throw new InvalidOperationException("无法读取桌面版本。");
+
+    internal static string DescribeFailure(Exception error) => error switch
+    {
+        HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests }
+            => "GitHub 暂时拒绝或限制请求。请稍后重试，或从发行页手动下载。",
+        HttpRequestException => "无法连接 GitHub 或下载发行文件。请检查网络后重试。",
+        OperationCanceledException => "检查或下载桌面更新超时，请重试。",
+        InvalidDataException or InvalidOperationException => error.Message,
+        _ => "桌面更新未能完成。请检查磁盘空间、目录权限或该版本是否已经安装。"
+    };
 
     private static HttpClient CreateClient()
     {
