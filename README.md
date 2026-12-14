@@ -9,11 +9,12 @@
 | 组件 | GitHub 发行 | 运行要求 |
 | --- | --- | --- |
 | WPF 桌面 1.0.0 | [Windows x64 ZIP](https://github.com/sword0880/CRSTool/releases/download/desktop-v1.0.0/CRS.Desktop.Wpf-1.0.0-win-x64.zip) · [签名与校验文件](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.0) | Windows 10 build 19041 或更新版本，.NET 10 Desktop Runtime x64 |
-| Worker 2.0.1 | [Windows x64 和 Linux x64 安装包](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1) | 按平台核对[安装与升级要求](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md) |
+| Windows Worker 2.0.2 | [无签名一键部署包](https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.2/CRS-Worker-Windows-Deploy.zip) · [SHA-256 清单](https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.2/SHA256SUMS.txt) | Windows x64、PowerShell 7.4 或更新版本、.NET 10 x64 运行时 |
+| Linux Worker 2.0.1 | [Linux x64 内部签名包](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1) | 按平台核对[安装与升级要求](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md) |
 
-表中的已发布版本采用 CRS 内部签名。桌面版经签名和 SHA-256 核验后解压，运行 `CRS.Desktop.Wpf.exe`。Windows Worker 后续采用无签名的一键部署包，获取后完整解压并双击 `Deploy-Worker.cmd`。 [Worker 部署指南](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md)
+Windows Worker 完整解压后双击 `Deploy-Worker.cmd`，确认管理员提示。脚本会校验随包的归档和文件清单，并根据电脑状态首装或升级。出现 `HealthProbe` 为 `Passed` 即部署完成。桌面版经签名和 SHA-256 核验后解压，运行 `CRS.Desktop.Wpf.exe`。 [Worker 部署指南](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md)
 
-## 当前项目状态（2026-12-10）
+## 当前项目状态（2026-12-14）
 
 - 技术基线包括 .NET 10、Windows WPF 桌面端以及 Windows Service 和 Linux systemd Worker。
 - Worker 更新：PR #46 已合并。新增 `WorkerUpdateService` 统一 GitHub 更新检查、异常分类、安装环境门禁、下载/安装协调及临时 ZIP 生命周期；ViewModel 只负责界面状态、命令和结果展示。
@@ -21,8 +22,8 @@
 - 雪球观点追踪：仅跟踪指定作者，直接使用雪球时间线和原帖详情 API；按股票聚合；Google Alerts、Google RSS 和浏览器自动化不属于当前实现。
 - AI：MCP / OpenAI 双入口、只读工具、模型适配及 WPF/MCP 统一附件处理代码已合并 main。MCP 当前仍是本机 loopback；远程 ChatGPT 连接、真实账号附件往返和生产部署尚未验收。
 - 附件：首版仅支持 UTF-8 TXT、MD、CSV、JSON；不将原始文件或解析正文持久化到 CRS 聊天历史。
-- 桌面发行通过六组合成回归和实际包启动、插件导航检查；Worker 发行的 12 个作业通过。[桌面流水线](https://github.com/sword0880/CRSTool/actions/runs/48503603679) · [Worker 流水线](https://github.com/sword0880/CRSTool/actions/runs/48447484171)。
-- 内部签名包已发布。目标机安装、独立业务金额签认和公开分发审核待完成。WPF 更新功能已接入源码。已发行的 1.0.0 需先手动换到支持更新的后续版本。Linux Worker 应用内更新仍在计划中。 [发布验收](docs/validation/RELEASE_ACCEPTANCE.md)
+- 桌面发行通过六组合成回归、实际包启动和插件导航检查。Windows Worker 2.0.2 已发行无签名一键部署包。 [桌面流水线](https://github.com/sword0880/CRSTool/actions/runs/48503603679) · [Windows Worker 流水线](https://github.com/sword0880/CRSTool/actions/runs/49217168124)
+- 目标机安装、独立业务金额签认和公开分发审核待完成。WPF 更新功能已接入源码。已发行的 1.0.0 需先手动换到支持更新的后续版本。Linux Worker 应用内更新仍在计划中。 [发布验收](docs/validation/RELEASE_ACCEPTANCE.md)
 
 ## 从源码启动
 

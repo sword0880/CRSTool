@@ -1,10 +1,10 @@
 # 当前架构状态
 
-> 状态快照：2026-12-10。历史证据保留在 Git 提交和专项验证文档中。
+> 状态快照：2026-12-14。历史证据保留在 Git 提交和专项验证文档中。
 
 ## 1. 仓库与近期合并
 
-- 当前分支为 main。内部发行基线分别为 WPF `b115a8c` 和 Worker `7b91ff0`。[桌面发行](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.0) · [Worker 发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)。
+- 当前分支为 main。已发行的源码基线为 WPF `b115a8c`、Windows Worker `6b65e78` 和 Linux Worker `7b91ff0`。 [桌面发行](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.0) · [Windows Worker 发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.2) · [Linux Worker 发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)
 - WPF 客户端更新使用独立 GitHub 标签。桌面更新服务负责发行查询、校验和并存安装，Windows 验证器核对发布者并更新开始菜单入口。目标机跨版本验收见[问题清单](../KNOWN_ISSUES.md)。
 - 雪球原帖的内置浏览器由观点追踪 WPF 插件提供。WebView2 SDK 随桌面插件打包，网页会话使用当前 Windows 用户的 CRS 浏览器资料目录。桌面插件在原帖文档开始加载时注入隐藏站点导航的样式。[雪球观点追踪设计](../modules/XUEQIU_OPINION_TRACKING_DESIGN.md#3-页面交互)
 - PR #34：助手截图、输入区和导航体验优化，已合并。
@@ -57,12 +57,12 @@ PR #46 已于 2026-11-27 合并。最新 Windows 工作流针对 PR head `1088ae
 
 ## 4. 发布与主要风险
 
-- Windows WPF 1.0.0 和 Windows/Linux Worker 2.0.1 的内部签名发行已完成。公开产品放行仍为 `ReleaseApproved=false`，目标机验收见[发布验收](../validation/RELEASE_ACCEPTANCE.md)。
+- Windows Worker 2.0.2 已发行无签名一键部署包。WPF 1.0.0 和 Linux Worker 2.0.1 已发行内部签名包。公开产品放行为 `ReleaseApproved=false`。 [发布验收](../validation/RELEASE_ACCEPTANCE.md)
 - 税务计算独立 Golden Dataset、独立人工金额签认和完整真实案例复核仍未完成。
 - 投资绩效的真实期初净值、价格、现金流/转仓完整性及独立金额对账仍未通过。
 - Worker 程序代次/Schema 升级、ServiceKey 跨机器/服务身份恢复、生产签名、断电/磁盘满和真实安装生命周期仍有未关闭门槛。
 - Linux x64 试运行候选已在隔离 Ubuntu 验证首装、事务升级、合成冷备恢复与测试通知。Worker 2.0.1 已具备正式内部签名资产，真实来源与通知、跨机接管及计划互斥仍待目标环境验证。 [Linux Worker 验证](../validation/WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#共用-linux-x64-试运行候选)
-- PR #46 的 WPF CI 已通过插件监督与持久执行专项。Worker 2.0.1 仍需目标 Windows SCM 生命周期、OS 权限隔离和灾备演练的实机回执。
+- PR #46 的 WPF CI 已通过插件监督与持久执行专项。Windows Worker 2.0.2 仍需目标机的 SCM 生命周期、OS 权限隔离和灾备演练的实机回执。
 - NationalTeam 的真实来源覆盖、ETF 披露审核、具名持仓、市场周期样本外验证和正式通知仍未完成。
 - AI 外部连接、ChatGPT 真实 fileParams、生产 Gateway/Worker 配套部署、用户级身份和数据外发审查仍未完成。
 

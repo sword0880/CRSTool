@@ -1,6 +1,6 @@
 # Worker 升级与恢复约束
 
-状态更新于 2026-12-14。[Worker 2.0.1](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1) 已发布 Windows/Linux x64 内部签名包。从 2.0.2 起，Windows Worker 使用无签名的一键部署包。目标机的 SCM/systemd 生命周期、断电/磁盘满及跨机恢复仍按[发布验收](../validation/RELEASE_ACCEPTANCE.md)取证。
+状态更新于 2026-12-14。Windows x64 当前发行是 [Worker 2.0.2 无签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.2)，Linux x64 当前发行是 [Worker 2.0.1 内部签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)。目标机的 SCM/systemd 生命周期、断电、磁盘满及跨机恢复按[发布验收](../validation/RELEASE_ACCEPTANCE.md)取证。
 
 ## 当前可执行边界
 
@@ -40,10 +40,10 @@ bash tools/background/linux/Expand-WorkerLinuxCandidate.sh \
 ### Windows 安装与升级
 
 1. 在 Windows x64 目标机安装系统级 PowerShell 7.4 或更新版本和 .NET 10 x64 运行时。
-2. 从管理员指定的渠道获取 `CRS-Worker-Windows-Deploy.zip`，完整解压，双击 `Deploy-Worker.cmd`，确认 Windows 管理员授权提示。
+2. 从 [Windows Worker 2.0.2 发行页](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.2)或管理员指定的渠道获取 `CRS-Worker-Windows-Deploy.zip`。完整解压后双击 `Deploy-Worker.cmd`，确认 Windows 管理员授权提示。
 3. 看到 `HealthProbe` 为 `Passed` 即部署完成。部署脚本自动判断首装或升级。
 
-一键包包含 Worker ZIP 和发行时写入的 SHA-256。管理员单独部署 Worker ZIP 时，先从可信发行渠道取得 ZIP 的 SHA-256，再运行：
+一键包包含 Worker ZIP 和发行时写入的 SHA-256。2.0.2 的发行清单列出的升级来源版本为 `2.0.0` 和 `2.0.1`。管理员单独部署 Worker ZIP 时，从可信发行渠道取得 [SHA256SUMS.txt](https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.2/SHA256SUMS.txt)，将无签名 Worker ZIP 对应的哈希作为 `$trustedHash`，再执行以下命令。
 
 ```powershell
 .\tools\background\Deploy-WorkerWindows.ps1 -Version 2.0.2 `

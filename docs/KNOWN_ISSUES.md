@@ -1,6 +1,6 @@
 # 当前问题与验收缺口
 
-> 更新：2026-12-10。各问题关闭前须附当前发行或目标环境的可复核证据。
+> 更新：2026-12-14。各问题关闭前须附当前发行或目标环境的可复核证据。
 
 ## P0 — 阻止公开产品放行
 
@@ -16,7 +16,7 @@
 | 编号 | 当前问题 | 关闭条件 / 证据入口 |
 | --- | --- | --- |
 
-| P1-02 | [Worker 2.0.1](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1) 双平台包已发行，目标机部署回执待补。 | 按 Windows 和 Linux 分别保存版本、发行指纹、服务健康和插件状态，验证数据保全与回滚。 |
+| P1-02 | [Windows Worker 2.0.2 无签名包](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.2)和 [Linux Worker 2.0.1 签名包](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)已发行，目标机部署回执待补。 | 按 Windows 和 Linux 分别保存版本、发行指纹、服务健康和插件状态，验证数据保全与回滚。 |
 | P1-03 | 投资绩效缺少独立真实金额对账。 | 补齐真实期初净值、价格、现金流/转仓和原币逐项容差，独立核对 TWR/XIRR。见 [绩效验收](validation/PERFORMANCE_ACCEPTANCE.md)。 |
 | P1-04 / SEC-09 | 公开版安全发布门槛未关闭。 | 完成生产签名、依赖许可证/NOTICE、隐私告知、发行包敏感扫描、真实跨设备恢复和离线安全验收。见 [安全规范](specifications/security/README.md)。 |
 | P1-05 | AI 双入口已进入 main，但远程连接和生产安全边界未验收。 | 完成目标账号/地区策略核验、远程 HTTPS 或 Secure MCP Tunnel、真实 ChatGPT 工具调用、撤权、服务账户/ACL、审计归档与备份恢复；附件 fileParams 必须真实账号端到端通过。见 [AI 架构](architecture/AI_GATEWAY_MCP_ARCHITECTURE.md) 和 [AI 实施记录](implementation/AI_DUAL_ENTRY_POC.md)。 |
