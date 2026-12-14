@@ -1,10 +1,11 @@
 #Requires -Version 7.4
 param(
     [Parameter(Mandatory)][string]$PackageDirectory,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$Unsigned
 )
 $ErrorActionPreference = 'Stop'
-if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+if (!$Unsigned -and ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted')) {
     throw '桌面签名须在 GitHub 托管的临时 Windows 构建机运行。'
 }
 $package = (Get-Item -LiteralPath $PackageDirectory).FullName
@@ -19,6 +20,7 @@ $project = [xml](Get-Content -LiteralPath (Join-Path $repository 'src/Desktop/CR
 $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
 $desktop = Join-Path $package 'CRS.Desktop.Wpf.exe'
 $assembly = Join-Path $package 'CRS.Desktop.Wpf.dll'
+if (!(Test-Path -LiteralPath $desktop -PathType Leaf)) { throw '桌面包缺少应用入口。' }
 $builtVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($assembly).ProductVersion.Split('+')[0]
 if ($version -cnotmatch '^\d+\.\d+\.\d+$' -or $version -cne $builtVersion) {
     throw '桌面实际构建版本与发行版本不一致。'
@@ -29,6 +31,26 @@ if ($packageFiles | Where-Object {
     $_.Name -eq 'settings.json' -or $_.Attributes -band [IO.FileAttributes]::ReparsePoint
 }) {
     throw '桌面包中发现后台入口、敏感文件或重解析点。'
+}
+
+function Write-DesktopArchive {
+    $null = New-Item -ItemType Directory -Path $output
+    $archiveName = "CRS.Desktop.Wpf-$version-win-x64.zip"
+    $archive = Join-Path $output $archiveName
+    [IO.Compression.ZipFile]::CreateFromDirectory($package, $archive, [IO.Compression.CompressionLevel]::Optimal, $false)
+    $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    $checksums = Join-Path $output 'SHA256SUMS.txt'
+    [IO.File]::WriteAllText($checksums, "$digest  $archiveName`n", [Text.Encoding]::ASCII)
+    Write-Host "Desktop archive SHA-256: $digest"
+    return $checksums
+}
+
+if ($Unsigned) {
+    if ((Get-AuthenticodeSignature -LiteralPath $desktop).Status -ne 'NotSigned') {
+        throw '无签名发行要求桌面应用入口未签名。'
+    }
+    $null = Write-DesktopArchive
+    return
 }
 
 $signTool = Get-ChildItem -Path "${env:ProgramFiles(x86)}/Windows Kits/10/bin/10.*/x64/signtool.exe" -File |
@@ -93,13 +115,7 @@ try {
         throw '桌面可执行文件签名复验失败。'
     }
 
-    $null = New-Item -ItemType Directory -Path $output
-    $archiveName = "CRS.Desktop.Wpf-$version-win-x64.zip"
-    $archive = Join-Path $output $archiveName
-    [IO.Compression.ZipFile]::CreateFromDirectory($package, $archive, [IO.Compression.CompressionLevel]::Optimal, $false)
-    $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-    $checksums = Join-Path $output 'SHA256SUMS.txt'
-    [IO.File]::WriteAllText($checksums, "$digest  $archiveName`n", [Text.Encoding]::ASCII)
+    $checksums = Write-DesktopArchive
     Add-Type -AssemblyName System.Security.Cryptography.Pkcs
     $checksumContent = [Security.Cryptography.Pkcs.ContentInfo]::new([IO.File]::ReadAllBytes($checksums))
     $cms = [Security.Cryptography.Pkcs.SignedCms]::new($checksumContent, $true)
@@ -119,7 +135,6 @@ try {
     }
     [IO.File]::WriteAllBytes((Join-Path $output 'SHA256SUMS.txt.p7s'), $signature)
     Write-Output 'Verified the detached signature of the desktop archive checksum.'
-    Write-Output "Desktop archive SHA-256: $digest"
 } finally {
     if ($addedLeaf) { $personalStore.Remove($certificate) }
     if ($addedRoot) { $rootStore.Remove($root) }
