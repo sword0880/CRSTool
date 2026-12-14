@@ -1,7 +1,15 @@
 # 当前发布验收
 
 > **公开产品验收为 No-Go / ReleaseApproved=false。**
-> 当前发行状态核对于 2026-12-14。以下注明日期的预检保留当时的证据。
+> 当前发行状态核对于 2026-12-15。以下注明日期的预检保留当时的证据。
+
+## WPF 1.0.1 与 Windows Worker 2.0.3 无签名发行
+
+[WPF 1.0.1](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.1) 绑定提交 `f129825`，提供 Windows x64 ZIP 和 SHA-256 清单。GitHub Actions 完成构建、发行验收及打包后的桌面启动和插件导航冒烟检查。无签名版通过 GitHub 下载并手动安装。 [发布工作流](https://github.com/sword0880/CRSTool/actions/runs/49421986524)
+
+[Windows Worker 2.0.3](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.3) 绑定提交 `43b0bce`，提供无签名 Inno Setup 安装程序、部署 ZIP 和 SHA-256 清单。发行配置的升级来源为 2.0.2。 [发布工作流](https://github.com/sword0880/CRSTool/actions/runs/49244505304)
+
+两端包含雪球股票清单和显示设置每页 200 只、按市场与代码采用证券目录简称的改动。目标机部署验收仍待完成。
 
 ## 2026-12-14 Windows Worker 2.0.2 无签名发行
 

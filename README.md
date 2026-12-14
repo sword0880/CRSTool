@@ -8,13 +8,11 @@
 
 | 组件 | GitHub 发行 | 运行要求 |
 | --- | --- | --- |
-| WPF 桌面 1.0.0 | [Windows x64 ZIP](https://github.com/sword0880/CRSTool/releases/download/desktop-v1.0.0/CRS.Desktop.Wpf-1.0.0-win-x64.zip) · [签名与校验文件](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.0) | Windows 10 build 19041 或更新版本，.NET 10 Desktop Runtime x64 |
-| Windows Worker 2.0.2 | [无签名一键部署包](https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.2/CRS-Worker-Windows-Deploy.zip) · [SHA-256 清单](https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.2/SHA256SUMS.txt) | Windows x64、PowerShell 7.4 或更新版本、.NET 10 x64 运行时 |
+| WPF 桌面 1.0.1 | [无签名 Windows x64 ZIP](https://github.com/sword0880/CRSTool/releases/download/desktop-v1.0.1/CRS.Desktop.Wpf-1.0.1-win-x64.zip) · [SHA-256 清单](https://github.com/sword0880/CRSTool/releases/download/desktop-v1.0.1/SHA256SUMS.txt) | Windows 10 build 19041 或更新版本，.NET 10 Desktop Runtime x64 |
+| Windows Worker 2.0.3 | [无签名安装程序](https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.3/CRS-Worker-Setup-x64.exe) · [部署 ZIP](https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.3/CRS-Worker-Windows-Deploy.zip) · [SHA-256 清单](https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.3/SHA256SUMS.txt) | Windows x64、PowerShell 7.4 或更新版本、.NET 10 x64 运行时 |
 | Linux Worker 2.0.1 | [Linux x64 内部签名包](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1) | 按平台核对[安装与升级要求](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md) |
 
-Windows Worker 完整解压后双击 `Deploy-Worker.cmd`，确认管理员提示。脚本会校验随包的归档和文件清单，并根据电脑状态首装或升级。出现 `HealthProbe` 为 `Passed` 即部署完成。桌面版经签名和 SHA-256 核验后解压，运行 `CRS.Desktop.Wpf.exe`。 [Worker 部署指南](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md)
-
-后续 Windows Worker 发行提供 `CRS-Worker-Setup-x64.exe` 安装向导。发行页有该文件时，下载后直接运行即可。
+从发行页下载并核对 SHA-256。WPF 1.0.1 解压到新目录后运行 `CRS.Desktop.Wpf.exe`，该无签名版通过手动安装更新。Windows Worker 优先运行 `CRS-Worker-Setup-x64.exe`。使用部署 ZIP 时，完整解压后双击 `Deploy-Worker.cmd`。出现 `HealthProbe` 为 `Passed` 即部署完成。 [Worker 部署指南](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md)
 
 ## 当前项目状态（2026-12-14）
 
