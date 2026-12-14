@@ -9,6 +9,28 @@ public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginE
 {
     internal const string StockDirectoryJobId = "refresh-stock-directory";
 
+    // Leave room for the Worker RPC envelope around the escaped JSON payload.
+    internal static bool FitsPrivateFrame(string payload) =>
+        JsonEncodedText.Encode(payload).EncodedUtf8Bytes.Length <= 120 * 1024;
+
+    internal static string EncodeStockPage(WatchReply reply)
+    {
+        var payload = WatchProtocol.Encode(reply);
+        while (!FitsPrivateFrame(payload))
+        {
+            if (reply.Overview is { Stocks.Length: > 1 } overview)
+                reply = reply with { Overview = overview with { Stocks = overview.Stocks[..(overview.Stocks.Length / 2)] } };
+            else if (reply.StockVisibility is { Rows.Length: > 1 } visibility)
+                reply = reply with { StockVisibility = visibility with { Rows = visibility.Rows[..(visibility.Rows.Length / 2)] } };
+            else if (reply.HiddenStocks is { Rows.Length: > 1 } hidden)
+                reply = reply with { HiddenStocks = hidden with { Rows = hidden.Rows[..(hidden.Rows.Length / 2)] } };
+            else
+                break;
+            payload = WatchProtocol.Encode(reply);
+        }
+        return payload;
+    }
+
     public IBackgroundPluginSession CreateSession() => throw new InvalidOperationException("观点追踪需要独立存储上下文。");
 
     public IBackgroundPluginSession CreateSession(IBackgroundHostContext context) =>
@@ -54,7 +76,9 @@ public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginE
             {
                 var request = WatchProtocol.Decode<WatchRequest>(payload);
                 var current = store ?? throw new InvalidOperationException("观点追踪尚未启动。");
-                return WatchProtocol.Encode(current.Access(request, payload, token));
+                var reply = current.Access(request, payload, token);
+                return request.Operation is "overview" or "stock-visibility" or "hidden-stocks"
+                    ? EncodeStockPage(reply) : WatchProtocol.Encode(reply);
             }
             catch (ArgumentException error) { return WatchProtocol.Encode(new WatchReply(Error: error.Message)); }
             catch (JsonException) { return WatchProtocol.Encode(new WatchReply(Error: "记录格式无效。")); }

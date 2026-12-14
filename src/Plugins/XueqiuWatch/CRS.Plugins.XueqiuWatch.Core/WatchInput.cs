@@ -100,14 +100,14 @@ public static partial class WatchInput
         catch (ArgumentException) { return null; }
     }
 
-    /// <summary>优先使用原帖标签内的市场、代码和名称，再补充正文中的显式代码和目录名称。</summary>
+    /// <summary>优先按标签内的市场与代码匹配证券目录，再补充正文中的显式代码和目录名称。</summary>
     public static IReadOnlyList<Security> Candidates(string text, IReadOnlyList<Security> directory)
     {
         var found = new Dictionary<string, Security>(StringComparer.Ordinal);
         foreach (var (security, _, _) in StockTags(text))
         {
             var known = directory.FirstOrDefault(x => x.Key == security.Key);
-            found.TryAdd(security.Key, security with { Industry = known?.Industry ?? "" });
+            found.TryAdd(security.Key, known ?? security);
         }
         var untagged = TaggedCode().Replace(text, " ");
         foreach (Match match in BareCode().Matches(untagged))

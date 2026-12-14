@@ -248,9 +248,23 @@ public partial class WatchPage : UserControl
         await RefreshDetailsAsync();
     }
 
-    private async Task<WatchOverview> ReadOverviewAsync(ReviewFilter filter) =>
-        (await client.AskAsync(new("overview", filter), lifetime)).Overview
-        ?? throw new InvalidDataException("缺少股票汇总。");
+    private async Task<WatchOverview> ReadOverviewAsync(ReviewFilter filter)
+    {
+        async Task<WatchOverview> ReadAsync(int offset) =>
+            (await client.AskAsync(new("overview", filter with { Offset = offset }), lifetime)).Overview
+            ?? throw new InvalidDataException("缺少股票汇总。");
+
+        var first = await ReadAsync(filter.Offset);
+        var rows = first.Stocks.ToList();
+        var pageCount = Math.Min(WatchProtocol.StocksPerPage, first.StockCount - filter.Offset);
+        while (rows.Count < pageCount)
+        {
+            var next = await ReadAsync(filter.Offset + rows.Count);
+            if (next.Stocks.Length == 0) break;
+            rows.AddRange(next.Stocks.Take(pageCount - rows.Count));
+        }
+        return first with { Stocks = rows.ToArray() };
+    }
 
     private async Task LoadMoreStocksAsync()
     {

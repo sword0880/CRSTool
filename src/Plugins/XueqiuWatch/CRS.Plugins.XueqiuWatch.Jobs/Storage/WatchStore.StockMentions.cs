@@ -76,7 +76,7 @@ internal sealed partial class WatchStore
                 var excerpt = text[excerptStart..excerptEnd].Trim();
                 Execute("INSERT INTO lead_stocks VALUES($a,$u,$m,$c,$name,$excerpt)", transaction,
                     ("$a", account), ("$u", url), ("$m", security.Market), ("$c", security.Code),
-                    ("$name", security.Name), ("$excerpt", excerpt));
+                    ("$name", (matcher?.WithCurrentName(security) ?? security).Name), ("$excerpt", excerpt));
             }
         }
     }

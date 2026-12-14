@@ -1,4 +1,3 @@
-using System.Text.Json;
 using CRS.Plugins.XueqiuWatch.Core;
 using Microsoft.Data.Sqlite;
 
@@ -203,8 +202,8 @@ internal sealed partial class WatchStore
         };
         return Fits(compact) ? compact : Preview(compact, 0);
 
-        static bool Fits(LeadPage result) => JsonEncodedText.Encode(WatchProtocol.Encode(new WatchReply { Leads = result }))
-            .EncodedUtf8Bytes.Length <= 120 * 1024;
+        static bool Fits(LeadPage result) =>
+            XueqiuBackgroundEntry.FitsPrivateFrame(WatchProtocol.Encode(new WatchReply { Leads = result }));
 
         static LeadPage Preview(LeadPage result, int limit) => result with
         {

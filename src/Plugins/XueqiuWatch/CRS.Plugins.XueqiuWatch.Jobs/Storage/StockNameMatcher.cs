@@ -9,11 +9,12 @@ namespace CRS.Plugins.XueqiuWatch.Jobs;
 internal sealed partial class StockNameMatcher
 {
     internal static StockNameMatcher Empty { get; } = new([]);
+    private readonly Dictionary<string, Security> current;
     private readonly Dictionary<string, Security> unique;
 
     internal StockNameMatcher(IEnumerable<Security> directory, IEnumerable<Security>? previousNames = null)
     {
-        var current = directory.ToDictionary(stock => stock.Key, StringComparer.Ordinal);
+        current = directory.ToDictionary(stock => stock.Key, StringComparer.Ordinal);
         var aliases = (previousNames ?? []).Where(stock => current.ContainsKey(stock.Key));
         unique = current.Values.Concat(aliases).GroupBy(stock => Normalize(stock.Name), StringComparer.Ordinal)
             .Select(group => (group.Key, Candidates: group.Select(stock => stock.Key).Distinct(StringComparer.Ordinal).Take(2).ToArray()))
@@ -22,6 +23,9 @@ internal sealed partial class StockNameMatcher
             .Where(match => match.Stock.Market is "沪市" or "深市")
             .ToDictionary(match => match.Key, match => match.Stock, StringComparer.Ordinal);
     }
+
+    internal Security WithCurrentName(Security stock) => current.TryGetValue(stock.Key, out var listed)
+        ? stock with { Name = listed.Name } : stock;
 
     internal IEnumerable<(Security Security, int Start, int Length)> Find(string text)
     {

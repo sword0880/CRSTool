@@ -48,7 +48,7 @@ internal static class XueqiuPrivateDataChecks
         Require((await Send(new("authors"))).Authors!.Single(x => x.Account == authors[7].Account).Archived, "removed author state");
 
         var stock = new Security("沪市", "600001", "合成样本", "样例行业");
-        var candidate = WatchInput.Candidates("$合成样本(SH600001)$ 以及 HK00700", [stock]);
+        var candidate = WatchInput.Candidates("$简称(SH600001)$ 以及 HK00700", [stock]);
         Require(candidate.Count == 2 && candidate[0] == stock, "explicit stock candidates");
         var now = WatchProtocol.BeijingNow.AddHours(-1);
         var old = new Opinion(Guid.NewGuid(), first.Account, stock, now.AddDays(-2), Stance.Bullish,

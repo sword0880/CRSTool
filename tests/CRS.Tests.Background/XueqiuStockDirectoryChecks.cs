@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CRS.Plugins.XueqiuWatch.Core;
 using CRS.Plugins.XueqiuWatch.Jobs;
 using CRS.Worker.Abstractions;
@@ -12,6 +13,10 @@ internal static class XueqiuStockDirectoryChecks
 
     internal static async Task RunAsync()
     {
+        var moutai = new Security("沪市", "600519", "贵州茅台", "白酒");
+        Check(WatchInput.Candidates("$茅台(SH600519)$", [moutai]).Single() == moutai &&
+            moutai.DisplayCode == "600519.SH", "按代码采用贵州茅台的目录简称和标准代码");
+        CheckStockPagePayloads();
         var raw = "<p>持股：<a title='quote' href='/S/SH600741'><b>华域汽车</b></a>、" +
             "<a href='https://xueqiu.com/S/02318?from=post'>中国平安</a>、" +
             "<a title=\"unrelated href='/S/SZ000001'\" href='https://example.com/S/SZ000001'>外部链接</a>" +
@@ -55,11 +60,17 @@ internal static class XueqiuStockDirectoryChecks
             Check(Mentions(stored, Huayu).Total == 1 && Mentions(stored, Shipping).Total == 1 &&
                 Mentions(stored, MainlandPingAn).Total == 0 && Mentions(stored, HongKongPingAn).Total == 0,
                 "历史帖按完整名称归类，A/H 同名留在原文，长句中的子串不误入清单");
-            var newPost = new TimelinePost("899002", "", "", "<p>华域汽车</p><p>中远海控</p><a href='/S/02318'>中国平安</a>。", now);
+            var newPost = new TimelinePost("899002", "", "", "<p>华域汽车</p><p>中远海控</p><a href='/S/02318'>平安</a>。", now);
             stored.SaveTimeline(Account, new("Read", now, [newPost], 1), token);
             Check(Mentions(stored, Huayu).Total == 2 && Mentions(stored, Shipping).Total == 2 &&
                 Mentions(stored, HongKongPingAn).Total == 1 && Mentions(stored, MainlandPingAn).Total == 0,
                 "新帖复用持久目录，链接里的港股代码优先且每帖去重");
+            var overview = stored.Access(new("overview", new(Search: HongKongPingAn.Name)), "", token).Overview!;
+            var visibility = stored.Access(new("stock-visibility", new(Market: "港股")), "", token).StockVisibility!;
+            Check(overview.Stocks is [{ Security: var listed }] && listed == HongKongPingAn &&
+                visibility.Rows is [{ Security: var managed }] && managed == HongKongPingAn &&
+                Mentions(stored, HongKongPingAn).Rows[0].Excerpt.Contains("平安(02318)"),
+                "按市场和代码显示目录简称，原帖摘录保留作者用词");
             try
             {
                 stored.SaveStockDirectory([.. sources, new("深市", "300001", "华域汽车", "")], now,
@@ -70,6 +81,22 @@ internal static class XueqiuStockDirectoryChecks
             Check(Mentions(stored, Huayu).Total == 2, "回补取消时保留已提交目录及索引");
             stored.SaveStockDirectory([Huayu with { Name = "华域新简称" }, .. sources.Skip(1)], now.AddDays(-1), token);
             Check(Mentions(stored, Huayu).Total == 2, "证券改名后仍可用历史简称归类旧帖");
+
+            var posts = Enumerable.Range(0, 201).Select(i => new TimelinePost((900000 + i).ToString(), "", "",
+                $"$分页样本(SH{620000 + i})$", now)).ToArray();
+            stored.SaveTimeline(Account, new("Read", now, posts, 1), token);
+            var firstPage = new ReviewFilter(Market: "沪市", Search: "分页样本");
+            var secondPage = firstPage with { Offset = 200 };
+            var first = stored.Access(new("overview", firstPage), "", token).Overview!;
+            var second = stored.Access(new("overview", secondPage), "", token).Overview!;
+            Check(first.Stocks.Length == 200 && first.StockCount == 201 && second.Stocks.Length == 1 &&
+                first.Stocks.All(row => row.Security.Key != second.Stocks[0].Security.Key),
+                "股票清单每页 200 只，翻页没有重复");
+            var management = stored.Access(new("stock-visibility", firstPage), "", token).StockVisibility!;
+            var remaining = stored.Access(new("stock-visibility", secondPage), "", token).StockVisibility!;
+            Check(management.Rows.Length == 200 && remaining.Rows.Length == management.Total - 200 &&
+                !management.Rows.Select(row => row.Security.Key).Intersect(remaining.Rows.Select(row => row.Security.Key)).Any(),
+                "股票显示设置每页 200 只，翻页没有重复");
         }
 
         await using (var session = new XueqiuBackgroundEntry().CreateSession(context, null,
@@ -83,6 +110,28 @@ internal static class XueqiuStockDirectoryChecks
                 WatchProtocol.Encode(new WatchRequest("mentions", filter)), token));
             Check(reply.Mentions?.Total == 2, "来源故障继续使用上一版目录和索引");
         }
+    }
+
+    private static void CheckStockPagePayloads()
+    {
+        var rows = Enumerable.Range(0, 200).Select(i => new StockSummary(
+            new("沪市", (620000 + i).ToString(), new string('名', 50), new string('行', 27) + $"{i:D3}"),
+            10, 10, 1000, 1000, WatchProtocol.BeijingNow) { Mentions = 1000 }).ToArray();
+        var overview = new WatchOverview(rows, rows.Take(80).Select(row => row.Security.Industry).ToArray(), 200, 0,
+            null, null, null);
+        var visibility = new StockVisibilityPage(rows.Select(row => new StockVisibilityChange(row.Security, false)).ToArray(), 200);
+        var overviewPayload = XueqiuBackgroundEntry.EncodeStockPage(new(Overview: overview));
+        var visibilityPayload = XueqiuBackgroundEntry.EncodeStockPage(new() { StockVisibility = visibility });
+        var firstOverview = WatchProtocol.Decode<WatchReply>(overviewPayload).Overview!;
+        var firstVisibility = WatchProtocol.Decode<WatchReply>(visibilityPayload).StockVisibility!;
+        Check(firstOverview.StockCount == 200 && firstOverview.Stocks.Length is > 0 and < 200 &&
+            firstOverview.Stocks.SequenceEqual(rows.Take(firstOverview.Stocks.Length)) &&
+            JsonEncodedText.Encode(overviewPayload).EncodedUtf8Bytes.Length <= 120 * 1024,
+            "股票清单的超长页按顺序分批，保留总数");
+        Check(firstVisibility.Total == 200 && firstVisibility.Rows.Length is > 0 and < 200 &&
+            firstVisibility.Rows.SequenceEqual(visibility.Rows.Take(firstVisibility.Rows.Length)) &&
+            JsonEncodedText.Encode(visibilityPayload).EncodedUtf8Bytes.Length <= 120 * 1024,
+            "股票显示设置的超长页按顺序分批，保留总数");
     }
 
     internal static void VerifySamples(string mainland, string hongKong)

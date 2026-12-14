@@ -40,7 +40,7 @@ internal sealed partial class WatchStore
         var rows = new List<Security>();
         while (rows.Count < 80 && reader.Read())
         {
-            var security = WatchProtocol.Decode<Security>(reader.GetString(0));
+            var security = stockNames.WithCurrentName(WatchProtocol.Decode<Security>(reader.GetString(0)));
             if (Matches(security, value)) rows.Add(security);
         }
         return rows.ToArray();
@@ -112,7 +112,8 @@ internal sealed partial class WatchStore
                 ? stock with { Mentions = mention.Mentions, LatestAt = stock.LatestAt > mention.LatestAt ? stock.LatestAt : mention.LatestAt }
                 : mention;
         var hidden = HiddenStockKeys();
-        var visible = stocks.Values.Where(stock => !hidden.Contains(stock.Security.Key)).ToArray();
+        var visible = stocks.Values.Where(stock => !hidden.Contains(stock.Security.Key))
+            .Select(stock => stock with { Security = stockNames.WithCurrentName(stock.Security) }).ToArray();
         var industries = visible.Select(x => x.Security.Industry).Where(x => x.Length > 0).Distinct().Order().Take(80).ToArray();
         var filtered = visible.Where(x => (filter.Industry is "" or null || x.Security.Industry ==
                 (filter.Industry == "未分类" ? "" : filter.Industry))

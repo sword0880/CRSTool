@@ -45,7 +45,7 @@ internal sealed partial class WatchStore
             ("$limit", WatchProtocol.StocksPerPage), ("$offset", offset));
         using var rows = command.ExecuteReader();
         var results = new List<Security>();
-        while (rows.Read()) results.Add(WatchProtocol.Decode<Security>(rows.GetString(0)));
+        while (rows.Read()) results.Add(stockNames.WithCurrentName(WatchProtocol.Decode<Security>(rows.GetString(0))));
         return new(results.ToArray(), total);
     }
 
@@ -87,7 +87,7 @@ internal sealed partial class WatchStore
             var security = !rows.IsDBNull(2) ? WatchProtocol.Decode<Security>(rows.GetString(2)) :
                 !rows.IsDBNull(3) ? new(rows.GetString(0), rows.GetString(1), rows.GetString(3), "") :
                 WatchProtocol.Decode<Security>(rows.GetString(4));
-            results.Add(new(security, hidden));
+            results.Add(new(stockNames.WithCurrentName(security), hidden));
         }
         return new(results.ToArray(), total);
     }

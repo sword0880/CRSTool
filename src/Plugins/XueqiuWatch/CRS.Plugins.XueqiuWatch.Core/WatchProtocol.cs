@@ -150,8 +150,8 @@ public static class WatchProtocol
     public const int LeadsPerPage = 25;
     public const int MaximumPayload = 4096;
     public const int MaximumLoginCookieLength = 2800;
-    public const int StocksPerPage = 40;
-    public const int VisibilityStocksPerPage = 80;
+    public const int StocksPerPage = 200;
+    public const int VisibilityStocksPerPage = 200;
     public const int OpinionsPerPage = 6;
     public const int DetailRowsPerPage = 20;
     public const int MaximumAuthors = 54;
