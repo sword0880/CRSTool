@@ -1,7 +1,15 @@
 # 当前发布验收
 
-> **内部签名发行已完成。公开产品验收为 No-Go / ReleaseApproved=false。**
-> 当前发行状态核对于 2026-12-10。以下注明日期的预检保留当时的证据。
+> **公开产品验收为 No-Go / ReleaseApproved=false。**
+> 当前发行状态核对于 2026-12-14。以下注明日期的预检保留当时的证据。
+
+## 2026-12-14 Windows Worker 2.0.2 无签名发行
+
+[Windows x64 Worker 2.0.2](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.2) 绑定提交 `6b65e78`。发布包含 `CRS-Worker-Windows-Deploy.zip`、`CRS.Worker.Service-win-x64-unsigned.zip`、`SHA256SUMS.txt` 和 `Mihomo-LICENSE.txt`。发行清单列出的升级来源版本为 `2.0.0` 和 `2.0.1`。 [发布工作流](https://github.com/sword0880/CRSTool/actions/runs/49217168124)
+
+Windows 打包和发布作业通过。已下载 SHA-256 清单，确认其文件哈希与 GitHub 资产摘要一致，清单中的两份 ZIP 和许可证摘要也与发行页一致。 [SHA-256 清单](https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.2/SHA256SUMS.txt)
+
+Windows 目标机仍需按[部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)完成首装、升级、服务与插件健康和故障恢复的实机验收。Linux 目标机继续使用已发行的 2.0.1 签名包。
 
 ## 2026-12-10 WPF 桌面内部发行
 
