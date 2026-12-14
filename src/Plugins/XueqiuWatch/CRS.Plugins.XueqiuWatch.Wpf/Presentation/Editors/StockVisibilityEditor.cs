@@ -50,7 +50,7 @@ internal sealed class StockVisibilityEditor : WatchEditor
 
         var pagination = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 6, 0, 0) };
         prior = AsyncAction("上一页", () => BrowseAsync(Math.Max(0, offset - WatchProtocol.VisibilityStocksPerPage)));
-        next = AsyncAction("下一页", () => BrowseAsync(offset + WatchProtocol.VisibilityStocksPerPage));
+        next = AsyncAction("下一页", () => BrowseAsync(offset + rows.Count));
         next.IsEnabled = prior.IsEnabled = false;
         pagination.Children.Add(page);
         pagination.Children.Add(prior);
@@ -126,11 +126,19 @@ internal sealed class StockVisibilityEditor : WatchEditor
                 (result.Total - 1) / WatchProtocol.VisibilityStocksPerPage * WatchProtocol.VisibilityStocksPerPage);
             result = await ReadAsync(requestedOffset);
         }
+        var pageRows = result.Rows.ToList();
+        var pageCount = Math.Min(WatchProtocol.VisibilityStocksPerPage, result.Total - requestedOffset);
+        while (pageRows.Count < pageCount)
+        {
+            var more = await ReadAsync(requestedOffset + pageRows.Count);
+            if (more.Rows.Length == 0) break;
+            pageRows.AddRange(more.Rows.Take(pageCount - pageRows.Count));
+        }
         offset = requestedOffset;
         rows.Clear();
-        foreach (var row in result.Rows) rows.Add(new(row.Security, row.Hidden));
+        foreach (var row in pageRows) rows.Add(new(row.Security, row.Hidden));
         prior.IsEnabled = offset > 0;
-        next.IsEnabled = offset + result.Rows.Length < result.Total;
+        next.IsEnabled = rows.Count > 0 && offset + rows.Count < result.Total;
         prior.Visibility = next.Visibility = result.Total > WatchProtocol.VisibilityStocksPerPage
             ? Visibility.Visible : Visibility.Collapsed;
         page.Text = result.Total == 0 ? "暂无股票" : result.Total <= WatchProtocol.VisibilityStocksPerPage
@@ -151,7 +159,7 @@ internal sealed class StockVisibilityEditor : WatchEditor
     {
         public string Name => Security.Name;
         public string Market => Security.Market;
-        public string Code => Security.Code;
+        public string Code => Security.DisplayCode;
         public string Action => Hidden ? $"显示「{Name}」" : $"隐藏「{Name}」";
         public Geometry Icon => Hidden ? StockVisibilityIcons.Hidden : StockVisibilityIcons.Visible;
     }
