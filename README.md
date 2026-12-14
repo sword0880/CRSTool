@@ -14,6 +14,8 @@
 
 Windows Worker 完整解压后双击 `Deploy-Worker.cmd`，确认管理员提示。脚本会校验随包的归档和文件清单，并根据电脑状态首装或升级。出现 `HealthProbe` 为 `Passed` 即部署完成。桌面版经签名和 SHA-256 核验后解压，运行 `CRS.Desktop.Wpf.exe`。 [Worker 部署指南](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md)
 
+后续 Windows Worker 发行提供 `CRS-Worker-Setup-x64.exe` 安装向导。发行页有该文件时，下载后直接运行即可。
+
 ## 当前项目状态（2026-12-14）
 
 - 技术基线包括 .NET 10、Windows WPF 桌面端以及 Windows Service 和 Linux systemd Worker。

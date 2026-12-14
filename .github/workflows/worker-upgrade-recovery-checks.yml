@@ -20,6 +20,7 @@ on:
       - 'tests/Prepare-WorkerUpgradeFixture.ps1'
       - 'tests/Test-WorkerMaintenance.ps1'
       - 'tests/Test-WorkerGitHubRelease.ps1'
+      - 'tests/Test-WorkerWindowsSetup.ps1'
       - 'tests/Test-WorkerUpgradeTransactions.ps1'
       - '.github/workflows/worker-upgrade-recovery-checks.yml'
       - 'Directory.Packages.props'
@@ -96,3 +97,64 @@ jobs:
           $fixture = Join-Path $env:RUNNER_TEMP 'worker-upgrade-fixture'
           & dotnet (Join-Path $fixture 'CRS.Tests.Background.dll') --storage-migration-host $fixture (Join-Path $env:RUNNER_TEMP 'storage-migration-host')
           if ($LASTEXITCODE -ne 0) { throw 'Isolated storage maintenance regression failed.' }
+
+  worker-windows-setup:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        deployment: [fresh, upgrade]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compile and verify the Worker setup on a clean Windows runner
+        shell: pwsh
+        env:
+          DEPLOYMENT_CASE: ${{ matrix.deployment }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $downloads = 'https://github.com/sword0880/CRSTool/releases/download'
+          $testRoot = Join-Path $env:RUNNER_TEMP 'worker-setup-test'
+          $null = New-Item -ItemType Directory -Path $testRoot
+          $archive = Join-Path $testRoot 'CRS.Worker.Service-win-x64-unsigned.zip'
+          Invoke-WebRequest "$downloads/worker-v2.0.2/CRS.Worker.Service-win-x64-unsigned.zip" -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne '0f6653a2d570a0654368cd8f0a6409ab565482de3b46853ad84dce3ec85eb9dd') {
+            throw 'The Windows 2.0.2 release fixture did not match the recorded SHA-256.'
+          }
+          $license = Join-Path $testRoot 'Mihomo-LICENSE.txt'
+          Invoke-WebRequest "$downloads/worker-v2.0.2/Mihomo-LICENSE.txt" -OutFile $license
+          $candidate = Join-Path $testRoot 'candidate'
+          ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $archive -Version 2.0.2 `
+            -MihomoLicensePath $license -OutputDirectory $candidate -BuildInstaller
+          $test = @{ SetupPath = Join-Path $candidate 'CRS-Worker-Setup-x64.exe'; Version = '2.0.2' }
+          if ($env:DEPLOYMENT_CASE -eq 'upgrade') {
+            $asset = 'CRS.Worker.Service-win-x64.zip'
+            $previousHash = '501ce3ae1e76e3ed6936bd82ceea48b9186b33e50b1a6f65d3778587126e6c4b'
+            $previousArchive = Join-Path $testRoot $asset
+            Invoke-WebRequest "$downloads/worker-v2.0.1/$asset" -OutFile $previousArchive
+            if ((Get-FileHash -LiteralPath $previousArchive).Hash -ne $previousHash) { throw 'Invalid Windows 2.0.1 fixture.' }
+            $previous = Join-Path $testRoot 'previous'
+            ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $previousArchive -Version 2.0.1 `
+              -OutputDirectory $previous -BuildInstaller
+            $test.PreviousArchive = $previousArchive
+            $test.PreviousArchiveSha256 = $previousHash
+            $test.PreviousVersion = '2.0.1'
+            $test.PreviousSetupPath = Join-Path $previous 'CRS-Worker-Setup-x64.exe'
+          }
+          ./tests/Test-WorkerWindowsSetup.ps1 @test
+      - uses: actions/upload-artifact@v4
+        if: success() && matrix.deployment == 'fresh'
+        with:
+          name: worker-windows-setup-tested
+          path: ${{ runner.temp }}/worker-setup-test/candidate/CRS-Worker-Setup-x64.exe
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: worker-setup-${{ matrix.deployment }}-logs
+          path: ${{ runner.temp }}/worker-*.log
+          if-no-files-found: ignore

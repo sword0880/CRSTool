@@ -17,7 +17,7 @@ internal sealed record WorkerGitHubRelease(Version Version, string Tag, long Byt
 }
 
 internal sealed record WorkerGitHubPublication(Version Version, string Tag, bool IsPreview, int PreviewNumber,
-    bool HasWindowsDeployKit = false)
+    bool HasWindowsDeployKit = false, bool HasWindowsSetup = false)
 {
     internal string DisplayVersion => Tag["worker-v".Length..];
     internal Uri Page => new($"{WorkerGitHubReleases.ReleasesPage}/tag/{Tag}");
@@ -32,6 +32,7 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
     internal const string ReleasesPage = $"https://github.com/{Repository}/releases";
     internal const string Asset = "CRS.Worker.Service-win-x64.zip";
     internal const string DeployKit = "CRS-Worker-Windows-Deploy.zip";
+    internal const string WindowsSetup = "CRS-Worker-Setup-x64.exe";
     private const long MaxPackageBytes = 256L * 1024 * 1024;
     private const string TagPrefix = "worker-v";
     internal static WorkerGitHubReleases Shared { get; } = new(CreateClient());
@@ -76,8 +77,11 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
                 }
                 else
                 {
-                    if (release.Assets?.Any(asset => asset.Name == DeployKit && asset.State == "uploaded") == true)
-                        publication = publication with { HasWindowsDeployKit = true };
+                    publication = publication with
+                    {
+                        HasWindowsDeployKit = release.Assets?.Any(asset => asset.Name == DeployKit && asset.State == "uploaded") == true,
+                        HasWindowsSetup = release.Assets?.Any(asset => asset.Name == WindowsSetup && asset.State == "uploaded") == true
+                    };
                     if (IsNewer(publication, stable)) stable = publication;
                     var candidate = ReadInstallableRelease(publication, release.Assets);
                     if (candidate is not null && (latest is null || candidate.Version > latest.Version))
@@ -85,7 +89,8 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
                 }
             }
             if (releases.Length < pageSize)
-                return new(stable, preview, stable is { HasWindowsDeployKit: true } ? null : latest, FromPublicFeed: false);
+                return new(stable, preview, stable is { HasWindowsDeployKit: true } or { HasWindowsSetup: true } ? null : latest,
+                    FromPublicFeed: false);
         }
     }
 

@@ -63,15 +63,18 @@ internal static class WorkerGitHubUpdateChecks
         }
         await CheckRateLimitFallbackAsync();
         await CheckUpdateServiceAsync();
-        await CheckUnsignedWindowsKitAsync(digest);
+        await CheckManualWindowsDeploymentAsync(digest, [WorkerGitHubReleases.DeployKit], "Deploy-Worker.cmd");
+        await CheckManualWindowsDeploymentAsync(digest, [WorkerGitHubReleases.WindowsSetup], "CRS-Worker-Setup-x64.exe");
+        await CheckManualWindowsDeploymentAsync(digest, [WorkerGitHubReleases.DeployKit, WorkerGitHubReleases.WindowsSetup],
+            "CRS-Worker-Setup-x64.exe");
     }
 
-    private static async Task CheckUnsignedWindowsKitAsync(string digest)
+    private static async Task CheckManualWindowsDeploymentAsync(string digest, string[] assets, string expectedEntry)
     {
         var body = JsonSerializer.Serialize(new object[]
         {
             new { tag_name = "worker-v2.0.2", draft = false, prerelease = false,
-                assets = new[] { new { name = WorkerGitHubReleases.DeployKit, state = "uploaded" } } },
+                assets = assets.Select(name => new { name, state = "uploaded" }) },
             Release("worker-v2.0.1", digest)
         });
         using var http = new HttpClient(new Handler(_ => new(HttpStatusCode.OK) { Content = new StringContent(body) }));
@@ -81,10 +84,10 @@ internal static class WorkerGitHubUpdateChecks
         var result = service.Evaluate(check, new Version(2, 0, 0));
         var current = service.Evaluate(check, new Version(2, 0, 2));
         if (result.CanInstall || result.State != WorkerUpdateState.ReleaseInfoOnly ||
-            !result.Message.Contains("Deploy-Worker.cmd", StringComparison.Ordinal) ||
+            !result.Message.Contains(expectedEntry, StringComparison.Ordinal) ||
             result.ReleasePage != check.Stable?.Page || current.State != WorkerUpdateState.Current)
             throw new InvalidOperationException("无签名发行应引导使用一键部署包，不能安装旧的签名版本。");
-        Console.WriteLine("PASS Worker 更新：发现新版部署包时直接指向该版本，隐藏旧签名发行的在线安装。");
+        Console.WriteLine($"PASS Worker 更新：新版发行引导使用 {expectedEntry}。");
     }
 
     private static async Task CheckUpdateServiceAsync()

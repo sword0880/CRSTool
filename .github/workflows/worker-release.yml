@@ -105,7 +105,7 @@ jobs:
         with:
           name: crs-worker-signed-linux-x64
           path: ${{ runner.temp }}/linux-release
-      - name: Build the unsigned Windows Worker and one-click deployment kit
+      - name: Build the unsigned Windows Worker installer and deployment ZIP
         shell: pwsh
         env:
           WORKER_VERSION: ${{ inputs.version }}
@@ -118,7 +118,7 @@ jobs:
           $license = Join-Path $release 'Mihomo-LICENSE.txt'
           Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.34/LICENSE' -OutFile $license
           ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $archive -Version $env:WORKER_VERSION `
-            -OutputDirectory $release -MihomoLicensePath $license
+            -OutputDirectory $release -MihomoLicensePath $license -BuildInstaller
       - name: Publish the Worker release
         shell: pwsh
         env:
@@ -145,7 +145,8 @@ jobs:
             "$hash  $($_.Name)"
           } | Set-Content -LiteralPath $hashes -Encoding ascii
           $notes = @'
-          Windows x64: download CRS-Worker-Windows-Deploy.zip, extract it, and run Deploy-Worker.cmd as instructed in README.md. The Windows release is unsigned.
+          Windows x64: download CRS-Worker-Setup-x64.exe and run the setup wizard. Install system-wide PowerShell 7.4 or later and the .NET 10 x64 runtime if prompted. The Windows release is unsigned.
+          The CRS-Worker-Windows-Deploy.zip asset also contains the script entry point for administration and diagnostics.
           See the [install, verification and upgrade guide](https://github.com/sword0880/CRSTool/blob/main/docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md).
 
           The Windows archive includes unmodified Mihomo v1.19.34 under GPL-3.0.

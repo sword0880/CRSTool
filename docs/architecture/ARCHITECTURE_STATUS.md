@@ -6,6 +6,7 @@
 
 - 当前分支为 main。已发行的源码基线为 WPF `b115a8c`、Windows Worker `6b65e78` 和 Linux Worker `7b91ff0`。 [桌面发行](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.0) · [Windows Worker 发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.2) · [Linux Worker 发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)
 - WPF 客户端更新使用独立 GitHub 标签。桌面更新服务负责发行查询、校验和并存安装，Windows 验证器核对发布者并更新开始菜单入口。目标机跨版本验收见[问题清单](../KNOWN_ISSUES.md)。
+- Windows Worker 的 Inno Setup 安装向导调用现有部署脚本，首装、升级、数据快照、恢复和健康检查沿用 Worker 维护流程。桌面更新页优先引导用户下载安装程序。[部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)
 - 雪球原帖的内置浏览器由观点追踪 WPF 插件提供。WebView2 SDK 随桌面插件打包，网页会话使用当前 Windows 用户的 CRS 浏览器资料目录。桌面插件在原帖文档开始加载时注入隐藏站点导航的样式。[雪球观点追踪设计](../modules/XUEQIU_OPINION_TRACKING_DESIGN.md#3-页面交互)
 - PR #34：助手截图、输入区和导航体验优化，已合并。
 - PR #35：WPF/MCP 统一附件支持，已合并。

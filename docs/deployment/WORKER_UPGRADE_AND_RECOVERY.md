@@ -8,11 +8,11 @@
 
 桌面在「任务中心 → 服务状态 → 后台版本与更新」查询公开仓库 [CRSTool Releases](https://github.com/sword0880/CRSTool/releases)。API 限流时会读取公开发行订阅，显示发布记录并提供「查看发布页」。开发预发行版可从发布页下载，按该版本的说明手动安装。
 
-桌面发现最新正式发行含 `CRS-Worker-Windows-Deploy.zip` 时，会引导用户打开该版本的发布页下载一键部署包。历史在线安装支持带有 GitHub 资产 SHA-256 的 `CRS.Worker.Service-win-x64.zip`，管理员进程会校验 CMS 签名、版本、通信协议和逐文件清单，再升级已有服务。
+桌面会引导用户打开最新正式发行页，优先下载 `CRS-Worker-Setup-x64.exe`。发行页只有 `CRS-Worker-Windows-Deploy.zip` 时，按一键部署包说明操作。历史在线安装支持带有 GitHub 资产 SHA-256 的 `CRS.Worker.Service-win-x64.zip`，管理员进程会校验 CMS 签名、版本、通信协议和逐文件清单，再升级已有服务。
 
 历史在线安装需要 Windows x64、系统级 PowerShell 7 以及注册表 `HKLM\SOFTWARE\CRS\WorkerUpdates` 中经独立核验的 `PublisherThumbprint`，目标机器须信任证书链。
 
-发布时先将 `src/Worker/WorkerVersion.props` 提升到新的三段版本，从 `main` 手动运行 **Publish CRS Worker**，填写发行版本和已验证的可升级来源版本。默认产出 Windows 一键部署包、无签名 Worker ZIP 和 SHA-256 清单。需要同时发布签名 Linux 资产时选中 **Also publish the signed Linux package**，并在 `worker-release` 环境配置 Linux 所需的签名凭据。
+发布时先将 `src/Worker/WorkerVersion.props` 提升到新的三段版本，从 `main` 手动运行 **Publish CRS Worker**，填写发行版本和已验证的可升级来源版本。工作流使用 Inno Setup 生成 Windows 安装程序，并上传一键部署 ZIP、无签名 Worker ZIP 和 SHA-256 清单。需要同时发布签名 Linux 资产时选中 **Also publish the signed Linux package**，并在 `worker-release` 环境配置 Linux 所需的签名凭据。
 
 ### Linux 签名候选
 
@@ -39,9 +39,11 @@ bash tools/background/linux/Expand-WorkerLinuxCandidate.sh \
 
 ### Windows 安装与升级
 
-1. 在 Windows x64 目标机安装系统级 PowerShell 7.4 或更新版本和 .NET 10 x64 运行时。
-2. 从 [Windows Worker 2.0.2 发行页](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.2)或管理员指定的渠道获取 `CRS-Worker-Windows-Deploy.zip`。完整解压后双击 `Deploy-Worker.cmd`，确认 Windows 管理员授权提示。
-3. 看到 `HealthProbe` 为 `Passed` 即部署完成。部署脚本自动判断首装或升级。
+1. 在 Windows x64 目标机安装系统级 [PowerShell 7.4 或更新版本](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)和 [.NET 10 x64 运行时](https://dotnet.microsoft.com/download/dotnet/10.0)。
+2. 发行页提供 `CRS-Worker-Setup-x64.exe` 时，双击启动安装向导并确认管理员提示。向导内置 Worker ZIP 和哈希，通过同一部署脚本执行首装或事务升级。服务与 Worker 健康检查通过后，向导显示部署完成。失败时按提示查看或转交安装日志。
+3. 使用 [Windows Worker 2.0.2 发行包](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.2)或 ZIP 维护入口时，完整解压 `CRS-Worker-Windows-Deploy.zip` 后双击 `Deploy-Worker.cmd`。看到 `HealthProbe` 为 `Passed` 即部署完成。
+
+本地构建安装程序时，在运行 `New-WorkerWindowsDeployment.ps1` 的现有参数后加 `-BuildInstaller`。构建需要 Inno Setup 6.7 或更新版本，可用 `-InnoCompilerPath` 指定 `ISCC.exe`。安装程序与 ZIP 使用同一已校验载荷。卸载和恢复沿用 Worker 的维护入口。
 
 一键包包含 Worker ZIP 和发行时写入的 SHA-256。2.0.2 的发行清单列出的升级来源版本为 `2.0.0` 和 `2.0.1`。管理员单独部署 Worker ZIP 时，从可信发行渠道取得 [SHA256SUMS.txt](https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.2/SHA256SUMS.txt)，将无签名 Worker ZIP 对应的哈希作为 `$trustedHash`，再执行以下命令。
 

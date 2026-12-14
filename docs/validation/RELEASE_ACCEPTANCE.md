@@ -11,6 +11,10 @@ Windows 打包和发布作业通过。已下载 SHA-256 清单，确认其文件
 
 Windows 目标机仍需按[部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)完成首装、升级、服务与插件健康和故障恢复的实机验收。Linux 目标机继续使用已发行的 2.0.1 签名包。
 
+### Windows 安装向导验证
+
+2026-12-14 在 GitHub 托管的 Windows Runner 上，把既有 2.0.2 发行 ZIP 打包成 Inno Setup 无签名安装程序。空环境首装、从 2.0.1 升级、重复执行及降级拒绝均通过。验证包括服务启动、应用健康探测、升级事务提交，以及升级和重复运行前后服务密钥指纹一致。实际目标机安装和更广泛的灾备验收仍待执行。 [安装向导验证工作流](https://github.com/sword0880/CRSTool/actions/runs/49221837173)
+
 ## 2026-12-10 WPF 桌面内部发行
 
 Windows x64 的[小财牛桌面 1.0.0 内部签名正式版](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.0)已发布，发行标签绑定提交 `b115a8c`。[发行工作流](https://github.com/sword0880/CRSTool/actions/runs/48503603679)通过 Release 构建、架构与六组合成回归，Verification 共 67 项。桌面发行包通过概览启动和国家队、雪球插件导航检查，包含依赖许可清单。EXE 的 Authenticode 和 ZIP 校验清单的分离签名均已验证，GitHub 上的 ZIP SHA-256 与签发记录一致。

@@ -4,7 +4,9 @@ param(
     [Parameter(Mandatory)][string]$ArchivePath,
     [Parameter(Mandatory)][ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version,
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [string]$MihomoLicensePath
+    [string]$MihomoLicensePath,
+    [switch]$BuildInstaller,
+    [string]$InnoCompilerPath
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'WorkerMaintenance.psm1') -Force
@@ -15,6 +17,21 @@ Assert-WorkerNoLinks $output
 $null = [IO.Directory]::CreateDirectory($output)
 $result = Get-WorkerChild $output 'CRS-Worker-Windows-Deploy.zip'
 if (Test-Path -LiteralPath $result) { throw '部署工具包已存在。' }
+$setup = Get-WorkerChild $output 'CRS-Worker-Setup-x64.exe'
+if ($BuildInstaller) {
+    if (Test-Path -LiteralPath $setup) { throw 'Windows Worker 安装程序已存在。' }
+    if (-not $InnoCompilerPath) {
+        $command = Get-Command ISCC.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($command) { $InnoCompilerPath = $command.Source }
+        else {
+            $InnoCompilerPath = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6/ISCC.exe'
+        }
+    }
+    if (-not (Test-Path -LiteralPath $InnoCompilerPath -PathType Leaf)) {
+        throw '需要 Inno Setup 6.7 或更新版本。可用 -InnoCompilerPath 指定 ISCC.exe。'
+    }
+    $InnoCompilerPath = (Resolve-Path -LiteralPath $InnoCompilerPath).Path
+}
 $stage = Get-WorkerChild $output ('deploy-kit-' + [guid]::NewGuid().ToString('N'))
 $tempZip = $stage + '.zip'
 try {
@@ -63,8 +80,18 @@ if errorlevel 1 pause
 
 脚本自动判断首次安装或升级已有服务。`worker` 子目录内含发行包和维护脚本，部署时保留整个目录。
 '@ -f $Version | Set-Content -LiteralPath (Get-WorkerChild $kit 'README.md') -Encoding utf8
+    if ($BuildInstaller) {
+        $definition = Join-Path $PSScriptRoot 'windows/WorkerSetup.iss'
+        & $InnoCompilerPath "/DWorkerVersion=$Version" "/DWorkerArchiveHash=$hash" `
+            "/DWorkerPayload=$files" "/DSetupOutput=$stage" $definition | Out-Host
+        $stagedSetup = Get-WorkerChild $stage 'CRS-Worker-Setup-x64.exe'
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $stagedSetup -PathType Leaf)) {
+            throw 'Inno Setup 未生成 Windows Worker 安装程序。'
+        }
+    }
     [IO.Compression.ZipFile]::CreateFromDirectory($kit, $tempZip, 'NoCompression', $false)
     [IO.File]::Move($tempZip, $result)
+    if ($BuildInstaller) { [IO.File]::Move($stagedSetup, $setup) }
     $result
 } finally {
     [IO.File]::Delete($tempZip)
