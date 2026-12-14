@@ -63,6 +63,28 @@ internal static class WorkerGitHubUpdateChecks
         }
         await CheckRateLimitFallbackAsync();
         await CheckUpdateServiceAsync();
+        await CheckUnsignedWindowsKitAsync(digest);
+    }
+
+    private static async Task CheckUnsignedWindowsKitAsync(string digest)
+    {
+        var body = JsonSerializer.Serialize(new object[]
+        {
+            new { tag_name = "worker-v2.0.2", draft = false, prerelease = false,
+                assets = new[] { new { name = WorkerGitHubReleases.DeployKit, state = "uploaded" } } },
+            Release("worker-v2.0.1", digest)
+        });
+        using var http = new HttpClient(new Handler(_ => new(HttpStatusCode.OK) { Content = new StringContent(body) }));
+        var releases = new WorkerGitHubReleases(http);
+        var check = await releases.CheckAsync(CancellationToken.None);
+        var service = new WorkerUpdateService(releases);
+        var result = service.Evaluate(check, new Version(2, 0, 0));
+        var current = service.Evaluate(check, new Version(2, 0, 2));
+        if (result.CanInstall || result.State != WorkerUpdateState.ReleaseInfoOnly ||
+            !result.Message.Contains("Deploy-Worker.cmd", StringComparison.Ordinal) ||
+            result.ReleasePage != check.Stable?.Page || current.State != WorkerUpdateState.Current)
+            throw new InvalidOperationException("无签名发行应引导使用一键部署包，不能安装旧的签名版本。");
+        Console.WriteLine("PASS Worker 更新：发现新版部署包时直接指向该版本，隐藏旧签名发行的在线安装。");
     }
 
     private static async Task CheckUpdateServiceAsync()

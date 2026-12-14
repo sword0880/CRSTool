@@ -16,7 +16,8 @@ internal sealed record WorkerGitHubRelease(Version Version, string Tag, long Byt
     internal Uri Page => new($"{WorkerGitHubReleases.ReleasesPage}/tag/{Tag}");
 }
 
-internal sealed record WorkerGitHubPublication(Version Version, string Tag, bool IsPreview, int PreviewNumber)
+internal sealed record WorkerGitHubPublication(Version Version, string Tag, bool IsPreview, int PreviewNumber,
+    bool HasWindowsDeployKit = false)
 {
     internal string DisplayVersion => Tag["worker-v".Length..];
     internal Uri Page => new($"{WorkerGitHubReleases.ReleasesPage}/tag/{Tag}");
@@ -30,6 +31,7 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
     internal const string Repository = "sword0880/CRSTool";
     internal const string ReleasesPage = $"https://github.com/{Repository}/releases";
     internal const string Asset = "CRS.Worker.Service-win-x64.zip";
+    internal const string DeployKit = "CRS-Worker-Windows-Deploy.zip";
     private const long MaxPackageBytes = 256L * 1024 * 1024;
     private const string TagPrefix = "worker-v";
     internal static WorkerGitHubReleases Shared { get; } = new(CreateClient());
@@ -74,13 +76,16 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
                 }
                 else
                 {
+                    if (release.Assets?.Any(asset => asset.Name == DeployKit && asset.State == "uploaded") == true)
+                        publication = publication with { HasWindowsDeployKit = true };
                     if (IsNewer(publication, stable)) stable = publication;
                     var candidate = ReadInstallableRelease(publication, release.Assets);
                     if (candidate is not null && (latest is null || candidate.Version > latest.Version))
                         latest = candidate;
                 }
             }
-            if (releases.Length < pageSize) return new(stable, preview, latest, FromPublicFeed: false);
+            if (releases.Length < pageSize)
+                return new(stable, preview, stable is { HasWindowsDeployKit: true } ? null : latest, FromPublicFeed: false);
         }
     }
 

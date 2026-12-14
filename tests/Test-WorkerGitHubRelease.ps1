@@ -55,6 +55,21 @@ try {
         } catch {$rejected=$_.Exception.Message -match 'release\.json\.p7s'}
         if(-not $rejected -or (Read-WorkerUpgrade $data)){throw '兼容已安装开发包时仍须在创建事务前核验候选签名。'}
         'PASS Worker 更新：开发版过渡开关不允许安装未签名候选。'
+
+        $arguments.Remove('Certificate')
+        $unsigned=& (Join-Path $repository 'tools/background/New-WorkerGitHubRelease.ps1') @arguments
+        if((Split-Path $unsigned -Leaf) -cne 'CRS.Worker.Service-win-x64-unsigned.zip'){throw '无签名包必须使用单独的资产名称。'}
+        $kit=& (Join-Path $repository 'tools/background/New-WorkerWindowsDeployment.ps1') -ArchivePath $unsigned `
+            -Version '2.0.1' -OutputDirectory $arguments.OutputDirectory
+        $kitFiles=Join-Path $root 'kit'
+        [IO.Compression.ZipFile]::ExtractToDirectory($kit,$kitFiles)
+        $launch=Get-Content -LiteralPath (Join-Path $kitFiles 'Deploy-Worker.cmd') -Raw
+        $payload=Join-Path $kitFiles 'worker/Worker.zip'
+        $expected=(Get-FileHash -LiteralPath $unsigned).Hash
+        if((Get-FileHash -LiteralPath $payload).Hash -ne $expected -or -not $launch.Contains("-ArchiveSha256 $expected")){
+            throw '一键部署入口与随包归档的 SHA-256 不一致。'
+        }
+        'PASS Worker 部署：无签名资产可生成一键部署包，启动命令绑定随包 ZIP 的 SHA-256。'
     } finally {$cert.Dispose()}
 } finally {
     $rsa.Dispose()

@@ -128,6 +128,15 @@ internal sealed class WorkerUpdateService
 
         if (check.Installable is not { } release)
         {
+            if (check.Stable is { HasWindowsDeployKit: true } kit)
+            {
+                if (installedVersion is not null && installedVersion >= kit.Version)
+                    return new(WorkerUpdateState.Current, $"后台已达到 GitHub 发布版本 {kit.DisplayVersion}。",
+                        check, ReleasePage: kit.Page);
+                return new(WorkerUpdateState.ReleaseInfoOnly,
+                    $"后台 {kit.DisplayVersion} 已发布。打开发布页下载一键部署包，解压后双击 Deploy-Worker.cmd。",
+                    check, ReleasePage: kit.Page);
+            }
             if (check.Stable is { } stable)
                 return new(WorkerUpdateState.ReleaseInfoOnly,
                     check.FromPublicFeed

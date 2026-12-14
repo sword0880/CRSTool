@@ -1,6 +1,6 @@
 # Worker 升级与恢复约束
 
-状态更新于 2026-12-10。[Worker 2.0.1](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1) 已发布 Windows/Linux x64 内部签名包。目标机的 SCM/systemd 生命周期、断电/磁盘满及跨机恢复仍按[发布验收](../validation/RELEASE_ACCEPTANCE.md)取证。
+状态更新于 2026-12-14。[Worker 2.0.1](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1) 已发布 Windows/Linux x64 内部签名包。从 2.0.2 起，Windows Worker 使用无签名的一键部署包。目标机的 SCM/systemd 生命周期、断电/磁盘满及跨机恢复仍按[发布验收](../validation/RELEASE_ACCEPTANCE.md)取证。
 
 ## 当前可执行边界
 
@@ -8,11 +8,11 @@
 
 桌面在「任务中心 → 服务状态 → 后台版本与更新」查询公开仓库 [CRSTool Releases](https://github.com/sword0880/CRSTool/releases)。API 限流时会读取公开发行订阅，显示发布记录并提供「查看发布页」。开发预发行版可从发布页下载，按该版本的说明手动安装。
 
-在线安装需要 GitHub API 返回 `worker-vX.Y.Z` 的正式发行及 `CRS.Worker.Service-win-x64.zip` 的校验信息。点击安装后下载并比对 GitHub 资产的 SHA-256，Windows 管理员进程在受限暂存目录再次核对包哈希、CMS 签名、版本、通信协议和清单列出的全部文件，随后复用升级事务。此入口用于升级已有服务。桌面通过本机管道确认新版服务运行后显示安装成功。
+桌面发现最新正式发行含 `CRS-Worker-Windows-Deploy.zip` 时，会引导用户打开该版本的发布页下载一键部署包。历史在线安装支持带有 GitHub 资产 SHA-256 的 `CRS.Worker.Service-win-x64.zip`，管理员进程会校验 CMS 签名、版本、通信协议和逐文件清单，再升级已有服务。
 
-安装需要 Windows x64、系统级 PowerShell 7 以及注册表 `HKLM\SOFTWARE\CRS\WorkerUpdates` 的字符串值 `PublisherThumbprint`。管理员从独立的受信发布者渠道核对证书指纹后设置此值，目标机器还须信任发布者证书链。桌面发现新版本时会提示，但只有配置受信发布者后才启用安装。已有开发包须与已确认的本机维护清单匹配才能转入签名发行，候选包始终需要正式签名和更高版本。
+历史在线安装需要 Windows x64、系统级 PowerShell 7 以及注册表 `HKLM\SOFTWARE\CRS\WorkerUpdates` 中经独立核验的 `PublisherThumbprint`，目标机器须信任证书链。
 
-发布时先将 `src/Worker/WorkerVersion.props` 提升到新的三段版本。GitHub 管理员配置受保护的 `worker-release` 环境和 `WORKER_RELEASE_PFX_BASE64`、`WORKER_RELEASE_PFX_PASSWORD` 两个环境密钥，再从 `main` 手动运行 **Publish CRS Worker**，填写发行版本和已验证的可升级来源版本。工作流等待 Windows 包校验与 Linux 候选签名验收通过后，将同一提交的两套 x64 安装包、Linux 签名回执和 SHA-256 清单上传到同一个 GitHub Release。签名证书私钥由发布环境保管。内部签名发行的目标机须先经发布管理员核验并配置发布者证书链和指纹。
+发布时先将 `src/Worker/WorkerVersion.props` 提升到新的三段版本，从 `main` 手动运行 **Publish CRS Worker**，填写发行版本和已验证的可升级来源版本。默认产出 Windows 一键部署包、无签名 Worker ZIP 和 SHA-256 清单。需要同时发布签名 Linux 资产时选中 **Also publish the signed Linux package**，并在 `worker-release` 环境配置 Linux 所需的签名凭据。
 
 ### Linux 签名候选
 
@@ -39,9 +39,22 @@ bash tools/background/linux/Expand-WorkerLinuxCandidate.sh \
 
 ### Windows 安装与升级
 
-`tools/background/Install-Service.ps1`只安装到不存在的程序目录，并拒绝覆盖已有服务。正式包使用外部指定的发布者指纹验证release.json的CMS分离签名，再验证所有登记文件；开发模式必须显式指定AllowDevelopmentPackage。卸载保留数据不等于支持任意二进制重装或回退。
+1. 在 Windows x64 目标机安装系统级 PowerShell 7.4 或更新版本和 .NET 10 x64 运行时。
+2. 从管理员指定的渠道获取 `CRS-Worker-Windows-Deploy.zip`，完整解压，双击 `Deploy-Worker.cmd`，确认 Windows 管理员授权提示。
+3. 看到 `HealthProbe` 为 `Passed` 即部署完成。部署脚本自动判断首装或升级。
 
-已接入的升级入口为`tools/background/Upgrade-Service.ps1`，恢复入口为`Recover-Service.ps1`，共享`WorkerUpgradeTransaction.psm1`和`WorkerMaintenance.psm1`。入口与模块随新发行包提供；维护入口需要PowerShell7和管理员，固定服务名称、ProgramFiles程序路径、ProgramData数据路径及LocalService身份，不能自定义正式目标目录。正式维护使用外部指定发布者验证CMS，开发包必须显式豁免；生产版本须递增，候选还必须声明maintenanceFormat=1及允许的upgradeFromVersions。安装、升级与恢复共用发行包验证，拒绝越界/链接/备用数据流、重复目标、未登记文件及哈希变化。
+一键包包含 Worker ZIP 和发行时写入的 SHA-256。管理员单独部署 Worker ZIP 时，先从可信发行渠道取得 ZIP 的 SHA-256，再运行：
+
+```powershell
+.\tools\background\Deploy-WorkerWindows.ps1 -Version 2.0.2 `
+    -ArchivePath 'C:\Deploy\CRS.Worker.Service-win-x64-unsigned.zip' -ArchiveSha256 $trustedHash
+```
+
+脚本在受限暂存目录核验 ZIP 哈希、目标版本和逐文件清单，再根据服务状态调用首装或事务升级。可加 `-VerifyOnly` 先校验包。升级要求版本递增并匹配候选清单允许的来源版本。同一发行已安装时，脚本核对安装清单和健康状态。在一键包目录中用 `worker\Recover-Service.ps1 -Action Status` 查看未完成的升级，恢复无签名发行时加 `-UseRecordedManifestHashes`，由恢复事务核对已记录的发行指纹。
+
+`Install-Service.ps1` 负责只在没有已有服务和程序目录时注册服务。部署入口从已验证的 ZIP 得到清单 SHA-256，再交给首装和升级脚本核对。开发模式必须显式指定 `-AllowDevelopmentPackage`。
+
+事务升级和恢复共用 `WorkerUpgradeTransaction.psm1` 和 `WorkerMaintenance.psm1`，使用固定 Windows 服务名、程序及数据目录和 LocalService 身份。正式升级要求候选声明 `maintenanceFormat=1` 及允许的 `upgradeFromVersions`。安装、升级与恢复均拒绝越界、链接、备用数据流、重复目标、未登记文件及哈希变化。
 
 实际顺序：独占maintenance.lock → 持久Prepared → 禁用SCM自动启动 → 停止服务 → 独占owner.lock → 整棵数据快照及逐文件SHA256核验 → 同级目录暂存并复核包 → 原程序改名保留、候选移入固定活动目录 → Switched → 恢复延迟自动启动并启动候选 → Worker先核验原件/库/密钥备份哈希，再持久Starting/NewFactsPossible=true → 打开密钥/数据库和插件 → Healthy → 管理脚本验证应用健康并显式Committed。
 

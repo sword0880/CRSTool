@@ -11,7 +11,7 @@
 | WPF 桌面 1.0.0 | [Windows x64 ZIP](https://github.com/sword0880/CRSTool/releases/download/desktop-v1.0.0/CRS.Desktop.Wpf-1.0.0-win-x64.zip) · [签名与校验文件](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.0) | Windows 10 build 19041 或更新版本，.NET 10 Desktop Runtime x64 |
 | Worker 2.0.1 | [Windows x64 和 Linux x64 安装包](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1) | 按平台核对[安装与升级要求](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md) |
 
-发行包采用 CRS 内部签名。请从独立渠道核对发布者证书链和指纹，再核验 ZIP 的 SHA-256 与签名。桌面版解压到新目录后运行 `CRS.Desktop.Wpf.exe`。本机后台任务使用 Windows Worker。
+表中的已发布版本采用 CRS 内部签名。桌面版经签名和 SHA-256 核验后解压，运行 `CRS.Desktop.Wpf.exe`。Windows Worker 后续采用无签名的一键部署包，获取后完整解压并双击 `Deploy-Worker.cmd`。 [Worker 部署指南](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md)
 
 ## 当前项目状态（2026-12-10）
 

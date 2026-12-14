@@ -1,13 +1,19 @@
 #Requires -Version 7.0
 #Requires -RunAsAdministrator
-param([string]$PackageDirectory=$PSScriptRoot,[string]$TrustedPublisherThumbprint,[switch]$AllowDevelopmentPackage)
+param([string]$PackageDirectory=$PSScriptRoot,[string]$TrustedPublisherThumbprint,[switch]$AllowDevelopmentPackage,
+    [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedManifestSha256)
 $ErrorActionPreference='Stop'
 $serviceName='CRSBackgroundService'
 if(Get-Service -Name $serviceName -ErrorAction SilentlyContinue){throw '服务已存在。此安装器拒绝覆盖升级，请先按维护流程备份并停止旧版本。'}
 $source=[IO.Path]::GetFullPath($PackageDirectory)
 Import-Module (Join-Path $PSScriptRoot 'WorkerMaintenance.psm1') -Force
 $releasePath=Join-Path $source 'release.json'
-$release=Test-WorkerPackage $source $TrustedPublisherThumbprint -Development:$AllowDevelopmentPackage
+$verification=@{Development=$AllowDevelopmentPackage}
+if($ExpectedManifestSha256){$verification.ExpectedManifestSha256=$ExpectedManifestSha256}
+$release=Test-WorkerPackage $source $TrustedPublisherThumbprint @verification
+if($ExpectedManifestSha256 -and ($release.development -isnot [bool] -or $release.development)){
+    throw '按清单 SHA-256 安装须使用正式发行。'
+}
 $runtimes=& dotnet --list-runtimes
 if(-not ($runtimes -match '^Microsoft.NETCore.App 10\.')){throw '请先安装 .NET 10 x64 运行时。'}
 $target=Join-Path $env:ProgramFiles 'CRS/Background'
@@ -48,7 +54,9 @@ foreach($relative in $release.files.Keys){
 }
 Copy-Item -LiteralPath $releasePath -Destination $target
 if(Test-Path -LiteralPath (Join-Path $source 'release.json.p7s')){Copy-Item -LiteralPath (Join-Path $source 'release.json.p7s') -Destination $target}
-if(-not [Diagnostics.EventLog]::SourceExists($serviceName)){New-EventLog -LogName Application -Source $serviceName}
+if(-not [Diagnostics.EventLog]::SourceExists($serviceName)){
+    [Diagnostics.EventLog]::CreateEventSource($serviceName,'Application')
+}
 $binary='"'+(Join-Path $target 'CRS.Worker.Service.exe')+'"'
 New-Service -Name $serviceName -DisplayName '小财牛后台服务' -BinaryPathName $binary -StartupType Automatic -Credential ([PSCredential]::new('NT AUTHORITY\LocalService',[Security.SecureString]::new())) | Out-Null
 function Invoke-ServiceConfig([string[]]$Arguments){& sc.exe @Arguments;if($LASTEXITCODE -ne 0){throw 'SCM 配置失败，请保留现场诊断。'}}

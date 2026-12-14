@@ -6,6 +6,7 @@
 
 - 当前分支为 main。内部发行基线分别为 WPF `b115a8c` 和 Worker `7b91ff0`。[桌面发行](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.0) · [Worker 发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)。
 - WPF 客户端更新使用独立 GitHub 标签。桌面更新服务负责发行查询、校验和并存安装，Windows 验证器核对发布者并更新开始菜单入口。目标机跨版本验收见[问题清单](../KNOWN_ISSUES.md)。
+- 雪球原帖的内置浏览器由观点追踪 WPF 插件提供。WebView2 SDK 随桌面插件打包，网页会话使用当前 Windows 用户的 CRS 浏览器资料目录。桌面插件在原帖文档开始加载时注入隐藏站点导航的样式。[雪球观点追踪设计](../modules/XUEQIU_OPINION_TRACKING_DESIGN.md#3-页面交互)
 - PR #34：助手截图、输入区和导航体验优化，已合并。
 - PR #35：WPF/MCP 统一附件支持，已合并。
 - PR #36：同步 AI Gateway、MCP 和附件文档状态，已合并；该 PR 仅修改 Markdown。

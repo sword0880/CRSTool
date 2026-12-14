@@ -24,7 +24,7 @@ function New-TestPackage([string]$Path,[string]$Version,[string[]]$UpgradeFrom=@
     }
     Write-WorkerJson (Join-Path $Path 'release.json') @{
         format=1;product='CRS.Worker.Service';version=$Version;files=$files
-        maintenanceFormat=1;upgradeFromVersions=$UpgradeFrom
+        maintenanceFormat=1;upgradeFromVersions=$UpgradeFrom;development=$false
     }
 }
 function New-Fixture([string]$Name){
@@ -282,6 +282,34 @@ try{
     Test-WorkerSnapshot $success.Data $record
     Test-WorkerSnapshot $success.Data $latest
     Check (Test-Path -LiteralPath (Get-WorkerChild $success.Data ('maintenance/'+$record.Id+'.json'))) '旧程序轮换后两次数据快照与维护日志仍可核验'
+
+    $unsigned=New-Fixture 'unsigned-release'
+    $service=New-MockService $unsigned.Data
+    $rejected=$false
+    try {
+        Invoke-WorkerUpgradeTransaction -Data $unsigned.Data -Program $unsigned.Program -Source $unsigned.Candidate `
+            -Service $service -ExpectedManifestSha256 ('0'*64)
+    } catch {
+        if($_.Exception.Message -notmatch 'SHA-256'){throw}
+        $rejected=$true
+    }
+    Check ($rejected -and -not $service.State.Stopped -and -not (Read-WorkerUpgrade $unsigned.Data)) '无签名包指纹不匹配时拒绝停机'
+    Invoke-WorkerUpgradeTransaction -Data $unsigned.Data -Program $unsigned.Program -Source $unsigned.Candidate `
+        -Service $service -ExpectedManifestSha256 $unsigned.CandidateHash
+    Check ((Read-WorkerUpgrade $unsigned.Data).Stage -eq 'Committed') '无签名正式包核验 SHA-256 后完成事务升级'
+    $rollback=New-MockService $unsigned.Data
+    $rejected=$false
+    try {
+        Invoke-WorkerUpgradeTransaction -Data $unsigned.Data -Program $unsigned.Program -Source $unsigned.Candidate `
+            -Service $rollback -ExpectedManifestSha256 $unsigned.CandidateHash
+    } catch {
+        if($_.Exception.Message -notmatch '版本没有递增'){throw}
+        $rejected=$true
+    }
+    Check ($rejected -and -not $rollback.State.Stopped) '无签名正式包不能绕过版本递增检查'
+    Invoke-WorkerRecoveryTransaction -Data $unsigned.Data -Program $unsigned.Program -Service $service `
+        -Action ResumeConfirmed -UseRecordedManifestHashes
+    Check ($service.State.Started -and (Read-WorkerUpgrade $unsigned.Data).CandidateReleaseHash -eq $unsigned.CandidateHash) '无签名恢复沿用已提交清单指纹'
     $script:completed=$true
     Write-Output "Worker升级事务隔离测试通过：$script:passed 项；仅使用合成包与唯一临时目录，未创建或控制 Windows 服务。"
 }finally{

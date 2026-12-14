@@ -10,6 +10,7 @@
     <ProjectReference Include="../../../PluginHost/CRS.Plugin.Wpf/CRS.Plugin.Wpf.csproj" />
     <ProjectReference Include="../../../Worker/CRS.Worker.Ipc/CRS.Worker.Ipc.csproj" />
     <PackageReference Include="WPF-UI" />
+    <PackageReference Include="Microsoft.Web.WebView2" />
     <Content Include="../plugin.json" Link="plugin.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

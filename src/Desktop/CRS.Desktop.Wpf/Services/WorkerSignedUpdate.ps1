@@ -29,45 +29,7 @@ try {
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl',$inherit,'None','Allow'))
     }
     [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($stage),$acl)
-    $archiveStream=[IO.File]::Open($archivePath,'Open','Read','Read')
-    try {
-        if($archiveStream.Length -gt 256MB -or
-            [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($archiveStream)) -ne $expectedHash){throw '安装包哈希不符。'}
-        $archiveStream.Position=0
-        $zip=[IO.Compression.ZipArchive]::new($archiveStream,[IO.Compression.ZipArchiveMode]::Read,$true)
-        try {
-            if($zip.Entries.Count -gt 10000){throw '安装包文件数超限。'}
-            $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-            $buffer=[byte[]]::new(65536)
-            $total=0L
-            foreach($entry in $zip.Entries){
-                $relative=$entry.FullName.TrimEnd('/')
-                $target=Get-WorkerChild $stage $relative
-                foreach($part in $relative.Replace('\','/').Split('/')){
-                    if($part.EndsWith('.') -or $part.EndsWith(' ') -or $part.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0 -or
-                        $part -match '^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(\.|$)'){throw '安装包文件名无效。'}
-                }
-                if(-not $seen.Add($target)){throw '安装包含重复路径。'}
-                if($entry.FullName.EndsWith('/')){continue}
-                if($entry.Length -gt 1GB - $total){throw '安装包解压大小超限。'}
-                $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-                $inputFile=$entry.Open()
-                try {
-                    $output=[IO.File]::Open($target,'CreateNew','Write','None')
-                    try {
-                        $written=0L
-                        while(($read=$inputFile.Read($buffer,0,$buffer.Length)) -gt 0){
-                            $written+=$read
-                            if($written -gt $entry.Length){throw '安装包条目大小不符。'}
-                            $output.Write($buffer,0,$read)
-                        }
-                        if($written -ne $entry.Length){throw '安装包条目不完整。'}
-                        $total+=$written
-                    } finally { $output.Dispose() }
-                } finally { $inputFile.Dispose() }
-            }
-        } finally { $zip.Dispose() }
-    } finally { $archiveStream.Dispose() }
+    Expand-VerifiedArchive $archivePath $stage $expectedHash
 
     $candidate=Test-WorkerPackage $stage $publisher
     if($candidate.version -ne $expectedVersion -or -not $candidate.ContainsKey('desktopProtocol') -or

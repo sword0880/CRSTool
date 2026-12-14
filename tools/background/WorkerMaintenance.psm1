@@ -99,20 +99,26 @@ function Get-WorkerStorageMigrationSeconds([hashtable]$Release) {
     if($seconds -gt 1200 -or ($plans.Count -gt 0 -and -not $Release.files.Contains('Runner/CRS.Worker.PluginRunner.exe'))){throw '存储维护总期限超限或缺少独立Runner。'}
     return $seconds
 }
-function Test-WorkerPackage([string]$Directory, [string]$Publisher, [switch]$Development) {
+function Test-WorkerPackage([string]$Directory, [string]$Publisher, [switch]$Development,
+    [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedManifestSha256) {
     $root = [IO.Path]::GetFullPath($Directory)
     Assert-WorkerNoLinks $root
     $releasePath = Get-WorkerChild $root 'release.json'
     if ((Get-Item -LiteralPath $releasePath).Length -gt 2MB) { throw '发行清单超限。' }
-    $release = Get-Content -Raw -LiteralPath $releasePath | ConvertFrom-Json -AsHashtable
+    $bytes = [IO.File]::ReadAllBytes($releasePath)
+    if ($ExpectedManifestSha256 -and
+        [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -ne $ExpectedManifestSha256) {
+        throw '发行清单 SHA-256 不一致。'
+    }
+    $release = [Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF) | ConvertFrom-Json -AsHashtable
     $version = $null
     if ($release.format -ne 1 -or $release.product -ne 'CRS.Worker.Service' -or
         -not [Version]::TryParse($release.version,[ref]$version) -or $release.files -isnot [Collections.IDictionary] -or
         $release.files.Count -lt 1 -or $release.files.Count -gt 10000) { throw '发行格式不兼容。' }
-    if (-not $Development) {
+    if (-not $Development -and -not $ExpectedManifestSha256) {
         if (-not $Publisher) { throw '正式维护必须指定外部受信发布者指纹。' }
         Add-Type -AssemblyName System.Security.Cryptography.Pkcs
-        $cms = [Security.Cryptography.Pkcs.SignedCms]::new([Security.Cryptography.Pkcs.ContentInfo]::new([IO.File]::ReadAllBytes($releasePath)), $true)
+        $cms = [Security.Cryptography.Pkcs.SignedCms]::new([Security.Cryptography.Pkcs.ContentInfo]::new($bytes), $true)
         $cms.Decode([IO.File]::ReadAllBytes((Get-WorkerChild $root 'release.json.p7s')))
         $cms.CheckSignature($false)
         if ($cms.SignerInfos.Count -ne 1 -or $cms.SignerInfos[0].Certificate.Thumbprint -ne $Publisher) { throw '发行签名发布者不受信。' }

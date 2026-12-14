@@ -1,7 +1,8 @@
 #Requires -Version 7.0
 #Requires -RunAsAdministrator
 param([Parameter(Mandatory)][string]$PackageDirectory,[string]$TrustedPublisherThumbprint,[switch]$AllowDevelopmentPackage,
-    [ValidateRange(300,1800)][int]$StartupTimeoutSeconds=300,[switch]$AllowInstalledDevelopmentPackage)
+    [ValidateRange(300,1800)][int]$StartupTimeoutSeconds=300,[switch]$AllowInstalledDevelopmentPackage,
+    [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedManifestSha256)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'WorkerMaintenance.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'WorkerUpgradeTransaction.psm1') -Force
@@ -13,5 +14,7 @@ Assert-WorkerServiceRegistration $name $program -RequireAutomatic
 Assert-WorkerColdRecoveryInactive $data
 Suspend-WorkerAutomaticCleanup $program $name
 $service=New-WorkerServiceOperations $name $program
-Invoke-WorkerUpgradeTransaction -Data $data -Program $program -Source $PackageDirectory -Service $service -Publisher $TrustedPublisherThumbprint -Development:$AllowDevelopmentPackage -StartupTimeoutSeconds $StartupTimeoutSeconds -AllowInstalledDevelopmentPackage:$AllowInstalledDevelopmentPackage
+$verification=@{Development=$AllowDevelopmentPackage;AllowInstalledDevelopmentPackage=$AllowInstalledDevelopmentPackage}
+if($ExpectedManifestSha256){$verification.ExpectedManifestSha256=$ExpectedManifestSha256}
+Invoke-WorkerUpgradeTransaction -Data $data -Program $program -Source $PackageDirectory -Service $service -Publisher $TrustedPublisherThumbprint -StartupTimeoutSeconds $StartupTimeoutSeconds @verification
 Write-Output 'Worker升级已确认；保留最近一份旧程序及一致性快照，候选打开数据后禁止旧库覆盖回退。'

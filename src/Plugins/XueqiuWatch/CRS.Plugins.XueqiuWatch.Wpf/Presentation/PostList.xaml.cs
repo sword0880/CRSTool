@@ -1,6 +1,4 @@
 using System.Collections;
-using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
@@ -161,14 +159,7 @@ public partial class PostList : ListBox
 
     private Task OpenWithFeedbackAsync(PostRow row) => withFeedback?.Invoke(() =>
     {
-        OpenOriginal(row);
+        PostBrowser.Open(Window.GetWindow(this), row.Post.Url);
         return Task.CompletedTask;
     }) ?? Task.CompletedTask;
-
-    internal static void OpenOriginal(PostRow row)
-    {
-        try { Process.Start(new ProcessStartInfo(WatchInput.SourceLink(row.Post.Url)) { UseShellExecute = true }); }
-        catch (Exception error) when (error is ArgumentException or Win32Exception)
-        { throw new ArgumentException("无法打开雪球原帖，请检查浏览器或链接。", error); }
-    }
 }

@@ -9,6 +9,10 @@ on:
       upgrade_from:
         description: 'Comma-separated, verified source versions (for example 2.0.0)'
         required: true
+      include_signed_linux:
+        description: 'Also publish the signed Linux package'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,7 +53,7 @@ jobs:
           retention-days: 2
 
   linux:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.include_signed_linux
     uses: ./.github/workflows/worker-linux-checks.yml
 
   sign-linux:
@@ -84,6 +88,7 @@ jobs:
 
   publish:
     needs: [package, sign-linux]
+    if: ${{ always() && needs.package.result == 'success' && (!inputs.include_signed_linux || needs.sign-linux.result == 'success') }}
     runs-on: windows-latest
     environment: worker-release
     timeout-minutes: 20
@@ -96,45 +101,43 @@ jobs:
           name: worker-package
           path: ${{ runner.temp }}/worker
       - uses: actions/download-artifact@v4
+        if: inputs.include_signed_linux
         with:
           name: crs-worker-signed-linux-x64
           path: ${{ runner.temp }}/linux-release
-      - name: Sign the Worker manifest and create the release asset
+      - name: Build the unsigned Windows Worker and one-click deployment kit
         shell: pwsh
         env:
           WORKER_VERSION: ${{ inputs.version }}
           WORKER_UPGRADE_FROM: ${{ inputs.upgrade_from }}
-          WORKER_RELEASE_PFX_BASE64: ${{ secrets.WORKER_RELEASE_PFX_BASE64 }}
-          WORKER_RELEASE_PFX_PASSWORD: ${{ secrets.WORKER_RELEASE_PFX_PASSWORD }}
         run: |
-          if(-not $env:WORKER_RELEASE_PFX_BASE64){throw 'The protected Worker signing certificate is required.'}
-          $key=[Convert]::FromBase64String($env:WORKER_RELEASE_PFX_BASE64)
-          try {
-            $certificate=[Security.Cryptography.X509Certificates.X509CertificateLoader]::LoadPkcs12(
-              $key,$env:WORKER_RELEASE_PFX_PASSWORD,[Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
-            try {
-              ./tools/background/New-WorkerGitHubRelease.ps1 -PackageDirectory (Join-Path $env:RUNNER_TEMP 'worker') `
-                -ExpectedVersion $env:WORKER_VERSION -UpgradeFromVersions ($env:WORKER_UPGRADE_FROM.Split(',').Trim()) `
-                -Certificate $certificate -OutputDirectory (Join-Path $env:RUNNER_TEMP 'release')
-            } finally { $certificate.Dispose() }
-          } finally { [Array]::Clear($key) }
-      - name: Publish the signed release
+          $ErrorActionPreference = 'Stop'
+          $release = Join-Path $env:RUNNER_TEMP 'release'
+          $archive = ./tools/background/New-WorkerGitHubRelease.ps1 -PackageDirectory (Join-Path $env:RUNNER_TEMP 'worker') `
+            -ExpectedVersion $env:WORKER_VERSION -UpgradeFromVersions ($env:WORKER_UPGRADE_FROM.Split(',').Trim()) -OutputDirectory $release
+          $license = Join-Path $release 'Mihomo-LICENSE.txt'
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.34/LICENSE' -OutFile $license
+          ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $archive -Version $env:WORKER_VERSION `
+            -OutputDirectory $release -MihomoLicensePath $license
+      - name: Publish the Worker release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           WORKER_VERSION: ${{ inputs.version }}
+          INCLUDE_SIGNED_LINUX: ${{ inputs.include_signed_linux }}
         run: |
           $tag='worker-v'+$env:WORKER_VERSION
           $ErrorActionPreference = 'Stop'
           $release = Join-Path $env:RUNNER_TEMP 'release'
-          $linux = Join-Path $env:RUNNER_TEMP 'linux-release'
-          $receipt = Get-Content -LiteralPath (Join-Path $linux 'linux-candidate.txt')
-          if ($receipt -cnotcontains "version=$env:WORKER_VERSION" -or $receipt -cnotcontains "commit=$env:GITHUB_SHA") {
-            throw 'The signed Linux receipt does not match this release version and commit.'
+          if ($env:INCLUDE_SIGNED_LINUX -eq 'true') {
+            $linux = Join-Path $env:RUNNER_TEMP 'linux-release'
+            $receipt = Get-Content -LiteralPath (Join-Path $linux 'linux-candidate.txt')
+            if ($receipt -cnotcontains "version=$env:WORKER_VERSION" -or $receipt -cnotcontains "commit=$env:GITHUB_SHA") {
+              throw 'The signed Linux receipt does not match this release version and commit.'
+            }
+            Copy-Item -LiteralPath (Join-Path $linux 'crs-worker-trial-linux-x64.tar.gz') -Destination (Join-Path $release 'CRS.Worker.Service-linux-x64.tar.gz')
+            Copy-Item -LiteralPath (Join-Path $linux 'linux-candidate.txt'), (Join-Path $linux 'linux-candidate.txt.p7s') -Destination $release
           }
-          Copy-Item -LiteralPath (Join-Path $linux 'crs-worker-trial-linux-x64.tar.gz') -Destination (Join-Path $release 'CRS.Worker.Service-linux-x64.tar.gz')
-          Copy-Item -LiteralPath (Join-Path $linux 'linux-candidate.txt'), (Join-Path $linux 'linux-candidate.txt.p7s') -Destination $release
-          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.34/LICENSE' -OutFile (Join-Path $release 'Mihomo-LICENSE.txt')
           $files = @(Get-ChildItem -LiteralPath $release -File | Sort-Object Name)
           $hashes = Join-Path $release 'SHA256SUMS.txt'
           $files | ForEach-Object {
@@ -142,15 +145,15 @@ jobs:
             "$hash  $($_.Name)"
           } | Set-Content -LiteralPath $hashes -Encoding ascii
           $notes = @'
-          Windows and Linux x64 Worker packages signed with the CRS internal code-signing certificate.
-
-          Installation requires the independently provisioned publisher fingerprint and certificate chain.
-          On Linux, use the signed receipt and its detached signature with the verification script before installation.
+          Windows x64: download CRS-Worker-Windows-Deploy.zip, extract it, and run Deploy-Worker.cmd as instructed in README.md. The Windows release is unsigned.
           See the [install, verification and upgrade guide](https://github.com/sword0880/CRSTool/blob/main/docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md).
 
           The Windows archive includes unmodified Mihomo v1.19.34 under GPL-3.0.
           The license accompanies this release and the [corresponding source is available upstream](https://github.com/MetaCubeX/mihomo/tree/v1.19.34).
           '@
+          if ($env:INCLUDE_SIGNED_LINUX -eq 'true') {
+            $notes += "`n`nLinux x64: verify the signed receipt and independently provisioned publisher fingerprint before installation."
+          }
           $assets = @($files.FullName) + $hashes
-          gh release create $tag @assets --target $env:GITHUB_SHA --title "CRS Worker $env:WORKER_VERSION (Internal signing)" --notes $notes --latest
+          gh release create $tag @assets --target $env:GITHUB_SHA --title "CRS Worker $env:WORKER_VERSION" --notes $notes --latest
           if($LASTEXITCODE -ne 0){throw 'GitHub did not publish the Worker release.'}

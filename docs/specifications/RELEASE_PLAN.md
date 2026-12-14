@@ -187,7 +187,7 @@ Windows 软件分发需验证代码签名证书、签名密钥保管、安装包
 
 ### 8.1 GitHub 更新接入
 
-- Windows Worker 已通过 WPF「任务中心 → 服务状态 → 后台版本与更新」查询 `sword0880/CRSTool` 的 `worker-v*` 发行。正式包沿用 `CRS.Worker.Service-win-x64.zip`、签名清单和事务式升级入口。
+- Windows Worker 通过 WPF「任务中心 → 服务状态 → 后台版本与更新」查询 `sword0880/CRSTool` 的 `worker-v*` 发行。从 2.0.2 起，桌面引导下载 `CRS-Worker-Windows-Deploy.zip`。用户解压并双击 `Deploy-Worker.cmd`，脚本校验随包 ZIP 的 SHA-256 并选择首装或事务升级。 [部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)
 - WPF 的独立发行使用 `desktop-vX.Y.Z` 标签。支持更新的客户端从左下角「检查桌面更新」查询。只选择带 Windows x64 ZIP、`SHA256SUMS.txt` 和 `SHA256SUMS.txt.p7s` 的正式新版，用户确认后安装。已发布的 1.0.0 需要先手动换到带更新功能的版本。
 - 初次启用安装前，从独立渠道核验并配置内部证书链，同时在 `HKCU\Software\CRS\DesktopUpdates` 下创建字符串值 `PublisherSha256`，填代码签名证书 DER 的 64 位 SHA-256。发布清单的 CMS 签名和解包后 EXE 的 Windows Authenticode 都必须匹配该发布者。下载文件另核对签名清单给出的 SHA-256 和 EXE 版本。
 - 新版本安装到 `%LOCALAPPDATA%\CRSTool\DesktopVersions\<版本>`，由「小财牛 (CRSTool)」开始菜单快捷方式启动。旧程序目录保留。保险库与用户设置沿用原路径，程序目录内手动修改的文件需要另行核对。目标机需验证跨版本安装、旧版保留、快捷方式切换和保险库兼容。从旧程序目录直接启动可回退程序，数据格式能否回退以加密备份和版本兼容说明为准。

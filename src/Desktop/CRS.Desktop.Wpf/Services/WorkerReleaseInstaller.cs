@@ -39,11 +39,15 @@ internal static class WorkerReleaseInstaller
         if (!File.Exists(PowerShellPath)) return WorkerInstallResult.PowerShellUnavailable;
         using var resource = typeof(WorkerReleaseInstaller).Assembly.GetManifestResourceStream("CRS.WorkerUpdate.Install.ps1")
             ?? throw new InvalidOperationException("无法读取内置后台安装入口。");
+        using var archiveResource = typeof(WorkerReleaseInstaller).Assembly.GetManifestResourceStream("CRS.WorkerUpdate.Archive.ps1")
+            ?? throw new InvalidOperationException("无法读取内置后台安装包校验入口。");
         using var script = new StreamReader(resource);
+        using var archiveScript = new StreamReader(archiveResource);
         var pathBase64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(path));
         var command = $"$archivePath=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{pathBase64}'))\n" +
             $"$expectedVersion='{release.Version}'\n$expectedHash='{release.Sha256}'\n" +
-            $"$expectedProtocol={WorkerProtocol.Version}\n" + await script.ReadToEndAsync().ConfigureAwait(false);
+            $"$expectedProtocol={WorkerProtocol.Version}\n" +
+            await archiveScript.ReadToEndAsync().ConfigureAwait(false) + "\n" + await script.ReadToEndAsync().ConfigureAwait(false);
         var start = new ProcessStartInfo(PowerShellPath)
         {
             UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,

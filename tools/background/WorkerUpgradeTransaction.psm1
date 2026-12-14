@@ -60,7 +60,9 @@ function Stop-WorkerForRepair([string]$Data,[hashtable]$Service){
 function Invoke-WorkerUpgradeTransaction {
     param([string]$Data,[string]$Program,[string]$Source,[hashtable]$Service,
         [string]$Publisher,[switch]$Development,[scriptblock]$Checkpoint=$null,
-        [ValidateRange(300,1800)][int]$StartupTimeoutSeconds=300,[switch]$AllowInstalledDevelopmentPackage)
+        [ValidateRange(300,1800)][int]$StartupTimeoutSeconds=300,[switch]$AllowInstalledDevelopmentPackage,
+        [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedManifestSha256)
+    if($ExpectedManifestSha256 -and $Development){throw '正式清单核验不能与开发安装模式同时使用。'}
     Assert-WorkerNoLinks $Data;Assert-WorkerNoLinks $Program
     $Program=[IO.Path]::GetFullPath($Program);$Source=[IO.Path]::GetFullPath($Source)
     if($Source -eq $Program -or $Source.StartsWith($Program+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw '候选必须位于活动程序目录之外。'}
@@ -70,20 +72,32 @@ function Invoke-WorkerUpgradeTransaction {
         Assert-WorkerColdRecoveryInactive $Data
         $existing=Read-WorkerUpgrade $Data
         if($existing -and $existing.Stage -notin @('Committed','RolledBack')){throw '存在未解决维护日志。'}
-        $candidate=Test-WorkerPackage $Source $Publisher -Development:$Development
+        $candidateVerification=@{Development=$Development}
+        if($ExpectedManifestSha256){$candidateVerification.ExpectedManifestSha256=$ExpectedManifestSha256}
+        $candidate=Test-WorkerPackage $Source $Publisher @candidateVerification
+        if($ExpectedManifestSha256 -and (-not $candidate.ContainsKey('development') -or
+            $candidate.development -isnot [bool] -or $candidate.development)){
+            throw '按清单 SHA-256 升级须使用正式发行。'
+        }
         $migrationSeconds=Get-WorkerStorageMigrationSeconds $candidate
         $installedDevelopment=$false
-        if($AllowInstalledDevelopmentPackage -and -not $Development -and
+        $previousHash=(Get-FileHash -LiteralPath (Get-WorkerChild $Program 'release.json')).Hash
+        $confirmed=if($existing -and $existing.Stage -eq 'Committed'){$existing.CandidateReleaseHash}
+            elseif($existing -and $existing.Stage -eq 'RolledBack'){$existing.PreviousReleaseHash}
+        if($AllowInstalledDevelopmentPackage -and -not $Development -and -not $ExpectedManifestSha256 -and
             -not (Test-Path -LiteralPath (Get-WorkerChild $Program 'release.json.p7s'))){
             # 只允许从维护日志已经确认的本机开发包转入签名发行。候选仍按正式签名和版本递增规则核验。
-            $confirmed=if($existing -and $existing.Stage -eq 'Committed'){$existing.CandidateReleaseHash}
-                elseif($existing -and $existing.Stage -eq 'RolledBack'){$existing.PreviousReleaseHash}
-            if(-not $confirmed -or $confirmed -ne (Get-FileHash -LiteralPath (Get-WorkerChild $Program 'release.json')).Hash){
+            if(-not $confirmed -or $confirmed -ne $previousHash){
                 throw '当前开发包与已确认维护记录不一致。'
             }
             $installedDevelopment=$true
         }
-        $previous=Test-WorkerPackage $Program $Publisher -Development:($Development -or $installedDevelopment)
+        $previousVerification=@{Development=($Development -or $installedDevelopment)}
+        if($ExpectedManifestSha256){
+            # 已安装程序目录由 SCM 路径和 ACL 确认；已有维护记录时用已提交的指纹校验。
+            $previousVerification.ExpectedManifestSha256=if($confirmed){$confirmed}else{$previousHash}
+        }
+        $previous=Test-WorkerPackage $Program $Publisher @previousVerification
         if($installedDevelopment -and (-not $previous.ContainsKey('development') -or $previous.development -ne $true)){
             throw '已安装包未声明为开发发行。'
         }
@@ -92,7 +106,7 @@ function Invoke-WorkerUpgradeTransaction {
             ([Version]$candidate.version -le [Version]$previous.version -and -not $Development)){throw '候选维护协议/来源版本不兼容，或生产版本没有递增。'}
         New-Item -ItemType Directory -Path (Get-WorkerChild $Data 'maintenance') -Force | Out-Null
         if($existing){Write-WorkerJson (Get-WorkerChild $Data ('maintenance/'+$existing.Id+'.json')) $existing}
-        $record=@{Format=1;Id=[Guid]::NewGuid().ToString('N');PreviousReleaseHash=(Get-FileHash (Join-Path $Program 'release.json')).Hash;
+        $record=@{Format=1;Id=[Guid]::NewGuid().ToString('N');PreviousReleaseHash=$previousHash;
             CandidateReleaseHash=(Get-FileHash (Join-Path $Source 'release.json')).Hash;PreviousVersion=$previous.version;CandidateVersion=$candidate.version;
             Stage='Prepared';NewFactsPossible=$false;UpdatedUtc=[DateTimeOffset]::UtcNow.ToString('O');BackupManifestHash=$null}
         Set-WorkerUpgradeStage $Data $record 'Prepared';$prepared=$true
@@ -106,7 +120,7 @@ function Invoke-WorkerUpgradeTransaction {
         if($Checkpoint){$null=& $Checkpoint 'BackedUp'}
         $paths=Get-WorkerUpgradePaths $Program $record
         Copy-WorkerPackage $Source $paths.Stage $Program
-        $null=Test-WorkerPackage $paths.Stage $Publisher -Development:$Development
+        $null=Test-WorkerPackage $paths.Stage $Publisher @candidateVerification
         Set-WorkerUpgradeStage $Data $record 'Staged'
         if($Checkpoint){$null=& $Checkpoint 'Staged'}
         Switch-WorkerPackage $Data $Program $record $Checkpoint
@@ -128,7 +142,7 @@ function Invoke-WorkerRecoveryTransaction {
     param([string]$Data,[string]$Program,[hashtable]$Service,
         [ValidateSet('RetryCandidate','RestorePrevious','ResumeConfirmed')][string]$Action,
         [string]$Publisher,[switch]$Development,[scriptblock]$Checkpoint=$null,
-        [ValidateRange(300,1800)][int]$StartupTimeoutSeconds=300)
+        [ValidateRange(300,1800)][int]$StartupTimeoutSeconds=300,[switch]$UseRecordedManifestHashes)
     $operation=[IO.FileStream]::new((Get-WorkerChild $Data 'maintenance.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
     $lease=$null;$quiescing=$false
     try{
@@ -143,30 +157,39 @@ function Invoke-WorkerRecoveryTransaction {
         $lease=[IO.FileStream]::new((Get-WorkerChild $Data 'owner.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
         $record=Read-WorkerUpgrade $Data
         $paths=Get-WorkerUpgradePaths $Program $record
+        $previousVerification=@{Development=$Development}
+        $candidateVerification=@{Development=$Development}
+        if($UseRecordedManifestHashes){
+            $previousVerification.ExpectedManifestSha256=$record.PreviousReleaseHash
+            $candidateVerification.ExpectedManifestSha256=$record.CandidateReleaseHash
+        }
+        $activeVerification=$candidateVerification
         switch($Action){
             'RestorePrevious'{
                 $old=if(Test-Path -LiteralPath $paths.Previous){$paths.Previous}else{$paths.Active}
-                $null=Test-WorkerPackage $old $Publisher -Development:$Development
+                $null=Test-WorkerPackage $old $Publisher @previousVerification
                 Restore-WorkerPrevious $Data $Program $record $Checkpoint
+                $activeVerification=$previousVerification
             }
             'RetryCandidate'{
                 Test-WorkerSnapshot $Data $record
                 if(-not (Test-Path -LiteralPath $paths.Active) -and (Test-Path -LiteralPath $paths.Stage)){
-                    $null=Test-WorkerPackage $paths.Stage $Publisher -Development:$Development
+                    $null=Test-WorkerPackage $paths.Stage $Publisher @candidateVerification
                     if((Get-FileHash (Join-Path $paths.Stage 'release.json')).Hash -ne $record.CandidateReleaseHash){throw '暂存发行不匹配。'}
                     [IO.Directory]::Move($paths.Stage,$paths.Active)
                 }
-                $null=Test-WorkerPackage $paths.Active $Publisher -Development:$Development
+                $null=Test-WorkerPackage $paths.Active $Publisher @candidateVerification
                 if((Get-FileHash (Join-Path $paths.Active 'release.json')).Hash -ne $record.CandidateReleaseHash){throw '活动程序不是原候选。'}
                 Set-WorkerUpgradeStage $Data $record 'Switched'
             }
             'ResumeConfirmed'{
-                $null=Test-WorkerPackage $paths.Active $Publisher -Development:$Development
+                if($record.Stage -eq 'RolledBack'){$activeVerification=$previousVerification}
+                $null=Test-WorkerPackage $paths.Active $Publisher @activeVerification
                 $expected=if($record.Stage -eq 'RolledBack'){$record.PreviousReleaseHash}else{$record.CandidateReleaseHash}
                 if((Get-FileHash (Join-Path $paths.Active 'release.json')).Hash -ne $expected){throw '活动发行不是已确认代次。'}
             }
         }
-        $activeRelease=Test-WorkerPackage $paths.Active $Publisher -Development:$Development
+        $activeRelease=Test-WorkerPackage $paths.Active $Publisher @activeVerification
         $migrationSeconds=Get-WorkerStorageMigrationSeconds $activeRelease
         $lease.Dispose();$lease=$null
         & $Service.Enable;& $Service.Start
