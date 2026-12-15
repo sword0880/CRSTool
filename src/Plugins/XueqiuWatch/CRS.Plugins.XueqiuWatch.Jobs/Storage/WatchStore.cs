@@ -38,7 +38,7 @@ internal sealed partial class WatchStore : IDisposable
                 Initialize();
                 version = 1;
             }
-            else if (application != ApplicationId || version is < 1 or > 22)
+            else if (application != ApplicationId || version is < 1 or > 23)
                 throw new InvalidDataException("观点库存储格式不兼容。");
             if (version == 1) InitializeLeads();
             if (version < 3) InitializeLeadScope();
@@ -61,6 +61,7 @@ internal sealed partial class WatchStore : IDisposable
             if (version < 20) InitializeLoginSession();
             if (version < 21) InitializeEndpointPauses();
             if (version < 22) InitializeTimelineBatch();
+            if (version < 23) InitializeDefaultAuthors();
             LoadStockDirectory();
         }
         catch
