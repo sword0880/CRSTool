@@ -46,11 +46,6 @@ internal static class XueqiuPrivateDataChecks
         Require((await Send(noteUpdate)).Error is null && (await Send(noteUpdate)).Error is null &&
             (await Send(new("authors"))).Authors!.Single(x => x.Account == first.Account).Note == "本地测试备注",
             "作者资料保存、读回与精确重放");
-        var archive = new WatchRequest("author-save", Author: second with { Active = false, Archived = true }, ChangeId: Guid.NewGuid());
-        Require((await Send(archive)).Error is null && (await Send(archive)).Error is null, "author removal and exact replay");
-        var archivedSecond = (await Send(new("authors"))).Authors!.Single(x => x.Account == second.Account);
-        Require(archivedSecond is { Active: false, Archived: true }, "removed author state is persisted without physical deletion");
-
         var stock = new Security("沪市", "600001", "合成样本", "样例行业");
         var candidate = WatchInput.Candidates("$简称(SH600001)$ 以及 HK00700", [stock]);
         Require(candidate.Count == 2 && candidate[0] == stock, "explicit stock candidates");
@@ -86,6 +81,11 @@ internal static class XueqiuPrivateDataChecks
         Require((await Send(new("opinion-save", Opinion: changed, ChangeId: Guid.NewGuid()))).Error is not null, "reject stale revision");
         Require((await Send(new("overview"))).Overview!.Stocks is [{ Bullish: 2, Bearish: 0 }], "corrected matrix");
         await XueqiuPostBodyChecks.RunAsync(Send, first.Account, $"https://xueqiu.com/{first.Account}/181");
+
+        var archive = new WatchRequest("author-save", Author: second with { Active = false, Archived = true }, ChangeId: Guid.NewGuid());
+        Require((await Send(archive)).Error is null && (await Send(archive)).Error is null, "author removal and exact replay");
+        var archivedSecond = (await Send(new("authors"))).Authors!.Single(x => x.Account == second.Account);
+        Require(archivedSecond is { Active: false, Archived: true }, "removed author state is persisted without physical deletion");
 
         var database = Path.Combine(data, "plugins", WatchProtocol.PluginId, "opinions.db");
         using var stream = new FileStream(database, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
