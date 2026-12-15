@@ -189,6 +189,8 @@ public sealed partial class XueqiuBackgroundEntry
             await gate.WaitAsync(token);
             try
             {
+                if (store?.LeadAuthors().Any(author => author.Account == account) != true)
+                    return new(Note: " 作者已移出观察名单，跳过后续动态请求。", Attempted: true);
                 if (verified)
                 {
                     store?.CompleteEndpointRecovery(XueqiuEndpoint.Timeline, checkedAt);
