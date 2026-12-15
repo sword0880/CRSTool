@@ -54,6 +54,15 @@ bash tools/background/linux/Expand-WorkerLinuxCandidate.sh \
 
 脚本在受限暂存目录核验 ZIP 哈希、目标版本和逐文件清单，再根据服务状态调用首装或事务升级。可加 `-VerifyOnly` 先校验包。升级要求版本递增并匹配候选清单允许的来源版本。同一发行已安装时，脚本核对安装清单和健康状态。在一键包目录中用 `worker\Recover-Service.ps1 -Action Status` 查看未完成的升级，恢复无签名发行时加 `-UseRecordedManifestHashes`，由恢复事务核对已记录的发行指纹。
 
+### Windows Worker 插件独立更新（main 工具；2.0.3 发布包尚不包含）
+
+当前 main 已提供通用插件发行和更新入口：
+
+- `New-WorkerPluginRelease.ps1` 固定支持 `crs.xueqiu-watch` 与 `crs.national-team`，从正式 Worker 基线构建独立插件差分包，并绑定完整 `release.json` SHA-256、可信插件索引和共享 Runner 程序集。
+- `Update-WorkerPlugin.ps1` 是通用管理员更新入口；雪球还保留 `Update-XueqiuWorkerPlugin.ps1` 兼容包装脚本。先执行 `-VerifyOnly`，确认候选包、安装基线和文件哈希无误，再在维护窗口执行实际升级。
+- 实际升级复用现有 Worker 维护事务：取得维护锁、停止服务、创建数据快照、切换候选包、启动并执行健康检查。独立插件升级不允许数据库/Schema/市场库迁移；需要迁移时必须发布完整 Worker。
+- **版本边界：** Worker 2.0.3 的部署 ZIP 在这些通用脚本合并前生成，不包含上述更新入口。当前 main 的 `New-WorkerWindowsDeployment.ps1` 已把 `Update-WorkerPlugin.ps1` 和 `Update-XueqiuWorkerPlugin.ps1` 加入后续部署包。下一次 Worker 发布必须提升为新版本（例如 2.0.4），重新构建并发布，不得复用 `worker-v2.0.3`。
+
 `Install-Service.ps1` 负责只在没有已有服务和程序目录时注册服务。部署入口从已验证的 ZIP 得到清单 SHA-256，再交给首装和升级脚本核对。开发模式必须显式指定 `-AllowDevelopmentPackage`。
 
 事务升级和恢复共用 `WorkerUpgradeTransaction.psm1` 和 `WorkerMaintenance.psm1`，使用固定 Windows 服务名、程序及数据目录和 LocalService 身份。正式升级要求候选声明 `maintenanceFormat=1` 及允许的 `upgradeFromVersions`。安装、升级与恢复均拒绝越界、链接、备用数据流、重复目标、未登记文件及哈希变化。

@@ -32,6 +32,25 @@
 
 工作台集中“研究说明”按钮及空声明面板已移除；具体页面中的缺失、未核验和口径提示继续保留。ETF采用紧凑页头、工具栏及可展开完整说明；日期用短格式，表格使用剩余空间而非无限外层滚动。
 
+## 桌面程序与插件更新（main 的 WPF 1.0.2）
+
+### 主程序自动更新
+
+- 用户完成保险库解锁后，应用检查官方仓库的 `desktop-v*` 正式 Release；草稿和预发行不会作为正式更新候选。
+- `DesktopUpdateService` 在后台下载桌面 ZIP 和 `SHA256SUMS.txt`，核对资产文件名、长度、SHA-256 及 GitHub Release 资产摘要。若发行同时提供 `SHA256SUMS.txt.p7s`，还会要求独立配置发布者指纹并核验 CMS/Authenticode。
+- 下载完成不覆盖正在运行的目录。用户在左下角确认「安装更新」后，程序再次检查当前操作状态，安装到当前用户的 `%LOCALAPPDATA%\CRSTool\DesktopVersions\<版本>`，更新开始菜单快捷方式并启动新版本；旧版本目录保留。
+- 校验失败、网络/限流异常或磁盘/权限检查失败时停止安装，保留当前可运行版本。无签名发行的信任来源是指定 GitHub 仓库、HTTPS 和 SHA-256，不等同于代码签名。
+- 首次安装器由 Inno Setup 6.7.4 构建，采用 per-user 模式，不要求管理员权限，依赖 .NET 10 Desktop Runtime x64。应用内更新直接使用已校验 ZIP，不调用首装 Setup EXE。
+- **发行状态：** 以上能力在 main 的 WPF 1.0.2 源码中；已发布桌面 1.0.1 仍是手动 ZIP，没有 Setup EXE，也没有自动更新器。1.0.2 尚未正式发布。
+
+### 桌面插件独立更新
+
+- 插件管理页为观点追踪 `crs.xueqiu-watch` 和国家队 `crs.national-team` 提供独立更新通道；两个插件有各自的 GitHub Tag 前缀和资产名。
+- 插件包绑定目标 WPF 版本/构建、插件 ID、Schema、Worker 协议、入口程序集和共享宿主程序集 SHA-256；插件版本选择按 WPF 版本与构建 MVID 隔离。
+- 客户端从官方 GitHub Release 下载并核对资产摘要及包内逐文件哈希。下载后只进入 Pending 暂存状态，不会在运行中覆盖 DLL。
+- 重启 WPF 后由 PluginRuntime 选择候选，完成插件会话、路由和 Dispatcher 页面验证后才确认新版本；失败则拒绝候选并恢复上一可用版本选择，必要时再次重启。
+- 当前尚无观点追踪或国家队插件专用 Release 资产已发布；该能力尚未进入桌面 1.0.1。它仅支持官方第一方插件，不是任意 ZIP 安装或第三方插件市场。
+
 ## 验证和限制
 
 静态门禁`tests/Verify-WpfDesignSystem.ps1`检查XAML、资源键、颜色基线和日期格式。实际窗口入口包括WPF的`--settings-ui`、`--database-backup-ui`、`--data-cleanup-progress-ui`、`--compact-navigation`、`--plugin-header-native`及`--plugin-management-preview`，以及SectorUi的`--navigation`。

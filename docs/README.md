@@ -16,6 +16,8 @@
 | AI 当前实现 | [AI 双入口与附件实现](implementation/AI_DUAL_ENTRY_POC.md) | 当前工具映射、Gateway、MCP、模型适配、附件与测试 |
 | 国家队研究 | [国家队模块文档](modules/national-team/README.md) | ETF、直接持股、披露证据、NAV、市场研究与南向 |
 
+| 桌面与插件更新 | [发布计划](specifications/RELEASE_PLAN.md#81-github-更新接入) · [桌面 UI 实现](implementation/DESKTOP_UI.md) · [Worker 升级与恢复](deployment/WORKER_UPGRADE_AND_RECOVERY.md) | WPF 自动更新、桌面插件独立更新、Worker 插件维护升级和安装包边界 |
+
 ## 文档地图
 
 | 目录 | 内容 | 文档性质 |

@@ -34,27 +34,13 @@
 
 ## 3. 发布包方案选型
 
-### 3.1 优先建议：自包含文件夹发布（V1.0），正式版再确定安装器
+### 3.1 当前 Windows 发行形态与安装器状态
 
-**推荐 V1.0**：`win-x64`、Release、自包含（self-contained）文件夹发布。理由是无需先要求用户安装 .NET Desktop Runtime，便于核查 WPF、SQLCipher、NPOI、PdfPig 和原生依赖是否完整；自用阶段通过手动分发/升级更易控制。**不是已经验证的现成发布产物。**
-
-**拟使用的验证命令（在项目根目录执行）：**
-
-```powershell
-dotnet restore CRS.sln --locked-mode
-dotnet publish src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj `
-  -c Release -r win-x64 --self-contained true `
-  -p:PublishSingleFile=false `
-  -o artifacts/publish/win-x64
-```
-
-- 上述命令需要以实际源码 `.csproj` 和包锁配置校验。发布包保留运行所需的配置/资源，不包含私人的 `crs.db`、`settings.json`、日志、报表、样本、密钥或任何真实券商文件。
-- 本地桌面候选可用 `tests/Publish-Plugins.ps1 -DesktopOnly -OutputDirectory <新目录>` 打包，包含国家队与雪球的 WPF 入口。后台 Jobs 及其依赖随 Worker 安装。此命令生成框架依赖的开发候选，正式签名和分发方式按对应发行版本验收。
-- `desktop-v1.0.0` 自用内部发行采用同一框架依赖的 Windows x64 目录包，运行前安装 .NET 10 Desktop Runtime x64。**Publish CRS Desktop** 工作流执行合成回归、实际包概览和插件导航冒烟，再使用 `worker-release` 环境进行 Authenticode 签名，并签署整个 ZIP 的 SHA-256 清单。ZIP 还包含已采集的第三方依赖声明。
-- 目标机从发布管理员独立核验内部证书链和发布者指纹，验证清单签名和 ZIP 的 SHA-256，再解压到新目录并核对 `CRS.Desktop.Wpf.exe` 的 Authenticode 签名。后台功能使用配套的 Windows Worker 2.0.1。独立业务签认、公开分发审核与目标电脑验收仍按发布验收清单记录。
-- **暂不默认启用 `PublishSingleFile=true`、裁剪（trimming）或 Native AOT**。WPF/XAML、反射、动态资源及 SQLCipher 原生库在这些优化下需专门测试；“一个 EXE”不应优先于正确打包和故障诊断。
-- `self-contained` 带来应用内置运行时的安全维护责任；.NET 运行时安全更新不会自动修补已经交付的独立包，须通过新版本重新发布。
-- 初期以 `win-x64` 为发布基线。`win-arm64` 或 x86 只在确有需求且已验证所有依赖（特别是 SQLCipher 原生 DLL）后开放。
+- **已发布桌面版：** `desktop-v1.0.1` 是 Windows x64 框架依赖 ZIP，运行前需要安装 .NET 10 Desktop Runtime x64。发行资产只有 `CRS.Desktop.Wpf-1.0.1-win-x64.zip` 和 `SHA256SUMS.txt`；无桌面 Setup EXE、无 Authenticode 签名，也没有 main 新增的自动更新/独立插件更新功能。目标机必须先核对 SHA-256，再解压到新目录运行。
+- **当前桌面源码：** main 的 WPF 项目版本为 1.0.2。桌面发布工作流先生成 ZIP 和 SHA-256 清单，再使用 Inno Setup 6.7.4 生成 `CRS-Desktop-Setup-x64.exe`，并把安装程序哈希纳入清单。该安装器为 per-user 安装，不要求管理员权限，安装到当前用户的版本目录并创建开始菜单快捷方式；仍依赖 .NET 10 Desktop Runtime，不是 self-contained 单文件应用。1.0.2 尚未发布，不能把工作流配置当作已有 Release 资产。
+- **桌面应用内更新：** `DesktopUpdateService` 下载和校验官方 Release 的 ZIP，用户确认后直接安装到独立版本目录；它不启动 Inno Setup，也不覆盖当前正在运行的目录。旧版本目录保留，快捷方式切换到新版本。
+- **已发布 Windows Worker：** Worker 2.0.3 已提供无签名 `CRS-Worker-Setup-x64.exe`、部署 ZIP、Worker ZIP 和 SHA-256 清单。Worker 安装器走系统级部署流程，需要管理员授权；PowerShell 7.4+ 和 .NET 10 x64 运行时按部署指南准备。
+- 早期 self-contained 发布命令只作为备选评估，不代表当前 GitHub 发行形态。不要因为产物有安装器或 ZIP，就声称获得代码签名或公开产品放行。
 
 ### 3.2 V1.5 可选发行渠道（择一为主，不并行复杂化）
 
@@ -210,7 +196,7 @@ Windows 软件分发需验证代码签名证书、签名密钥保管、安装包
 
 ### 8.3 雪球 Windows Worker 插件独立发行
 
-- **当前状态（2026-12-15）**：`New-XueqiuWorkerPluginRelease.ps1`、通用 `New-WorkerPluginRelease.ps1` 和管理员更新脚本已进入仓库；尚未确认独立 Worker 插件 Release 资产已发布。升级仍由管理员在维护窗口执行，不是 Worker 自动在线更新。
+- **当前状态（2026-12-15）**：`New-XueqiuWorkerPluginRelease.ps1`、通用 `New-WorkerPluginRelease.ps1` 和管理员更新脚本已进入仓库；尚未确认独立 Worker 插件 Release 资产已发布。升级仍由管理员在维护窗口执行，不是 Worker 自动在线更新。Worker 2.0.3 部署 ZIP 在这些脚本合并前已生成，因此不包含 `Update-WorkerPlugin.ps1` / `Update-XueqiuWorkerPlugin.ps1`；当前 main 的 `New-WorkerWindowsDeployment.ps1` 已把更新脚本纳入后续部署包。下一次 Worker 发行需提升版本号并重新打包，不能覆盖 2.0.3。
 - 独立 ZIP 可作为同一 `plugin-xueqiu-watch-vX.Y.Z` 发行的另一份资产。它包含雪球后台插件、更新后的可信索引和候选发行清单。文件名标明 Worker 版本和基线摘要前缀，安装时比对完整摘要。
 - 从正式 Windows Worker 发行解压出基线目录，从已核验的发行取得 `release.json` 的 SHA-256。构建前还原雪球后台插件的 NuGet 依赖，再使用基线的 Runner 共享程序集构建插件。
 
