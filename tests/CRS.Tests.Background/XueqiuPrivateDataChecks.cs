@@ -32,10 +32,13 @@ internal static class XueqiuPrivateDataChecks
             "作者动态线索通过私有管道读取");
 
         var authors = (await Send(new("authors"))).Authors!;
-        Require(authors.Length == WatchProtocol.InitialAuthors.Count && authors.Any(x => x.Name == "达人知命"),
-            "seeded authors");
+        Require(authors is [{ Account: "1760673340", Name: "HIS1963", Active: true, Archived: false }] &&
+            WatchProtocol.InitialAuthors.Count == 1, "only HIS1963 is seeded by default");
         var first = authors[0];
-        var second = authors[1];
+        var addSecond = new WatchRequest("author-save", Author: new Author("9000000998", "私有测试作者"),
+            ChangeId: Guid.NewGuid());
+        Require((await Send(addSecond)).Error is null, "add a non-default test author");
+        var second = (await Send(new("authors"))).Authors!.Single(x => x.Account == "9000000998");
         Require((await Send(new("alert-subscription", new(Account: first.Account)))).Error == "未知的观点追踪操作。" &&
             (await Send(new("rss-proxy"))).Error == "未知的观点追踪操作。",
             "旧版 Google Alerts 与 RSS 操作入口已关闭");
@@ -43,10 +46,6 @@ internal static class XueqiuPrivateDataChecks
         Require((await Send(noteUpdate)).Error is null && (await Send(noteUpdate)).Error is null &&
             (await Send(new("authors"))).Authors!.Single(x => x.Account == first.Account).Note == "本地测试备注",
             "作者资料保存、读回与精确重放");
-        var archive = new WatchRequest("author-save", Author: authors[7] with { Archived = true }, ChangeId: Guid.NewGuid());
-        Require((await Send(archive)).Error is null && (await Send(archive)).Error is null, "author removal and exact replay");
-        Require((await Send(new("authors"))).Authors!.Single(x => x.Account == authors[7].Account).Archived, "removed author state");
-
         var stock = new Security("沪市", "600001", "合成样本", "样例行业");
         var candidate = WatchInput.Candidates("$简称(SH600001)$ 以及 HK00700", [stock]);
         Require(candidate.Count == 2 && candidate[0] == stock, "explicit stock candidates");
@@ -82,6 +81,11 @@ internal static class XueqiuPrivateDataChecks
         Require((await Send(new("opinion-save", Opinion: changed, ChangeId: Guid.NewGuid()))).Error is not null, "reject stale revision");
         Require((await Send(new("overview"))).Overview!.Stocks is [{ Bullish: 2, Bearish: 0 }], "corrected matrix");
         await XueqiuPostBodyChecks.RunAsync(Send, first.Account, $"https://xueqiu.com/{first.Account}/181");
+
+        var archive = new WatchRequest("author-save", Author: second with { Active = false, Archived = true }, ChangeId: Guid.NewGuid());
+        Require((await Send(archive)).Error is null && (await Send(archive)).Error is null, "author removal and exact replay");
+        var archivedSecond = (await Send(new("authors"))).Authors!.Single(x => x.Account == second.Account);
+        Require(archivedSecond is { Active: false, Archived: true }, "removed author state is persisted without physical deletion");
 
         var database = Path.Combine(data, "plugins", WatchProtocol.PluginId, "opinions.db");
         using var stream = new FileStream(database, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

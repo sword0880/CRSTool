@@ -21,7 +21,7 @@ internal static class WindowsSnapshotDatabaseChecks
         var budgets = WithDerivedKey(HKDF.DeriveKey(HashAlgorithmName.SHA256, key, 32, info: Encoding.UTF8.GetBytes("CRS.Worker.SourceBudget/v1")),
             budgetKey => Inspect(data, Budgets, budgetKey, 1, null, token, db => Query(db, "SELECT count(*) FROM source_budget")));
         var watch = WithDerivedKey(new WorkerPluginContext("crs.xueqiu-watch", data, key).OpenDataKey(), watchKey =>
-            Inspect(data, Watch, watchKey, 22, 1481723735, token, db =>
+            Inspect(data, Watch, watchKey, 23, 1481723735, token, db =>
             {
                 if (Query(db, "SELECT count(*) FROM login_session") != 0)
                     throw new InvalidDataException("恢复包仍包含雪球登录配置，请从源端的独立迁移副本移除。");

@@ -6,12 +6,15 @@ using Microsoft.Data.Sqlite;
 
 internal static class XueqiuTimelineChecks
 {
-    private const string Primary = "1556808774";
-    private const string ApiOnly = "1760673340";
+    private const string Primary = "1760673340";
+    private const string ApiOnly = "9000000001";
 
     internal static async Task RunAsync()
     {
         CheckPublishedDateFilter();
+        RunAuthorArchiveTransactionChecks();
+        await RunAuthorRemovalStopsCollectionAsync();
+        await RunRemovalDuringActiveScanStopsNextPageAsync();
         await RunEndpointPauseAsync();
         await RunTimelineBatchAsync();
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
@@ -38,8 +41,10 @@ internal static class XueqiuTimelineChecks
             return store.TimelineCompleted(Primary);
         }
 
-        foreach (var author in (await Ask(new("authors"))).Authors!)
-            await Save(author with { Active = author.Account is Primary or ApiOnly });
+        var seededAuthors = (await Ask(new("authors"))).Authors!;
+        Check(seededAuthors is [{ Account: Primary, Name: "HIS1963", Active: true, Archived: false }],
+            "新安装默认观察名单只初始化 HIS1963");
+        await Save(new(ApiOnly, "API辅助作者"));
 
         const string fixtureCookie = "Cookie: xq_a_token=fixture-access; xq_is_login=1; u=25; xq_r_token=fixture-refresh";
         var savedLogin = await Ask(new("login-save") { Login = new() { Cookie = fixtureCookie } });
@@ -367,6 +372,8 @@ internal static class XueqiuTimelineChecks
                 new("910", "", "", "", midnight.AddSeconds(-1)), new("911", "", "", "", midnight),
                 new("912", "", "", "", midnight.AddDays(1).AddSeconds(-1)), new("913", "", "", "", midnight.AddDays(1))
             ], 1), CancellationToken.None);
+        var apiOnly = new WatchRequest("author-save", Author: new Author(ApiOnly, "日期辅助作者"), ChangeId: Guid.NewGuid());
+        store.Access(apiOnly, WatchProtocol.Encode(apiOnly), CancellationToken.None);
         store.SaveTimeline(ApiOnly, new("Read", now, [new("920", "", "", "", midnight.AddMinutes(1))], 1), CancellationToken.None);
 
         LeadPage Read(ReviewFilter filter)
@@ -394,10 +401,10 @@ internal static class XueqiuTimelineChecks
         await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
         using (var initial = new WatchStore(context.DataDirectory, context.OpenDataKey()))
         {
-            var enabled = WatchProtocol.InitialAuthors.Take(4).Select(author => author.Account).ToHashSet(StringComparer.Ordinal);
-            foreach (var author in WatchProtocol.InitialAuthors.Where(author => !enabled.Contains(author.Account)))
+            foreach (var account in new[] { "9000000011", "9000000012", "9000000013" })
             {
-                var request = new WatchRequest("author-save", Author: author with { Revision = 1, Active = false }, ChangeId: Guid.NewGuid());
+                var request = new WatchRequest("author-save", Author: new Author(account, $"动态测试作者{account}"),
+                    ChangeId: Guid.NewGuid());
                 Check(initial.Access(request, WatchProtocol.Encode(request), token).Error is null, "准备动态访问受限夹具");
             }
             var now = WatchProtocol.BeijingNow;
@@ -461,12 +468,14 @@ internal static class XueqiuTimelineChecks
         var token = deadline.Token;
         var context = new FixtureContext(Path.Combine(Path.GetTempPath(), "CRS.XueqiuBatch", Guid.NewGuid().ToString("N")));
         var api = new EmptyTimelineFixture();
-        var enabled = WatchProtocol.InitialAuthors.Take(9).Select(author => author.Account).ToHashSet(StringComparer.Ordinal);
+        var enabled = new[] { Primary }.Concat(Enumerable.Range(1, 8)
+            .Select(index => $"90000001{index:D2}")).ToHashSet(StringComparer.Ordinal);
         using (var initial = new WatchStore(context.DataDirectory, context.OpenDataKey()))
         {
-            foreach (var author in WatchProtocol.InitialAuthors.Where(author => !enabled.Contains(author.Account)))
+            foreach (var account in enabled.Where(account => account != Primary))
             {
-                var request = new WatchRequest("author-save", Author: author with { Revision = 1, Active = false }, ChangeId: Guid.NewGuid());
+                var request = new WatchRequest("author-save", Author: new Author(account, $"批次作者{account}"),
+                    ChangeId: Guid.NewGuid());
                 Check(initial.Access(request, WatchProtocol.Encode(request), token).Error is null, "准备动态分批夹具");
             }
             foreach (var account in enabled)
@@ -517,6 +526,55 @@ internal static class XueqiuTimelineChecks
 
         public Task<OriginalPageRead> ReadAsync(OriginalPageLead post, CancellationToken token) =>
             throw new InvalidOperationException("夹具未生成需要补全的原帖。");
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class BlockingAuthorTimelineFixture(string archivedAccount) : IAuthorTimelineReader, IOriginalPageReader
+    {
+        internal TaskCompletionSource<bool> FirstPageStarted { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<bool> ReleaseFirstPage { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal List<(string Account, int Page)> Requests { get; } = [];
+
+        public async Task<TimelinePage> ReadTimelineAsync(string account, int page, CancellationToken token)
+        {
+            Requests.Add((account, page));
+            if (account == archivedAccount && page == 1)
+            {
+                FirstPageStarted.TrySetResult(true);
+                await ReleaseFirstPage.Task.WaitAsync(token);
+                return new TimelinePage("Read",
+                    [new TimelinePost("7301", "移出期间返回的动态", "摘要", "正文", WatchProtocol.BeijingNow)],
+                    1, 2);
+            }
+            return new TimelinePage("Read", [], LastPage: 1);
+        }
+
+        public Task<OriginalPageRead> ReadAsync(OriginalPageLead post, CancellationToken token) =>
+            Task.FromResult(new OriginalPageRead("BodyUnavailable"));
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class AuthorLifecycleFixture : IAuthorTimelineReader, IOriginalPageReader
+    {
+        internal List<string> Accounts { get; } = [];
+        internal List<string> OriginalAccounts { get; } = [];
+
+        public Task<TimelinePage> ReadTimelineAsync(string account, int page, CancellationToken token)
+        {
+            if (page != 1) throw new InvalidOperationException("作者生命周期夹具不应额外翻页。");
+            Accounts.Add(account);
+            return Task.FromResult(new TimelinePage("Read", [], LastPage: 1));
+        }
+
+        public Task<OriginalPageRead> ReadAsync(OriginalPageLead post, CancellationToken token)
+        {
+            OriginalAccounts.Add(post.Account);
+            return Task.FromResult(new OriginalPageRead("BodyUnavailable"));
+        }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
@@ -615,6 +673,210 @@ internal static class XueqiuTimelineChecks
             WindowEnd.AddDays(-WatchProtocol.NewAuthorHistoryDays - (position - 9));
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private static void RunAuthorArchiveTransactionChecks()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "CRS.XueqiuAuthorTransaction", Guid.NewGuid().ToString("N"));
+        var key = new byte[32];
+        var account = "9000000991";
+        using var store = new WatchStore(directory, key);
+        var add = new WatchRequest("author-save", Author: new Author(account, "事务测试作者"), ChangeId: Guid.NewGuid());
+        store.Access(add, WatchProtocol.Encode(add), CancellationToken.None);
+        var author = store.Access(new("authors"), WatchProtocol.Encode(new WatchRequest("authors")), CancellationToken.None)
+            .Authors!.Single(row => row.Account == account);
+        var now = WatchProtocol.BeijingNow;
+        var security = new Security("沪市", "600001", "事务样本", "样例行业");
+        var opinion = new Opinion(Guid.NewGuid(), account, security, now.AddDays(-1), Stance.Bullish,
+            Attribution.Author, "事务测试观点", "事务测试证据", $"https://xueqiu.com/{account}/7101");
+        var opinionSave = new WatchRequest("opinion-save", Opinion: opinion, ChangeId: Guid.NewGuid());
+        store.Access(opinionSave, WatchProtocol.Encode(opinionSave), CancellationToken.None);
+        store.SaveTimeline(account, new("Read", now, [new("7101", "历史动态", "历史摘要", "历史正文", now.AddMinutes(-10))], 1),
+            CancellationToken.None);
+
+        var archive = new WatchRequest("author-save",
+            Author: author with { Active = false, Archived = true }, ChangeId: Guid.NewGuid());
+        var payload = WatchProtocol.Encode(archive);
+        using (var database = OpenDatabase())
+        using (var command = database.CreateCommand())
+        {
+            command.CommandText = $"""
+                CREATE TRIGGER reject_archive_receipt BEFORE INSERT ON changes
+                WHEN NEW.id='{archive.ChangeId:N}'
+                BEGIN SELECT RAISE(ABORT, 'simulated receipt failure'); END;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        var rolledBack = false;
+        try { store.Access(archive, payload, CancellationToken.None); }
+        catch (SqliteException) { rolledBack = true; }
+        var afterFailure = store.Access(new("authors"), WatchProtocol.Encode(new WatchRequest("authors")),
+            CancellationToken.None).Authors!.Single(row => row.Account == account);
+        Check(rolledBack && afterFailure is { Active: true, Archived: false, Revision: 1 } &&
+            ReadReceiptCount() == 0,
+            "作者移出与幂等回执在同一数据库事务中提交，回执失败时完整回滚");
+
+        using (var database = OpenDatabase())
+        using (var command = database.CreateCommand())
+        {
+            command.CommandText = "DROP TRIGGER reject_archive_receipt";
+            command.ExecuteNonQuery();
+        }
+
+        store.Access(archive, payload, CancellationToken.None);
+        var archived = store.Access(new("authors"), WatchProtocol.Encode(new WatchRequest("authors")),
+            CancellationToken.None).Authors!.Single(row => row.Account == account);
+        store.Access(archive, payload, CancellationToken.None); // exact replay must not increment revision
+        var replayed = store.Access(new("authors"), WatchProtocol.Encode(new WatchRequest("authors")),
+            CancellationToken.None).Authors!.Single(row => row.Account == account);
+        var historicalLeads = store.Access(new("leads", new(Account: account)),
+            WatchProtocol.Encode(new WatchRequest("leads", new(Account: account))), CancellationToken.None).Leads!;
+        var historicalOpinions = store.Access(new("detail", new(Security: security, Mode: "timeline")),
+            WatchProtocol.Encode(new WatchRequest("detail", new(Security: security, Mode: "timeline"))), CancellationToken.None).Detail!;
+        Check(archived is { Active: false, Archived: true, Revision: 2 } &&
+            replayed.Revision == archived.Revision && ReadReceiptCount() == 1 &&
+            historicalLeads.Total == 1 && historicalOpinions.Rows.Any(row => row.Id == opinion.Id),
+            "作者移出成功后保留观点、原帖和采集历史，重复请求保持幂等");
+
+        var restore = new WatchRequest("author-save", Author: archived with { Active = true, Archived = false },
+            ChangeId: Guid.NewGuid());
+        store.Access(restore, WatchProtocol.Encode(restore), CancellationToken.None);
+        var restored = store.Access(new("authors"), WatchProtocol.Encode(new WatchRequest("authors")),
+            CancellationToken.None).Authors!.Single(row => row.Account == account);
+        Check(restored is { Active: true, Archived: false, Revision: 3 } &&
+            store.LeadAuthors().Any(row => row.Account == account) &&
+            store.PendingBackfill(account) is not null && historicalLeads.Total == 1,
+            "恢复作者重新进入后台采集并保留既有历史与待回补状态");
+
+        SqliteConnection OpenDatabase()
+        {
+            var database = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(directory, "opinions.db"),
+                Password = Convert.ToHexString(key),
+                Pooling = false
+            }.ToString());
+            database.Open();
+            return database;
+        }
+
+        long ReadReceiptCount()
+        {
+            using var database = OpenDatabase();
+            using var command = database.CreateCommand();
+            command.CommandText = "SELECT count(*) FROM changes WHERE id=$id";
+            command.Parameters.AddWithValue("$id", archive.ChangeId.ToString("N"));
+            return Convert.ToInt64(command.ExecuteScalar());
+        }
+    }
+
+    private static async Task RunAuthorRemovalStopsCollectionAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var token = deadline.Token;
+        var directory = Path.Combine(Path.GetTempPath(), "CRS.XueqiuAuthorStop", Guid.NewGuid().ToString("N"));
+        var context = new FixtureContext(directory);
+        var api = new AuthorLifecycleFixture();
+        await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
+        await session.StartAsync(token);
+
+        async Task<WatchReply> Ask(WatchRequest request) => WatchProtocol.Decode<WatchReply>(
+            await ((IBackgroundPrivateDataSession)session).AccessPrivateDataAsync(WatchProtocol.Encode(request), token));
+        async Task Save(Author author)
+        {
+            var request = new WatchRequest("author-save", Author: author, ChangeId: Guid.NewGuid());
+            var reply = await Ask(request);
+            Check(reply.Error is null, "作者生命周期测试资料保存成功");
+        }
+
+        var candidate = new Author("9000000992", "移出后停止采集测试作者");
+        await Save(candidate);
+        OriginalPageLead pendingOriginal;
+        using (var store = new WatchStore(directory, context.OpenDataKey()))
+        {
+            var now = WatchProtocol.BeijingNow;
+            store.SaveTimeline(candidate.Account, new("Read", now,
+                [new("7201", "移出前动态", "历史摘要", "历史正文", now.AddMinutes(-5))], 1), token);
+            pendingOriginal = store.OriginalPageQueue(now, 1).Single(row => row.Account == candidate.Account);
+            store.SaveTimeline(Primary, new("Read", now, [], 1), token);
+            store.SaveTimelineBatch(new Queue<string>([candidate.Account, Primary]));
+        }
+
+        var saved = (await Ask(new("authors"))).Authors!.Single(row => row.Account == candidate.Account);
+        await Save(saved with { Active = false, Archived = true });
+        using (var store = new WatchStore(directory, context.OpenDataKey()))
+        {
+            var archivedRow = store.Access(new("authors"), WatchProtocol.Encode(new WatchRequest("authors")),
+                token).Authors!.Single(row => row.Account == candidate.Account);
+            var leads = store.Access(new("leads", new(Account: candidate.Account)),
+                WatchProtocol.Encode(new WatchRequest("leads", new(Account: candidate.Account))), token).Leads!;
+            var lateTimelineWrites = store.SaveTimeline(candidate.Account,
+                new("Read", WatchProtocol.BeijingNow, [new("7202", "移出后的迟到动态", "", "", WatchProtocol.BeijingNow)], 1), token);
+            var lateOriginalSaved = store.SaveOriginalPage(pendingOriginal,
+                new("FullText", "移出后的迟到原帖正文", WatchProtocol.BeijingNow), WatchProtocol.BeijingNow, token);
+            Check(archivedRow is { Active: false, Archived: true } && !store.LeadAuthors().Any(row => row.Account == candidate.Account) &&
+                leads.Total == 1 && lateTimelineWrites == 0 && !lateOriginalSaved,
+                "移出后保留历史线索，且迟到的动态/原帖响应不能再写入数据库");
+        }
+
+        var removedRun = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
+        Check(removedRun.Status == "Succeeded" && api.Accounts.SequenceEqual([Primary]) &&
+            !api.Accounts.Contains(candidate.Account) && !api.OriginalAccounts.Contains(candidate.Account),
+            "作者移出后，持久化分批队列和原帖队列都会过滤该作者，不再请求其动态或原帖");
+
+        var archived = (await Ask(new("authors"))).Authors!.Single(row => row.Account == candidate.Account);
+        await Save(archived with { Active = true, Archived = false });
+        api.Accounts.Clear();
+        var restoredRun = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
+        var restoredLeads = (await Ask(new("leads", new(Account: candidate.Account)))).Leads!;
+        Check(restoredRun.Status == "Succeeded" && api.Accounts.Contains(candidate.Account) &&
+            api.OriginalAccounts.Contains(candidate.Account) && restoredLeads.Total == 1 &&
+            !restoredLeads.Coverage.Single(row => row.Account == candidate.Account).BackfillPending,
+            "恢复作者后重新进入动态和原帖采集并完成待回补，历史记录不丢失");
+    }
+
+    private static async Task RunRemovalDuringActiveScanStopsNextPageAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var token = deadline.Token;
+        var directory = Path.Combine(Path.GetTempPath(), "CRS.XueqiuAuthorInFlight", Guid.NewGuid().ToString("N"));
+        var context = new FixtureContext(directory);
+        const string account = "9000000993";
+        var api = new BlockingAuthorTimelineFixture(account);
+        await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
+        await session.StartAsync(token);
+
+        async Task<WatchReply> Ask(WatchRequest request) => WatchProtocol.Decode<WatchReply>(
+            await ((IBackgroundPrivateDataSession)session).AccessPrivateDataAsync(WatchProtocol.Encode(request), token));
+        async Task Save(Author author)
+        {
+            var request = new WatchRequest("author-save", Author: author, ChangeId: Guid.NewGuid());
+            Check((await Ask(request)).Error is null, "在途采集测试作者资料保存成功");
+        }
+
+        await Save(new Author(account, "在途移出测试作者"));
+        using (var store = new WatchStore(directory, context.OpenDataKey()))
+            store.SaveTimeline(Primary, new("Read", WatchProtocol.BeijingNow, [], 1), token);
+
+        var running = session.ExecuteAsync(WatchProtocol.LeadJobId, token);
+        await api.FirstPageStarted.Task.WaitAsync(token);
+        try
+        {
+            var author = (await Ask(new("authors"))).Authors!.Single(row => row.Account == account);
+            await Save(author with { Active = false, Archived = true });
+        }
+        finally
+        {
+            api.ReleaseFirstPage.TrySetResult(true);
+        }
+
+        var result = await running;
+        var leads = (await Ask(new("leads", new(Account: account)))).Leads!;
+        Check(result.Status == "Succeeded" &&
+            api.Requests.Where(request => request.Account == account).Select(request => request.Page).SequenceEqual([1]) &&
+            leads.Total == 0,
+            "作者在第一页请求期间被移出后，后台不再请求第二页且不保存迟到响应");
     }
 
     private static void Check(bool result, string label)

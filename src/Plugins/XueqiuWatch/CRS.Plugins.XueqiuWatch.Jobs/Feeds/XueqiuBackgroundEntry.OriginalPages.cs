@@ -36,18 +36,26 @@ public sealed partial class XueqiuBackgroundEntry
             {
                 // 首条立即处理，后续逐条等待 1 到 4 秒。取消任务时立即结束等待。
                 if (read > 0) await Task.Delay(TimeSpan.FromSeconds(Random.Shared.Next(1, 5)), token);
+                await gate.WaitAsync(token);
+                bool active;
+                try { active = store?.LeadAuthors().Any(author => author.Account == post.Account) == true; }
+                finally { gate.Release(); }
+                if (!active) continue; // 作者可能在队列建立后被移出，不能再请求其原帖。
                 var result = await reader.ReadAsync(post, token);
                 read++;
                 var localRestriction = result.State == "AccessRestricted" && result.Failure is not null &&
                     !XueqiuApiFailure.IsGlobalPause(result.HttpStatus);
+                bool stillActive;
                 await gate.WaitAsync(token);
                 try
                 {
-                    if (store?.SaveOriginalPage(post, result, WatchProtocol.BeijingNow, token) == true) saved++;
-                    if (localRestriction)
+                    stillActive = store?.LeadAuthors().Any(author => author.Account == post.Account) == true;
+                    if (stillActive && store?.SaveOriginalPage(post, result, WatchProtocol.BeijingNow, token) == true) saved++;
+                    if (stillActive && localRestriction)
                         store?.PauseEndpoint(XueqiuEndpoint.Original, WatchProtocol.BeijingNow.Add(XueqiuApiFailure.EndpointDelay), result.Failure!);
                 }
                 finally { gate.Release(); }
+                if (!stillActive) continue;
                 if (result.State == "BodyUnavailable") incomplete++;
                 if (result.State is "Unavailable" or "AccessRestricted" or "RateLimited") unavailable++;
                 lastFailure = result.Failure ?? lastFailure;

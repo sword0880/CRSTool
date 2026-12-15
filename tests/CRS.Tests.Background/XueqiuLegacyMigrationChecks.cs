@@ -23,9 +23,13 @@ internal static class XueqiuLegacyMigrationChecks
                 CREATE TABLE rss_proxy(id INTEGER PRIMARY KEY, address TEXT NOT NULL);
                 CREATE TABLE full_text_coverage(account TEXT PRIMARY KEY, state TEXT NOT NULL, added INTEGER NOT NULL);
                 CREATE TABLE lead_coverage(account TEXT PRIMARY KEY, state TEXT NOT NULL, observed INTEGER NOT NULL);
-                INSERT INTO authors(account,body) VALUES(
-                    '1556808774',
-                    '{"account":"1556808774","name":"旧作者","note":"保留备注","active":true,"archived":false,"revision":7,"feedUrl":"https://example.com/old.xml","fullTextFeedUrl":"https://example.com/full.xml","alertState":2,"googleAlertVerifiedAt":"2026-11-25T10:00:00+08:00"}');
+                INSERT INTO authors(account,body) VALUES
+                    ('1556808774',
+                     '{"account":"1556808774","name":"旧作者","note":"保留备注","active":true,"archived":false,"revision":7,"feedUrl":"https://example.com/old.xml","fullTextFeedUrl":"https://example.com/full.xml","alertState":2,"googleAlertVerifiedAt":"2026-11-25T10:00:00+08:00"}'),
+                    ('8790885129',
+                     '{"account":"8790885129","name":"超级鹿鼎公","note":"","active":true,"archived":false,"revision":1}'),
+                    ('1760673340',
+                     '{"account":"1760673340","name":"HIS1963","note":"","active":true,"archived":false,"revision":1}');
                 PRAGMA application_id=1481723735;
                 PRAGMA user_version=17;
                 """;
@@ -38,7 +42,7 @@ internal static class XueqiuLegacyMigrationChecks
         {
             using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version";
-            Require(Convert.ToInt32(command.ExecuteScalar()) == 22, "旧版数据库升级到 v22");
+            Require(Convert.ToInt32(command.ExecuteScalar()) == 23, "旧版数据库升级到 v23");
             command.CommandText = """
                 SELECT count(*) FROM sqlite_schema
                 WHERE type='table' AND name IN
@@ -55,9 +59,30 @@ internal static class XueqiuLegacyMigrationChecks
             Require(!root.TryGetProperty("feedUrl", out _) && !root.TryGetProperty("fullTextFeedUrl", out _) &&
                 !root.TryGetProperty("alertState", out _) && !root.TryGetProperty("googleAlertVerifiedAt", out _),
                 "旧作者 JSON 中的 Google / RSS 配置已清除");
+
+            command.CommandText = "SELECT body FROM authors WHERE account='8790885129'";
+            var oldSeedBody = Convert.ToString(command.ExecuteScalar()) ?? throw new InvalidDataException("旧默认作者资料未保留。");
+            var oldSeed = WatchProtocol.Decode<Author>(oldSeedBody);
+            Require(oldSeed is { Name: "超级鹿鼎公", Active: false, Archived: true, Revision: 2 },
+                "升级时只归档未被用户修改的旧默认作者");
+
+            command.CommandText = "SELECT body FROM authors WHERE account='1760673340'";
+            var hisBody = Convert.ToString(command.ExecuteScalar()) ?? throw new InvalidDataException("HIS1963 默认作者未保留。");
+            var his = WatchProtocol.Decode<Author>(hisBody);
+            Require(his is { Name: "HIS1963", Active: true, Archived: false },
+                "升级后 HIS1963 仍是唯一保留的默认观察作者");
         }
 
-        Console.WriteLine("PASS 雪球观点追踪：v17 数据库升级到 v22，保留作者资料并清理 Google / RSS 配置。");
+        var freshDirectory = Path.Combine(Path.GetTempPath(), "CRS.XueqiuDefaults", Guid.NewGuid().ToString("N"));
+        using (var fresh = new WatchStore(freshDirectory, key))
+        {
+            var defaults = fresh.Access(new("authors"), WatchProtocol.Encode(new WatchRequest("authors")), CancellationToken.None).Authors!;
+            Require(defaults is [{ Account: "1760673340", Name: "HIS1963", Active: true, Archived: false }] &&
+                WatchProtocol.InitialAuthors.Count == 1,
+                "全新数据库默认只初始化 HIS1963 一位作者");
+        }
+
+        Console.WriteLine("PASS 雪球观点追踪：v17 数据库升级到 v23，保留用户资料、归档未修改的旧默认作者，并仅初始化 HIS1963。");
         return Task.CompletedTask;
     }
 

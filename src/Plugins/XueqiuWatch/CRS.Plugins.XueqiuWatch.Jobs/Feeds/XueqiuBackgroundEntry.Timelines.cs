@@ -132,19 +132,38 @@ public sealed partial class XueqiuBackgroundEntry
                 finally { gate.Release(); }
             }
 
-            Task<TimelinePage> ReadPageAsync(string account, int page, CancellationToken cancellation)
+            async Task<TimelinePage> ReadPageAsync(string account, int page, CancellationToken cancellation)
             {
-                if (account != probeAuthor || page != 1 || verifiedPage is not { } cached)
-                    return FetchAsync(account, page, cancellation);
-                verifiedPage = null;
-                return Task.FromResult(cached);
+                if (account == probeAuthor && page == 1 && verifiedPage is { } cached)
+                {
+                    if (!await IsAuthorActiveAsync(account, cancellation))
+                        return new TimelinePage("Removed", []);
+                    verifiedPage = null;
+                    return cached;
+                }
+                return await FetchAsync(account, page, cancellation);
             }
 
             async Task<TimelinePage> FetchAsync(string account, int page, CancellationToken cancellation)
             {
                 if (requestedPages > 0) await Task.Delay(TimeSpan.FromSeconds(2), cancellation);
-                requestedPages++;
+                await gate.WaitAsync(cancellation);
+                try
+                {
+                    // 作者可能在上一页请求或分批等待期间被移出名单；请求下一页前重新核验。
+                    if (store?.LeadAuthors().Any(author => author.Account == account) != true)
+                        return new TimelinePage("Removed", []);
+                    requestedPages++;
+                }
+                finally { gate.Release(); }
                 return await reader.ReadTimelineAsync(account, page, cancellation);
+            }
+
+            async Task<bool> IsAuthorActiveAsync(string account, CancellationToken cancellation)
+            {
+                await gate.WaitAsync(cancellation);
+                try { return store?.LeadAuthors().Any(author => author.Account == account) == true; }
+                finally { gate.Release(); }
             }
         }
 
@@ -170,6 +189,8 @@ public sealed partial class XueqiuBackgroundEntry
             await gate.WaitAsync(token);
             try
             {
+                if (store?.LeadAuthors().Any(author => author.Account == account) != true)
+                    return new(Note: " 作者已移出观察名单，跳过后续动态请求。", Attempted: true);
                 if (verified)
                 {
                     store?.CompleteEndpointRecovery(XueqiuEndpoint.Timeline, checkedAt);

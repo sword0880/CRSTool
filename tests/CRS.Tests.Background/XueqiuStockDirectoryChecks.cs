@@ -5,7 +5,7 @@ using CRS.Worker.Abstractions;
 
 internal static class XueqiuStockDirectoryChecks
 {
-    private const string Account = "1556808774";
+    private const string Account = "1760673340";
     private static readonly Security Huayu = new("沪市", "600741", "华域汽车", "");
     private static readonly Security MainlandPingAn = new("沪市", "601318", "中国平安", "");
     private static readonly Security HongKongPingAn = new("港股", "02318", "中國平安", "");

@@ -59,14 +59,6 @@ internal sealed partial class WatchStore
     private void InitializeTrackedAuthors()
     {
         using var transaction = db.BeginTransaction();
-        // 补齐新增的固定观察作者；已存在的用户配置和暂停状态不覆盖。
-        var newAuthor = WatchProtocol.InitialAuthors.Single(author => author.Account == "8799248060");
-        if (Scalar("SELECT body FROM authors WHERE account=$account", transaction,
-            ("$account", newAuthor.Account)) is null)
-            Execute("INSERT INTO authors(account,body) VALUES($account,$body)", transaction,
-                ("$account", newAuthor.Account),
-                ("$body", WatchProtocol.Encode(newAuthor with { Revision = 1 })));
-
         // 仅修正旧版本预置昵称的已知错字，不覆盖用户自定义名称。
         if (Scalar("SELECT body FROM authors WHERE account=$account", transaction,
             ("$account", "8632046745")) is string oldBody)
@@ -79,6 +71,47 @@ internal sealed partial class WatchStore
         }
 
         Execute("PRAGMA user_version=6;", transaction);
+        transaction.Commit();
+    }
+
+    private void InitializeDefaultAuthors()
+    {
+        using var transaction = db.BeginTransaction();
+        // 旧版本曾预置多位作者。仅归档仍保持原始默认资料的条目，
+        // 用户已改名、备注、分组或多次编辑的作者视为用户资料，绝不自动移出。
+        Author[] legacyDefaults =
+        [
+            new("1556808774", "宁静的冬日M"),
+            new("8790885129", "超级鹿鼎公"),
+            new("9650668145", "管我财"),
+            new("2681290304", "学知利行"),
+            new("6451611049", "润哥"),
+            new("3045778209", "大黄蚬子hgx"),
+            new("8632046745", "达人知命", "雪球昵称为達人知命"),
+            new("8799248060", "股市小民a")
+        ];
+
+        foreach (var seed in legacyDefaults)
+        {
+            if (Scalar("SELECT body FROM authors WHERE account=$account", transaction,
+                ("$account", seed.Account)) is not string body) continue;
+
+            var current = WatchProtocol.Decode<Author>(body);
+            var originalSeed = current.Name == seed.Name && current.Note == seed.Note &&
+                current.Group is null && current.Revision <= 2 && !current.Archived;
+            if (!originalSeed) continue;
+
+            var archived = current with
+            {
+                Active = false,
+                Archived = true,
+                Revision = current.Revision + 1
+            };
+            Execute("UPDATE authors SET body=$body WHERE account=$account", transaction,
+                ("$account", seed.Account), ("$body", WatchProtocol.Encode(archived)));
+        }
+
+        Execute("PRAGMA user_version=23;", transaction);
         transaction.Commit();
     }
 
