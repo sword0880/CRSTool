@@ -1,0 +1,167 @@
+name: Publish CRS Plugin
+
+on:
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: Plugin
+        type: choice
+        options:
+          - crs.national-team
+          - crs.xueqiu-watch
+        required: true
+      version:
+        description: Plugin version (X.Y.Z)
+        type: string
+        required: true
+      desktop:
+        description: Target WPF release version (leave empty to skip)
+        type: string
+      worker:
+        description: Target Windows Worker release version (leave empty to skip)
+        type: string
+      after_national_team:
+        description: Also build Xueqiu for this already-installed National Team plugin version
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    environment: worker-release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PLUGIN_ID: ${{ inputs.plugin }}
+      PLUGIN_VERSION: ${{ inputs.version }}
+      DESKTOP_VERSION: ${{ inputs.desktop }}
+      WORKER_VERSION: ${{ inputs.worker }}
+      AFTER_NATIONAL_TEAM: ${{ inputs.after_national_team }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore locked dependencies
+        run: dotnet restore CRS.sln --locked-mode -m:1
+      - name: Build, verify and publish independent plugin assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $versionPattern = '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$'
+          if ($env:PLUGIN_VERSION -cnotmatch $versionPattern -or (!$env:DESKTOP_VERSION -and !$env:WORKER_VERSION)) {
+            throw 'A plugin version and at least one host version are required.'
+          }
+          foreach ($version in $env:DESKTOP_VERSION, $env:WORKER_VERSION, $env:AFTER_NATIONAL_TEAM) {
+            if ($version -and $version -cnotmatch $versionPattern) { throw 'Invalid host version.' }
+          }
+          if ($env:AFTER_NATIONAL_TEAM -and (!$env:WORKER_VERSION -or $env:PLUGIN_ID -ne 'crs.xueqiu-watch')) {
+            throw 'The combined installation baseline applies to a Xueqiu Windows Worker release.'
+          }
+          Import-Module ./tools/background/WorkerMaintenance.psm1 -Force
+          . ./tools/background/WorkerReleaseArchive.ps1
+          $profile = Get-WorkerPluginUpdateProfile $env:PLUGIN_ID
+          $tag = $profile.Tag + $env:PLUGIN_VERSION
+          $root = Join-Path $env:RUNNER_TEMP 'plugin-release'
+          $null = [IO.Directory]::CreateDirectory($root)
+          $outputs = @()
+
+          function Get-VerifiedReleaseAsset([string]$Tag, [string[]]$PreferredAssets) {
+            $deadline = [DateTimeOffset]::UtcNow.AddMinutes(8)
+            do {
+              $response = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$Tag" 2>&1
+              if ($LASTEXITCODE -eq 0) { break }
+              if (($response -join "`n") -notmatch '404' -or [DateTimeOffset]::UtcNow -ge $deadline) {
+                throw "Could not read baseline release $Tag."
+              }
+              Write-Host "Waiting for baseline release $Tag"
+              Start-Sleep -Seconds 20
+            } while ($true)
+            $release = ($response -join "`n") | ConvertFrom-Json
+            if ($release.draft -or $release.prerelease) { throw "Invalid baseline release $Tag." }
+            foreach ($name in $PreferredAssets) {
+              $asset = $release.assets | Where-Object { $_.name -ceq $name } | Select-Object -First 1
+              if (!$asset) { continue }
+              if ($asset.digest -cnotmatch '^sha256:([0-9a-f]{64})$') { throw "Missing GitHub SHA-256 for $name." }
+              $digest = $Matches[1]
+              $path = Join-Path $root $name
+              gh release download $Tag --repo $env:GITHUB_REPOSITORY --pattern $name --output $path
+              if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $path).Hash -ne $digest) { throw "Baseline download verification failed for $name." }
+              return $path
+            }
+            throw "No supported baseline asset in $Tag."
+          }
+
+          if ($env:DESKTOP_VERSION) {
+            $zip = Get-VerifiedReleaseAsset "desktop-v$env:DESKTOP_VERSION" @("CRS.Desktop.Wpf-$env:DESKTOP_VERSION-win-x64.zip")
+            $desktop = Join-Path $root 'desktop'
+            Expand-VerifiedArchive $zip $desktop (Get-FileHash -LiteralPath $zip).Hash
+            $output = Join-Path $root 'desktop-assets'
+            ./tools/desktop/New-DesktopPluginRelease.ps1 -PluginId $env:PLUGIN_ID -DesktopDirectory $desktop -PluginVersion $env:PLUGIN_VERSION -OutputDirectory $output
+            $outputs += $output
+          }
+          if ($env:WORKER_VERSION) {
+            if ($env:PLUGIN_ID -eq 'crs.xueqiu-watch' -and $env:WORKER_VERSION -eq '2.0.3') {
+              # The installed Worker 2.0.3 recovery tools support Xueqiu schema v22.
+              # This code-only package must not introduce the later v23 migration.
+              git restore --source=ac8f9cf0e11497267589194f86d159e7d8d0380a --worktree -- src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Core
+              if ($LASTEXITCODE -ne 0) { throw 'Cannot restore the Xueqiu v22 compatibility source.' }
+            }
+            $zip = Get-VerifiedReleaseAsset "worker-v$env:WORKER_VERSION" @('CRS.Worker.Service-win-x64-unsigned.zip','CRS-Worker-Windows-Deploy.zip')
+            if ((Split-Path $zip -Leaf) -eq 'CRS-Worker-Windows-Deploy.zip') {
+              $kit = Join-Path $root 'worker-kit'
+              Expand-VerifiedArchive $zip $kit (Get-FileHash -LiteralPath $zip).Hash
+              $zip = Join-Path $kit 'worker/Worker.zip'
+            }
+            $worker = Join-Path $root 'worker'
+            Expand-VerifiedArchive $zip $worker (Get-FileHash -LiteralPath $zip).Hash
+            $workerHash = (Get-FileHash -LiteralPath (Join-Path $worker 'release.json')).Hash
+            $output = Join-Path $root 'worker-assets'
+            ./tools/background/New-WorkerPluginRelease.ps1 -PluginId $env:PLUGIN_ID -BaselineDirectory $worker -BaselineManifestSha256 $workerHash -PluginVersion $env:PLUGIN_VERSION -OutputDirectory $output
+            $delta = Join-Path $root 'worker-delta'
+            $archive = (Get-ChildItem -LiteralPath $output -Filter '*.zip' -File).FullName
+            Expand-VerifiedArchive $archive $delta (Get-FileHash -LiteralPath $archive).Hash
+            Merge-WorkerPluginDelta $worker $delta (Join-Path $root 'worker-candidate') $env:PLUGIN_ID
+            $outputs += $output
+            if ($env:AFTER_NATIONAL_TEAM) {
+              $shortHash = $workerHash.Substring(0,12).ToLowerInvariant()
+              $name = "CRS.NationalTeam.Worker-$env:AFTER_NATIONAL_TEAM-worker-$env:WORKER_VERSION-$shortHash-win-x64.zip"
+              $archive = Get-VerifiedReleaseAsset "plugin-national-team-v$env:AFTER_NATIONAL_TEAM" @($name)
+              $nationalDelta = Join-Path $root 'national-team-delta'
+              Expand-VerifiedArchive $archive $nationalDelta (Get-FileHash -LiteralPath $archive).Hash
+              $combined = Join-Path $root 'worker-with-national-team'
+              $baseline = Merge-WorkerPluginDelta $worker $nationalDelta $combined 'crs.national-team'
+              $output = Join-Path $root 'worker-after-national-team-assets'
+              ./tools/background/New-WorkerPluginRelease.ps1 -PluginId $env:PLUGIN_ID -BaselineDirectory $combined -BaselineManifestSha256 $baseline.ManifestSha256 -PluginVersion $env:PLUGIN_VERSION -OutputDirectory $output
+              $archive = (Get-ChildItem -LiteralPath $output -Filter '*.zip' -File).FullName
+              $delta = Join-Path $root 'worker-after-national-team-delta'
+              Expand-VerifiedArchive $archive $delta (Get-FileHash -LiteralPath $archive).Hash
+              Merge-WorkerPluginDelta $combined $delta (Join-Path $root 'worker-with-both-candidate') $env:PLUGIN_ID
+              $outputs += $output
+            }
+          }
+
+          $assets = @(foreach ($dir in $outputs) { (Get-ChildItem -LiteralPath $dir -Filter '*.zip' -File).FullName })
+          $checksums = Join-Path $root 'SHA256SUMS.txt'
+          $lines = foreach ($asset in $assets) {
+            '{0}  {1}' -f (Get-FileHash -LiteralPath $asset).Hash.ToLowerInvariant(), (Split-Path $asset -Leaf)
+          }
+          $lines | Set-Content -LiteralPath $checksums -Encoding ascii
+          $assets += $checksums
+          $notes = "Independent $env:PLUGIN_ID $env:PLUGIN_VERSION packages. WPF updates are installed from Plugin Management. Windows Worker updates use Update-WorkerPlugin.ps1 against the exact release baseline. See SHA256SUMS.txt."
+          if ($env:AFTER_NATIONAL_TEAM) {
+            $notes += " To update both Worker plugins, install National Team $env:AFTER_NATIONAL_TEAM first. Choose the Xueqiu archive whose fingerprint prefix matches the installed release.json."
+          }
+          if ($env:PLUGIN_ID -eq 'crs.xueqiu-watch' -and $env:WORKER_VERSION -eq '2.0.3') {
+            $notes += " The Worker 2.0.3 package retains Xueqiu database schema v22. The newer author archive and single-author initialization require a later Worker release."
+          }
+          gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "$env:PLUGIN_ID $env:PLUGIN_VERSION" --notes $notes --latest=false
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not publish the plugin release.' }
