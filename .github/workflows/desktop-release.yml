@@ -86,70 +86,19 @@ jobs:
         run: |
           $inno = gh api repos/jrsoftware/issrc/releases/tags/is-6_7_4 | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0) { throw 'Cannot read the official Inno Setup 6.7.4 release.' }
-          $asset = $inno.assets | Where-Object { $_.name -match '^innosetup-6\.7\.4(?:-x64)?\.exe
-          $project = [xml](Get-Content -Raw src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj)
-          $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
-          ./tools/desktop/New-DesktopSetup.ps1 -ReleaseDirectory (Join-Path $env:RUNNER_TEMP 'desktop-release') -Version $version -InnoCompilerPath (Join-Path $installDir 'ISCC.exe')
-      - name: Publish the unsigned desktop release assets
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $project = [xml](Get-Content -Raw src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj)
-          $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
-          $workerVersion = ([xml](Get-Content -Raw src/Worker/WorkerVersion.props)).Project.PropertyGroup.Version
-          $release = Join-Path $env:RUNNER_TEMP 'desktop-release'
-          $assets = (Get-ChildItem -LiteralPath $release -File).FullName
-          $notes = @'
-          小财牛 Windows x64 桌面无签名版。
-
-          需要 .NET 10 Desktop Runtime（x64）。首次安装或手动升级时，请下载 CRS-Desktop-Setup-x64.exe，核对 SHA256SUMS.txt 后运行，再从开始菜单打开「小财牛 (CRSTool)」。客户端在解锁后从 GitHub 下载后续正式版，下载完成后可在左下角确认安装。
-          包含国家队和雪球桌面插件。雪球股票清单及显示设置每页加载 200 只，股票标签按市场和代码匹配证券目录简称。完整功能需安装配套的 [CRS Worker {WORKER_VERSION}](https://github.com/sword0880/CRSTool/releases/tag/worker-v{WORKER_VERSION})。
-
-          桌面支持辅助核算和资料核对。独立业务金额签认、公开分发许可审核和目标电脑验收状态见[发布验收记录](https://github.com/sword0880/CRSTool/blob/main/docs/validation/RELEASE_ACCEPTANCE.md)。
-          '@
-          $notes = $notes.Replace('{WORKER_VERSION}', $workerVersion)
-          gh release create "desktop-v$version" @assets --target $env:GITHUB_SHA --title "小财牛桌面版 $version（无签名）" --notes $notes --latest=false
-          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not publish the desktop release.' }
- } | Select-Object -First 1
-          if (!$asset -or $asset.digest -cnotmatch '^sha256:([0-9a-f]{64})
-          $project = [xml](Get-Content -Raw src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj)
-          $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
-          ./tools/desktop/New-DesktopSetup.ps1 -ReleaseDirectory (Join-Path $env:RUNNER_TEMP 'desktop-release') -Version $version
-      - name: Publish the unsigned desktop release assets
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $project = [xml](Get-Content -Raw src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj)
-          $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
-          $workerVersion = ([xml](Get-Content -Raw src/Worker/WorkerVersion.props)).Project.PropertyGroup.Version
-          $release = Join-Path $env:RUNNER_TEMP 'desktop-release'
-          $assets = (Get-ChildItem -LiteralPath $release -File).FullName
-          $notes = @'
-          小财牛 Windows x64 桌面无签名版。
-
-          需要 .NET 10 Desktop Runtime（x64）。首次安装或手动升级时，请下载 CRS-Desktop-Setup-x64.exe，核对 SHA256SUMS.txt 后运行，再从开始菜单打开「小财牛 (CRSTool)」。客户端在解锁后从 GitHub 下载后续正式版，下载完成后可在左下角确认安装。
-          包含国家队和雪球桌面插件。雪球股票清单及显示设置每页加载 200 只，股票标签按市场和代码匹配证券目录简称。完整功能需安装配套的 [CRS Worker {WORKER_VERSION}](https://github.com/sword0880/CRSTool/releases/tag/worker-v{WORKER_VERSION})。
-
-          桌面支持辅助核算和资料核对。独立业务金额签认、公开分发许可审核和目标电脑验收状态见[发布验收记录](https://github.com/sword0880/CRSTool/blob/main/docs/validation/RELEASE_ACCEPTANCE.md)。
-          '@
-          $notes = $notes.Replace('{WORKER_VERSION}', $workerVersion)
-          gh release create "desktop-v$version" @assets --target $env:GITHUB_SHA --title "小财牛桌面版 $version（无签名）" --notes $notes --latest=false
-          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not publish the desktop release.' }
-) { throw 'The official Inno Setup asset or digest is missing.' }
+          $asset = $inno.assets | Where-Object { $_.name -match '^innosetup-6\.7\.4(?:-x64)?\.exe$' } | Select-Object -First 1
+          if (!$asset -or $asset.digest -cnotmatch '^sha256:([0-9a-f]{64})$') { throw 'The official Inno Setup asset or digest is missing.' }
           $digest = $Matches[1]
           $installer = Join-Path $env:RUNNER_TEMP 'inno-6.7.4.exe'
           gh release download is-6_7_4 --repo jrsoftware/issrc --pattern $asset.name --output $installer
           if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $installer).Hash -ne $digest) { throw 'Inno Setup download verification failed.' }
           $installDir = Join-Path $env:RUNNER_TEMP 'inno-6.7.4'
-          $process = Start-Process -FilePath $installer -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=`"$installDir`"" -WindowStyle Hidden -Wait -PassThru
+          $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="{0}"' -f $installDir
+          $process = Start-Process -FilePath $installer -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw 'Inno Setup installation failed.' }
           $project = [xml](Get-Content -Raw src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj)
           $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
-          ./tools/desktop/New-DesktopSetup.ps1 -ReleaseDirectory (Join-Path $env:RUNNER_TEMP 'desktop-release') -Version $version
+          ./tools/desktop/New-DesktopSetup.ps1 -ReleaseDirectory (Join-Path $env:RUNNER_TEMP 'desktop-release') -Version $version -InnoCompilerPath (Join-Path $installDir 'ISCC.exe')
       - name: Publish the unsigned desktop release assets
         shell: pwsh
         env:
