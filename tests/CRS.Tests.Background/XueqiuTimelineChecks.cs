@@ -14,6 +14,7 @@ internal static class XueqiuTimelineChecks
         CheckPublishedDateFilter();
         RunAuthorArchiveTransactionChecks();
         await RunAuthorRemovalStopsCollectionAsync();
+        await RunRemovalDuringActiveScanStopsNextPageAsync();
         await RunEndpointPauseAsync();
         await RunTimelineBatchAsync();
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
@@ -529,6 +530,34 @@ internal static class XueqiuTimelineChecks
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
+    private sealed class BlockingAuthorTimelineFixture(string archivedAccount) : IAuthorTimelineReader, IOriginalPageReader
+    {
+        internal TaskCompletionSource<bool> FirstPageStarted { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<bool> ReleaseFirstPage { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal List<(string Account, int Page)> Requests { get; } = [];
+
+        public async Task<TimelinePage> ReadTimelineAsync(string account, int page, CancellationToken token)
+        {
+            Requests.Add((account, page));
+            if (account == archivedAccount && page == 1)
+            {
+                FirstPageStarted.TrySetResult(true);
+                await ReleaseFirstPage.Task.WaitAsync(token);
+                return new TimelinePage("Read",
+                    [new TimelinePost("7301", "移出期间返回的动态", "摘要", "正文", WatchProtocol.BeijingNow)],
+                    1, 2);
+            }
+            return new TimelinePage("Read", [], LastPage: 1);
+        }
+
+        public Task<OriginalPageRead> ReadAsync(OriginalPageLead post, CancellationToken token) =>
+            Task.FromResult(new OriginalPageRead("BodyUnavailable"));
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     private sealed class AuthorLifecycleFixture : IAuthorTimelineReader, IOriginalPageReader
     {
         internal List<string> Accounts { get; } = [];
@@ -805,6 +834,49 @@ internal static class XueqiuTimelineChecks
             api.OriginalAccounts.Contains(candidate.Account) && restoredLeads.Total == 1 &&
             !restoredLeads.Coverage.Single(row => row.Account == candidate.Account).BackfillPending,
             "恢复作者后重新进入动态和原帖采集并完成待回补，历史记录不丢失");
+    }
+
+    private static async Task RunRemovalDuringActiveScanStopsNextPageAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var token = deadline.Token;
+        var directory = Path.Combine(Path.GetTempPath(), "CRS.XueqiuAuthorInFlight", Guid.NewGuid().ToString("N"));
+        var context = new FixtureContext(directory);
+        const string account = "9000000993";
+        var api = new BlockingAuthorTimelineFixture(account);
+        await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
+        await session.StartAsync(token);
+
+        async Task<WatchReply> Ask(WatchRequest request) => WatchProtocol.Decode<WatchReply>(
+            await ((IBackgroundPrivateDataSession)session).AccessPrivateDataAsync(WatchProtocol.Encode(request), token));
+        async Task Save(Author author)
+        {
+            var request = new WatchRequest("author-save", Author: author, ChangeId: Guid.NewGuid());
+            Check((await Ask(request)).Error is null, "在途采集测试作者资料保存成功");
+        }
+
+        await Save(new Author(account, "在途移出测试作者"));
+        using (var store = new WatchStore(directory, context.OpenDataKey()))
+            store.SaveTimeline(Primary, new("Read", WatchProtocol.BeijingNow, [], 1), token);
+
+        var running = session.ExecuteAsync(WatchProtocol.LeadJobId, token);
+        await api.FirstPageStarted.Task.WaitAsync(token);
+        try
+        {
+            var author = (await Ask(new("authors"))).Authors!.Single(row => row.Account == account);
+            await Save(author with { Active = false, Archived = true });
+        }
+        finally
+        {
+            api.ReleaseFirstPage.TrySetResult(true);
+        }
+
+        var result = await running;
+        var leads = (await Ask(new("leads", new(Account: account)))).Leads!;
+        Check(result.Status == "Succeeded" &&
+            api.Requests.Where(request => request.Account == account).Select(request => request.Page).SequenceEqual([1]) &&
+            leads.Total == 0,
+            "作者在第一页请求期间被移出后，后台不再请求第二页且不保存迟到响应");
     }
 
     private static void Check(bool result, string label)
