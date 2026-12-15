@@ -86,7 +86,7 @@ internal sealed partial class WatchStore : IDisposable
             PRAGMA application_id={ApplicationId};
             PRAGMA user_version=1;
             """, transaction);
-        foreach (var author in WatchProtocol.InitialAuthors)
+        foreach (var author in WatchProtocol.DefaultAuthors)
             Execute("INSERT INTO authors VALUES($account,$body)", transaction,
                 ("$account", author.Account), ("$body", WatchProtocol.Encode(author with { Revision = 1 })));
         transaction.Commit();
