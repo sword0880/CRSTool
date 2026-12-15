@@ -807,7 +807,7 @@ internal static class XueqiuTimelineChecks
         await Save(saved with { Active = false, Archived = true });
         using (var store = new WatchStore(directory, context.OpenDataKey()))
         {
-            var archived = store.Access(new("authors"), WatchProtocol.Encode(new WatchRequest("authors")),
+            var archivedRow = store.Access(new("authors"), WatchProtocol.Encode(new WatchRequest("authors")),
                 token).Authors!.Single(row => row.Account == candidate.Account);
             var leads = store.Access(new("leads", new(Account: candidate.Account)),
                 WatchProtocol.Encode(new WatchRequest("leads", new(Account: candidate.Account))), token).Leads!;
@@ -815,7 +815,7 @@ internal static class XueqiuTimelineChecks
                 new("Read", WatchProtocol.BeijingNow, [new("7202", "移出后的迟到动态", "", "", WatchProtocol.BeijingNow)], 1), token);
             var lateOriginalSaved = store.SaveOriginalPage(pendingOriginal,
                 new("FullText", "移出后的迟到原帖正文", WatchProtocol.BeijingNow), WatchProtocol.BeijingNow, token);
-            Check(archived is { Active: false, Archived: true } && !store.LeadAuthors().Any(row => row.Account == candidate.Account) &&
+            Check(archivedRow is { Active: false, Archived: true } && !store.LeadAuthors().Any(row => row.Account == candidate.Account) &&
                 leads.Total == 1 && lateTimelineWrites == 0 && !lateOriginalSaved,
                 "移出后保留历史线索，且迟到的动态/原帖响应不能再写入数据库");
         }
