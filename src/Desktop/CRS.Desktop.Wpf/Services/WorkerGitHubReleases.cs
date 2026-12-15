@@ -134,9 +134,12 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
         return new(stable, preview, Installable: null, FromPublicFeed: true);
     }
 
-    internal async Task DownloadAsync(WorkerGitHubRelease release, string path, CancellationToken token)
+    internal Task DownloadAsync(WorkerGitHubRelease release, string path, CancellationToken token) =>
+        DownloadAssetAsync(http, $"{ReleasesPage}/download/{release.Tag}/{Asset}", release.Bytes, MaxPackageBytes, release.Sha256, path, token);
+
+    internal static async Task DownloadAssetAsync(HttpClient http, string url, long bytes, long limit, string sha256,
+        string path, CancellationToken token)
     {
-        var url = $"{ReleasesPage}/download/{release.Tag}/{Asset}";
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.ParseAdd("application/octet-stream");
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
@@ -144,7 +147,7 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
         var destination = response.RequestMessage?.RequestUri;
         if (destination is not { Scheme: "https" } ||
             (destination.Host != "github.com" && !destination.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase)) ||
-            (response.Content.Headers.ContentLength is { } length && length != release.Bytes))
+            (response.Content.Headers.ContentLength is { } length && length != bytes))
             throw new InvalidDataException("GitHub 安装包地址或大小与发行信息不符。");
 
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -158,12 +161,12 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
             var count = await input.ReadAsync(buffer, token).ConfigureAwait(false);
             if (count == 0) break;
             total += count;
-            if (total > release.Bytes || total > MaxPackageBytes)
+            if (total > bytes || total > limit)
                 throw new InvalidDataException("GitHub 安装包超出发行大小。");
             hash.AppendData(buffer.AsSpan(0, count));
             await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
         }
-        if (total != release.Bytes || !Convert.ToHexString(hash.GetHashAndReset()).Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
+        if (total != bytes || !Convert.ToHexString(hash.GetHashAndReset()).Equals(sha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("GitHub 安装包下载不完整或校验失败。");
     }
 

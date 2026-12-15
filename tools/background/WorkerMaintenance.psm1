@@ -24,6 +24,18 @@ function Assert-WorkerColdRecoveryInactive([string]$Data) {
         throw '源 Worker 仍处于冷备停写状态。请由管理员决定接管或显式恢复 Windows 调度。'
     }
 }
+function New-WorkerPrivateStage([string]$ProgramFiles) {
+    $stage=Get-WorkerChild $ProgramFiles ('CRS-WorkerDeploy-'+[Guid]::NewGuid().ToString('N'))
+    $acl=[Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+    $acl.SetAccessRuleProtection($true,$false)
+    foreach ($sidText in @('S-1-5-18','S-1-5-32-544')) {
+        $sid=[Security.Principal.SecurityIdentifier]::new($sidText)
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
+    }
+    $null=[IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($stage),$acl)
+    return $stage
+}
 function Suspend-WorkerAutomaticCleanup([string]$Program,[string]$Name='CRSBackgroundService') {
     if((Get-Service -Name $Name).Status -ne 'Running'){return}
     $release=Get-Content -LiteralPath (Get-WorkerChild $Program 'release.json') -Raw|ConvertFrom-Json -AsHashtable
@@ -137,6 +149,137 @@ function Test-WorkerPackage([string]$Directory, [string]$Publisher, [switch]$Dev
     if (-not $release.files.ContainsKey('CRS.Worker.Service.exe') -or -not $release.files.ContainsKey('trusted-background-plugins.json')) { throw '发行缺少Worker入口或插件索引。' }
     $null=Get-WorkerStorageMigrationSeconds $release
     return $release
+}
+
+function Get-WorkerPluginUpdateProfile([string]$PluginId) {
+    switch -CaseSensitive ($PluginId) {
+        'crs.xueqiu-watch' { return @{
+            Name='XueqiuWatch'; Tag='plugin-xueqiu-watch-v'; Schema=1; Marker='xueqiuPluginUpgradeFromSha256'
+            Project='XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs'; Manifest='XueqiuWatch/plugin.json'
+            Assembly='CRS.Plugins.XueqiuWatch.Jobs.dll'; EntryType='CRS.Plugins.XueqiuWatch.Jobs.XueqiuBackgroundEntry'; MigrationType=$null
+        } }
+        'crs.national-team' { return @{
+            Name='NationalTeam'; Tag='plugin-national-team-v'; Schema=2; Marker='nationalTeamPluginUpgradeFromSha256'
+            Project='NationalTeam/CRS.Plugins.NationalTeam.Jobs'; Manifest='NationalTeam/CRS.Plugins.NationalTeamWatch/plugin.json'
+            Assembly='CRS.Plugins.NationalTeam.Jobs.dll'; EntryType='CRS.Plugins.NationalTeam.Jobs.NationalTeamBackgroundEntry'
+            MigrationType='CRS.Plugins.NationalTeam.Jobs.NationalTeamStorageMigrationEntry'
+        } }
+        default { throw '此后台插件没有独立更新通道。' }
+    }
+}
+
+function Get-WorkerPluginIndex([string]$Root,[string]$PluginId) {
+    $profile=Get-WorkerPluginUpdateProfile $PluginId
+    $path=Get-WorkerChild $Root 'trusted-background-plugins.json'
+    if ((Get-Item -LiteralPath $path).Length -gt 2MB) { throw '后台插件索引超限。' }
+    $index=@(Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable)
+    $entries=@($index | Where-Object { $_.id -ceq $PluginId })
+    if ($entries.Count -ne 1) { throw '发行必须包含一个与更新通道匹配的后台插件。' }
+    $entry=$entries[0]
+    if ($entry.version -cnotmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$' -or
+        $entry.directory -cne "$PluginId/$($entry.version)" -or $entry.files -isnot [Collections.IDictionary] -or
+        -not $entry.files.Contains('plugin.json') -or -not $entry.files.Contains($profile.Assembly)) {
+        throw '后台插件索引无效。'
+    }
+    return @{ Entry=$entry; Index=$index; Prefix="Plugins/$($entry.directory)/" }
+}
+
+function Test-WorkerPluginVersion([string]$Root,[string]$Prefix,[string]$Version,[string]$PluginId) {
+    $profile=Get-WorkerPluginUpdateProfile $PluginId
+    $path=Get-WorkerChild $Root ($Prefix+'plugin.json')
+    if ((Get-Item -LiteralPath $path).Length -gt 64KB) { throw '雪球插件清单超限。' }
+    $manifest=Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
+    if ($manifest.id -cne $PluginId -or $manifest.version -cne $Version -or
+        $manifest.hostContract -cne '2.0' -or $manifest.schemaVersion -ne $profile.Schema -or
+        $manifest.backgroundEntry.assembly -cne $profile.Assembly -or $manifest.backgroundEntry.type -cne $profile.EntryType) {
+        throw '后台插件身份、Worker 契约或数据结构与独立更新通道不兼容。'
+    }
+    if ($profile.MigrationType) {
+        $migration=$manifest['storageMigrationEntry']
+        if ($migration -isnot [Collections.IDictionary] -or $migration.assembly -cne $profile.Assembly -or $migration.type -cne $profile.MigrationType) {
+            throw '国家队插件的存储维护入口与既有契约不一致。'
+        }
+    } elseif ($manifest.Contains('storageMigrationEntry')) {
+        throw '此插件的独立更新通道不支持存储维护入口。'
+    }
+}
+
+function Assert-WorkerPluginCandidate([string]$Program,[string]$CandidateRoot,$Previous,$Candidate,[string]$BaseHash,[string]$PluginId) {
+    $profile=Get-WorkerPluginUpdateProfile $PluginId
+    $markers=@('xueqiuPluginUpgradeFromSha256','nationalTeamPluginUpgradeFromSha256')
+    if ($Candidate.version -cne $Previous.version -or $Candidate.development -ne $false -or $Previous.development -ne $false -or
+        $Candidate[$profile.Marker] -ne $BaseHash -or
+        @($markers | Where-Object { $_ -ne $profile.Marker -and $Candidate.Contains($_) }).Count -gt 0 -or
+        (Get-WorkerStorageMigrationSeconds $Candidate) -ne 0 -or (Get-WorkerStorageMigrationSeconds $Previous) -ne 0) {
+        throw '后台插件独立更新需要指定的正式 Worker 基线，且不能执行数据迁移。'
+    }
+    $metadata=@('files')+$markers
+    foreach ($key in (@($Candidate.Keys)+@($Previous.Keys) | Sort-Object -Unique)) {
+        if ($key -in $metadata) { continue }
+        if (-not $Candidate.Contains($key) -or -not $Previous.Contains($key) -or
+            (ConvertTo-Json -InputObject $Candidate[$key] -Depth 12 -Compress) -cne
+            (ConvertTo-Json -InputObject $Previous[$key] -Depth 12 -Compress)) {
+            throw '插件独立更新不能更改 Worker 发行策略。'
+        }
+    }
+    $old=Get-WorkerPluginIndex $Program $PluginId
+    $new=Get-WorkerPluginIndex $CandidateRoot $PluginId
+    if ([Version]$new.Entry.version -le [Version]$old.Entry.version) { throw '后台插件版本必须递增。' }
+    Test-WorkerPluginVersion $Program $old.Prefix $old.Entry.version $PluginId
+    Test-WorkerPluginVersion $CandidateRoot $new.Prefix $new.Entry.version $PluginId
+    $otherOld=@($old.Index | Where-Object { $_.id -cne $PluginId })
+    $otherNew=@($new.Index | Where-Object { $_.id -cne $PluginId })
+    if ((ConvertTo-Json -InputObject $otherOld -Depth 12 -Compress) -cne (ConvertTo-Json -InputObject $otherNew -Depth 12 -Compress)) {
+        throw '插件独立更新不能更改其他 Worker 插件。'
+    }
+    foreach ($key in (@($Candidate.files.Keys)+@($Previous.files.Keys) | Sort-Object -Unique)) {
+        if ($key -ceq 'trusted-background-plugins.json') { continue }
+        if ($key.StartsWith($old.Prefix,[StringComparison]::Ordinal)) {
+            if ($Candidate.files.Contains($key)) { throw '候选仍包含旧插件文件。' }
+            continue
+        }
+        if ($key.StartsWith($new.Prefix,[StringComparison]::Ordinal)) {
+            $relative=$key.Substring($new.Prefix.Length)
+            if (-not $new.Entry.files.Contains($relative) -or $new.Entry.files[$relative] -ne $Candidate.files[$key] -or
+                $Previous.files.Contains($key)) { throw '后台插件索引与发行清单不一致。' }
+            continue
+        }
+        if (-not $Candidate.files.Contains($key) -or -not $Previous.files.Contains($key) -or
+            $Candidate.files[$key] -ne $Previous.files[$key]) { throw '插件独立更新不能更改其他 Worker 文件。' }
+    }
+    foreach ($relative in $new.Entry.files.Keys) {
+        if (-not $Candidate.files.Contains($new.Prefix+$relative)) { throw '候选缺少后台插件文件。' }
+    }
+    return $new
+}
+
+function Merge-WorkerPluginDelta([string]$Program,[string]$DeltaRoot,[string]$Destination,[string]$PluginId) {
+    $manifestPath=Get-WorkerChild $DeltaRoot 'release.json'
+    if ((Get-Item -LiteralPath $manifestPath).Length -gt 2MB) { throw '插件独立发行清单超限。' }
+    $expected=(Get-FileHash -LiteralPath $manifestPath).Hash
+    $candidate=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+    $baseHash=(Get-FileHash -LiteralPath (Get-WorkerChild $Program 'release.json')).Hash
+    $previous=Test-WorkerPackage $Program -ExpectedManifestSha256 $baseHash
+    $new=Assert-WorkerPluginCandidate $Program $DeltaRoot $previous $candidate $baseHash $PluginId
+    foreach ($file in Get-WorkerFiles $DeltaRoot) {
+        $relative=[IO.Path]::GetRelativePath($DeltaRoot,$file.FullName).Replace('\','/')
+        if ($relative -cin @('release.json','trusted-background-plugins.json')) { continue }
+        if (-not $relative.StartsWith($new.Prefix,[StringComparison]::Ordinal) -or -not $candidate.files.Contains($relative)) {
+            throw '插件更新 ZIP 包含范围外的文件。'
+        }
+    }
+    if (Test-Path -LiteralPath $Destination) { throw '候选程序目录必须不存在。' }
+    $null=[IO.Directory]::CreateDirectory($Destination)
+    foreach ($relative in $candidate.files.Keys) {
+        $sourceRoot=if ($relative -ceq 'trusted-background-plugins.json' -or
+            $relative.StartsWith($new.Prefix,[StringComparison]::Ordinal)) { $DeltaRoot } else { $Program }
+        $target=Get-WorkerChild $Destination $relative
+        $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+        Copy-Item -LiteralPath (Get-WorkerChild $sourceRoot $relative) -Destination $target
+    }
+    Copy-Item -LiteralPath $manifestPath -Destination (Get-WorkerChild $Destination 'release.json')
+    $null=Test-WorkerPackage $Destination -ExpectedManifestSha256 $expected
+    return [pscustomobject]@{ WorkerVersion=$candidate.version; PluginVersion=$new.Entry.version; ManifestSha256=$expected }
 }
 function Copy-WorkerPackage([string]$Source, [string]$Target, [string]$AclSource) {
     Assert-WorkerNoLinks $Target

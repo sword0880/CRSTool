@@ -61,8 +61,10 @@ function Invoke-WorkerUpgradeTransaction {
     param([string]$Data,[string]$Program,[string]$Source,[hashtable]$Service,
         [string]$Publisher,[switch]$Development,[scriptblock]$Checkpoint=$null,
         [ValidateRange(300,1800)][int]$StartupTimeoutSeconds=300,[switch]$AllowInstalledDevelopmentPackage,
-        [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedManifestSha256)
+        [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedManifestSha256,
+        [ValidateSet('crs.xueqiu-watch','crs.national-team')][string]$PluginUpdate)
     if($ExpectedManifestSha256 -and $Development){throw '正式清单核验不能与开发安装模式同时使用。'}
+    if($PluginUpdate -and -not $ExpectedManifestSha256){throw '后台插件更新必须核验正式发行摘要。'}
     Assert-WorkerNoLinks $Data;Assert-WorkerNoLinks $Program
     $Program=[IO.Path]::GetFullPath($Program);$Source=[IO.Path]::GetFullPath($Source)
     if($Source -eq $Program -or $Source.StartsWith($Program+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw '候选必须位于活动程序目录之外。'}
@@ -101,8 +103,10 @@ function Invoke-WorkerUpgradeTransaction {
         if($installedDevelopment -and (-not $previous.ContainsKey('development') -or $previous.development -ne $true)){
             throw '已安装包未声明为开发发行。'
         }
-        if(-not $candidate.ContainsKey('maintenanceFormat') -or $candidate.maintenanceFormat -ne 1 -or
-            -not $candidate.ContainsKey('upgradeFromVersions') -or $previous.version -notin $candidate.upgradeFromVersions -or
+        if(-not $candidate.ContainsKey('maintenanceFormat') -or $candidate.maintenanceFormat -ne 1){throw '候选维护协议不兼容。'}
+        if($PluginUpdate){
+            $null=Assert-WorkerPluginCandidate $Program $Source $previous $candidate $previousHash $PluginUpdate
+        }elseif(-not $candidate.ContainsKey('upgradeFromVersions') -or $previous.version -notin $candidate.upgradeFromVersions -or
             ([Version]$candidate.version -le [Version]$previous.version -and -not $Development)){throw '候选维护协议/来源版本不兼容，或生产版本没有递增。'}
         New-Item -ItemType Directory -Path (Get-WorkerChild $Data 'maintenance') -Force | Out-Null
         if($existing){Write-WorkerJson (Get-WorkerChild $Data ('maintenance/'+$existing.Id+'.json')) $existing}

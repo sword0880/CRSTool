@@ -114,6 +114,7 @@ public partial class App : System.Windows.Application
         workspace.Closed+=(_,_)=> {if(!locking) Shutdown();};
         System.Windows.Input.InputManager.Current.PreProcessInput+=InputActivity;
         automaticLock.RecordActivity(); workspace.Show(); _=shell.History.RefreshCommand.ExecuteAsync(null);
+        _ = workspace.CheckDesktopUpdateOnStartupAsync();
         idle=new(TimeSpan.FromSeconds(1),System.Windows.Threading.DispatcherPriority.Input,(_,_)=> {if(automaticLock.IsExpired) LockWorkspace();},Dispatcher);
     }
     private void OpenDatabaseManagement(string currentDirectory)
@@ -164,6 +165,12 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e) {idle?.Stop(); try {workspace?.PrepareLock();} catch { /* 退出时继续释放保险库；附件正文不会写入持久存储。 */ } Microsoft.Win32.SystemEvents.SessionSwitch-=SessionChanged; Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged; System.Windows.Input.InputManager.Current.PreProcessInput-=InputActivity; vault?.Dispose(); DesktopComposition.Shutdown(); base.OnExit(e); LaunchUpdatedDesktop(); }
 
     private string? updatedDesktopExecutable;
+    private IReadOnlyDictionary<string, CRS.PluginHost.DesktopPluginUpdateStore>? desktopPluginUpdates;
+
+    internal IReadOnlyDictionary<string, CRS.PluginHost.DesktopPluginUpdateStore> GetDesktopPluginUpdates(string storage) =>
+        desktopPluginUpdates ??= new[] { CRS.PluginHost.DesktopPluginChannel.NationalTeam, CRS.PluginHost.DesktopPluginChannel.Xueqiu }
+            .ToDictionary(channel => channel.Id, channel => new CRS.PluginHost.DesktopPluginUpdateStore(storage,
+                DesktopUpdateService.CurrentVersion, typeof(App).Module.ModuleVersionId, CRS.Worker.Ipc.WorkerProtocol.Version, channel));
 
     internal void RestartWithDesktopUpdate(string executable) => updatedDesktopExecutable = executable;
 

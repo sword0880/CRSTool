@@ -75,6 +75,107 @@ function New-MockService([string]$Data){
     }.GetNewClosure()
     return @{Disable=$disable;Stop=$stop;Enable=$enable;Start=$start;Health=$health;State=$state}
 }
+function Add-TestPluginEntry([string]$Root,[string]$Version,$Manifest,[string]$PluginId){
+    $profile=Get-WorkerPluginUpdateProfile $PluginId
+    $directory="$PluginId/$Version"
+    $plugin=Get-WorkerChild $Root "Plugins/$directory"
+    $null=New-Item -ItemType Directory -Path $plugin -Force
+    $pluginManifest=@{
+        id=$PluginId;version=$Version;hostContract='2.0';schemaVersion=$profile.Schema
+        backgroundEntry=@{assembly=$profile.Assembly;type=$profile.EntryType}
+    }
+    if($profile.MigrationType){$pluginManifest.storageMigrationEntry=@{assembly=$profile.Assembly;type=$profile.MigrationType}}
+    Write-WorkerJson (Join-Path $plugin 'plugin.json') $pluginManifest
+    [IO.File]::WriteAllText((Join-Path $plugin $profile.Assembly),"test-plugin-$Version")
+    $files=@{}
+    foreach($file in Get-WorkerFiles $plugin){
+        $files[$file.Name]=(Get-FileHash -LiteralPath $file.FullName).Hash
+        $Manifest.files["Plugins/$directory/$($file.Name)"]=$files[$file.Name]
+    }
+    $index=Join-Path $Root 'trusted-background-plugins.json'
+    Write-WorkerJson $index @(@{id=$PluginId;version=$Version;directory=$directory;files=$files})
+    $Manifest.files['trusted-background-plugins.json']=(Get-FileHash -LiteralPath $index).Hash
+    Write-WorkerJson (Join-Path $Root 'release.json') $Manifest
+}
+function New-TestPluginDelta([string]$Name,[string]$PluginId){
+    $profile=Get-WorkerPluginUpdateProfile $PluginId
+    $fixture=New-Fixture "$PluginId-$Name"
+    $basePath=Join-Path $fixture.Program 'release.json'
+    $base=Get-Content -LiteralPath $basePath -Raw | ConvertFrom-Json -AsHashtable
+    Add-TestPluginEntry $fixture.Program '1.0.0' $base $PluginId
+    $fixture.PreviousHash=(Get-FileHash -LiteralPath $basePath).Hash
+    $candidate=Get-Content -LiteralPath $basePath -Raw | ConvertFrom-Json -AsHashtable
+    foreach($relative in @($candidate.files.Keys | Where-Object { $_ -like "Plugins/$PluginId/1.0.0/*" })){
+        $null=$candidate.files.Remove($relative)
+    }
+    $candidate[$profile.Marker]=$fixture.PreviousHash
+    $delta=Join-Path $fixture.Root 'delta'
+    Add-TestPluginEntry $delta '1.0.1' $candidate $PluginId
+    $fixture.Delta=$delta
+    $fixture.Candidate=Join-Path $fixture.Root 'merged'
+    $result=Merge-WorkerPluginDelta $fixture.Program $delta $fixture.Candidate $PluginId
+    $fixture.CandidateHash=$result.ManifestSha256
+    return $fixture
+}
+function Test-WorkerPluginUpdateTransaction([string]$PluginId) {
+    $fixture=New-TestPluginDelta 'commit' $PluginId
+    $service=New-MockService $fixture.Data
+    $arguments=@{Data=$fixture.Data;Program=$fixture.Program;Source=$fixture.Candidate;Service=$service;ExpectedManifestSha256=$fixture.CandidateHash}
+    $rejected=$false
+    try { Invoke-WorkerUpgradeTransaction @arguments }
+    catch { if($_.Exception.Message -notmatch '版本没有递增'){throw}; $rejected=$true }
+    Check ($rejected -and -not $service.State.Stopped) '普通 Worker 升级仍拒绝同版本'
+
+    $target=Join-Path $fixture.Candidate 'CRS.Worker.Service.exe'
+    $original=[IO.File]::ReadAllBytes($target)
+    [IO.File]::AppendAllText($target,'scope-violation')
+    $file=Join-Path $fixture.Candidate 'release.json'
+    $manifest=Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable
+    $originalManifest=[IO.File]::ReadAllBytes($file)
+    $manifest.files['CRS.Worker.Service.exe']=(Get-FileHash -LiteralPath $target).Hash
+    Write-WorkerJson $file $manifest
+    $arguments.ExpectedManifestSha256=(Get-FileHash -LiteralPath $file).Hash
+    $rejected=$false
+    try { Invoke-WorkerUpgradeTransaction @arguments -PluginUpdate $PluginId }
+    catch { if($_.Exception.Message -notmatch '不能更改其他 Worker 文件'){throw}; $rejected=$true }
+    Check ($rejected -and -not $service.State.Stopped) "$PluginId 拒绝改写宿主"
+
+    [IO.File]::WriteAllBytes($target,$original)
+    [IO.File]::WriteAllBytes($file,$originalManifest)
+    $manifest=Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable
+    $manifest.storageMigrations=@(@{pluginId=$PluginId;migrationId='test-migration';timeoutSeconds=1})
+    $manifest.files['Runner/CRS.Worker.PluginRunner.exe']=(Get-FileHash -LiteralPath $target).Hash
+    $runner=Join-Path $fixture.Candidate 'Runner'
+    $null=New-Item -ItemType Directory -Path $runner
+    Copy-Item -LiteralPath $target -Destination (Join-Path $runner 'CRS.Worker.PluginRunner.exe')
+    Write-WorkerJson $file $manifest
+    $arguments.ExpectedManifestSha256=(Get-FileHash -LiteralPath $file).Hash
+    $rejected=$false
+    try { Invoke-WorkerUpgradeTransaction @arguments -PluginUpdate $PluginId }
+    catch { if($_.Exception.Message -notmatch '不能执行数据迁移'){throw}; $rejected=$true }
+    Check ($rejected -and -not $service.State.Stopped) "$PluginId 禁止在独立更新中执行数据库迁移"
+    [IO.File]::Delete((Join-Path $runner 'CRS.Worker.PluginRunner.exe'))
+    [IO.Directory]::Delete($runner)
+    [IO.File]::WriteAllBytes($file,$originalManifest)
+    $arguments.ExpectedManifestSha256=$fixture.CandidateHash
+    Invoke-WorkerUpgradeTransaction @arguments -PluginUpdate $PluginId
+    $installed=Test-WorkerPackage $fixture.Program -ExpectedManifestSha256 $fixture.CandidateHash
+    Check ($installed.version -eq '2.0.0' -and (Get-WorkerPluginIndex $fixture.Program $PluginId).Entry.version -eq '1.0.1') "$PluginId 独立递增版本并提交新发行指纹"
+    Check ((Read-WorkerUpgrade $fixture.Data).Stage -eq 'Committed' -and $service.State.Started) "$PluginId 完成健康确认和提交"
+
+    $rollback=New-TestPluginDelta 'recover' $PluginId
+    $service=New-MockService $rollback.Data
+    $checkpoint={param($stage) if($stage -eq 'Switched'){throw 'injected-xueqiu-before-start'}}
+    $caught=$false
+    try {
+        Invoke-WorkerUpgradeTransaction -Data $rollback.Data -Program $rollback.Program -Source $rollback.Candidate -Service $service -ExpectedManifestSha256 $rollback.CandidateHash -PluginUpdate $PluginId -Checkpoint $checkpoint
+    } catch { if($_.Exception.Message -ne 'injected-xueqiu-before-start'){throw}; $caught=$true }
+    Check ($caught -and $service.State.Stopped) "$PluginId 切换中断后进入受控恢复"
+    Invoke-WorkerRecoveryTransaction -Data $rollback.Data -Program $rollback.Program -Service $service -Action RestorePrevious -UseRecordedManifestHashes
+    Check ((Get-WorkerPluginIndex $rollback.Program $PluginId).Entry.version -eq '1.0.0' -and
+        (Read-WorkerUpgrade $rollback.Data).Stage -eq 'RolledBack') "$PluginId 候选未写入数据时恢复旧发行"
+    Assert-OriginalData $rollback
+}
 function Assert-OriginalData([hashtable]$Fixture){
     Check ((Get-FileHash (Join-Path $Fixture.Data 'service-key.dpapi') -Algorithm SHA256).Hash -eq $Fixture.KeyHash) '失败恢复不替换机器密钥文件'
     Check ((Get-FileHash (Join-Path $Fixture.Data 'scheduler-config.db') -Algorithm SHA256).Hash -eq $Fixture.DatabaseHash) '无新事实回退不覆盖数据库'
@@ -310,6 +411,8 @@ try{
     Invoke-WorkerRecoveryTransaction -Data $unsigned.Data -Program $unsigned.Program -Service $service `
         -Action ResumeConfirmed -UseRecordedManifestHashes
     Check ($service.State.Started -and (Read-WorkerUpgrade $unsigned.Data).CandidateReleaseHash -eq $unsigned.CandidateHash) '无签名恢复沿用已提交清单指纹'
+    Test-WorkerPluginUpdateTransaction 'crs.xueqiu-watch'
+    Test-WorkerPluginUpdateTransaction 'crs.national-team'
     $script:completed=$true
     Write-Output "Worker升级事务隔离测试通过：$script:passed 项；仅使用合成包与唯一临时目录，未创建或控制 Windows 服务。"
 }finally{

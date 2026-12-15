@@ -1,0 +1,208 @@
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CRS.DesktopClient.Services;
+using CRS.PluginHost;
+using CRS.Worker.Ipc;
+
+internal static class DesktopPluginUpdateChecks
+{
+    private static readonly Version Host = DesktopUpdateService.CurrentVersion;
+    private static readonly Guid HostBuild = typeof(CRS.DesktopClient.App).Module.ModuleVersionId;
+    private static readonly Version Bundled = new(1, 0, 0);
+    private static readonly string[] SharedFiles = ["CRS.Plugin.Wpf.dll", "CRS.Plugin.Abstractions.dll", "CRS.Worker.Ipc.dll"];
+    private static readonly string Id = DesktopPluginChannel.Xueqiu.Id;
+
+    internal static async Task RunInChildAsync(string mode, params string[] args)
+    {
+        var temp = Directory.CreateTempSubdirectory("crs-plugin-updates-");
+        try
+        {
+            // Run against the exact published host DLLs even if the test runner was built with a different SDK.
+            var baseline = Directory.GetParent(Path.TrimEndingDirectorySeparator(Path.GetFullPath(args[0])))!.FullName;
+            var runner = Directory.CreateDirectory(Path.Combine(temp.FullName, "runner")).FullName;
+            foreach (var library in Directory.EnumerateFiles(baseline, "*.dll"))
+                File.Copy(library, Path.Combine(runner, Path.GetFileName(library)));
+            var testName = typeof(DesktopPluginUpdateChecks).Assembly.GetName().Name!;
+            foreach (var extension in new[] { ".dll", ".deps.json", ".runtimeconfig.json" })
+                File.Copy(Path.Combine(AppContext.BaseDirectory, testName + extension), Path.Combine(runner, testName + extension));
+            var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Current test executable is missing.");
+            var launch = new ProcessStartInfo(executable) { UseShellExecute = false };
+            if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                launch.ArgumentList.Add(Path.Combine(runner, testName + ".dll"));
+            else
+            {
+                launch.FileName = Path.Combine(runner, testName + ".exe");
+                File.Copy(executable, launch.FileName);
+            }
+            launch.ArgumentList.Add(mode);
+            launch.ArgumentList.Add(Path.Combine(temp.FullName, "state"));
+            foreach (var argument in args) launch.ArgumentList.Add(argument);
+            using var process = Process.Start(launch) ?? throw new InvalidOperationException("Cannot start the plugin test process.");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            try { await process.WaitForExitAsync(timeout.Token); }
+            catch (OperationCanceledException)
+            {
+                if (!process.HasExited) process.Kill();
+                await process.WaitForExitAsync();
+                throw new TimeoutException("Plugin test did not finish.");
+            }
+            if (process.ExitCode != 0) throw new Exception($"Plugin test failed with exit code {process.ExitCode}.");
+        }
+        finally { temp.Delete(recursive: true); }
+    }
+
+    internal static async Task RunAsync(string storage, string bundledRoot)
+    {
+        var bundled = Path.GetFullPath(bundledRoot);
+        var first = new Version(1, 0, 1);
+        var second = new Version(1, 0, 2);
+        var third = new Version(1, 0, 3);
+        var store = Store(storage);
+        using var http = new FakeGitHub(first, MakeArchive(bundled, first));
+        using var client = new HttpClient(http);
+        var service = new DesktopPluginReleaseService(client, Host);
+        var release = await service.CheckAsync(Bundled, store, default);
+        if (release?.Version != first) throw new Exception("Plugin discovery selected the wrong tag, host or asset.");
+
+        http.Tamper = true;
+        await ExpectInvalidAsync(() => service.DownloadAndStageAsync(release, Bundled, store, default));
+        if (store.PendingVersion is not null) throw new Exception("A corrupt archive was scheduled.");
+
+        http.Tamper = false;
+        http.Bytes = MakeArchive(bundled, first, badSharedHash: true);
+        release = await service.CheckAsync(Bundled, store, default) ?? throw new Exception("Missing host-mismatch fixture.");
+        await ExpectInvalidAsync(() => service.DownloadAndStageAsync(release, Bundled, store, default));
+        if (store.PendingVersion is not null) throw new Exception("An incompatible host build was scheduled.");
+
+        http.Bytes = MakeArchive(bundled, first);
+        await StageAsync(service, Bundled, store);
+        if (store.PendingVersion != first.ToString(3)) throw new Exception("Verified plugin was not scheduled.");
+        await CheckStartupAsync(bundled, storage, store, first, failPage: true);
+        if (!store.RestartRequired || store.PendingVersion is not null ||
+            await service.CheckAsync(Bundled, store, default) is not null)
+            throw new Exception("Failed startup did not roll back and prevent a retry of the same release.");
+        await CheckStartupAsync(bundled, storage, Store(storage), Bundled);
+
+        http.Version = second;
+        http.Bytes = MakeArchive(bundled, second);
+        await StageAsync(service, Bundled, store = Store(storage));
+        await CheckStartupAsync(bundled, storage, store, second);
+
+        http.Version = third;
+        http.Bytes = MakeArchive(bundled, third);
+        await StageAsync(service, second, Store(storage));
+        var candidate = Path.Combine(storage, "desktop-updates", Host.ToString(3), HostBuild.ToString("N"), Id, third.ToString(3), "plugin.json");
+        File.AppendAllText(candidate, " ");
+        await CheckStartupAsync(bundled, storage, Store(storage), second);
+        Console.WriteLine("PASS Xueqiu plugin update: host-specific discovery, SHA-256, activation and rollback.");
+    }
+
+    private static DesktopPluginUpdateStore Store(string storage, DesktopPluginChannel? channel = null) =>
+        new(storage, Host, HostBuild, WorkerProtocol.Version, channel ?? DesktopPluginChannel.Xueqiu);
+
+    internal static async Task VerifyPublishedPackageAsync(string storage, string bundled, string archive, Version version)
+    {
+        var nationalTeam = Path.GetFileName(archive).StartsWith("CRS.NationalTeam.", StringComparison.Ordinal);
+        var channel = nationalTeam ? DesktopPluginChannel.NationalTeam : DesktopPluginChannel.Xueqiu;
+        var store = Store(storage, channel);
+        using var http = new HttpClient(new FakeGitHub(version, File.ReadAllBytes(archive), channel));
+        await StageAsync(new DesktopPluginReleaseService(http, Host), nationalTeam ? new Version(2, 0, 0) : Bundled, store);
+        var other = Store(storage, nationalTeam ? DesktopPluginChannel.Xueqiu : DesktopPluginChannel.NationalTeam);
+        if (other.PendingVersion is not null) throw new Exception("A plugin update leaked into the other update channel.");
+        await CheckStartupAsync(Path.GetFullPath(bundled), storage, store, version);
+        Console.WriteLine("PASS packaged plugin was verified and loaded against its WPF baseline.");
+    }
+
+    private static async Task StageAsync(DesktopPluginReleaseService service, Version current, DesktopPluginUpdateStore store)
+    {
+        var release = await service.CheckAsync(current, store, default) ?? throw new Exception("Missing plugin update fixture.");
+        await service.DownloadAndStageAsync(release, current, store, default);
+    }
+
+    private static async Task ExpectInvalidAsync(Func<Task> action)
+    {
+        try { await action(); }
+        catch (InvalidDataException) { return; }
+        throw new Exception("Expected the untrusted plugin update to be rejected.");
+    }
+
+    private static async Task CheckStartupAsync(string bundled, string storage, DesktopPluginUpdateStore store, Version expected,
+        bool failPage = false)
+    {
+        await using var runtime = new PluginRuntime(bundled, storage, validatePage: (_, _) => failPage
+            ? Task.FromException(new InvalidOperationException("Synthetic UI startup failure."))
+            : Task.CompletedTask, hostVersion: Host, desktopUpdates: new Dictionary<string, DesktopPluginUpdateStore>
+            { [store.Channel.Id] = store });
+        await runtime.StartAsync();
+        var status = runtime.Statuses.Single(plugin => plugin.Id == store.Channel.Id);
+        if (status.Version != expected.ToString(3) || status.State != (failPage ? PluginState.Failed : PluginState.Started))
+            throw new Exception($"Expected plugin {expected}, got {status.Version} ({status.State}, {status.Error}).");
+    }
+
+    private static byte[] MakeArchive(string bundledRoot, Version version, bool badSharedHash = false)
+    {
+        var source = Path.Combine(bundledRoot, Id, Bundled.ToString(3));
+        using var output = new MemoryStream();
+        using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            {
+                var name = Path.GetRelativePath(source, file).Replace('\\', '/');
+                if (name != "plugin.json") zip.CreateEntryFromFile(file, name);
+            }
+            var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(source, "plugin.json")))!.AsObject();
+            manifest["version"] = version.ToString(3);
+            manifest["minHostVersion"] = Host.ToString(3);
+            manifest["maxHostVersion"] = Host.ToString(3);
+            manifest["workerProtocol"] = WorkerProtocol.Version;
+            using (var writer = new StreamWriter(zip.CreateEntry("plugin.json").Open()))
+                writer.Write(manifest.ToJsonString());
+            var hostFiles = SharedFiles.ToDictionary(name => name,
+                name => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, name)))));
+            if (badSharedHash) hostFiles[SharedFiles[0]] = new string('0', 64);
+            using var baseline = new StreamWriter(zip.CreateEntry("desktop-host.json").Open());
+            baseline.Write(JsonSerializer.Serialize(hostFiles));
+        }
+        return output.ToArray();
+    }
+
+    private sealed class FakeGitHub(Version version, byte[] bytes, DesktopPluginChannel? channel = null) : HttpMessageHandler
+    {
+        private readonly DesktopPluginChannel releaseChannel = channel ?? DesktopPluginChannel.Xueqiu;
+        internal Version Version { get; set; } = version;
+        internal byte[] Bytes { get; set; } = bytes;
+        internal bool Tamper { get; set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var name = $"CRS.{releaseChannel.AssetName}.Desktop-{Version}-wpf-{Host}-win-x64.zip";
+            var digest = "sha256:" + Convert.ToHexString(SHA256.HashData(Bytes)).ToLowerInvariant();
+            object Asset(string asset) => new { name = asset, state = "uploaded", size = Bytes.Length, digest };
+            HttpContent content;
+            if (request.RequestUri?.Host == "api.github.com")
+                content = JsonContent.Create(new[]
+                {
+                    new { tag_name = $"{releaseChannel.TagPrefix}{Version}", draft = false, prerelease = false, assets = new[] { Asset(name) } },
+                    new { tag_name = "plugin-xueqiu-watch-v99.0.0", draft = false, prerelease = true, assets = new[] { Asset(name) } },
+                    new { tag_name = "plugin-xueqiu-watch-v98.0.0", draft = false, prerelease = false, assets = new[] { Asset("CRS.XueqiuWatch.Desktop-98.0.0-wpf-99.0.0-win-x64.zip") } },
+                    new { tag_name = "worker-v99.0.0", draft = false, prerelease = false, assets = new[] { Asset(name) } }
+                });
+            else if (request.RequestUri?.AbsoluteUri == $"https://github.com/sword0880/CRSTool/releases/download/{releaseChannel.TagPrefix}{Version}/{name}")
+            {
+                var body = Bytes.ToArray();
+                if (Tamper) body[0] ^= 0xff;
+                content = new ByteArrayContent(body);
+            }
+            else throw new Exception("Unexpected plugin download endpoint.");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content, RequestMessage = request });
+        }
+    }
+}

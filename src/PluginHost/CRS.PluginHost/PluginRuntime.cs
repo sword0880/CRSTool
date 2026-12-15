@@ -19,8 +19,11 @@ public sealed class PluginStatus(string id,string name)
 public sealed record HostedPage(string PluginId,PluginPageContribution Contribution)
 {public string Route=>PluginId+":"+Contribution.RouteKey;}
 /// <summary>官方插件默认上下文宿主，按日志选择成对的代码与数据库代次。</summary>
-public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnlySet<string>? disabledAtStartup=null,Func<HostedPage,CancellationToken,Task>? validatePage=null):IAsyncDisposable
+public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnlySet<string>? disabledAtStartup=null,
+    Func<HostedPage,CancellationToken,Task>? validatePage=null,Version? hostVersion=null,
+    IReadOnlyDictionary<string,DesktopPluginUpdateStore>? desktopUpdates=null):IAsyncDisposable
 {
+    private readonly Version currentHostVersion=hostVersion??new(1,0,0);
     private sealed record Running(IPluginSession Session,CancellationTokenSource Lifetime,PublicHttpGateway Http,PluginStatus Status,VerifiedPluginLoad Load,IDisposable Lease);
     private readonly List<Running> sessions=[];
     public List<PluginStatus> Statuses {get;}=[];
@@ -61,7 +64,7 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
         var verified=new List<(TrustedPackage Package,PluginManifest Manifest)>();
         foreach(var package in packages)
         {
-            try {verified.Add((package,await Task.Run(()=>PackageVerifier.Verify(releaseRoot,package,new(1,0,0)),token)));}
+            try {verified.Add((package,await Task.Run(()=>PackageVerifier.Verify(releaseRoot,package,currentHostVersion),token)));}
             catch(Exception error) {Statuses.Add(new(package.Directory,package.Directory){State=PluginState.Failed,Error=error.GetType().Name,Failure=error});}
         }
         foreach(var group in verified.GroupBy(x=>x.Manifest.Id))
@@ -72,6 +75,8 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
         var first=versions[0].Manifest;var status=new PluginStatus(first.Id,first.DisplayName){Version=versions.Count==1?first.Version:null};Statuses.Add(status);
         IDisposable? lease=null;VerifiedPluginLoad? load=null;IPluginSession? session=null;CancellationTokenSource? lifetime=null;PublicHttpGateway? http=null;
         var layout=new PluginStorageLayout(storageRoot,first.Id);var coordinator=layout.Coordinator;var candidateStarting=false;
+        var desktopUpdate=desktopUpdates?.GetValueOrDefault(first.Id);
+        TrustedPackage? desktopPackage=null;
         try
         {
             if(versions.Select(x=>x.Manifest.Version).Distinct().Count()!=versions.Count)throw new InvalidDataException("同一插件版本重复登记。");
@@ -94,12 +99,40 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
                 ?versions.Count==1?versions[0]:throw new InvalidDataException("多个预装版本必须有明确的当前版本指针。")
                 :versions.SingleOrDefault(x=>x.Manifest.Version==active.PackageVersion);
             if(selected.Manifest is null)throw new InvalidDataException("当前版本不在可信发行清单中。");
+            var packageRoot=releaseRoot;
+            if (desktopUpdate is not null && journal is null && active is null)
+            {
+                var bundledVersion=Version.Parse(selected.Manifest.Version);
+                TrustedPackage? update=null;
+                try {update=desktopUpdate.Select(bundledVersion,out var recovery);status.RecoveryMessage=recovery;}
+                catch (Exception error) when (error is InvalidDataException or IOException or JsonException or UnauthorizedAccessException)
+                {status.RecoveryMessage="插件更新记录不可用，已加载预装版本。";}
+                while (update is not null)
+                {
+                    try
+                    {
+                        var manifest=await Task.Run(()=>desktopUpdate.VerifySelected(update),token);
+                        if (Version.Parse(manifest.Version)<=bundledVersion) break;
+                        desktopPackage=update;
+                        selected=(update,manifest);
+                        packageRoot=desktopUpdate.PackageRoot;
+                        break;
+                    }
+                    catch (Exception error) when (error is InvalidDataException or IOException or JsonException or UnauthorizedAccessException)
+                    {
+                        desktopUpdate.Reject(update,canLoadPreviousInThisProcess:true);
+                        status.RecoveryMessage="新版插件校验失败，已恢复上一个可用版本。";
+                        update=desktopUpdate.PreviousForThisProcess;
+                    }
+                }
+            }
             status.Version=selected.Manifest.Version;
             var generation=active?.DbGeneration??"legacy";
             if(active is not null && !File.Exists(layout.Database(generation)))throw new InvalidDataException("当前数据库代次缺失，拒绝创建空库替代。");
             // 在前一个插件加载后重新检查共享程序集，防止预检遗漏延迟出现的冲突。
-            await Task.Run(()=>PackageVerifier.Verify(releaseRoot,selected.Package,new(1,0,0)),token);
-            load=new(releaseRoot,selected.Package,selected.Manifest);status.State=PluginState.Loaded;
+            if (desktopPackage is null)
+                await Task.Run(()=>PackageVerifier.Verify(packageRoot,selected.Package,currentHostVersion),token);
+            load=new(packageRoot,selected.Package,selected.Manifest);status.State=PluginState.Loaded;
             lifetime=CancellationTokenSource.CreateLinkedTokenSource(token);http=new();var paths=layout.Paths(selected.Manifest.Version,generation,lifetime.Token);
             PluginUpgradeService.MaintenanceParticipant? participant=null;
             if(candidateStarting)
@@ -116,7 +149,8 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
                 var pages=wpf.GetPages();var routes=new HashSet<string>();
                 foreach(var page in pages)if(string.IsNullOrWhiteSpace(page.RouteKey) || page.RouteKey.Contains(':') || !routes.Add(page.RouteKey))throw new InvalidDataException("插件路由无效或重复。");
                 Pages.AddRange(pages.Select(page=>new HostedPage(first.Id,page)));
-                if(candidateStarting && pages.Count>0)
+                if(desktopPackage is not null && pages.Count==0)throw new InvalidDataException("新版桌面插件缺少导航页面。");
+                if((candidateStarting || desktopPackage is not null) && pages.Count>0)
                 {
                     if(validatePage is null)throw new InvalidDataException("WPF候选升级必须提供Dispatcher页面验证。");
                     foreach(var page in Pages.Where(x=>x.PluginId==first.Id))await validatePage(page,token);
@@ -124,6 +158,7 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
             }
             // 存储核验、会话启动和导航注册全部成功，才允许确认候选版本。
             if(candidateStarting && await coordinator.RecoverAsync(participant!,true,token)!=UpgradeStage.Committed)throw new InvalidDataException("候选启动确认失败。");
+            if(desktopPackage is not null)desktopUpdate!.Confirm(desktopPackage);
             sessions.Add(new(session,lifetime,http,status,load,lease));status.State=PluginState.Started;
             session=null;lifetime=null;http=null;load=null;lease=null;
         }
@@ -144,6 +179,17 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
                 }
                 catch(Exception) {status.RecoveryMessage="升级日志无法恢复，请保留插件数据并检查恢复记录。";}
             }
+            if(desktopPackage is not null)
+            {
+                try
+                {
+                    desktopUpdate!.Reject(desktopPackage,canLoadPreviousInThisProcess:false);
+                    status.RecoveryMessage="新版插件启动失败，已恢复版本选择。请重启 WPF 加载上一个可用版本。";
+                }
+                catch(Exception) {status.RecoveryMessage="插件更新记录保存失败。请重新启动 WPF；中断的更新会自动回退。";}
+            }
+            else if(desktopUpdate?.RestartRequired==true)
+                status.RecoveryMessage="请重启 WPF 以恢复上一个可用的插件版本。";
         }
         finally {http?.Dispose();lifetime?.Dispose();load?.Dispose();lease?.Dispose();}
     }

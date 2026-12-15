@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using CRS.DesktopClient.Services;
 using CRS.DesktopClient.ViewModels;
 using MessageBox = System.Windows.MessageBox;
@@ -7,62 +8,98 @@ namespace CRS.DesktopClient.Views;
 
 public partial class MainWindow
 {
+    private const string DesktopUpdateTitle = "桌面更新";
     private bool desktopUpdateRunning;
+    private DownloadedDesktopUpdate? readyDesktopUpdate;
+
+    internal Task CheckDesktopUpdateOnStartupAsync() => CheckAndDownloadDesktopUpdateAsync(interactive: false);
 
     private async void OnDesktopUpdate(object sender, RoutedEventArgs e)
     {
         if (desktopUpdateRunning || forceClose) return;
         CloseCompactNavigation();
+        if (readyDesktopUpdate is { } download)
+            await InstallDesktopUpdateAsync(download);
+        else
+            await CheckAndDownloadDesktopUpdateAsync(interactive: true);
+    }
+
+    private async Task CheckAndDownloadDesktopUpdateAsync(bool interactive)
+    {
+        if (desktopUpdateRunning || forceClose) return;
         desktopUpdateRunning = true;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(taskPageLifetime.Token);
         timeout.CancelAfter(TimeSpan.FromMinutes(15));
-        const string title = "桌面更新";
         try
         {
-            DesktopUpdateItem.Content = "正在检查桌面更新…";
+            SetDesktopUpdateStatus("正在检查桌面更新…");
             var update = DesktopUpdateService.Shared;
-            var current = DesktopUpdateService.CurrentVersion.ToString(3);
             var release = await update.CheckAsync(timeout.Token);
+            if (forceClose) return;
             if (release is null)
             {
-                MessageBox.Show(this, $"当前版本 {current}。未发现可安装的新桌面正式版。", title);
+                if (interactive)
+                    MessageBox.Show(this, $"当前版本 {DesktopUpdateService.CurrentVersion}，未发现可安装的正式新版。", DesktopUpdateTitle);
                 return;
             }
 
-            var confirmation = $"当前版本 {current}，可更新至 {release.Version}。\n\n" +
-                $"发行说明 {release.Page}\n\n" +
-                "下载并验证签名后，新版本将安装到当前用户目录，原程序目录保留。现在安装吗？";
-            if (MessageBox.Show(this, confirmation, title, MessageBoxButton.YesNo, MessageBoxImage.Question)
-                != MessageBoxResult.Yes) return;
-
-            DesktopUpdateItem.Content = "正在下载并验证桌面更新…";
-            var executable = await update.InstallAsync(release, timeout.Token);
-            if (forceClose) return;
-            const string ready = "新版本已安装。以后可从开始菜单打开「小财牛 (CRSTool)」。";
-            if (DataContext is not ShellViewModel shell || !shell.State.IsIdle)
-            {
-                MessageBox.Show(this, ready + "\n请完成当前操作后关闭旧版，再打开新版本。", title);
-                return;
-            }
-
-            if (MessageBox.Show(this, ready + "\n现在关闭旧版并启动新版本吗？", title,
-                    MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes && shell.State.IsIdle)
-            {
-                ((App)System.Windows.Application.Current).RestartWithDesktopUpdate(executable);
-                Close();
-            }
+            SetDesktopUpdateStatus($"正在下载 {release.Version}…");
+            readyDesktopUpdate = await update.DownloadUpdateAsync(release, timeout.Token);
         }
-        catch (OperationCanceledException) when (taskPageLifetime.IsCancellationRequested) { }
         catch (Exception error)
         {
-            if (forceClose) return;
-            MessageBox.Show(this, DesktopUpdateService.DescribeFailure(error), title,
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (interactive && !forceClose) ShowDesktopUpdateError(error);
         }
-        finally
-        {
-            DesktopUpdateItem.Content = "检查桌面更新";
-            desktopUpdateRunning = false;
-        }
+        finally { FinishDesktopUpdate(); }
     }
+
+    private async Task InstallDesktopUpdateAsync(DownloadedDesktopUpdate download)
+    {
+        if (DataContext is not ShellViewModel shell || !shell.State.IsIdle) return;
+        desktopUpdateRunning = true;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(taskPageLifetime.Token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(5));
+        try
+        {
+            var release = download.Release;
+            var confirmation = $"小财牛 {release.Version} 已下载。安装完成后关闭当前窗口并打开新版。\n\n发行说明 {release.Page}";
+            if (MessageBox.Show(this, confirmation, DesktopUpdateTitle, MessageBoxButton.YesNo, MessageBoxImage.Question)
+                != MessageBoxResult.Yes || forceClose || !shell.State.IsIdle) return;
+
+            readyDesktopUpdate = null;
+            SetDesktopUpdateStatus($"正在安装 {release.Version}…");
+            var executable = await Task.Run(() => DesktopUpdateService.Shared.InstallAsync(download, timeout.Token));
+            if (forceClose) return;
+            if (!shell.State.IsIdle)
+            {
+                MessageBox.Show(this, "新版已安装。请完成当前操作并关闭窗口，再从开始菜单打开“小财牛 (CRSTool)”。", DesktopUpdateTitle);
+                return;
+            }
+            ((App)System.Windows.Application.Current).RestartWithDesktopUpdate(executable);
+            Close();
+        }
+        catch (Exception error)
+        {
+            if (!forceClose) ShowDesktopUpdateError(error);
+        }
+        finally { FinishDesktopUpdate(); }
+    }
+
+    private void FinishDesktopUpdate()
+    {
+        desktopUpdateRunning = false;
+        if (forceClose) return;
+        SetDesktopUpdateStatus(readyDesktopUpdate is { } ready ? $"安装更新 {ready.Release.Version}" : "检查桌面更新");
+    }
+
+    private void SetDesktopUpdateStatus(string status)
+    {
+        DesktopUpdateItem.Content = status;
+        DesktopUpdateItem.ToolTip = status;
+        AutomationProperties.SetName(DesktopUpdateItem, status);
+    }
+
+    private void ShowDesktopUpdateError(Exception error) =>
+        MessageBox.Show(this, DesktopUpdateService.DescribeFailure(error), DesktopUpdateTitle,
+            MessageBoxButton.OK, MessageBoxImage.Warning);
 }

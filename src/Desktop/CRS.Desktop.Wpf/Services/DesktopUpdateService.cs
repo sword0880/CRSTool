@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 namespace CRS.DesktopClient.Services;
 
-internal sealed record DesktopRelease(Version Version, string Tag, long ArchiveBytes)
+internal sealed record DesktopRelease(Version Version, string Tag, long ArchiveBytes, bool HasSignature, string? Digest)
 {
     internal const string Executable = "CRS.Desktop.Wpf.exe";
     internal string Archive => $"CRS.Desktop.Wpf-{Version}-win-x64.zip";
@@ -19,7 +19,9 @@ internal sealed record DesktopRelease(Version Version, string Tag, long ArchiveB
     internal Uri Asset(string name) => new($"{WorkerGitHubReleases.ReleasesPage}/download/{Tag}/{name}");
 }
 
-internal sealed class DesktopUpdateService(HttpClient http)
+internal sealed record DownloadedDesktopUpdate(DesktopRelease Release, string Sha256, string? Publisher);
+
+internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot = null)
 {
     private const string Prefix = "desktop-v";
     private const string Manifest = "SHA256SUMS.txt";
@@ -65,68 +67,94 @@ internal sealed class DesktopUpdateService(HttpClient http)
                     version <= CurrentVersion || (latest is not null && version <= latest.Version))
                     continue;
 
-                var candidate = new DesktopRelease(version, tag, 0);
+                var candidate = new DesktopRelease(version, tag, 0, false, null);
                 var assets = release.Assets ?? [];
-                if (!FindAsset(assets, candidate.Archive, MaxArchive, out var bytes) ||
-                    !FindAsset(assets, Manifest, 4096, out _) ||
-                    !FindAsset(assets, Signature, 128 * 1024, out _))
+                var archive = FindAsset(assets, candidate.Archive, MaxArchive);
+                if (archive is null || FindAsset(assets, Manifest, 4096) is null)
                     continue;
-                latest = candidate with { ArchiveBytes = bytes };
+                var hasSignature = assets.Any(asset => asset.Name == Signature);
+                if (hasSignature && FindAsset(assets, Signature, 128 * 1024) is null) continue;
+                latest = candidate with { ArchiveBytes = archive.Size, HasSignature = hasSignature, Digest = archive.Digest };
             }
             if (releases.Length < pageSize) return latest;
         }
         throw new InvalidDataException("GitHub 发行列表超出检查范围。请打开发行页。");
     }
 
-    private static bool FindAsset(Asset[] assets, string name, long limit, out long size)
+    private static Asset? FindAsset(Asset[] assets, string name, long limit)
     {
-        size = 0;
         var matches = assets.Where(asset => asset.Name == name).Take(2).ToArray();
-        if (matches.Length != 1 || matches[0].Size <= 0 || matches[0].Size > limit) return false;
-        size = matches[0].Size;
-        return true;
+        return matches.Length == 1 && matches[0].Size > 0 && matches[0].Size <= limit ? matches[0] : null;
     }
 
-    internal async Task<string> InstallAsync(DesktopRelease release, CancellationToken token)
+    internal async Task<DownloadedDesktopUpdate> DownloadUpdateAsync(DesktopRelease release, CancellationToken token)
     {
-        if (release.Version <= CurrentVersion || release.Tag != Prefix + release.Version.ToString(3))
+        if (release.Version <= CurrentVersion || release.Tag != Prefix + release.Version.ToString(3) ||
+            release.ArchiveBytes <= 0 || release.ArchiveBytes > MaxArchive)
             throw new InvalidDataException("桌面更新版本无效。");
-        using var registry = Registry.CurrentUser.OpenSubKey(@"Software\CRS\DesktopUpdates");
-        var publisher = (registry?.GetValue("PublisherSha256") as string)?.Trim();
-        if (publisher is not { Length: 64 } || !publisher.All(Uri.IsHexDigit))
-            throw new InvalidOperationException("请先配置已独立核验的桌面发布者 SHA-256 指纹和证书链。");
 
-        var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrEmpty(local) || string.IsNullOrEmpty(programs))
-            throw new InvalidOperationException("当前 Windows 用户的应用目录不可用。");
-
-        var root = Path.Combine(local, "CRSTool", "DesktopVersions");
-        var destination = Path.Combine(root, release.Version.ToString(3));
-        if (Directory.Exists(destination)) throw new IOException("此版本已在更新目录中。请从开始菜单打开，或检查该目录。");
-        var stage = Path.Combine(root, ".update-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(stage);
+        var stage = CreateStage();
         try
         {
-            await DownloadAsync(release.Asset(Manifest), Path.Combine(stage, Manifest), 4096, token).ConfigureAwait(false);
-            await DownloadAsync(release.Asset(Signature), Path.Combine(stage, Signature), 128 * 1024, token).ConfigureAwait(false);
-            await RunVerifierAsync("manifest", stage, publisher, token).ConfigureAwait(false);
-
-            var archivePath = Path.Combine(stage, release.Archive);
-            var bytes = await DownloadAsync(release.Asset(release.Archive), archivePath, release.ArchiveBytes, token).ConfigureAwait(false);
-            if (bytes != release.ArchiveBytes) throw new InvalidDataException("桌面更新包长度与发行记录不符。");
-
-            var row = (await File.ReadAllTextAsync(Path.Combine(stage, Manifest), token).ConfigureAwait(false)).TrimEnd('\r', '\n');
+            var manifestPath = Path.Combine(stage, Manifest);
+            await DownloadAsync(release.Asset(Manifest), manifestPath, 4096, token).ConfigureAwait(false);
+            string? publisher = null;
+            if (release.HasSignature)
+            {
+                publisher = ReadPublisher();
+                await DownloadAsync(release.Asset(Signature), Path.Combine(stage, Signature), 128 * 1024, token).ConfigureAwait(false);
+                await RunVerifierAsync("manifest", stage, publisher, token).ConfigureAwait(false);
+            }
+            var row = (await File.ReadAllTextAsync(manifestPath, token).ConfigureAwait(false)).TrimEnd('\r', '\n');
             if (row.Length != 66 + release.Archive.Length || !row.AsSpan(0, 64).ToString().All(Uri.IsHexDigit) ||
                 row[64..] != "  " + release.Archive)
-                throw new InvalidDataException("签名校验清单未绑定此桌面更新包。");
+                throw new InvalidDataException("校验清单未绑定此桌面更新包。");
 
-            var extracted = Path.Combine(stage, "files");
+            var download = new DownloadedDesktopUpdate(release, row[..64], publisher);
+            if (release.Digest is { Length: > 0 } digest &&
+                !digest.Equals($"sha256:{download.Sha256}", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("校验清单与 GitHub 的 SHA-256 不一致。");
+
+            var cached = CachedArchive(release);
+            if (File.Exists(cached))
+            {
+                using var existing = OpenArchive(cached);
+                if (await MatchesDownloadAsync(existing, download, token).ConfigureAwait(false)) return download;
+            }
+
+            var archivePath = Path.Combine(stage, release.Archive);
+            await DownloadAsync(release.Asset(release.Archive), archivePath, release.ArchiveBytes, token).ConfigureAwait(false);
             using (var stream = File.OpenRead(archivePath))
             {
-                var hash = Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
-                if (!hash.Equals(row[..64], StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("桌面更新包 SHA-256 校验失败。");
+                if (!await MatchesDownloadAsync(stream, download, token).ConfigureAwait(false))
+                    throw new InvalidDataException("桌面更新包长度或 SHA-256 校验失败。");
+            }
+            token.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
+            File.Move(archivePath, cached, overwrite: true);
+            return download;
+        }
+        finally { RemoveStage(stage); }
+    }
+
+    internal async Task<string> InstallAsync(DownloadedDesktopUpdate download, CancellationToken token)
+    {
+        var release = download.Release;
+        var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+        if (string.IsNullOrEmpty(programs)) throw new InvalidOperationException("当前 Windows 用户的开始菜单目录不可用。");
+        var destination = Path.Combine(UpdateRoot(), release.Version.ToString(3));
+        if (Directory.Exists(destination))
+            throw new InvalidOperationException("此版本已在个人目录中。请从开始菜单打开“小财牛 (CRSTool)”。");
+
+        var stage = CreateStage();
+        var cached = CachedArchive(release);
+        try
+        {
+            var extracted = Path.Combine(stage, "files");
+            using (var stream = OpenArchive(cached))
+            {
+                if (!await MatchesDownloadAsync(stream, download, token).ConfigureAwait(false))
+                    throw new InvalidDataException("缓存中的桌面更新包校验失败，请重新检查更新。");
                 stream.Position = 0;
                 using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
                 if (zip.Entries.Count > 10000 || zip.Entries.Sum(entry => entry.Length) > MaxExpanded)
@@ -135,33 +163,68 @@ internal sealed class DesktopUpdateService(HttpClient http)
             }
 
             var executable = Path.Combine(extracted, DesktopRelease.Executable);
-            var productVersion = FileVersionInfo.GetVersionInfo(executable).ProductVersion?.Split('+')[0];
-            if (productVersion != release.Version.ToString(3)) throw new InvalidDataException("签名程序的版本与发行标签不符。");
-            await RunVerifierAsync("executable", extracted, publisher, token).ConfigureAwait(false);
+            var assembly = Path.ChangeExtension(executable, ".dll");
+            if (!File.Exists(executable) || !File.Exists(assembly) ||
+                FileVersionInfo.GetVersionInfo(assembly).ProductVersion?.Split('+')[0] != release.Version.ToString(3))
+                throw new InvalidDataException("桌面程序的版本与发行标签不符，或更新包缺少应用入口。");
+            if (download.Publisher is { } publisher)
+                await RunVerifierAsync("executable", extracted, publisher, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             Directory.Move(extracted, destination);
             try
             {
-                // Once the directory is committed, finish the shortcut even if the window was closed.
-                await RunVerifierAsync("shortcut", destination, publisher, CancellationToken.None, programs).ConfigureAwait(false);
+                // Once the version directory is committed, finish updating the shortcut.
+                await RunVerifierAsync("shortcut", destination, null, CancellationToken.None, programs).ConfigureAwait(false);
             }
             catch
             {
-                // Only our newly committed directory is moved back; the previous launch entry stays intact.
                 Directory.Move(destination, extracted);
                 throw;
             }
-            return Path.Combine(destination, DesktopRelease.Executable);
-        }
-        finally
-        {
-            try { Directory.Delete(stage, recursive: true); }
+            try { File.Delete(cached); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
+            return Path.Combine(destination, DesktopRelease.Executable);
         }
+        finally { RemoveStage(stage); }
     }
 
-    private async Task<long> DownloadAsync(Uri uri, string path, long maxBytes, CancellationToken token)
+    private static string ReadPublisher()
+    {
+        using var registry = Registry.CurrentUser.OpenSubKey(@"Software\CRS\DesktopUpdates");
+        var publisher = (registry?.GetValue("PublisherSha256") as string)?.Trim();
+        if (publisher is not { Length: 64 } || !publisher.All(Uri.IsHexDigit))
+            throw new InvalidOperationException("此签名版本需要已独立核验的桌面发布者 SHA-256 指纹和证书链。");
+        return publisher;
+    }
+
+    private string UpdateRoot()
+    {
+        if (updateRoot is not null) return updateRoot;
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrEmpty(local)) throw new InvalidOperationException("当前 Windows 用户的应用目录不可用。");
+        return Path.Combine(local, "CRSTool", "DesktopVersions");
+    }
+
+    private string CachedArchive(DesktopRelease release) => Path.Combine(UpdateRoot(), "Downloads", release.Archive);
+
+    private string CreateStage() => Directory.CreateDirectory(Path.Combine(UpdateRoot(), ".update-" + Guid.NewGuid().ToString("N"))).FullName;
+
+    private static void RemoveStage(string stage)
+    {
+        try { Directory.Delete(stage, recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private static FileStream OpenArchive(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+
+    private static async Task<bool> MatchesDownloadAsync(FileStream stream, DownloadedDesktopUpdate download, CancellationToken token)
+        => stream.Length == download.Release.ArchiveBytes &&
+           Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false))
+               .Equals(download.Sha256, StringComparison.OrdinalIgnoreCase);
+
+    private async Task DownloadAsync(Uri uri, string path, long maxBytes, CancellationToken token)
     {
         using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
@@ -177,10 +240,9 @@ internal sealed class DesktopUpdateService(HttpClient http)
             if (length > maxBytes) throw new InvalidDataException("更新文件超过大小限制。");
             await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
         }
-        return length;
     }
 
-    private static async Task RunVerifierAsync(string mode, string directory, string publisher, CancellationToken token, string? programs = null)
+    private static async Task RunVerifierAsync(string mode, string directory, string? publisher, CancellationToken token, string? programs = null)
     {
         using var resource = typeof(DesktopUpdateService).Assembly.GetManifestResourceStream("CRS.DesktopUpdate.Verify.ps1")
             ?? throw new InvalidOperationException("桌面更新验证器缺失。");
@@ -195,7 +257,7 @@ internal sealed class DesktopUpdateService(HttpClient http)
             start.ArgumentList.Add(argument);
         start.Environment["CRS_UPDATE_MODE"] = mode;
         start.Environment["CRS_UPDATE_DIRECTORY"] = directory;
-        start.Environment["CRS_UPDATE_PUBLISHER"] = publisher;
+        start.Environment["CRS_UPDATE_PUBLISHER"] = publisher ?? string.Empty;
         start.Environment["CRS_UPDATE_PROGRAMS"] = programs ?? string.Empty;
         using var process = Process.Start(start) ?? throw new InvalidOperationException("无法启动 Windows 更新验证器。");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -217,5 +279,5 @@ internal sealed class DesktopUpdateService(HttpClient http)
     }
 
     private sealed record Release([property: JsonPropertyName("tag_name")] string? Tag, bool Draft, bool Prerelease, Asset[]? Assets);
-    private sealed record Asset(string? Name, long Size);
+    private sealed record Asset(string? Name, long Size, string? Digest);
 }

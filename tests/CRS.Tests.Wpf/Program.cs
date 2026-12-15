@@ -34,6 +34,14 @@ if(args is ["--plugin-header-focus-preview",var focusDirectory]){PluginHeaderNat
 if(args is ["--shell-status-checks"]){ShellStatusBarChecks.Run();return;}
 if(args is ["--worker-release-checks"]){await WorkerGitHubUpdateChecks.RunAsync();return;}
 if(args is ["--desktop-release-checks"]){await DesktopUpdateChecks.RunAsync();return;}
+if(args is ["--desktop-plugin-update-checks",var pluginUpdateBaseline])
+{await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-update-probe",pluginUpdateBaseline);return;}
+if(args is ["--desktop-plugin-package-checks",var pluginPackageBaseline,var pluginArchive,var pluginPackageVersion])
+{await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-package-probe",pluginPackageBaseline,pluginArchive,pluginPackageVersion);return;}
+if(args is ["--desktop-plugin-update-probe",var pluginUpdateStorage,var pluginUpdateSource])
+{await DesktopPluginUpdateChecks.RunAsync(pluginUpdateStorage,pluginUpdateSource);return;}
+if(args is ["--desktop-plugin-package-probe",var pluginPackageStorage,var pluginPackageSource,var pluginPackageZip,var pluginVersion])
+{await DesktopPluginUpdateChecks.VerifyPublishedPackageAsync(pluginPackageStorage,pluginPackageSource,pluginPackageZip,Version.Parse(pluginVersion));return;}
 if(args is ["--worker-release-live-check",var previewVersion]){await WorkerGitHubUpdateChecks.RunLiveAsync(previewVersion);return;}
 if(args is ["--task-center-deeplink-checks"]){TaskCenterDeepLinkChecks.Run();return;}
 if(args is ["--task-center-refresh-checks"]){await TaskCenterRefreshChecks.RunAsync();return;}

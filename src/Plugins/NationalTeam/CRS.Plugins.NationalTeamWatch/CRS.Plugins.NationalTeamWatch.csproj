@@ -1,11 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework><UseWPF>true</UseWPF><EnableDynamicLoading>true</EnableDynamicLoading><Version>2.0.0</Version></PropertyGroup>
+ <PropertyGroup Condition="'$(DesktopPluginVersion)' != ''">
+  <Version>$(DesktopPluginVersion)</Version>
+  <OutputPath>$(DesktopPluginOutput)</OutputPath>
+ </PropertyGroup>
  <ItemGroup>
   <ProjectReference Include="../CRS.Plugins.NationalTeam.Core/CRS.Plugins.NationalTeam.Core.csproj" />
-  <ProjectReference Include="../../../Worker/CRS.Worker.Ipc/CRS.Worker.Ipc.csproj" />
-  <ProjectReference Include="../../../PluginHost/CRS.Plugin.Wpf/CRS.Plugin.Wpf.csproj" />
+  <ProjectReference Include="../../../Worker/CRS.Worker.Ipc/CRS.Worker.Ipc.csproj" Condition="'$(DesktopPluginHostDirectory)' == ''" />
+  <ProjectReference Include="../../../PluginHost/CRS.Plugin.Wpf/CRS.Plugin.Wpf.csproj" Condition="'$(DesktopPluginHostDirectory)' == ''" />
   <PackageReference Include="CommunityToolkit.Mvvm" /><PackageReference Include="WPF-UI" />
   <PackageReference Include="DataGridExtensions" /><PackageReference Include="LiveChartsCore.SkiaSharpView.WPF" />
   <Content Include="plugin.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+ </ItemGroup>
+ <ItemGroup Condition="'$(DesktopPluginHostDirectory)' != ''">
+  <Reference Include="$(DesktopPluginHostDirectory)/CRS.Plugin.Wpf.dll;$(DesktopPluginHostDirectory)/CRS.Plugin.Abstractions.dll;$(DesktopPluginHostDirectory)/CRS.Worker.Ipc.dll;$(DesktopPluginHostDirectory)/CRS.Worker.Abstractions.dll;$(DesktopPluginHostDirectory)/CRS.Common.dll" />
  </ItemGroup>
 </Project>

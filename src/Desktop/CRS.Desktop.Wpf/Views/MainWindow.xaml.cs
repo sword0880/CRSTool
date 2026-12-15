@@ -101,7 +101,8 @@ public partial class MainWindow : FluentWindow
     {
         // 登录后才建立插件会话；启停快照冻结到进程启动，重新解锁不提前应用禁用设置。
         var root=System.IO.Path.Combine(AppContext.BaseDirectory,"Plugins");
-        var storage=Environment.GetCommandLineArgs().Contains("--smoke-test")
+        var smoke=Environment.GetCommandLineArgs().Contains("--smoke-test");
+        var storage=smoke
             ?System.IO.Path.Combine(System.IO.Path.GetTempPath(),"CRS.Plugin-smoke",Guid.NewGuid().ToString("N"))
             :System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CRS","plugins");
         try
@@ -109,7 +110,9 @@ public partial class MainWindow : FluentWindow
             // 插件启动前验证视觉资源契约，阻止缺失资源的皮肤进入工作区。
             PluginUiResources.Validate(System.Windows.Application.Current.Resources);
             if(!startupEnablement.TryGetValue(storage,out var enablement)) startupEnablement[storage]=enablement=CRS.PluginHost.PluginRuntime.ReadStartupEnablement(storage);
-            plugins=new(root,storage,enablement,ValidatePluginPageAsync);await plugins.StartAsync();
+            desktopPluginUpdates = !smoke && System.Windows.Application.Current is App app ? app.GetDesktopPluginUpdates(storage) : null;
+            plugins=new(root,storage,enablement,ValidatePluginPageAsync,DesktopUpdateService.CurrentVersion,desktopPluginUpdates);
+            await plugins.StartAsync();
             if(forceClose) {await plugins.DisposeAsync();return;}
             foreach(var page in plugins.Pages)
             {
@@ -142,7 +145,8 @@ public partial class MainWindow : FluentWindow
     private void ShowPluginManagement()
     {
         // 展示与操作统一使用宿主状态，不按具体插件编写分支。
-        ShowHostedPage(new PluginManagementPage(plugins!.Statuses,plugins.SetEnabledForNextStart,plugins.IsEnabledForNextStart));
+        ShowHostedPage(new PluginManagementPage(plugins!.Statuses,plugins.SetEnabledForNextStart,plugins.IsEnabledForNextStart,
+            desktopPluginUpdates is null ? null : UpdateDesktopPluginAsync, PluginUpdateAction));
     }
     /// <summary>左侧菜单和底栏共用任务中心，各入口选择对应页签。</summary>
     private async void OnTaskCenterClick(object sender,System.Windows.RoutedEventArgs e)=>await NavigateScheduledTasksAsync();

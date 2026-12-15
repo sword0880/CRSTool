@@ -51,7 +51,7 @@ try {
     }
 
     $scripts = @('Deploy-WorkerWindows.ps1','WorkerReleaseArchive.ps1','Install-Service.ps1','Upgrade-Service.ps1',
-        'WorkerMaintenance.psm1','WorkerUpgradeTransaction.psm1','Recover-Service.ps1')
+        'WorkerMaintenance.psm1','WorkerUpgradeTransaction.psm1','Recover-Service.ps1','Update-WorkerPlugin.ps1','Update-XueqiuWorkerPlugin.ps1')
     foreach ($script in $scripts) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script) -Destination $files
     }

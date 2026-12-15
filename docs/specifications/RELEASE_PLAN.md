@@ -188,10 +188,53 @@ Windows 软件分发需验证代码签名证书、签名密钥保管、安装包
 ### 8.1 GitHub 更新接入
 
 - Windows Worker 通过 WPF「任务中心 → 服务状态 → 后台版本与更新」查询 `sword0880/CRSTool` 的 `worker-v*` 发行。从 2.0.2 起，桌面引导下载 `CRS-Worker-Windows-Deploy.zip`。用户解压并双击 `Deploy-Worker.cmd`，脚本校验随包 ZIP 的 SHA-256 并选择首装或事务升级。 [部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)
-- WPF 的独立发行使用 `desktop-vX.Y.Z` 标签。支持更新的客户端从左下角「检查桌面更新」查询。只选择带 Windows x64 ZIP、`SHA256SUMS.txt` 和 `SHA256SUMS.txt.p7s` 的正式新版，用户确认后安装。已发布的 1.0.0 需要先手动换到带更新功能的版本。
-- 初次启用安装前，从独立渠道核验并配置内部证书链，同时在 `HKCU\Software\CRS\DesktopUpdates` 下创建字符串值 `PublisherSha256`，填代码签名证书 DER 的 64 位 SHA-256。发布清单的 CMS 签名和解包后 EXE 的 Windows Authenticode 都必须匹配该发布者。下载文件另核对签名清单给出的 SHA-256 和 EXE 版本。
+- WPF 的独立发行使用 `desktop-vX.Y.Z` 标签。客户端在解锁后从 GitHub 查询正式版，后台下载并校验较新版本的 Windows x64 ZIP。下载完成后在左下角点「安装更新」确认安装与重启，也可用「检查桌面更新」手动重试。从 1.0.0 升级需先手动换到支持自动下载的版本。
+- 无签名发行须提供 `SHA256SUMS.txt`。客户端核对文件名、下载长度、SHA-256 和 GitHub 提供的资产摘要（如有），安装前重新校验缓存并核对程序集版本。无签名包的信任来源是指定的 GitHub 仓库和 HTTPS。若发行同时提供 `SHA256SUMS.txt.p7s`，仍需配置 Windows 证书链以及 `HKCU\Software\CRS\DesktopUpdates` 的 `PublisherSha256`，以校验 CMS 签名和 EXE 的 Authenticode。
 - 新版本安装到 `%LOCALAPPDATA%\CRSTool\DesktopVersions\<版本>`，由「小财牛 (CRSTool)」开始菜单快捷方式启动。旧程序目录保留。保险库与用户设置沿用原路径，程序目录内手动修改的文件需要另行核对。目标机需验证跨版本安装、旧版保留、快捷方式切换和保险库兼容。从旧程序目录直接启动可回退程序，数据格式能否回退以加密备份和版本兼容说明为准。
 - Linux Worker 2.0.1 已提供签名资产，目前按[部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)手动安装或升级。后续接入自动发现和下载，校验签名回执、归档与清单后调用 systemd 事务式升级入口，并核对服务、插件及发行指纹。
+
+### 8.2 雪球桌面插件独立发行
+
+- 首期发布观点追踪的桌面组件，沿用现有插件数据格式和 Worker 查询协议。用户在「插件管理 → 检查观点追踪更新」下载兼容版，下载完成后点「重启 WPF」。安装包继续自带基础插件。
+- 用已还原 NuGet 依赖的源码和目标 WPF 发行版的解压目录打包。打包脚本从目标发行读取 WPF 版本，使用该发行的共享组件编译插件，生成 ZIP 和 SHA-256 清单。
+
+  ```powershell
+  ./tools/desktop/New-XueqiuDesktopPluginRelease.ps1 -DesktopDirectory C:/CRSTool/desktop -PluginVersion 1.0.1 -OutputDirectory C:/CRSTool/xueqiu-1.0.1
+  ```
+
+- 将 ZIP 附到 `plugin-xueqiu-watch-vX.Y.Z` 正式 Release。文件名包含目标 WPF 版本。客户端用官方仓库 API 提供的 SHA-256 校验 ZIP，并在加载前核对逐文件哈希和目标 WPF 共享组件。修复已发行安装包时使用新的插件版本。
+- 每个 WPF 构建独立保存插件选择。准备新的 WPF 完整包时，应捆绑已通过验收的最新兼容插件。通过页面验证后才确认新版。校验失败时直接使用上一个可用版本。新版已开始加载后若启动失败，先恢复旧版选择，再重启 WPF。
+
+### 8.3 雪球 Windows Worker 插件独立发行
+
+- 独立 ZIP 可作为同一 `plugin-xueqiu-watch-vX.Y.Z` 发行的另一份资产。它包含雪球后台插件、更新后的可信索引和候选发行清单。文件名标明 Worker 版本和基线摘要前缀，安装时比对完整摘要。
+- 从正式 Windows Worker 发行解压出基线目录，从已核验的发行取得 `release.json` 的 SHA-256。构建前还原雪球后台插件的 NuGet 依赖，再使用基线的 Runner 共享程序集构建插件。
+
+  ```powershell
+  ./tools/background/New-XueqiuWorkerPluginRelease.ps1 -BaselineDirectory C:/Deploy/WorkerBase -BaselineManifestSha256 $baselineHash -PluginVersion 1.0.1 -OutputDirectory C:/Deploy/XueqiuWorker-1.0.1
+  ```
+
+- 管理员在运行 Worker 的 Windows 电脑上使用当前部署工具中的更新脚本。先带 `-VerifyOnly` 模拟组装并核对候选，确认维护窗口后执行升级。摘要来自正式发行的校验清单。
+
+  ```powershell
+  ./tools/background/Update-XueqiuWorkerPlugin.ps1 -ArchivePath $pluginZip -ArchiveSha256 $pluginHash -VerifyOnly
+  ./tools/background/Update-XueqiuWorkerPlugin.ps1 -ArchivePath $pluginZip -ArchiveSha256 $pluginHash
+  ```
+
+- 升级流程先核对安装基线和影响范围，再用现有维护流程停机、备份、切换并检查插件健康。只有雪球后台插件版本递增，Worker 二进制、其他插件和业务数据均沿用现有版本。维护中断时用 `Recover-Service.ps1 -Action Status` 查看状态。有写入可能时保留候选数据，沿用 `RetryCandidate -UseRecordedManifestHashes` 继续原候选。
+
+### 8.4 国家队插件独立发行
+
+- 国家队的桌面 ZIP 和 Windows Worker ZIP 可作为 `plugin-national-team-vX.Y.Z` 的独立资产。客户端在「插件管理」中选中国家队，再检查并下载适合当前 WPF 发行的桌面更新。重启 WPF 后验证页面和导航，失败时使用已确认的旧版本。
+- 发行前分别核对目标 WPF 和 Worker 的共享程序集。Worker ZIP 绑定目标 Worker 的完整发行指纹，组装时核对雪球及其他插件的索引和文件哈希。
+
+  ```powershell
+  ./tools/desktop/New-DesktopPluginRelease.ps1 -PluginId crs.national-team -DesktopDirectory C:/CRSTool/desktop -PluginVersion 2.0.1 -OutputDirectory C:/Deploy/NationalTeamDesktop
+  ./tools/background/New-WorkerPluginRelease.ps1 -PluginId crs.national-team -BaselineDirectory C:/Deploy/WorkerBase -BaselineManifestSha256 $baselineHash -PluginVersion 2.0.1 -OutputDirectory C:/Deploy/NationalTeamWorker
+  ./tools/background/Update-WorkerPlugin.ps1 -PluginId crs.national-team -ArchivePath $pluginZip -ArchiveSha256 $pluginHash -VerifyOnly
+  ```
+
+- 国家队代码更新要求沿用现有 Worker 查询契约和存储结构。独立 Worker 更新会校验现有迁移入口，并拒绝带存储迁移计划的候选。需要变更市场库或原件存储结构时，使用现有 Worker 维护发行，单独验证快照、迁移回执和恢复流程。
 
 ## 9. 发布产物目录和元数据（建议）
 

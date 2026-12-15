@@ -25,7 +25,7 @@ Windows Worker 完整解压后双击 `Deploy-Worker.cmd`，确认管理员提示
 - AI：MCP / OpenAI 双入口、只读工具、模型适配及 WPF/MCP 统一附件处理代码已合并 main。MCP 当前仍是本机 loopback；远程 ChatGPT 连接、真实账号附件往返和生产部署尚未验收。
 - 附件：首版仅支持 UTF-8 TXT、MD、CSV、JSON；不将原始文件或解析正文持久化到 CRS 聊天历史。
 - 桌面发行通过六组合成回归、实际包启动和插件导航检查。Windows Worker 2.0.2 已发行无签名一键部署包。 [桌面流水线](https://github.com/sword0880/CRSTool/actions/runs/48503603679) · [Windows Worker 流水线](https://github.com/sword0880/CRSTool/actions/runs/49217168124)
-- 目标机安装、独立业务金额签认和公开分发审核待完成。WPF 更新功能已接入源码。已发行的 1.0.0 需先手动换到支持更新的后续版本。Linux Worker 应用内更新仍在计划中。 [发布验收](docs/validation/RELEASE_ACCEPTANCE.md)
+- WPF 支持在解锁后从 GitHub 自动下载正式新版，下载完成后可从左下角确认安装和重启。1.0.0 用户需先手动升级到包含此功能的发行版。目标机跨版本升级、独立业务金额签认和公开分发审核待完成。Linux Worker 应用内更新仍在计划中。 [发布验收](docs/validation/RELEASE_ACCEPTANCE.md)
 
 ## 从源码启动
 

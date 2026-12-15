@@ -31,16 +31,7 @@ $assetName = 'CRS.Worker.Service-win-x64-unsigned.zip'
 $programFiles = [Environment]::GetFolderPath('ProgramFiles')
 $program = Get-WorkerChild $programFiles 'CRS/Background'
 $serviceName = 'CRSBackgroundService'
-$stage = Get-WorkerChild $programFiles ('CRS-WorkerDeploy-' + [Guid]::NewGuid().ToString('N'))
-$acl = [Security.AccessControl.DirectorySecurity]::new()
-$acl.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
-$acl.SetAccessRuleProtection($true, $false)
-foreach ($sidText in @('S-1-5-18','S-1-5-32-544')) {
-    $sid = [Security.Principal.SecurityIdentifier]::new($sidText)
-    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl',
-        'ContainerInherit,ObjectInherit', 'None', 'Allow'))
-}
-$null = [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($stage), $acl)
+$stage = New-WorkerPrivateStage $programFiles
 
 try {
     if ($ArchivePath) {

@@ -17,14 +17,52 @@ public partial class PluginManagementPage : UserControl
     public string TotalLabel => $"共 {Rows.Count} 个插件";
     public string RunningLabel => $"运行中 {Running} / {Rows.Count}";
 
-    public PluginManagementPage(IEnumerable<PluginStatus> statuses, Action<string, bool> save, Func<string, bool> nextEnabled)
+    private readonly Func<string, Task<string>>? updatePlugin;
+    private readonly Func<string, string?>? updateAction;
+    private bool updateRunning;
+
+    public PluginManagementPage(IEnumerable<PluginStatus> statuses, Action<string, bool> save, Func<string, bool> nextEnabled,
+        Func<string, Task<string>>? updatePlugin=null, Func<string, string?>? updateAction=null)
     {
         var snapshot = statuses.ToArray();
         Rows = snapshot.Select(status => new PluginManagementRow(status, save, nextEnabled(status.Id))).ToArray();
         Running = snapshot.Count(status => status.State == PluginState.Started);
         Disabled = snapshot.Count(status => status.State == PluginState.Disabled);
         Failed = snapshot.Count(status => status.State == PluginState.Failed);
+        this.updatePlugin=updatePlugin;
+        this.updateAction=updateAction;
         InitializeComponent(); DataContext = this;
+        if (updatePlugin is not null)
+            PluginTable.SelectedItem=Rows.FirstOrDefault(row=>updateAction?.Invoke(row.Id) is not null);
+    }
+
+    private void OnPluginSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (updateRunning) return;
+        UpdatePluginAction();
+        PluginUpdateNotice.Text=(PluginTable.SelectedItem as PluginManagementRow)?.RecoveryMessage;
+    }
+
+    private void UpdatePluginAction()
+    {
+        var label=PluginTable.SelectedItem is PluginManagementRow row ? updateAction?.Invoke(row.Id) : null;
+        PluginUpdateButton.Content=label;
+        PluginUpdateButton.Visibility=label is null ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
+    }
+
+    private async void OnUpdatePlugin(object sender, System.Windows.RoutedEventArgs e)
+    {
+        if (updatePlugin is null || updateRunning || PluginTable.SelectedItem is not PluginManagementRow row) return;
+        updateRunning=true;
+        PluginUpdateButton.IsEnabled=false;
+        PluginUpdateNotice.Text="正在处理插件更新…";
+        try {PluginUpdateNotice.Text=await updatePlugin(row.Id);}
+        finally
+        {
+            updateRunning=false;
+            UpdatePluginAction();
+            PluginUpdateButton.IsEnabled=true;
+        }
     }
 }
 
@@ -37,6 +75,7 @@ public sealed class PluginManagementRow : ObservableObject
     private string? failure;
     public string Id => status.Id;
     public string Name => status.Name;
+    public string? RecoveryMessage => status.RecoveryMessage;
     public string Version => status.Version ?? "未确定";
     public string StateLabel => status.State switch
     {

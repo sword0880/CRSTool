@@ -39,6 +39,16 @@ switch ($env:CRS_UPDATE_MODE) {
         $temporaryPath = Join-Path $programs ([Guid]::NewGuid().ToString('N') + '.lnk')
         try {
             $shell = New-Object -ComObject WScript.Shell
+            if ([IO.File]::Exists($shortcutPath)) {
+                $currentTarget = $shell.CreateShortcut($shortcutPath).TargetPath
+                $currentAssembly = [IO.Path]::ChangeExtension($currentTarget, '.dll')
+                $current = $null
+                if ([IO.File]::Exists($currentAssembly) -and [Version]::TryParse(
+                    ([string][Diagnostics.FileVersionInfo]::GetVersionInfo($currentAssembly).ProductVersion).Split('+')[0], [ref]$current)) {
+                    $next = [Version]([Diagnostics.FileVersionInfo]::GetVersionInfo([IO.Path]::ChangeExtension($executable, '.dll')).ProductVersion.Split('+')[0])
+                    if ($current -gt $next) { throw '开始菜单已指向较新版本，已取消切换。' }
+                }
+            }
             $shortcut = $shell.CreateShortcut($temporaryPath)
             $shortcut.TargetPath = $executable
             $shortcut.WorkingDirectory = $directory

@@ -9,7 +9,8 @@ namespace CRS.PluginHost;
 /// <summary>插件清单仅声明兼容性与文件；可信性必须来自宿主发行索引。</summary>
 public sealed record PluginManifest(string Id, string DisplayName, string Version, string ContractApi,
     string MinHostVersion, int SchemaVersion, string EntryAssembly, string EntryType, string[] RequestedCapabilities, string[] Files,
-    string RuntimeTarget="net10.0-windows10.0.19041.0",string MinOsVersion="10.0.19041.0",string? MaxHostVersion=null);
+    string RuntimeTarget="net10.0-windows10.0.19041.0",string MinOsVersion="10.0.19041.0",string? MaxHostVersion=null,
+    int? WorkerProtocol=null);
 // 此索引属于经过验证的宿主发行包，不能相信插件自行提供的哈希声明。
 public sealed record TrustedPackage(string Directory, Dictionary<string, string> Sha256);
 /// <summary>在执行插件前核验路径、完整文件清单、哈希、版本及共享程序集冲突。</summary>
