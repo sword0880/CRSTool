@@ -25,7 +25,7 @@ Windows Worker 2.0.3 可直接运行 `CRS-Worker-Setup-x64.exe`，按向导确�
 - 当前公开发行：WPF 1.0.1（无签名 ZIP + SHA-256 清单，仍需手动首次安装）；Windows Worker 2.0.3（无签名安装程序、一键部署 ZIP 和 SHA-256 清单）；Linux Worker 2.0.1（内部签名）。桌面 1.0.1 发布流水线 [run 49421986524](https://github.com/sword0880/CRSTool/actions/runs/49421986524)，Worker 2.0.3 发布流水线 [run 49244505304](https://github.com/sword0880/CRSTool/actions/runs/49244505304)。
 - 当前 main 源码版本为 WPF 1.0.2、Worker 2.0.3。WPF 1.0.2 已加入解锁后检查、后台下载和 SHA-256 校验，下载完成后由用户在左下角确认安装/重启；新版安装到当前用户的版本目录并切换开始菜单快捷方式，保留旧目录。该 1.0.2 尚未发布；已发布的 1.0.1 仍按 ZIP 手动安装。
 - WPF 当前源码支持观点追踪和国家队桌面插件独立更新，按插件 ID、宿主版本/构建、Worker 协议和共享程序集基线验证，重启后激活并在启动失败时回退。Worker 插件也已有独立打包/管理员更新脚本；尚未核实有独立插件 Release 资产发布。
-- 当前 main head `03aeeb8` 尚无对应 GitHub Actions 运行记录。新桌面更新与插件更新测试已加入工作流，但在该 head 上运行并取得结果前，不把它们标记为 CI 已通过。目标机跨版本升级、独立业务金额签认和公开分发审核仍待完成；Linux Worker 应用内更新仍在计划中。 [发布验收](docs/validation/RELEASE_ACCEPTANCE.md)
+- 当前功能代码基线 `03aeeb8`（其后 main 仅有文档同步提交）尚无对应 GitHub Actions 运行记录。新桌面更新与插件更新测试已加入工作流，但在该 head 上运行并取得结果前，不把它们标记为 CI 已通过。目标机跨版本升级、独立业务金额签认和公开分发审核仍待完成；Linux Worker 应用内更新仍在计划中。 [发布验收](docs/validation/RELEASE_ACCEPTANCE.md)
 
 ## 从源码启动
 

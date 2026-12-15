@@ -53,7 +53,7 @@
 
 - 解锁后由 `DesktopUpdateService` 检查指定 GitHub 仓库的 `desktop-vX.Y.Z` 正式发行，过滤草稿、预发布、旧版本和资产不完整的发行。
 - 自动下载阶段只获取 ZIP 和校验清单，核对文件名、版本、长度、SHA-256，以及 GitHub Release API 提供的资产摘要（如有）；已验证缓存可复用，损坏缓存会重新下载。
-- 下载完成后在左下角显示「安装更新」。用户明确确认后才执行安装和重启；不是静默安装。程序安装到 `%LOCALAPPDATA%\\CRSTool\\DesktopVersions\\<版本>`，更新开始菜单「小财牛 (CRSTool)」快捷方式，原程序目录保留。
+- 下载完成后在左下角显示「安装更新」。用户明确确认后才执行安装和重启；不是静默安装。程序安装到 `%LOCALAPPDATA%\CRSTool\DesktopVersions\<版本>`，更新开始菜单「小财牛 (CRSTool)」快捷方式，原程序目录保留。
 - 安装前重新核验缓存 ZIP、展开大小、入口 EXE/DLL 和程序集版本。签名发行还会核验 CMS 清单签名及 EXE Authenticode；无签名发行仅有 SHA-256 完整性校验，信任边界是指定 GitHub 仓库与 HTTPS，不等同于发布者身份认证。
 - 初次安装器由 Inno Setup 生成，采用当前用户安装目录；它与应用内更新是两条入口。当前 1.0.1 Release 尚未包含 `CRS-Desktop-Setup-x64.exe`，当前 main 的桌面发行工作流已加入该安装器构建步骤，需在下一次正式发行中确认资产。
 
@@ -67,4 +67,4 @@
 
 ### 自动化验证入口
 
-`tests/CRS.Tests.Wpf` 已增加 `--desktop-release-checks`、`--desktop-plugin-update-checks` 和 `--desktop-plugin-package-checks` 检查，并已写入 WPF UI design workflow。当前 main head `03aeeb8` 尚无对应 Actions 运行记录；在该 head 的工作流实际通过前，不将这些检查记为已验证。
+`tests/CRS.Tests.Wpf` 已增加 `--desktop-release-checks`、`--desktop-plugin-update-checks` 和 `--desktop-plugin-package-checks` 检查，并已写入 WPF UI design workflow。当前功能代码基线 `03aeeb8` 尚无对应 Actions 运行记录；在该 head 的工作流实际通过前，不将这些检查记为已验证。

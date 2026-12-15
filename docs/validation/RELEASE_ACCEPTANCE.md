@@ -10,7 +10,7 @@
 - **Windows Worker 公开发行**：[2.0.3 无签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.3)，绑定提交 `43b0ce8`。资产包括 `CRS-Worker-Setup-x64.exe`、`CRS-Worker-Windows-Deploy.zip`、无签名 Worker ZIP、`Mihomo-LICENSE.txt` 和 `SHA256SUMS.txt`。发布流水线 [run 49244505304](https://github.com/sword0880/CRSTool/actions/runs/49244505304) 成功；目标机首装、升级和恢复回执仍需单独收集。
 - **Linux Worker**：当前公开发行仍为 [2.0.1 内部签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)，未发现更新的 Linux Release。
 - **当前 main 源码**：HEAD 为 `03aeeb8fa8d1f06ccabb747edaf96747162395d4`，WPF 项目版本为 1.0.2，Worker 项目版本为 2.0.3。WPF 1.0.2 源码增加解锁后自动检查/下载、用户确认安装、按版本并存和开始菜单切换；同时增加观点追踪/国家队桌面插件独立更新通道。上述 1.0.2 尚未作为 Release 发布。
-- **当前 head 的验证边界**：对 `03aeeb8` 查询 GitHub Actions 未发现对应运行记录。工作流已加入桌面更新、插件包发现/下载/校验/启动回退测试，但在当前 head 实际运行并取得成功结果前，不得标记为当前 main CI 已通过。无签名发行的 SHA-256 只验证完整性，不证明发布者身份。
+- **当前功能代码基线的验证边界**：对 `03aeeb8` 查询 GitHub Actions 未发现对应运行记录；其后 main 只有文档同步提交。工作流已加入桌面更新、插件包发现/下载/校验/启动回退测试，但在当前 head 实际运行并取得成功结果前，不得标记为当前 main CI 已通过。无签名发行的 SHA-256 只验证完整性，不证明发布者身份。
 - 因此，本次更新不改变 No-Go：生产目标机安装/升级、税务与绩效独立金额签认、生产签名/公开分发许可、跨机恢复及 NationalTeam 数据覆盖仍有未关闭门槛。
 
 

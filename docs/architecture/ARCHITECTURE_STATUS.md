@@ -1,11 +1,11 @@
 # 当前架构状态
 
-> 状态快照：2026-12-15。当前 main head 为 `03aeeb8fa8d1f06ccabb747edaf96747162395d4`；历史证据保留在 Git 提交和专项验证文档中。
+> 状态快照：2026-12-15。当前功能代码基线为 `03aeeb8fa8d1f06ccabb747edaf96747162395d4`，其后 main 仅有文档同步提交；本次文档提交为 `4852b52`。历史证据保留在 Git 提交和专项验证文档中。
 
 ## 1. 仓库与近期合并
 
 - 当前分支为 main。最新公开发行基线为 WPF 1.0.1（提交 `f129825`，无签名 ZIP）、Windows Worker 2.0.3（提交 `43b0ce8`，无签名安装程序/部署 ZIP）和 Linux Worker 2.0.1（提交 `7b91ff0`，内部签名）。[桌面发行](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.1) · [Windows Worker 发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.3) · [Linux Worker 发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)。当前 main 的 WPF 项目版本为 1.0.2，尚未发布。
-- WPF 1.0.2 源码的 `DesktopUpdateService` 在解锁后检查 `desktop-v*` 正式发行、后台下载并核验 `SHA256SUMS.txt`、GitHub 资产摘要和包长度；下载完成后由用户在左下角确认安装/重启。新版并存安装到 `%LOCALAPPDATA%\\CRSTool\\DesktopVersions\\<版本>`，切换开始菜单快捷方式并保留旧程序目录。无签名发行依赖指定 GitHub 仓库的 HTTPS 与 SHA-256；签名发行还需独立核验发布者证书。已发布的 1.0.1 仍是手动下载 ZIP，1.0.2 尚未发布。目标机跨版本验收见[问题清单](../KNOWN_ISSUES.md)。
+- WPF 1.0.2 源码的 `DesktopUpdateService` 在解锁后检查 `desktop-v*` 正式发行、后台下载并核验 `SHA256SUMS.txt`、GitHub 资产摘要和包长度；下载完成后由用户在左下角确认安装/重启。新版并存安装到 `%LOCALAPPDATA%\CRSTool\DesktopVersions\<版本>`，切换开始菜单快捷方式并保留旧程序目录。无签名发行依赖指定 GitHub 仓库的 HTTPS 与 SHA-256；签名发行还需独立核验发布者证书。已发布的 1.0.1 仍是手动下载 ZIP，1.0.2 尚未发布。目标机跨版本验收见[问题清单](../KNOWN_ISSUES.md)。
 - Windows Worker 2.0.3 已发行 Inno Setup 安装程序和一键部署 ZIP；安装向导仍调用现有部署脚本，首装、升级、数据快照、恢复和健康检查沿用 Worker 维护流程。[部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)
 - WPF 桌面插件支持独立官方发行通道：`DesktopPluginReleaseService` 负责发现/下载，`DesktopPluginUpdateStore` 按宿主版本与构建保存候选和版本选择，`PackageVerifier` 与 `PluginRuntime` 在下次启动时核验包、共享程序集和页面；确认启动成功后才提交新版本，失败时回到上一可用版本。当前通道为 `plugin-xueqiu-watch-v*` 和 `plugin-national-team-v*`；尚未核实这两个通道已有独立 Release 资产。
 - Worker 插件独立发行有 `New-WorkerPluginRelease.ps1`、`New-XueqiuWorkerPluginRelease.ps1` 及管理员更新脚本；它是 Worker 维护窗口内的独立升级，不是 WPF 客户端自动更新，也不是热更新。
@@ -16,7 +16,7 @@
 - PR #37：项目文档合并与精简，已合并；保留兼容入口和历史追溯。
 - PR #38：修复 Runner 结果未知自动重试风险，已合并；普通失败三次重试策略保持不变。
 - PR #46：Worker 更新职责收敛及历史复算测试修正，已合并。新增 `WorkerUpdateService`，并在 `Verify-Architecture.ps1` 中建立 ViewModel 不得直接访问网络、安装器和临时包的架构门禁。
-- 2026-12-15 main 新增 WPF 自动下载/确认安装、官方桌面插件独立更新及对应测试入口；桌面项目版本为 1.0.2。当前 main head `03aeeb8` 没有对应 Actions 运行记录，工作流已加入的 `--desktop-release-checks`、`--desktop-plugin-update-checks` 和包加载检查仍须在该 head 实际运行后才能标记为 CI 通过。
+- 2026-12-15 main 新增 WPF 自动下载/确认安装、官方桌面插件独立更新及对应测试入口；桌面项目版本为 1.0.2。当前功能代码基线 `03aeeb8` 没有对应 Actions 运行记录，工作流已加入的 `--desktop-release-checks`、`--desktop-plugin-update-checks` 和包加载检查仍须在该 head 实际运行后才能标记为 CI 通过。
 - PR #46 head `1088ae428312ac9f5601f7a6e4cb9c35d7633069` 与 main 合并提交 `3497e22fbc3f660af73d2a02b4d3eb377d2095c4` 的 Git Tree SHA 均为 `b9197d5a0877e53e73e30c1c73187afda7e63c2b`。
 - AI 只读查询与 Gateway 基础分别经 PR #31、#32、#33 合并。当前代码结构见 [当前架构](CURRENT_ARCHITECTURE.md)。
 
