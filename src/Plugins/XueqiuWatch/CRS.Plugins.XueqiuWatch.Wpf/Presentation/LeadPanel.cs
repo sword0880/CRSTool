@@ -236,7 +236,8 @@ internal sealed class LeadPanel : UserControl
         var account = resetAuthor ? null : (filter.SelectedItem as Author)?.Account;
         var result = await ReadAsync(requestedOffset);
         authors = result.Authors;
-        var groups = new[] { AllGroups, Ungrouped }.Concat(authors.Select(author => author.Group).OfType<string>()
+        var activeAuthors = authors.Where(author => !author.Archived).ToArray();
+        var groups = new[] { AllGroups, Ungrouped }.Concat(activeAuthors.Select(author => author.Group).OfType<string>()
             .Distinct(StringComparer.Ordinal).Order(StringComparer.CurrentCulture).Select(name => new GroupChoice(name, name))).ToArray();
         if (!groups.Any(choice => choice.Group == group))
         {
@@ -245,7 +246,7 @@ internal sealed class LeadPanel : UserControl
             requestedOffset = 0;
             result = await ReadAsync(0);
         }
-        var scopedAuthors = authors.Where(author => group is null || (author.Group ?? "") == group).ToArray();
+        var scopedAuthors = activeAuthors.Where(author => group is null || (author.Group ?? "") == group).ToArray();
         if (!string.IsNullOrEmpty(account) && !scopedAuthors.Any(author => author.Account == account))
         {
             account = null;
@@ -288,9 +289,10 @@ internal sealed class LeadPanel : UserControl
     private void ShowCoverage(AuthorCoverage[] result)
     {
         var byAccount = result.ToDictionary(item => item.Account);
-        var rows = authors.Select(author => CoverageRow(author, byAccount.GetValueOrDefault(author.Account))).ToArray();
+        var currentAuthors = authors.Where(author => !author.Archived).ToArray();
+        var rows = currentAuthors.Select(author => CoverageRow(author, byAccount.GetValueOrDefault(author.Account))).ToArray();
         coverage.ShowAuthors(rows);
-        var active = rows.Where((_, index) => authors[index] is { Active: true, Archived: false }).ToArray();
+        var active = rows.Where((_, index) => currentAuthors[index] is { Active: true, Archived: false }).ToArray();
         var latest = active.Select(row => row.CheckedAt).Max();
         var warnings = active.Count(row => row.Tone == "Warning");
         var pending = active.Count(row => row.CheckedAt is null);
