@@ -11,6 +11,7 @@ internal static class XueqiuTimelineChecks
 
     internal static async Task RunAsync()
     {
+        await RunArchiveLifecycleAsync();
         CheckPublishedDateFilter();
         await RunEndpointPauseAsync();
         await RunTimelineBatchAsync();
@@ -350,6 +351,77 @@ internal static class XueqiuTimelineChecks
                 (await Ask(new("mentions", new(Account: Primary, Security: rongjie)))).Mentions?.Total == 0,
                 "按股票、作者过滤引用，保留带标签的证据片段");
         }
+    }
+
+    private static async Task RunArchiveLifecycleAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = deadline.Token;
+        var context = new FixtureContext(Path.Combine(Path.GetTempPath(), "CRS.XueqiuArchiveLifecycle", Guid.NewGuid().ToString("N")));
+        var api = new ArchiveLifecycleFixture();
+        await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
+        await session.StartAsync(token);
+
+        async Task<WatchReply> Ask(WatchRequest request, CancellationToken cancellation = default) =>
+            WatchProtocol.Decode<WatchReply>(await ((IBackgroundPrivateDataSession)session)
+                .AccessPrivateDataAsync(WatchProtocol.Encode(request), cancellation == default ? token : cancellation));
+        async Task Save(Author author) =>
+            _ = await Ask(new("author-save", Author: author, ChangeId: Guid.NewGuid()));
+
+        var initial = (await Ask(new("authors"))).Authors!;
+        Check(initial is [{ Account: "1760673340", Name: "HIS1963", Active: true, Archived: false, Revision: 1 }],
+            "全新观点库默认只初始化 HIS1963 一位作者");
+
+        var author = initial.Single();
+        using (var cancelled = new CancellationTokenSource())
+        {
+            cancelled.Cancel();
+            try
+            {
+                await Ask(new("author-save", Author: author with { Archived = true, Active = false },
+                    ChangeId: Guid.NewGuid()), cancelled.Token);
+                throw new InvalidOperationException("归档事务应因取消而回滚。");
+            }
+            catch (OperationCanceledException) { }
+        }
+        var afterRollback = (await Ask(new("authors"))).Authors!.Single();
+        Check(afterRollback is { Archived: false, Active: true, Revision: 1 },
+            "作者移出事务取消后数据库完整回滚，原作者状态不变");
+
+        await Save(afterRollback with { Archived = true, Active = false });
+        var archived = (await Ask(new("authors"))).Authors!.Single();
+        Check(archived is { Archived: true, Active: false, Revision: 2 } &&
+            (await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "Succeeded" &&
+            api.TimelineCalls == 0,
+            "作者移出后不进入后台动态采集，Worker 不再请求该作者");
+        Check((await Ask(new("authors"))).Authors!.Single().Archived,
+            "移出作者记录保留在数据库归档名单中");
+
+        await Save(archived with { Archived = false, Active = true });
+        var restored = (await Ask(new("authors"))).Authors!.Single();
+        var execution = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
+        Check(restored is { Archived: false, Active: true, Revision: 3 } &&
+            execution.Status == "Succeeded" && api.TimelineCalls == 1 &&
+            api.LastAccount == "1760673340",
+            "恢复作者后重新进入后台采集队列");
+    }
+
+    private sealed class ArchiveLifecycleFixture : IAuthorTimelineReader, IOriginalPageReader
+    {
+        internal int TimelineCalls { get; private set; }
+        internal string? LastAccount { get; private set; }
+
+        public Task<TimelinePage> ReadTimelineAsync(string account, int page, CancellationToken token)
+        {
+            TimelineCalls++;
+            LastAccount = account;
+            return Task.FromResult(new TimelinePage("Read", [], LastPage: 1));
+        }
+
+        public Task<OriginalPageRead> ReadAsync(OriginalPageLead post, CancellationToken token) =>
+            Task.FromResult(new OriginalPageRead("FullText"));
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private static void CheckPublishedDateFilter()
