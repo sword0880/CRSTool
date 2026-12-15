@@ -36,6 +36,11 @@ public sealed partial class XueqiuBackgroundEntry
             {
                 // 首条立即处理，后续逐条等待 1 到 4 秒。取消任务时立即结束等待。
                 if (read > 0) await Task.Delay(TimeSpan.FromSeconds(Random.Shared.Next(1, 5)), token);
+                await gate.WaitAsync(token);
+                bool active;
+                try { active = store?.LeadAuthors().Any(author => author.Account == post.Account) == true; }
+                finally { gate.Release(); }
+                if (!active) continue; // 作者可能在队列建立后被移出，不能再请求其原帖。
                 var result = await reader.ReadAsync(post, token);
                 read++;
                 var localRestriction = result.State == "AccessRestricted" && result.Failure is not null &&
