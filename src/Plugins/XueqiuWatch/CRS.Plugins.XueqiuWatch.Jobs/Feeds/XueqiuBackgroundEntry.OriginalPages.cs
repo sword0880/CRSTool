@@ -45,14 +45,17 @@ public sealed partial class XueqiuBackgroundEntry
                 read++;
                 var localRestriction = result.State == "AccessRestricted" && result.Failure is not null &&
                     !XueqiuApiFailure.IsGlobalPause(result.HttpStatus);
+                bool stillActive;
                 await gate.WaitAsync(token);
                 try
                 {
-                    if (store?.SaveOriginalPage(post, result, WatchProtocol.BeijingNow, token) == true) saved++;
-                    if (localRestriction)
+                    stillActive = store?.LeadAuthors().Any(author => author.Account == post.Account) == true;
+                    if (stillActive && store?.SaveOriginalPage(post, result, WatchProtocol.BeijingNow, token) == true) saved++;
+                    if (stillActive && localRestriction)
                         store?.PauseEndpoint(XueqiuEndpoint.Original, WatchProtocol.BeijingNow.Add(XueqiuApiFailure.EndpointDelay), result.Failure!);
                 }
                 finally { gate.Release(); }
+                if (!stillActive) continue;
                 if (result.State == "BodyUnavailable") incomplete++;
                 if (result.State is "Unavailable" or "AccessRestricted" or "RateLimited") unavailable++;
                 lastFailure = result.Failure ?? lastFailure;
