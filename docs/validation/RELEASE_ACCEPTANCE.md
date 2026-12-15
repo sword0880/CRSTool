@@ -1,7 +1,18 @@
 # 当前发布验收
 
 > **公开产品验收为 No-Go / ReleaseApproved=false。**
-> 当前发行状态核对于 2026-12-14。以下注明日期的预检保留当时的证据。
+> 当前发行状态核对于 2026-12-15。以下注明日期的预检保留当时的证据。
+
+
+## 2026-12-15 当前发行与 main 源码状态
+
+- **WPF 桌面公开发行**：[1.0.1 无签名版](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.1)，绑定提交 `f129825`。发布资产只有 `CRS.Desktop.Wpf-1.0.1-win-x64.zip` 和 `SHA256SUMS.txt`，没有安装器或分离签名。首次安装/手动升级仍需下载 ZIP、核对 SHA-256、解压并运行。发布流水线 [run 49421986524](https://github.com/sword0880/CRSTool/actions/runs/49421986524) 成功。
+- **Windows Worker 公开发行**：[2.0.3 无签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.3)，绑定提交 `43b0ce8`。资产包括 `CRS-Worker-Setup-x64.exe`、`CRS-Worker-Windows-Deploy.zip`、无签名 Worker ZIP、`Mihomo-LICENSE.txt` 和 `SHA256SUMS.txt`。发布流水线 [run 49244505304](https://github.com/sword0880/CRSTool/actions/runs/49244505304) 成功；目标机首装、升级和恢复回执仍需单独收集。
+- **Linux Worker**：当前公开发行仍为 [2.0.1 内部签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)，未发现更新的 Linux Release。
+- **当前 main 源码**：HEAD 为 `03aeeb8fa8d1f06ccabb747edaf96747162395d4`，WPF 项目版本为 1.0.2，Worker 项目版本为 2.0.3。WPF 1.0.2 源码增加解锁后自动检查/下载、用户确认安装、按版本并存和开始菜单切换；同时增加观点追踪/国家队桌面插件独立更新通道。上述 1.0.2 尚未作为 Release 发布。
+- **当前 head 的验证边界**：对 `03aeeb8` 查询 GitHub Actions 未发现对应运行记录。工作流已加入桌面更新、插件包发现/下载/校验/启动回退测试，但在当前 head 实际运行并取得成功结果前，不得标记为当前 main CI 已通过。无签名发行的 SHA-256 只验证完整性，不证明发布者身份。
+- 因此，本次更新不改变 No-Go：生产目标机安装/升级、税务与绩效独立金额签认、生产签名/公开分发许可、跨机恢复及 NationalTeam 数据覆盖仍有未关闭门槛。
+
 
 ## 2026-12-14 Windows Worker 2.0.2 无签名发行
 
@@ -54,7 +65,8 @@ Windows 和 Linux x64 的 [Worker 2.0.1 内部签名版](https://github.com/swor
 | --- | --- | --- |
 | AI 代码合并 | PR #31 至 #35；附件功能 PR #35 已合并 | 源码已进入 main，不代表正式部署 |
 | AI/附件专项 | PR #46 最新 WPF run 45927491641：AI/OpenAI 工具一致性、MCP fileParams/会话生命周期和架构依赖步骤通过 | 最新代码树的 WPF 完整工作流 79/79 步骤通过 |
-| Worker 更新与监督验收 | PR #46；[WPF run 45927491641](https://github.com/sword0880/CRSTool/actions/runs/45927491641) | Worker 更新服务边界、发行检查/下载完整性、安装状态、临时包清理、架构门禁及插件监督专项通过；正式服务安装仍另验 |
+| Worker 更新与监督验收 | PR #46；[WPF run 45927491641](https://github.com/sword0880/CRSTool/actions/runs/45927491641) | Worker 更新服务边界、发行检查/下载完整性、安装状态、临时包清理、架构门禁及插件监督专项通过；正式服务安装仍另验。该运行属于 2026-11-27 代码基线，不代表 2026-12-15 main head |
+| WPF 桌面与插件更新（main 1.0.2） | 当前 main `03aeeb8`；`DesktopUpdateChecks`、`DesktopPluginUpdateChecks`、插件包检查已加入测试与工作流 | 当前 head 没有 Actions 运行记录；只记录为源码/测试已加入，须在当前 head 运行通过并完成目标机跨版本验收后才能关闭 |
 | Worker 升级恢复（历史专项） | run 43423000041（2026-11-13 代码基线） | 18/18 自动化升级/恢复检查通过；仅作历史证据，不替代 PR #46 代码树或目标生产服务安装回执 |
 | Linux Worker 候选和冷备接管 | [共用 x64 候选验收](WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#共用-linux-x64-试运行候选) | 隔离 Ubuntu 在同一份候选上通过空库首装、事务升级、通知配置切换以及 Windows 合成冷备恢复与重启回读。生产发行和真实双机接管仍待验收。 |
 | Linux Worker SMTP | [回环线路验收](WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md#smtp-回环线路验收) | 真实 Worker 通过强制 TLS 投递测试邮件与合成冷备恢复的失败通知。正式中继受理和指定收件方回执待目标机验收。 |
@@ -67,7 +79,7 @@ Windows 和 Linux x64 的 [Worker 2.0.1 内部签名版](https://github.com/swor
 
 - [x] PR #46 合并后的 main 代码树已完成 Windows Release Build 与完整 WPF 工作流（79/79）；Worker 更新、历史复算、雪球、官方汇率、AI/MCP 和插件监督专项均通过。
 - [x] Worker PluginRunner 启动、崩溃、取消、结果未知持久终态、普通失败重试与恢复矩阵已完成自动化回归；真实生产 SCM 安装仍由下一项单独验收。
-- [ ] 在目标电脑验证 WPF 1.0.0 包的签名、运行时、保险库与插件；在目标 Windows 环境完成 Worker 2.0.1 安装/升级/卸载/重装及数据保全，留存版本和服务身份回执。
+- [ ] 在目标电脑验证 WPF 1.0.1 无签名 ZIP 的 SHA-256、运行时、保险库与插件；待 WPF 1.0.2 发布后，另行验证自动下载/确认安装/快捷方式切换。目标 Windows 环境完成 Worker 2.0.3 安装/升级/卸载/重装及数据保全，留存版本和服务身份回执。
 - [ ] 完成 ServiceKey 跨机器恢复、生产签名、依赖许可证/NOTICE、隐私告知和发行包敏感信息扫描。
 - [ ] 用 Linux Worker 2.0.1 正式包在目标发行版复验签名、发行指纹、实际来源与通知、停写后的跨机恢复及两端计划互斥。
 - [ ] 完成税务独立 Golden Dataset、真实案例金额对账和人工签认。

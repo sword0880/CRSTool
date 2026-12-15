@@ -43,3 +43,28 @@
 按用户确认移除右下角“最近同步”入口及专用历史轮询；状态栏保留服务健康、运行/等待数量和异常入口。同步执行的完成时间仍可在任务中心的执行记录中查看。相关验收记录位于 `artifacts/footer-without-recent-sync-20261106/`。
 
 历史与导入页面高度绑定修复（2026-11-06）：页面创建时不再通过FindAncestor立即查找NavigationView；共享NavigationPageLayout在Loaded后绑定导航滚动视口的实际高度，Unloaded时释放宿主引用。保留历史表格与导入表单的内部滚动约束，避免移除高度约束后长表单撑高整页。隔离真实WPF窗口在1040×700、1280×880下验证分页、滚动、页面切换和独立创建；绑定错误日志为空。验证记录位于artifacts/page-height-binding-20261106/layout-final.log，截图使用合成数据。
+
+
+## 桌面自动更新与插件独立升级（2026-12-15）
+
+当前 main 的 WPF 项目版本为 1.0.2；公开桌面发行仍为 1.0.1。1.0.1 是无签名 ZIP，首次安装/手动升级需从 GitHub 下载 ZIP 和 `SHA256SUMS.txt`，核对哈希后解压运行。1.0.2 的更新实现尚未随正式发行发布。
+
+### 桌面主程序更新
+
+- 解锁后由 `DesktopUpdateService` 检查指定 GitHub 仓库的 `desktop-vX.Y.Z` 正式发行，过滤草稿、预发布、旧版本和资产不完整的发行。
+- 自动下载阶段只获取 ZIP 和校验清单，核对文件名、版本、长度、SHA-256，以及 GitHub Release API 提供的资产摘要（如有）；已验证缓存可复用，损坏缓存会重新下载。
+- 下载完成后在左下角显示「安装更新」。用户明确确认后才执行安装和重启；不是静默安装。程序安装到 `%LOCALAPPDATA%\\CRSTool\\DesktopVersions\\<版本>`，更新开始菜单「小财牛 (CRSTool)」快捷方式，原程序目录保留。
+- 安装前重新核验缓存 ZIP、展开大小、入口 EXE/DLL 和程序集版本。签名发行还会核验 CMS 清单签名及 EXE Authenticode；无签名发行仅有 SHA-256 完整性校验，信任边界是指定 GitHub 仓库与 HTTPS，不等同于发布者身份认证。
+- 初次安装器由 Inno Setup 生成，采用当前用户安装目录；它与应用内更新是两条入口。当前 1.0.1 Release 尚未包含 `CRS-Desktop-Setup-x64.exe`，当前 main 的桌面发行工作流已加入该安装器构建步骤，需在下一次正式发行中确认资产。
+
+### 桌面插件独立更新
+
+- 当前支持两个固定官方通道：观点追踪 `plugin-xueqiu-watch-vX.Y.Z`、国家队 `plugin-national-team-vX.Y.Z`。插件 ZIP 文件名同时绑定插件版本和目标 WPF 版本。
+- `DesktopPluginReleaseService` 检查正式 Release、资产状态/大小和 GitHub SHA-256；下载后校验包内逐文件哈希。插件清单还须匹配 PluginId、插件 Schema、Worker 协议、唯一入口程序集、仅 `navigation` 能力以及当前 WPF 版本。
+- `desktop-host.json` 保存 WPF 共享程序集基线；加载前逐一核对当前宿主的 `CRS.Plugin.Wpf.dll`、`CRS.Plugin.Abstractions.dll`、`CRS.Worker.Ipc.dll` 等共享组件，防止把为另一版宿主构建的插件放入当前进程。
+- 更新包先暂存并记录 Pending；重启 WPF 后才切换到候选版本。插件会话启动、导航路由和页面验证全部成功后才确认为 Active。若启动中断或校验失败，恢复上一可用版本并提示重启；不做热替换。
+- 这不是任意插件商店。当前已实现客户端通道和打包脚本，但截至本次核对，GitHub Releases 尚未发现独立的观点追踪/国家队插件发行资产。Worker 插件由管理员通过单独的 Worker 更新脚本在维护窗口升级，不由 WPF 自动更新。
+
+### 自动化验证入口
+
+`tests/CRS.Tests.Wpf` 已增加 `--desktop-release-checks`、`--desktop-plugin-update-checks` 和 `--desktop-plugin-package-checks` 检查，并已写入 WPF UI design workflow。当前 main head `03aeeb8` 尚无对应 Actions 运行记录；在该 head 的工作流实际通过前，不将这些检查记为已验证。

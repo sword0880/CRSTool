@@ -1,6 +1,6 @@
 # 雪球观点追踪设计（当前实现基线）
 
-更新日期：2026-12-14
+更新日期：2026-12-15
 
 ## 1. 目标与范围
 
@@ -72,3 +72,14 @@
 自动化验证入口：`--xueqiu-private-data`、`--xueqiu-timeline`、`--xueqiu-backfill`、`--xueqiu-original-page-fixture`。
 
 最新回归证据：PR #46 的 [Windows CI run 45927491641](https://github.com/sword0880/CRSTool/actions/runs/45927491641) 已通过雪球时间线、30 天回补、原帖详情夹具及候选 Worker 包私有数据边界检查。该结果证明自动化回归通过，不代表线上作者动态已达到完整覆盖。
+
+
+## 7. 桌面插件独立发行与升级
+
+观点追踪桌面组件使用固定插件 ID `crs.xueqiu-watch`，独立发行标签前缀为 `plugin-xueqiu-watch-v`。桌面插件包名包含插件版本和目标 WPF 版本（`CRS.XueqiuWatch.Desktop-<插件版本>-wpf-<WPF版本>-win-x64.zip`），不能跨 WPF 基线混用。
+
+当前 main 的 `DesktopPluginReleaseService` 会读取指定 GitHub 仓库的正式 Release，核对唯一资产、上传状态、包大小及 GitHub SHA-256；下载后生成逐文件 SHA-256 清单并暂存。加载前还会核对插件 ID、Schema、Worker 协议、入口程序集、导航能力，以及 `desktop-host.json` 中共享组件与当前 WPF 安装目录的哈希。插件只在下一次 WPF 启动时切换；会话启动和页面验证成功后才确认版本，失败则恢复上一可用版本。
+
+当前代码也支持国家队桌面插件的独立通道。此机制不是热更新或第三方插件商店。Worker 后台插件更新使用独立 Worker 包与管理员维护脚本，必须在 Worker 维护窗口执行，与桌面插件更新分开管理。
+
+截至 2026-12-15 的 GitHub Release 核对，尚未发现 `plugin-xueqiu-watch-v*` 独立插件发行资产；因此目前只能确认客户端/打包/校验代码已进入 main，不能宣称独立插件更新已在用户环境完成发布或验收。

@@ -187,14 +187,17 @@ Windows 软件分发需验证代码签名证书、签名密钥保管、安装包
 
 ### 8.1 GitHub 更新接入
 
-- Windows Worker 通过 WPF「任务中心 → 服务状态 → 后台版本与更新」查询 `sword0880/CRSTool` 的 `worker-v*` 发行。从 2.0.2 起，桌面引导下载 `CRS-Worker-Windows-Deploy.zip`。用户解压并双击 `Deploy-Worker.cmd`，脚本校验随包 ZIP 的 SHA-256 并选择首装或事务升级。 [部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)
-- WPF 的独立发行使用 `desktop-vX.Y.Z` 标签。客户端在解锁后从 GitHub 查询正式版，后台下载并校验较新版本的 Windows x64 ZIP。下载完成后在左下角点「安装更新」确认安装与重启，也可用「检查桌面更新」手动重试。从 1.0.0 升级需先手动换到支持自动下载的版本。
-- 无签名发行须提供 `SHA256SUMS.txt`。客户端核对文件名、下载长度、SHA-256 和 GitHub 提供的资产摘要（如有），安装前重新校验缓存并核对程序集版本。无签名包的信任来源是指定的 GitHub 仓库和 HTTPS。若发行同时提供 `SHA256SUMS.txt.p7s`，仍需配置 Windows 证书链以及 `HKCU\Software\CRS\DesktopUpdates` 的 `PublisherSha256`，以校验 CMS 签名和 EXE 的 Authenticode。
-- 新版本安装到 `%LOCALAPPDATA%\CRSTool\DesktopVersions\<版本>`，由「小财牛 (CRSTool)」开始菜单快捷方式启动。旧程序目录保留。保险库与用户设置沿用原路径，程序目录内手动修改的文件需要另行核对。目标机需验证跨版本安装、旧版保留、快捷方式切换和保险库兼容。从旧程序目录直接启动可回退程序，数据格式能否回退以加密备份和版本兼容说明为准。
-- Linux Worker 2.0.1 已提供签名资产，目前按[部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)手动安装或升级。后续接入自动发现和下载，校验签名回执、归档与清单后调用 systemd 事务式升级入口，并核对服务、插件及发行指纹。
+- Windows Worker 当前公开发行是 2.0.3 无签名版，资产包括 `CRS-Worker-Setup-x64.exe`、`CRS-Worker-Windows-Deploy.zip`、无签名 Worker ZIP 和 `SHA256SUMS.txt`。安装程序与一键部署 ZIP 共用同一已校验载荷；桌面「后台版本与更新」负责 Worker 发行发现/引导，不代表 WPF 会自动更新 Worker 插件。 [部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)
+- Linux Worker 当前公开发行仍为 2.0.1 内部签名版，按[部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)手动安装或升级；Linux Worker 应用内自动更新仍未实现。
+- 当前公开 WPF 发行是 `desktop-v1.0.1`，无签名 ZIP + `SHA256SUMS.txt`，发行说明要求手动下载、核验、解压和运行；该 Release 没有 `CRS-Desktop-Setup-x64.exe`。当前 main 的 WPF 项目版本已提升到 1.0.2，尚未发布。
+- WPF 1.0.2 源码的 `DesktopUpdateService` 在解锁后查询 `desktop-vX.Y.Z` 正式发行，过滤草稿/预发布/不完整资产，后台下载 ZIP 与校验清单，核对资产摘要、长度和 SHA-256，并复用已验证缓存。下载完成后用户在左下角点击「安装更新」并确认安装/重启；不是静默安装。新版安装到 `%LOCALAPPDATA%\\CRSTool\\DesktopVersions\\<版本>`，切换开始菜单快捷方式，保留旧程序目录。
+- 当前桌面发布工作流已加入无签名 ZIP/`SHA256SUMS.txt` 生成及 Inno Setup per-user 安装程序构建步骤；这只说明下一次桌面发行的流水线配置，不能把尚未上传的安装程序描述为 1.0.1 已有资产。应用内更新仍直接从已校验 ZIP 安装到版本目录，不调用 Inno Setup。
+- 无签名发行须提供 `SHA256SUMS.txt`。客户端核对文件名、下载长度、SHA-256 和 GitHub 提供的资产摘要（如有），安装前重新校验缓存并核对程序集版本。无签名包的信任来源是指定的 GitHub 仓库和 HTTPS，不等同于代码签名或发布者身份认证。若发行同时提供 `SHA256SUMS.txt.p7s`，仍需配置 Windows 证书链以及 `HKCU\\Software\\CRS\\DesktopUpdates` 的 `PublisherSha256`，以校验 CMS 签名和 EXE 的 Authenticode。
+- 目标机仍需验证跨版本安装、旧版保留、快捷方式切换、插件和保险库兼容；从旧程序目录启动可回退程序，但数据格式能否回退以备份和版本兼容说明为准。
 
 ### 8.2 雪球桌面插件独立发行
 
+- **当前状态（2026-12-15）**：客户端通道、独立打包脚本和包校验/启动回退逻辑已进入 main；GitHub Releases 尚未发现 `plugin-xueqiu-watch-v*` 资产。不得将“代码已实现”写成“插件已发布”。
 - 首期发布观点追踪的桌面组件，沿用现有插件数据格式和 Worker 查询协议。用户在「插件管理 → 检查观点追踪更新」下载兼容版，下载完成后点「重启 WPF」。安装包继续自带基础插件。
 - 用已还原 NuGet 依赖的源码和目标 WPF 发行版的解压目录打包。打包脚本从目标发行读取 WPF 版本，使用该发行的共享组件编译插件，生成 ZIP 和 SHA-256 清单。
 
@@ -207,6 +210,7 @@ Windows 软件分发需验证代码签名证书、签名密钥保管、安装包
 
 ### 8.3 雪球 Windows Worker 插件独立发行
 
+- **当前状态（2026-12-15）**：`New-XueqiuWorkerPluginRelease.ps1`、通用 `New-WorkerPluginRelease.ps1` 和管理员更新脚本已进入仓库；尚未确认独立 Worker 插件 Release 资产已发布。升级仍由管理员在维护窗口执行，不是 Worker 自动在线更新。
 - 独立 ZIP 可作为同一 `plugin-xueqiu-watch-vX.Y.Z` 发行的另一份资产。它包含雪球后台插件、更新后的可信索引和候选发行清单。文件名标明 Worker 版本和基线摘要前缀，安装时比对完整摘要。
 - 从正式 Windows Worker 发行解压出基线目录，从已核验的发行取得 `release.json` 的 SHA-256。构建前还原雪球后台插件的 NuGet 依赖，再使用基线的 Runner 共享程序集构建插件。
 
@@ -225,6 +229,7 @@ Windows 软件分发需验证代码签名证书、签名密钥保管、安装包
 
 ### 8.4 国家队插件独立发行
 
+- **当前状态（2026-12-15）**：国家队桌面/Worker 包构建与校验入口已进入 main；尚未确认 `plugin-national-team-v*` 独立发行资产已发布。桌面激活需重启 WPF；Worker 更新需管理员维护窗口。
 - 国家队的桌面 ZIP 和 Windows Worker ZIP 可作为 `plugin-national-team-vX.Y.Z` 的独立资产。客户端在「插件管理」中选中国家队，再检查并下载适合当前 WPF 发行的桌面更新。重启 WPF 后验证页面和导航，失败时使用已确认的旧版本。
 - 发行前分别核对目标 WPF 和 Worker 的共享程序集。Worker ZIP 绑定目标 Worker 的完整发行指纹，组装时核对雪球及其他插件的索引和文件哈希。
 

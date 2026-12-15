@@ -11,7 +11,7 @@
 | [AI 双入口与附件实现](AI_DUAL_ENTRY_POC.md) | MCP/OpenAI 共用只读网关、真实工具映射、模型适配、附件解析与会话生命周期 |
 | [任务中心](TASK_CENTER.md) | 当前活动、历史筛选、手动执行与日志口径 |
 | [查询性能](QUERY_PERFORMANCE.md) | 快照、完整分页、批量传输、取消与测量限制 |
-| [桌面与设置](DESKTOP_UI.md) | 导航、设置草稿、标题栏与独立维护窗口 |
+| [桌面与设置](DESKTOP_UI.md) | 导航、设置草稿、标题栏、桌面自动更新与官方插件独立升级 |
 | [品牌视觉](BRAND_VISUAL_SYSTEM.md) | 调色板、公共样式、状态色及界面验收 |
 | [北京时间](BEIJING_TIME.md) | 时间生成、计划、历史混合偏移与日期事实 |
 | [公共文档](DOCUMENTS.md) | PDF/Excel 读取生成与业务解析边界 |

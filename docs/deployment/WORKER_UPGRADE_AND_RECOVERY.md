@@ -1,6 +1,6 @@
 # Worker 升级与恢复约束
 
-状态更新于 2026-12-14。Windows x64 当前发行是 [Worker 2.0.2 无签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.2)，Linux x64 当前发行是 [Worker 2.0.1 内部签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)。目标机的 SCM/systemd 生命周期、断电、磁盘满及跨机恢复按[发布验收](../validation/RELEASE_ACCEPTANCE.md)取证。
+状态更新于 2026-12-15。Windows x64 当前发行是 [Worker 2.0.3 无签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.3)，包含安装程序、一键部署 ZIP、无签名 Worker ZIP 和 SHA-256 清单；Linux x64 当前发行仍是 [Worker 2.0.1 内部签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)。目标机的 SCM/systemd 生命周期、断电、磁盘满及跨机恢复按[发布验收](../validation/RELEASE_ACCEPTANCE.md)取证。
 
 ## 当前可执行边界
 
@@ -41,14 +41,14 @@ bash tools/background/linux/Expand-WorkerLinuxCandidate.sh \
 
 1. 在 Windows x64 目标机安装系统级 [PowerShell 7.4 或更新版本](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)和 [.NET 10 x64 运行时](https://dotnet.microsoft.com/download/dotnet/10.0)。
 2. 发行页提供 `CRS-Worker-Setup-x64.exe` 时，双击启动安装向导并确认管理员提示。向导内置 Worker ZIP 和哈希，通过同一部署脚本执行首装或事务升级。服务与 Worker 健康检查通过后，向导显示部署完成。失败时按提示查看或转交安装日志。
-3. 使用 [Windows Worker 2.0.2 发行包](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.2)或 ZIP 维护入口时，完整解压 `CRS-Worker-Windows-Deploy.zip` 后双击 `Deploy-Worker.cmd`。看到 `HealthProbe` 为 `Passed` 即部署完成。
+3. 使用 [Windows Worker 2.0.3 发行包](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.3)或 ZIP 维护入口时，完整解压 `CRS-Worker-Windows-Deploy.zip` 后双击 `Deploy-Worker.cmd`。看到 `HealthProbe` 为 `Passed` 即部署完成。
 
 本地构建安装程序时，在运行 `New-WorkerWindowsDeployment.ps1` 的现有参数后加 `-BuildInstaller`。构建需要 Inno Setup 6.7 或更新版本，可用 `-InnoCompilerPath` 指定 `ISCC.exe`。安装程序与 ZIP 使用同一已校验载荷。卸载和恢复沿用 Worker 的维护入口。
 
-一键包包含 Worker ZIP 和发行时写入的 SHA-256。2.0.2 的发行清单列出的升级来源版本为 `2.0.0` 和 `2.0.1`。管理员单独部署 Worker ZIP 时，从可信发行渠道取得 [SHA256SUMS.txt](https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.2/SHA256SUMS.txt)，将无签名 Worker ZIP 对应的哈希作为 `$trustedHash`，再执行以下命令。
+一键包包含 Worker ZIP 和发行时写入的 SHA-256。2.0.3 的实际可升级来源以该发行包内 `release.json` 的 `upgradeFromVersions` 为准；部署前必须检查候选清单，不得沿用 2.0.2 的来源列表。管理员单独部署 Worker ZIP 时，从可信发行渠道取得 [SHA256SUMS.txt](https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.3/SHA256SUMS.txt)，将无签名 Worker ZIP 对应的哈希作为 `$trustedHash`，再执行以下命令。
 
 ```powershell
-.\tools\background\Deploy-WorkerWindows.ps1 -Version 2.0.2 `
+.\tools\background\Deploy-WorkerWindows.ps1 -Version 2.0.3 `
     -ArchivePath 'C:\Deploy\CRS.Worker.Service-win-x64-unsigned.zip' -ArchiveSha256 $trustedHash
 ```
 
