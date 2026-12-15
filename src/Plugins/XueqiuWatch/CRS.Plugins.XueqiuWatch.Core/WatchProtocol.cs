@@ -174,10 +174,6 @@ public static class WatchProtocol
 
     public static IReadOnlyList<Author> InitialAuthors { get; } = Array.AsReadOnly<Author>(
     [
-        new("1556808774", "宁静的冬日M"), new("8790885129", "超级鹿鼎公"),
-        new("9650668145", "管我财"), new("2681290304", "学知利行"),
-        new("1760673340", "HIS1963"), new("6451611049", "润哥"),
-        new("3045778209", "大黄蚬子hgx"), new("8632046745", "达人知命", "雪球昵称为達人知命"),
-        new("8799248060", "股市小民a")
+        new("1760673340", "HIS1963")
     ]);
 }
