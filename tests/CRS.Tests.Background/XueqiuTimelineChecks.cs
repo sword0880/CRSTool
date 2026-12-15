@@ -357,7 +357,7 @@ internal static class XueqiuTimelineChecks
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = deadline.Token;
-        var context = new FixtureContext(Path.Combine(Path.GetTempPath(), "CRS.XueqiuArchiveLifecycle", Guid.NewGuid().ToString("N")));
+        var context = new FixtureContext(Path.Combine(Path.GetTempPath(), "CRS.XueqiuArchiveLifecycle", Guid.NewGuid().ToString("N")), seedLegacyAuthors: false);
         var api = new ArchiveLifecycleFixture();
         await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
         await session.StartAsync(token);
@@ -695,10 +695,22 @@ internal static class XueqiuTimelineChecks
         Console.WriteLine($"PASS 雪球主动发现：{label}");
     }
 
-    private sealed class FixtureContext(string directory) : IBackgroundHostContext
+    private sealed class FixtureContext : IBackgroundHostContext
     {
+        public FixtureContext(string directory, bool seedLegacyAuthors = true)
+        {
+            DataDirectory = directory;
+            using var store = new WatchStore(directory, OpenDataKey());
+            if (!seedLegacyAuthors) return;
+            foreach (var author in WatchProtocol.InitialAuthors.Where(author => author.Account != "1760673340"))
+            {
+                var request = new WatchRequest("author-save", Author: author, ChangeId: Guid.NewGuid());
+                store.Access(request, WatchProtocol.Encode(request), CancellationToken.None);
+            }
+        }
+
         public string PluginId => WatchProtocol.PluginId;
-        public string DataDirectory { get; } = directory;
+        public string DataDirectory { get; }
         public byte[] OpenDataKey() => new byte[32];
     }
 
