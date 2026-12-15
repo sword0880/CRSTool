@@ -172,6 +172,10 @@ public static class WatchProtocol
     public static T Decode<T>(string value) => JsonSerializer.Deserialize<T>(value, Options)
         ?? throw new InvalidDataException("观点追踪数据为空。");
 
+    // 仅用于全新数据库的默认观察名单；历史作者列表仅供旧数据/测试兼容。
+    public static IReadOnlyList<Author> DefaultAuthors { get; } = Array.AsReadOnly<Author>(
+        [new("1760673340", "HIS1963")]);
+
     public static IReadOnlyList<Author> InitialAuthors { get; } = Array.AsReadOnly<Author>(
     [
         new("1556808774", "宁静的冬日M"), new("8790885129", "超级鹿鼎公"),
