@@ -373,20 +373,16 @@ internal static class XueqiuTimelineChecks
             "全新观点库默认只初始化 HIS1963 一位作者");
 
         var author = initial.Single();
-        using (var cancelled = new CancellationTokenSource())
+        try
         {
-            cancelled.Cancel();
-            try
-            {
-                await Ask(new("author-save", Author: author with { Archived = true, Active = false },
-                    ChangeId: Guid.NewGuid()), cancelled.Token);
-                throw new InvalidOperationException("归档事务应因取消而回滚。");
-            }
-            catch (OperationCanceledException) { }
+            await Ask(new("author-save", Author: author with { Name = new string('超', 41), Archived = true, Active = false },
+                ChangeId: Guid.NewGuid()));
+            throw new InvalidOperationException("无效作者资料应使归档事务回滚。");
         }
+        catch (ArgumentException) { }
         var afterRollback = (await Ask(new("authors"))).Authors!.Single();
         Check(afterRollback is { Archived: false, Active: true, Revision: 1 },
-            "作者移出事务取消后数据库完整回滚，原作者状态不变");
+            "作者移出事务验证失败后数据库回滚，原作者状态和修订号不变");
 
         await Save(afterRollback with { Archived = true, Active = false });
         var archived = (await Ask(new("authors"))).Authors!.Single();
