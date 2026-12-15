@@ -59,13 +59,7 @@ internal sealed partial class WatchStore
     private void InitializeTrackedAuthors()
     {
         using var transaction = db.BeginTransaction();
-        // 补齐新增的固定观察作者；已存在的用户配置和暂停状态不覆盖。
-        var newAuthor = WatchProtocol.InitialAuthors.Single(author => author.Account == "8799248060");
-        if (Scalar("SELECT body FROM authors WHERE account=$account", transaction,
-            ("$account", newAuthor.Account)) is null)
-            Execute("INSERT INTO authors(account,body) VALUES($account,$body)", transaction,
-                ("$account", newAuthor.Account),
-                ("$body", WatchProtocol.Encode(newAuthor with { Revision = 1 })));
+        // 不再向已有数据库自动追加默认作者；保留用户当前名单和历史数据。
 
         // 仅修正旧版本预置昵称的已知错字，不覆盖用户自定义名称。
         if (Scalar("SELECT body FROM authors WHERE account=$account", transaction,
