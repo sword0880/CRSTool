@@ -75,8 +75,18 @@ jobs:
           $outputs = @()
 
           function Get-VerifiedReleaseAsset([string]$Tag, [string[]]$PreferredAssets) {
-            $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$Tag" | ConvertFrom-Json
-            if ($LASTEXITCODE -ne 0 -or $release.draft -or $release.prerelease) { throw "Invalid baseline release $Tag." }
+            $deadline = [DateTimeOffset]::UtcNow.AddMinutes(8)
+            do {
+              $response = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$Tag" 2>&1
+              if ($LASTEXITCODE -eq 0) { break }
+              if (($response -join "`n") -notmatch '404' -or [DateTimeOffset]::UtcNow -ge $deadline) {
+                throw "Could not read baseline release $Tag."
+              }
+              Write-Host "Waiting for baseline release $Tag"
+              Start-Sleep -Seconds 20
+            } while ($true)
+            $release = ($response -join "`n") | ConvertFrom-Json
+            if ($release.draft -or $release.prerelease) { throw "Invalid baseline release $Tag." }
             foreach ($name in $PreferredAssets) {
               $asset = $release.assets | Where-Object { $_.name -ceq $name } | Select-Object -First 1
               if (!$asset) { continue }
