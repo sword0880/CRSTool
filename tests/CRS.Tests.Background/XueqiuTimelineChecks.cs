@@ -747,6 +747,8 @@ internal static class XueqiuTimelineChecks
             var now = WatchProtocol.BeijingNow;
             store.SaveTimeline(candidate.Account, new("Read", now,
                 [new("7201", "移出前动态", "历史摘要", "历史正文", now.AddMinutes(-5))], 1), token);
+            var original = store.OriginalPageQueue(now, 1).Single(row => row.Account == candidate.Account);
+            store.SaveOriginalPage(original, new("BodyUnavailable"), now, token);
             store.SaveTimeline(Primary, new("Read", now, [], 1), token);
             store.SaveTimelineBatch(new Queue<string>([candidate.Account, Primary]));
         }
