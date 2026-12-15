@@ -1,6 +1,6 @@
 # 当前架构
 
-> 基线：2026-11-27，Git main（PR #46 合并提交 `3497e22`）。本文只描述当前源码中的分层、进程、依赖和数据所有权；部署证据见 [ARCHITECTURE_STATUS.md](ARCHITECTURE_STATUS.md)，未关闭事项见 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md)。
+> 基线：2026-12-15，Git main（`03aeeb8fa8d1f06ccabb747edaf96747162395d4`；WPF 项目版本 1.0.2，Worker 版本 2.0.3）。本文只描述当前源码中的分层、进程、依赖和数据所有权；部署证据见 [ARCHITECTURE_STATUS.md](ARCHITECTURE_STATUS.md)，未关闭事项见 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md)。
 
 ## 1. 解决方案分层
 
@@ -30,7 +30,7 @@
 
 Worker Service 是唯一 Quartz 调度宿主。WPF 与 Worker 通过版本化 IPC/Named Pipes 契约通信；不得在 WPF 或 AI Gateway 中再创建第二套后台调度器。
 
-WPF 侧的后台版本更新是独立于 Worker 业务调度的客户端维护流程：`BackgroundServiceViewModel.Updates` 只保留界面状态、命令和结果展示；`WorkerUpdateService` 统一负责 GitHub 更新检查与异常分类、安装环境门禁、下载/安装协调及临时 ZIP 生命周期；`WorkerGitHubReleases` 负责发行数据传输，`WorkerReleaseInstaller` 负责本机维护安装。该边界由 `tests/Verify-Architecture.ps1` 静态门禁和 Worker 更新专项测试共同约束。安装器结束后仍需重新读取 Worker 健康快照核实版本与运行状态，不能把安装进程退出直接等同于服务升级成功。
+WPF 侧有三条互不混淆的维护链。Worker 业务版本更新仍由 `BackgroundServiceViewModel.Updates` 展示状态、由 `WorkerUpdateService` 协调 GitHub 检查、环境门禁、下载/安装和临时包生命周期；`WorkerGitHubReleases` 负责发行数据传输，`WorkerReleaseInstaller` 负责 Worker 本机维护安装。桌面主程序更新由 `DesktopUpdateService` 处理：检查 `desktop-v*` 正式发行、下载并校验 ZIP/清单/资产摘要，等待用户确认后安装到按版本分目录的当前用户路径并切换开始菜单快捷方式，旧程序目录保留。桌面插件更新由 `DesktopPluginReleaseService`、`DesktopPluginUpdateStore` 和 `PluginRuntime` 处理，按插件通道及当前 WPF 版本/构建选择候选包，核验插件清单、逐文件哈希、Worker 协议和共享程序集，待下次启动验证页面后才确认版本；启动失败时回退到上一可用版本。Worker 插件则通过管理员维护脚本单独升级，不由 WPF 自动热替换。安装器结束后仍需重新读取 Worker 健康快照核实版本与运行状态，不能把安装进程退出直接等同于服务升级成功。
 
 ## 3. NationalTeam 模块边界
 
