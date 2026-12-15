@@ -6,4 +6,5 @@ public static class ProductIdentity
     public const string Name="小财牛";
     public const string Slogan="财富有数，投资有度";
     public const string SecurityAccessTitle=Name+" · 安全访问";
+    public static string VersionLabel => $"版本 {DesktopUpdateService.CurrentVersion}";
 }

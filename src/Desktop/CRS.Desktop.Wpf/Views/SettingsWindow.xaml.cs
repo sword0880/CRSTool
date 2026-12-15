@@ -51,6 +51,12 @@ public partial class SettingsWindow : FluentWindow
     /// <summary>系统锁定关闭设置窗口时清理凭证，允许中断普通的忙碌关闭门槛。</summary>
     public void AbortForLock() {locking=true; ((SettingsViewModel)DataContext).ClearSecurityInputs(); Close();}
     private void OnClose(object sender, RoutedEventArgs e) => Close();
+    private async void OnCheckUpdates(object sender, RoutedEventArgs e)
+    {
+        if (Owner is MainWindow workspace)
+            await workspace.RunDesktopUpdateAsync(this);
+    }
+
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         var model=(SettingsViewModel)DataContext;e.Cancel=!locking&&(model.State.IsBusy||model.DingTalk.Busy||model.WeChat.Busy||model.WorkerLogSettingsBusy);

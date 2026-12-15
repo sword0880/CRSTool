@@ -21,13 +21,13 @@ internal static class WindowsSnapshotDatabaseChecks
         var budgets = WithDerivedKey(HKDF.DeriveKey(HashAlgorithmName.SHA256, key, 32, info: Encoding.UTF8.GetBytes("CRS.Worker.SourceBudget/v1")),
             budgetKey => Inspect(data, Budgets, budgetKey, 1, null, token, db => Query(db, "SELECT count(*) FROM source_budget")));
         var watch = WithDerivedKey(new WorkerPluginContext("crs.xueqiu-watch", data, key).OpenDataKey(), watchKey =>
-            Inspect(data, Watch, watchKey, 23, 1481723735, token, db =>
+            Inspect(data, Watch, watchKey, 24, 1481723735, token, db =>
             {
                 if (Query(db, "SELECT count(*) FROM login_session") != 0)
                     throw new InvalidDataException("恢复包仍包含雪球登录配置，请从源端的独立迁移副本移除。");
                 return (Authors: Query(db, "SELECT count(*) FROM authors"), Opinions: Query(db, "SELECT count(*) FROM opinions"),
                     PostLeads: Query(db, "SELECT count(*) FROM post_leads"));
-            }));
+            }, previousVersion: 23));
         var market = Inspect(data, Market, null, 2, null, token, db => ReadEvidence(db, files, token));
         var policy = Inspect(data, SourcePolicy, null, 1, null, token, db => Query(db, "SELECT count(*) FROM source_policy"));
         return new(schedule.Plans, schedule.Enabled, schedule.Executions, schedule.Receipts, schedule.Pending,
@@ -70,7 +70,7 @@ internal static class WindowsSnapshotDatabaseChecks
     }
 
     private static T Inspect<T>(string data, string relative, byte[]? key, int version, int? application, CancellationToken token,
-        Func<SqliteConnection, T> inspect)
+        Func<SqliteConnection, T> inspect, int? previousVersion = null)
     {
         token.ThrowIfCancellationRequested();
         var path = PhysicalPathGuard.Child(data, relative);
@@ -88,8 +88,9 @@ internal static class WindowsSnapshotDatabaseChecks
         command.ExecuteNonQuery();
         try
         {
+            var schema = Query(db, "PRAGMA user_version");
             if (key is not null && Scalar(db, "PRAGMA cipher_version") is not string { Length: > 0 } ||
-                Query(db, "PRAGMA user_version") != version || (application is { } id && Query(db, "PRAGMA application_id") != id) ||
+                (schema != version && schema != previousVersion) || (application is { } id && Query(db, "PRAGMA application_id") != id) ||
                 Scalar(db, "PRAGMA integrity_check") is not "ok" || Scalar(db, "PRAGMA foreign_key_check") is not null)
                 throw new InvalidDataException("恢复包内数据库完整性或 Schema 校验失败。");
             return inspect(db);

@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using CRS.AI.Models;
 using CRS.Application.Abstractions;
+using CRS.DesktopClient.Services;
 using CRS.DesktopClient.ViewModels;
 using CRS.DesktopClient.Views;
 using CRS.DesktopClient.Views.AI;
@@ -79,16 +80,29 @@ internal static class SettingsViewChecks
                             "dingtalk"=>"DingTalkSection",
                             "wechat"=>"WeChatSection",
                             "logging"=>"LoggingSection",
+                            "about"=>"AboutSection",
                             _=>throw new Exception("出现未登记的设置页面："+section.Key)
                         };
                         if(window.FindName(viewName) is not FrameworkElement panel || !panel.IsVisible)
                             throw new Exception("设置子视图未随目录显示："+section.Key);
                         // SettingsSectionHost 只折叠非当前分类，子控件必须保留同一实例与草稿。
-                        foreach(var other in new[]{"StorageSection","CleanupSection","SecuritySection","DocumentsSection","VpnSection","AiModelSection","NotificationsSection","DingTalkSection","WeChatSection","LoggingSection"})
+                        foreach(var other in new[]{"StorageSection","CleanupSection","SecuritySection","DocumentsSection","VpnSection","AiModelSection","NotificationsSection","DingTalkSection","WeChatSection","LoggingSection","AboutSection"})
                             if(other!=viewName && window.FindName(other) is FrameworkElement hidden && hidden.IsVisible)
                                 throw new Exception("非当前设置分类仍显示："+other);
                         Capture(window,Path.Combine(directory,section.Key+".png"));
                     }
+                    model.SectionSearch="版本 更新";
+                    if(model.SelectedSection?.Key!="about" || model.VisibleSections.Count!=1 ||
+                        window.FindName("AboutVersionText") is not TextBlock version || version.Text!=ProductIdentity.VersionLabel ||
+                        window.FindName("AboutUpdateButton") is not Wpf.Ui.Controls.Button { Content: "检查更新" })
+                        throw new Exception("关于页未显示当前桌面版本或检查更新入口。");
+                    var gate=new VaultWindow(new VaultViewModel(vault,new Settings(),new SilentInteraction()));
+                    try
+                    {
+                        if(gate.FindName("DesktopVersionText") is not TextBlock loginVersion || loginVersion.Text!=version.Text)
+                            throw new Exception("身份验证页与关于页的桌面版本不一致。");
+                    }
+                    finally{gate.Close();}
                     model.SectionSearch="smtp";
                     if(model.SelectedSection?.Key!="notifications"||model.VisibleSections.Count!=1)throw new Exception("SMTP关键词未定位通知分类。");
                     model.SectionSearch="不存在的设置";

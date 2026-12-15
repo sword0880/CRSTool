@@ -7,6 +7,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Xml;
 using Microsoft.Win32;
 
 namespace CRS.DesktopClient.Services;
@@ -20,6 +21,7 @@ internal sealed record DesktopRelease(Version Version, string Tag, long ArchiveB
 }
 
 internal sealed record DownloadedDesktopUpdate(DesktopRelease Release, string Sha256, string? Publisher);
+internal sealed record DesktopUpdateCheck(DesktopRelease? Release, string? ManualPage = null, Version? PublicVersion = null);
 
 internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot = null)
 {
@@ -42,6 +44,9 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         _ => "桌面更新未能完成。请检查磁盘空间、目录权限或该版本是否已经安装。"
     };
 
+    internal static bool IsGitHubRestriction(Exception error) =>
+        error is HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests };
+
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { MaxResponseContentBufferSize = 8 * 1024 * 1024 };
@@ -49,7 +54,31 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         return client;
     }
 
-    internal async Task<DesktopRelease?> CheckAsync(CancellationToken token)
+    internal async Task<DesktopUpdateCheck> CheckAsync(CancellationToken token)
+    {
+        try
+        {
+            return new(await CheckApiAsync(token).ConfigureAwait(false));
+        }
+        catch (HttpRequestException error) when (IsGitHubRestriction(error))
+        {
+            try
+            {
+                // 公开订阅缺少资产元数据和预发行标志，仅用于引导用户查看发行页。
+                var tags = await WorkerGitHubReleases.ReadPublicReleaseTagsAsync(http, token).ConfigureAwait(false);
+                if (tags.Select(ParseDesktopVersion).Max() is { } version && version > CurrentVersion)
+                    return new(null, $"{WorkerGitHubReleases.ReleasesPage}/tag/{Prefix}{version.ToString(3)}", version);
+            }
+            catch (Exception feedError) when (feedError is HttpRequestException or InvalidDataException or XmlException)
+            {
+                // 订阅也不可用时，仍提供仓库发行页。
+            }
+
+            return new(null, WorkerGitHubReleases.ReleasesPage);
+        }
+    }
+
+    private async Task<DesktopRelease?> CheckApiAsync(CancellationToken token)
     {
         const int pageSize = 30;
         DesktopRelease? latest = null;
@@ -60,14 +89,11 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
                 .ConfigureAwait(false) ?? throw new InvalidDataException("GitHub 未返回桌面发行列表。");
             foreach (var release in releases)
             {
-                if (release.Draft || release.Prerelease || release.Tag is not { } tag ||
-                    !tag.StartsWith(Prefix, StringComparison.Ordinal) ||
-                    !Version.TryParse(tag[Prefix.Length..], out var version) || version.Build < 0 ||
-                    version.Revision >= 0 || tag != Prefix + version.ToString(3) ||
+                if (release.Draft || release.Prerelease || ParseDesktopVersion(release.Tag) is not { } version ||
                     version <= CurrentVersion || (latest is not null && version <= latest.Version))
                     continue;
 
-                var candidate = new DesktopRelease(version, tag, 0, false, null);
+                var candidate = new DesktopRelease(version, Prefix + version.ToString(3), 0, false, null);
                 var assets = release.Assets ?? [];
                 var archive = FindAsset(assets, candidate.Archive, MaxArchive);
                 if (archive is null || FindAsset(assets, Manifest, 4096) is null)
@@ -80,6 +106,11 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         }
         throw new InvalidDataException("GitHub 发行列表超出检查范围。请打开发行页。");
     }
+
+    private static Version? ParseDesktopVersion(string? tag) =>
+        tag is not null && tag.StartsWith(Prefix, StringComparison.Ordinal) &&
+        Version.TryParse(tag[Prefix.Length..], out var version) && version.Build >= 0 &&
+        version.Revision < 0 && tag == Prefix + version.ToString(3) ? version : null;
 
     private static Asset? FindAsset(Asset[] assets, string name, long limit)
     {
@@ -105,9 +136,10 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
                 await DownloadAsync(release.Asset(Signature), Path.Combine(stage, Signature), 128 * 1024, token).ConfigureAwait(false);
                 await RunVerifierAsync("manifest", stage, publisher, token).ConfigureAwait(false);
             }
-            var row = (await File.ReadAllTextAsync(manifestPath, token).ConfigureAwait(false)).TrimEnd('\r', '\n');
-            if (row.Length != 66 + release.Archive.Length || !row.AsSpan(0, 64).ToString().All(Uri.IsHexDigit) ||
-                row[64..] != "  " + release.Archive)
+            var archiveSuffix = "  " + release.Archive;
+            var rows = await File.ReadAllLinesAsync(manifestPath, token).ConfigureAwait(false);
+            var archiveRows = rows.Where(row => row.EndsWith(archiveSuffix, StringComparison.Ordinal)).Take(2).ToArray();
+            if (archiveRows is not [var row] || row.Length != 64 + archiveSuffix.Length || !row[..64].All(Uri.IsHexDigit))
                 throw new InvalidDataException("校验清单未绑定此桌面更新包。");
 
             var download = new DownloadedDesktopUpdate(release, row[..64], publisher);

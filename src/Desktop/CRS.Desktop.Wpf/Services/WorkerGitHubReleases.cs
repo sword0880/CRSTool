@@ -96,6 +96,24 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
 
     private async Task<WorkerGitHubCheck> CheckPublicFeedAsync(CancellationToken token)
     {
+        WorkerGitHubPublication? stable = null;
+        WorkerGitHubPublication? preview = null;
+        foreach (var tag in await ReadPublicReleaseTagsAsync(http, token).ConfigureAwait(false))
+        {
+            if (ReadPublication(tag) is not { } publication) continue;
+            if (publication.IsPreview)
+            {
+                if (IsNewer(publication, preview)) preview = publication;
+            }
+            else if (IsNewer(publication, stable)) stable = publication;
+        }
+
+        // Atom 不提供资产哈希或 GitHub 的预发行标志，任何条目都只用于显示发布信息。
+        return new(stable, preview, Installable: null, FromPublicFeed: true);
+    }
+
+    internal static async Task<IReadOnlyList<string>> ReadPublicReleaseTagsAsync(HttpClient http, CancellationToken token)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Get, ReleasesPage + ".atom");
         request.Headers.Accept.ParseAdd("application/atom+xml");
         using var response = await http.SendAsync(request, token).ConfigureAwait(false);
@@ -110,8 +128,7 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
         var feed = XDocument.Load(xml).Root;
         if (feed is null || feed.Name != atom + "feed") throw new InvalidDataException("GitHub 未返回有效的公开发行订阅。");
 
-        WorkerGitHubPublication? stable = null;
-        WorkerGitHubPublication? preview = null;
+        var tags = new List<string>();
         const string tagPath = $"/{Repository}/releases/tag/";
         foreach (var entry in feed.Elements(atom + "entry"))
         {
@@ -119,19 +136,13 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
             {
                 if (!Uri.TryCreate((string?)link.Attribute("href"), UriKind.Absolute, out var uri) ||
                     uri.Scheme != Uri.UriSchemeHttps || uri.Host != "github.com" || !uri.IsDefaultPort ||
-                    !uri.AbsolutePath.StartsWith(tagPath, StringComparison.Ordinal) ||
-                    ReadPublication(uri.AbsolutePath[tagPath.Length..]) is not { } publication)
+                    !uri.AbsolutePath.StartsWith(tagPath, StringComparison.Ordinal))
                     continue;
 
-                if (publication.IsPreview)
-                {
-                    if (IsNewer(publication, preview)) preview = publication;
-                }
-                else if (IsNewer(publication, stable)) stable = publication;
+                tags.Add(uri.AbsolutePath[tagPath.Length..]);
             }
         }
-        // Atom 不提供资产哈希或 GitHub 的预发行标志，任何条目都只用于显示发布信息。
-        return new(stable, preview, Installable: null, FromPublicFeed: true);
+        return tags;
     }
 
     internal Task DownloadAsync(WorkerGitHubRelease release, string path, CancellationToken token) =>

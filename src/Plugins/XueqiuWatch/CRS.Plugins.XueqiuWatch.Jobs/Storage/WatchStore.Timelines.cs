@@ -4,7 +4,10 @@ namespace CRS.Plugins.XueqiuWatch.Jobs;
 
 internal sealed record TimelineScan(string State, DateTimeOffset Started, TimelinePost[] Posts, int Pages,
     TimeSpan? RetryAfter = null, int? HttpStatus = null, AuthorBackfill? Backfill = null,
-    XueqiuApiFailure? Failure = null, int? FailedPage = null);
+    XueqiuApiFailure? Failure = null, int? FailedPage = null, TimelineContinuation? Continuation = null,
+    bool RestartFromFirstPage = false);
+
+internal sealed record TimelineContinuation(DateTimeOffset Started, int Page, string[] Anchors);
 
 internal sealed partial class WatchStore
 {
@@ -25,6 +28,20 @@ internal sealed partial class WatchStore
         Scalar("SELECT completed FROM author_timeline WHERE account=$account", null, ("$account", account)) is long value
             ? BeijingTime(value) : null;
 
+    private void InitializeTimelineContinuation()
+    {
+        using var transaction = db.BeginTransaction();
+        Execute("""
+            ALTER TABLE author_timeline ADD COLUMN continuation TEXT;
+            PRAGMA user_version=24;
+            """, transaction);
+        transaction.Commit();
+    }
+
+    internal TimelineContinuation? ReadTimelineContinuation(string account) =>
+        Scalar("SELECT continuation FROM author_timeline WHERE account=$account", null, ("$account", account)) is string value
+            ? WatchProtocol.Decode<TimelineContinuation>(value) : null;
+
     internal int SaveTimeline(string account, TimelineScan scan, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -42,16 +59,20 @@ internal sealed partial class WatchStore
         var delay = scan.RetryAfter ?? (scan.HttpStatus == 567 ? TimeSpan.FromHours(6) : (TimeSpan?)null);
         if (scan.Backfill is { } backfill) SaveBackfill(account, backfill, transaction);
         Execute("""
-            INSERT INTO author_timeline(account,state,observed,matches,pages,completed,retry,http_status)
-            VALUES($account,$state,$observed,$matches,$pages,$completed,$retry,$http)
+            INSERT INTO author_timeline(account,state,observed,matches,pages,completed,retry,http_status,continuation)
+            VALUES($account,$state,$observed,$matches,$pages,$completed,$retry,$http,$continuation)
             ON CONFLICT(account) DO UPDATE SET state=excluded.state,observed=excluded.observed,
                 matches=excluded.matches,pages=excluded.pages,completed=COALESCE(excluded.completed,author_timeline.completed),
-                retry=excluded.retry,http_status=excluded.http_status
+                retry=excluded.retry,http_status=excluded.http_status,
+                continuation=CASE WHEN $clear=1 THEN NULL
+                    ELSE COALESCE(excluded.continuation,author_timeline.continuation) END
             """, transaction, ("$account", account), ("$state", scan.State), ("$observed", observed.ToUnixTimeSeconds()),
             ("$matches", scan.Posts.Length), ("$pages", scan.Pages),
             ("$completed", scan.State == "Read" ? (object)scan.Started.ToUnixTimeSeconds() : DBNull.Value),
             ("$retry", delay is { } wait ? (object)observed.Add(wait).ToUnixTimeSeconds() : DBNull.Value),
-            ("$http", (object?)scan.HttpStatus ?? DBNull.Value));
+            ("$http", (object?)scan.HttpStatus ?? DBNull.Value),
+            ("$continuation", scan.Continuation is { } continuation ? WatchProtocol.Encode(continuation) : DBNull.Value),
+            ("$clear", scan.State == "Read" || scan.RestartFromFirstPage ? 1 : 0));
         token.ThrowIfCancellationRequested();
         transaction.Commit();
         return added;

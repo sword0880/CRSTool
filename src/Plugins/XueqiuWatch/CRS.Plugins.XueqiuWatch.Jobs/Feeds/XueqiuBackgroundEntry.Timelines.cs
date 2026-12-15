@@ -70,8 +70,9 @@ public sealed partial class XueqiuBackgroundEntry
                 }
 
                 var scan = backfill is null
-                    ? await ScanAuthorAsync(account, lastComplete, ReadPageAsync, token)
+                    ? await ScanAuthorAsync(account, lastComplete, await ReadContinuationAsync(account), ReadPageAsync, token)
                     : await ReadBackfillAsync(account, backfill, PagesPerAuthor, ReadPageAsync, token);
+                var needsContinuation = scan.Continuation is not null || scan.RestartFromFirstPage;
                 attempted.Add(account);
                 if (scan.State == "Read") completed++;
                 if (scan.State != "Read" && scan.Pages > 0) partiallyRead++;
@@ -89,14 +90,16 @@ public sealed partial class XueqiuBackgroundEntry
                 {
                     added += store?.SaveTimeline(account, scan, token) ?? 0;
                     pending.Dequeue();
+                    if (needsContinuation)
+                        pending.Enqueue(account);
                     store?.SaveTimelineBatch(pending);
                     if (repeatedRestrictions >= 3 && firstPageRestriction is not null && !XueqiuApiFailure.IsGlobalPause(scan.HttpStatus))
                         store?.PauseEndpoint(XueqiuEndpoint.Timeline, WatchProtocol.BeijingNow.Add(XueqiuApiFailure.EndpointDelay), firstPageRestriction);
                 }
                 finally { gate.Release(); }
 
-                // 30 天回补按批次执行，当前批次结束但仍有后续页时主动续跑。
-                if (scan.State == "Backfilling" && retry is null)
+                // 增量续页排在其他作者之后，回补和增量都遵守现有批次间隔。
+                if ((scan.State == "Backfilling" || needsContinuation) && retry is null)
                     retry = BatchInterval;
 
                 if (XueqiuApiFailure.IsGlobalPause(scan.HttpStatus))
@@ -129,6 +132,13 @@ public sealed partial class XueqiuBackgroundEntry
             {
                 await gate.WaitAsync(token);
                 try { store?.SaveTimelineBatch(pending, resume); }
+                finally { gate.Release(); }
+            }
+
+            async Task<TimelineContinuation?> ReadContinuationAsync(string account)
+            {
+                await gate.WaitAsync(token);
+                try { return store?.ReadTimelineContinuation(account); }
                 finally { gate.Release(); }
             }
 
@@ -264,17 +274,20 @@ public sealed partial class XueqiuBackgroundEntry
             TimelineScan Result(string state) => new(state, end, posts.Values.ToArray(), pages, Backfill: saved);
         }
 
-        private static async Task<TimelineScan> ScanAuthorAsync(string account, DateTimeOffset? lastComplete,
+        private static async Task<TimelineScan> ScanAuthorAsync(string account, DateTimeOffset? lastComplete, TimelineContinuation? continuation,
             Func<string, int, CancellationToken, Task<TimelinePage>> read, CancellationToken token)
         {
-            var started = WatchProtocol.BeijingNow;
+            // 只有同一轮从首页接回旧边界后，才能推进到该轮启动时点。
+            var started = continuation?.Started ?? WatchProtocol.BeijingNow;
             var cutoff = lastComplete?.AddHours(-12);
             var limit = cutoff is null ? 2 : PagesPerAuthor;
+            var first = continuation is null ? 1 : Math.Max(1, continuation.Page - 1);
+            var joined = continuation is null;
             var found = new Dictionary<string, TimelinePost>(StringComparer.Ordinal);
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var pages = 0;
             var invalidEntries = false;
-            for (var page = 1; page <= limit; page++)
+            for (var page = first; page < first + limit; page++)
             {
                 var result = await read(account, page, token);
                 if (result.State != "Read")
@@ -290,16 +303,36 @@ public sealed partial class XueqiuBackgroundEntry
                 }
                 invalidEntries |= result.Posts.Length != result.Returned;
                 var terminal = result.LastPage is > 0 && page >= result.LastPage;
+                var pastCutoff = cutoff is { } boundary && result.Posts.Length > 0 &&
+                    result.Posts.All(post => post.Published < boundary);
+                if (!joined)
+                {
+                    // 新帖和删帖会改变页码。先找到上批的尾部动态，再认可本批查到了旧边界。
+                    joined = result.Posts.Any(post => continuation!.Anchors.Contains(post.Id, StringComparer.Ordinal));
+                    if (!joined)
+                    {
+                        if (terminal || result.Returned == 0 || pastCutoff)
+                            return Finish(false, restart: true);
+                        continue;
+                    }
+                }
                 if (result.Returned == 0)
                     return Finish((result.LastPage is null or 0 || terminal) && !invalidEntries);
                 if (!hasNewId && !terminal) return Finish(false);
                 // 短页后仍可能有帖子。整页都早于回查边界才结束，避免置顶旧帖造成提前停止。
-                if (terminal || (cutoff is { } boundary && result.Posts.All(post => post.Published < boundary)))
+                if (terminal || pastCutoff)
                     return Finish(!invalidEntries);
+                if (page == first + limit - 1 && cutoff is not null && !invalidEntries)
+                {
+                    var next = new TimelineContinuation(started, page, result.Posts.TakeLast(3).Select(post => post.Id).ToArray());
+                    return new("Partial", started, found.Values.ToArray(), pages, Continuation: next);
+                }
             }
+            if (!joined) return Finish(false, restart: true);
             return Finish(cutoff is null && !invalidEntries);
 
-            TimelineScan Finish(bool complete) => new(complete ? "Read" : "Partial", started, found.Values.ToArray(), pages);
+            TimelineScan Finish(bool complete, bool restart = false) =>
+                new(complete ? "Read" : "Partial", started, found.Values.ToArray(), pages, RestartFromFirstPage: restart);
         }
     }
 }

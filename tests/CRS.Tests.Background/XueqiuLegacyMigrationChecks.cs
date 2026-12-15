@@ -23,6 +23,9 @@ internal static class XueqiuLegacyMigrationChecks
                 CREATE TABLE rss_proxy(id INTEGER PRIMARY KEY, address TEXT NOT NULL);
                 CREATE TABLE full_text_coverage(account TEXT PRIMARY KEY, state TEXT NOT NULL, added INTEGER NOT NULL);
                 CREATE TABLE lead_coverage(account TEXT PRIMARY KEY, state TEXT NOT NULL, observed INTEGER NOT NULL);
+                CREATE TABLE author_timeline(account TEXT PRIMARY KEY REFERENCES authors(account), state TEXT NOT NULL,
+                    observed INTEGER NOT NULL, matches INTEGER NOT NULL, pages INTEGER NOT NULL,
+                    completed INTEGER, retry INTEGER, http_status INTEGER);
                 INSERT INTO authors(account,body) VALUES
                     ('1556808774',
                      '{"account":"1556808774","name":"旧作者","note":"保留备注","active":true,"archived":false,"revision":7,"feedUrl":"https://example.com/old.xml","fullTextFeedUrl":"https://example.com/full.xml","alertState":2,"googleAlertVerifiedAt":"2026-11-25T10:00:00+08:00"}'),
@@ -30,6 +33,7 @@ internal static class XueqiuLegacyMigrationChecks
                      '{"account":"8790885129","name":"超级鹿鼎公","note":"","active":true,"archived":false,"revision":1}'),
                     ('1760673340',
                      '{"account":"1760673340","name":"HIS1963","note":"","active":true,"archived":false,"revision":1}');
+                INSERT INTO author_timeline VALUES('1556808774','Partial',1764000000,160,8,1763900000,NULL,NULL);
                 PRAGMA application_id=1481723735;
                 PRAGMA user_version=17;
                 """;
@@ -42,7 +46,12 @@ internal static class XueqiuLegacyMigrationChecks
         {
             using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version";
-            Require(Convert.ToInt32(command.ExecuteScalar()) == 23, "旧版数据库升级到 v23");
+            Require(Convert.ToInt32(command.ExecuteScalar()) == 24, "旧版数据库升级到 v24");
+            command.CommandText = """
+                SELECT count(*) FROM author_timeline WHERE account='1556808774' AND state='Partial'
+                    AND completed=1763900000 AND pages=8 AND continuation IS NULL
+                """;
+            Require(Convert.ToInt32(command.ExecuteScalar()) == 1, "旧版部分采集记录和已完成基准完整保留");
             command.CommandText = """
                 SELECT count(*) FROM sqlite_schema
                 WHERE type='table' AND name IN
@@ -82,7 +91,7 @@ internal static class XueqiuLegacyMigrationChecks
                 "全新数据库默认只初始化 HIS1963 一位作者");
         }
 
-        Console.WriteLine("PASS 雪球观点追踪：v17 数据库升级到 v23，保留用户资料、归档未修改的旧默认作者，并仅初始化 HIS1963。");
+        Console.WriteLine("PASS 雪球观点追踪：v17 数据库升级到 v24，保留用户资料、归档未修改的旧默认作者，并仅初始化 HIS1963。");
         return Task.CompletedTask;
     }
 

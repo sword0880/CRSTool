@@ -17,6 +17,7 @@ internal static class XueqiuTimelineChecks
         await RunRemovalDuringActiveScanStopsNextPageAsync();
         await RunEndpointPauseAsync();
         await RunTimelineBatchAsync();
+        await RunIncrementalContinuationAsync();
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
         var token = deadline.Token;
         var directory = Path.Combine(Path.GetTempPath(), "CRS.XueqiuTimeline", Guid.NewGuid().ToString("N"));
@@ -165,7 +166,7 @@ internal static class XueqiuTimelineChecks
         {
             db.Open();
             using var reset = db.CreateCommand();
-            reset.CommandText = "DROP TABLE hidden_stocks; DROP TABLE lead_stocks; DROP TABLE login_session; DROP TABLE api_endpoint_pause; DROP TABLE timeline_batch; PRAGMA user_version=15;";
+            reset.CommandText = "DROP TABLE hidden_stocks; DROP TABLE lead_stocks; DROP TABLE login_session; DROP TABLE api_endpoint_pause; DROP TABLE timeline_batch; ALTER TABLE author_timeline DROP COLUMN continuation; PRAGMA user_version=15;";
             reset.ExecuteNonQuery();
         }
         await session.StartAsync(token);
@@ -526,6 +527,77 @@ internal static class XueqiuTimelineChecks
 
         public Task<OriginalPageRead> ReadAsync(OriginalPageLead post, CancellationToken token) =>
             throw new InvalidOperationException("夹具未生成需要补全的原帖。");
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private static async Task RunIncrementalContinuationAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var token = deadline.Token;
+        var context = new FixtureContext(Path.Combine(Path.GetTempPath(), "CRS.XueqiuContinuation", Guid.NewGuid().ToString("N")));
+        var previous = DateTimeOffset.FromUnixTimeSeconds(WatchProtocol.BeijingNow.AddHours(-1).ToUnixTimeSeconds());
+        using (var store = OpenStore())
+            store.SaveTimeline(Primary, new("Read", previous, [], 1), token);
+        var api = new IncrementalTimelineFixture(previous.AddMinutes(5));
+        await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
+        await session.StartAsync(token);
+        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)) is { Status: "RetryDeferred" } &&
+            api.Pages.SequenceEqual(Enumerable.Range(1, 8)), "活跃作者达到每批八页时登记增量续查");
+        TimelineContinuation saved;
+        using (var store = OpenStore())
+        {
+            saved = store.ReadTimelineContinuation(Primary) ?? throw new Exception("缺少增量续查位置");
+            Check(saved.Page == 8 && store.TimelineCompleted(Primary) == previous,
+                "单批未接回旧边界时保存尾部动态和页码，保持原增量基准");
+        }
+        await session.StopAsync(token);
+        await session.StartAsync(token);
+        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.Pages.Count == 8,
+            "重启后保留增量续查和批次间隔");
+
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(context.DataDirectory, "opinions.db"), Password = Convert.ToHexString(context.OpenDataKey()), Pooling = false
+        }.ToString()))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "UPDATE timeline_batch SET resume=0 WHERE id=1";
+            Check(command.ExecuteNonQuery() == 1, "测试时钟推进到增量续查批次");
+        }
+        api.NewPosts = 2;
+        api.Pages.Clear();
+        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "Succeeded" &&
+            api.Pages.SequenceEqual(Enumerable.Range(7, 6)),
+            "新帖导致页码移动时，从锚点前一页接回已读位置并继续查到末页");
+        using (var store = OpenStore())
+        {
+            var leads = new WatchRequest("leads", new(Account: Primary));
+            var result = store.Access(leads, WatchProtocol.Encode(leads), token).Leads!;
+            Check(result.Total == 10 && result.Coverage.Single(row => row.Account == Primary).Timeline?.State == "Read" &&
+                store.ReadTimelineContinuation(Primary) is null, "续查保留此前帖子并去重，完成后清除续查位置");
+            Check(store.TimelineCompleted(Primary)?.ToUnixTimeSeconds() == saved.Started.ToUnixTimeSeconds(),
+                "以第一批启动时间推进基准，后续新增留到下一轮");
+        }
+
+        WatchStore OpenStore() => new(context.DataDirectory, context.OpenDataKey());
+    }
+
+    private sealed class IncrementalTimelineFixture(DateTimeOffset timestamp) : IAuthorTimelineReader, IOriginalPageReader
+    {
+        internal int NewPosts { get; set; }
+        internal List<int> Pages { get; } = [];
+
+        public Task<TimelinePage> ReadTimelineAsync(string account, int page, CancellationToken token)
+        {
+            Pages.Add(page);
+            var id = 100 + NewPosts - page;
+            return Task.FromResult(new TimelinePage("Read", [new(id.ToString(), "", "", "", timestamp)], 1, 10 + NewPosts));
+        }
+
+        public Task<OriginalPageRead> ReadAsync(OriginalPageLead post, CancellationToken token) =>
+            Task.FromResult(new OriginalPageRead("FullText", "测试正文", timestamp));
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

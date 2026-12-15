@@ -29,7 +29,7 @@ internal static class DesktopUpdateChecks
             Release($"desktop-v{newest}", Assets(newest).Append(Assets(newest)[0]).ToArray()),
         });
         using var http = new HttpClient(handler);
-        var selected = await new DesktopUpdateService(http).CheckAsync(default);
+        var selected = (await new DesktopUpdateService(http).CheckAsync(default)).Release;
         if (selected is null || selected.Version.ToString(3) != newer || selected.ArchiveBytes != 500 ||
             selected.HasSignature || handler.Requests != 2)
             throw new Exception("桌面更新没有在分页中正确筛选可安装的最新正式版。");
@@ -38,15 +38,47 @@ internal static class DesktopUpdateChecks
             throw new Exception("桌面更新资产没有绑定规范的 GitHub 发行地址。");
 
         using var empty = new HttpClient(new FakeHttp(_ => releases.Take(29).ToArray()));
-        if (await new DesktopUpdateService(empty).CheckAsync(default) is not null)
+        if (await new DesktopUpdateService(empty).CheckAsync(default) is not { Release: null, ManualPage: null })
             throw new Exception("预发布、草稿、旧版或缺少校验清单的发行不可安装。");
 
         using var signed = new HttpClient(new FakeHttp(_ => [Release($"desktop-v{next}", Assets(next))]));
-        if (await new DesktopUpdateService(signed).CheckAsync(default) is not { HasSignature: true })
+        if (await new DesktopUpdateService(signed).CheckAsync(default) is not { Release.HasSignature: true })
             throw new Exception("带分离签名的发行应继续使用签名校验。");
 
+        await VerifyRateLimitFallbackAsync(current, next, newer, newest);
         await VerifyDownloadsAsync(selected);
-        Console.WriteLine("桌面更新通过：正式版发现、无签名包的 SHA-256 校验、缓存复用和下载失败清理。");
+        Console.WriteLine("桌面更新通过：正式版发现、限流降级、多资产校验清单、缓存复用和下载失败清理。");
+    }
+
+    private static async Task VerifyRateLimitFallbackAsync(Version current, string next, string newer, string newest)
+    {
+        const string page = "https://github.com/sword0880/CRSTool/releases";
+        var feed = $"""
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry><link href="{page}/tag/desktop-v{next}" /></entry>
+              <entry><link href="{page}/tag/desktop-v{newer}" /></entry>
+              <entry><link href="{page}/tag/desktop-v{newest}-preview.1" /></entry>
+              <entry><link href="{page}/tag/worker-v99.0.0" /></entry>
+              <entry><link href="https://example.com/sword0880/CRSTool/releases/tag/desktop-v{newest}" /></entry>
+            </feed>
+            """;
+        foreach (var status in new[] { HttpStatusCode.Forbidden, HttpStatusCode.TooManyRequests })
+        {
+            using var http = new HttpClient(new RateLimitedHttp(status, feed));
+            var result = await new DesktopUpdateService(http).CheckAsync(default);
+            if (result.Release is not null || result.PublicVersion != Version.Parse(newer) ||
+                result.ManualPage != $"{page}/tag/desktop-v{newer}")
+                throw new Exception("API 限流后，应从公开订阅找到较新桌面版本并提供发行页入口。");
+        }
+
+        var currentFeed = $"""<feed xmlns="http://www.w3.org/2005/Atom"><entry><link href="{page}/tag/desktop-v{current}" /></entry></feed>""";
+        foreach (var unavailableFeed in new[] { currentFeed, "<invalid", null })
+        {
+            using var http = new HttpClient(new RateLimitedHttp(HttpStatusCode.Forbidden, unavailableFeed));
+            var result = await new DesktopUpdateService(http).CheckAsync(default);
+            if (result.Release is not null || result.PublicVersion is not null || result.ManualPage != page)
+                throw new Exception("公开订阅没有可用的新版信息时，应保留手动查看入口。");
+        }
     }
 
     private static async Task VerifyDownloadsAsync(DesktopRelease release)
@@ -66,8 +98,14 @@ internal static class DesktopUpdateChecks
                 Directory.Exists(Path.Combine(root.FullName, release.Version.ToString(3))))
                 throw new Exception("自动下载应缓存完整包，并等待用户确认安装。");
 
+            downloads.Manifest += $"{new string('1', 64)}  CRS-Desktop-Setup-x64.exe\r\n";
             await updater.DownloadUpdateAsync(release, default);
             if (downloads.ArchiveRequests != 1) throw new Exception("同一发行的已校验缓存应被复用。");
+
+            var publishedManifest = downloads.Manifest;
+            downloads.Manifest += $"{hash}  {release.Archive}\n";
+            await RejectDownloadAsync(updater, release);
+            downloads.Manifest = publishedManifest;
 
             var wrongDigest = release with { Digest = "sha256:" + new string('0', 64) };
             await RejectDownloadAsync(updater, wrongDigest);
@@ -100,13 +138,14 @@ internal static class DesktopUpdateChecks
     {
         internal int ArchiveRequests { get; private set; }
         internal byte[] Archive { get; set; } = archive;
+        internal string Manifest { get; set; } = $"{hash}  {release.Archive}\n";
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             HttpContent content;
             if (request.RequestUri == release.Asset("SHA256SUMS.txt"))
-                content = new StringContent($"{hash}  {release.Archive}\n");
+                content = new StringContent(Manifest);
             else if (request.RequestUri == release.Asset(release.Archive))
             {
                 ArchiveRequests++;
@@ -123,6 +162,20 @@ internal static class DesktopUpdateChecks
     private static object[] Assets(string version) =>
         [new { name = $"CRS.Desktop.Wpf-{version}-win-x64.zip", size = 500 },
             new { name = "SHA256SUMS.txt", size = 200 }, new { name = "SHA256SUMS.txt.p7s", size = 1500 }];
+
+    private sealed class RateLimitedHttp(HttpStatusCode apiStatus, string? feed) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (request.RequestUri?.Host == "api.github.com")
+                return Task.FromResult(new HttpResponseMessage(apiStatus));
+            if (request.RequestUri?.AbsoluteUri != "https://github.com/sword0880/CRSTool/releases.atom")
+                throw new Exception("限流降级只能访问指定仓库的公开发行订阅。");
+            return Task.FromResult(feed is null ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(feed) });
+        }
+    }
 
     private sealed class FakeHttp(Func<int, object[]> releases) : HttpMessageHandler
     {
