@@ -689,9 +689,9 @@ internal static class XueqiuTimelineChecks
             historicalLeads.Total == 1 && historicalOpinions.Rows.Any(row => row.Id == opinion.Id),
             "作者移出成功后保留观点、原帖和采集历史，重复请求保持幂等");
 
-        store.Access(new("author-save", Author: archived with { Active = true, Archived = false }, ChangeId: Guid.NewGuid()),
-            WatchProtocol.Encode(new WatchRequest("author-save", Author: archived with { Active = true, Archived = false },
-                ChangeId: Guid.NewGuid())), CancellationToken.None);
+        var restore = new WatchRequest("author-save", Author: archived with { Active = true, Archived = false },
+            ChangeId: Guid.NewGuid());
+        store.Access(restore, WatchProtocol.Encode(restore), CancellationToken.None);
         var restored = store.Access(new("authors"), WatchProtocol.Encode(new WatchRequest("authors")),
             CancellationToken.None).Authors!.Single(row => row.Account == account);
         Check(restored is { Active: true, Archived: false, Revision: 3 } &&
