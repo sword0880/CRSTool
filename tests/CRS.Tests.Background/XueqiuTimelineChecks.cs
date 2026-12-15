@@ -529,6 +529,27 @@ internal static class XueqiuTimelineChecks
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
+    private sealed class AuthorLifecycleFixture : IAuthorTimelineReader, IOriginalPageReader
+    {
+        internal List<string> Accounts { get; } = [];
+        internal List<string> OriginalAccounts { get; } = [];
+
+        public Task<TimelinePage> ReadTimelineAsync(string account, int page, CancellationToken token)
+        {
+            if (page != 1) throw new InvalidOperationException("作者生命周期夹具不应额外翻页。");
+            Accounts.Add(account);
+            return Task.FromResult(new TimelinePage("Read", [], LastPage: 1));
+        }
+
+        public Task<OriginalPageRead> ReadAsync(OriginalPageLead post, CancellationToken token)
+        {
+            OriginalAccounts.Add(post.Account);
+            return Task.FromResult(new OriginalPageRead("BodyUnavailable"));
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     private sealed class EndpointFixture : IAuthorTimelineReader, IOriginalPageReader
     {
         internal bool TimelineOpen { get; set; }
@@ -727,7 +748,7 @@ internal static class XueqiuTimelineChecks
         var token = deadline.Token;
         var directory = Path.Combine(Path.GetTempPath(), "CRS.XueqiuAuthorStop", Guid.NewGuid().ToString("N"));
         var context = new FixtureContext(directory);
-        var api = new EmptyTimelineFixture();
+        var api = new AuthorLifecycleFixture();
         await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
         await session.StartAsync(token);
 
@@ -747,8 +768,6 @@ internal static class XueqiuTimelineChecks
             var now = WatchProtocol.BeijingNow;
             store.SaveTimeline(candidate.Account, new("Read", now,
                 [new("7201", "移出前动态", "历史摘要", "历史正文", now.AddMinutes(-5))], 1), token);
-            var original = store.OriginalPageQueue(now, 1).Single(row => row.Account == candidate.Account);
-            store.SaveOriginalPage(original, new("BodyUnavailable"), now, token);
             store.SaveTimeline(Primary, new("Read", now, [], 1), token);
             store.SaveTimelineBatch(new Queue<string>([candidate.Account, Primary]));
         }
@@ -768,8 +787,8 @@ internal static class XueqiuTimelineChecks
 
         var removedRun = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
         Check(removedRun.Status == "Succeeded" && api.Accounts.SequenceEqual([Primary]) &&
-            !api.Accounts.Contains(candidate.Account),
-            "作者移出后，持久化分批队列会过滤该作者且不再请求其动态");
+            !api.Accounts.Contains(candidate.Account) && !api.OriginalAccounts.Contains(candidate.Account),
+            "作者移出后，持久化分批队列和原帖队列都会过滤该作者，不再请求其动态或原帖");
 
         var archived = (await Ask(new("authors"))).Authors!.Single(row => row.Account == candidate.Account);
         await Save(archived with { Active = true, Archived = false });
@@ -777,8 +796,9 @@ internal static class XueqiuTimelineChecks
         var restoredRun = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
         var restoredLeads = (await Ask(new("leads", new(Account: candidate.Account)))).Leads!;
         Check(restoredRun.Status == "Succeeded" && api.Accounts.Contains(candidate.Account) &&
-            restoredLeads.Total == 1 && !restoredLeads.Coverage.Single(row => row.Account == candidate.Account).BackfillPending,
-            "恢复作者后重新进入动态采集并完成待回补，历史记录不丢失");
+            api.OriginalAccounts.Contains(candidate.Account) && restoredLeads.Total == 1 &&
+            !restoredLeads.Coverage.Single(row => row.Account == candidate.Account).BackfillPending,
+            "恢复作者后重新进入动态和原帖采集并完成待回补，历史记录不丢失");
     }
 
     private static void Check(bool result, string label)
