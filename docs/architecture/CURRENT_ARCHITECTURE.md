@@ -1,6 +1,6 @@
 # 当前架构
 
- > 基线：2026-12-15，Git main 功能代码基线（`03aeeb8fa8d1f06ccabb747edaf96747162395d4`；WPF 项目版本 1.0.2，Worker 版本 2.0.3；后续提交仅同步文档）。本文只描述当前源码中的分层、进程、依赖和数据所有权；部署证据见 [ARCHITECTURE_STATUS.md](ARCHITECTURE_STATUS.md)，未关闭事项见 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md)。
+> 基线：2026-12-15，Git main 功能代码基线（`03aeeb8fa8d1f06ccabb747edaf96747162395d4`；WPF 项目版本 1.0.2，Worker 版本 2.0.3；后续提交仅同步文档）。本文只描述当前源码中的分层、进程、依赖和数据所有权；部署证据见 [ARCHITECTURE_STATUS.md](ARCHITECTURE_STATUS.md)，未关闭事项见 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md)。
 
 ## 1. 解决方案分层
 
