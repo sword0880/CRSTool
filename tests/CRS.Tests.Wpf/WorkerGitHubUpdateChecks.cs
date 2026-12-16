@@ -62,6 +62,7 @@ internal static class WorkerGitHubUpdateChecks
             folder.Delete();
         }
         await CheckRateLimitFallbackAsync();
+        await GitHubPublicUpdateChecks.CheckWorkerAsync();
         await CheckUpdateServiceAsync();
         await CheckManualWindowsDeploymentAsync(digest, [WorkerGitHubReleases.DeployKit], "Deploy-Worker.cmd");
         await CheckManualWindowsDeploymentAsync(digest, [WorkerGitHubReleases.WindowsSetup], "CRS-Worker-Setup-x64.exe");
@@ -339,7 +340,8 @@ internal static class WorkerGitHubUpdateChecks
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var response = respond(request);
+            var response = request.RequestUri?.AbsoluteUri == GitHubPublicUpdates.RefsUrl
+                ? new HttpResponseMessage(HttpStatusCode.NotFound) : respond(request);
             response.RequestMessage = request;
             return Task.FromResult(response);
         }

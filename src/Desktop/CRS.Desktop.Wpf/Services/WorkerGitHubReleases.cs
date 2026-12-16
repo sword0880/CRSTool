@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Serialization;
 using System.Xml;
 using System.Xml.Linq;
@@ -49,12 +50,45 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
     {
         try
         {
+            if (await CheckGitTagsAsync(token).ConfigureAwait(false) is { } discovered) return discovered;
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException)
+        {
+            // 使用原有的 API 路径核验签名 ZIP，或继续显示公开订阅。
+        }
+
+        try
+        {
             return await CheckApiAsync(token).ConfigureAwait(false);
         }
         catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
         {
             return await CheckPublicFeedAsync(token).ConfigureAwait(false);
         }
+    }
+
+    private async Task<WorkerGitHubCheck?> CheckGitTagsAsync(CancellationToken token)
+    {
+        var tags = await GitHubPublicUpdates.ReadTagsAsync(http, token).ConfigureAwait(false);
+        var stable = tags.Select(tag => ReadPublication(tag)).Where(x => x is { IsPreview: false })
+            .MaxBy(x => x!.Version);
+        if (stable is null || await GitHubPublicUpdates.ReadLatestReleaseTagAsync(http, token).ConfigureAwait(false) != stable.Tag)
+            return null;
+        var manifest = await GitHubPublicUpdates.ReadAssetAsync(http, stable.Tag, "SHA256SUMS.txt", 8192, token)
+            .ConfigureAwait(false);
+        if (manifest is null) return null;
+        var lines = Encoding.UTF8.GetString(manifest).Split('\n', StringSplitOptions.TrimEntries);
+        foreach (var asset in new[] { WindowsSetup, DeployKit })
+        {
+            var suffix = "  " + asset;
+            var matches = lines.Where(line => line.EndsWith(suffix, StringComparison.Ordinal)).Take(2).ToArray();
+            if (matches is not [var row] || row.Length != 64 + suffix.Length || !ContentFingerprint.IsSha256Hex(row[..64]) ||
+                !await GitHubPublicUpdates.HasAssetAsync(http, stable.Tag, asset, token).ConfigureAwait(false))
+                continue;
+            return new(stable with { HasWindowsSetup = asset == WindowsSetup, HasWindowsDeployKit = asset == DeployKit },
+                Preview: null, Installable: null, FromPublicFeed: false);
+        }
+        return null;
     }
 
     private async Task<WorkerGitHubCheck> CheckApiAsync(CancellationToken token)

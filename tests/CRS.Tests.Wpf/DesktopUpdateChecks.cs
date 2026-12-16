@@ -46,6 +46,7 @@ internal static class DesktopUpdateChecks
             throw new Exception("带分离签名的发行应继续使用签名校验。");
 
         await VerifyRateLimitFallbackAsync(current, next, newer, newest);
+        await GitHubPublicUpdateChecks.CheckDesktopAsync();
         await VerifyDownloadsAsync(selected);
         Console.WriteLine("桌面更新通过：正式版发现、限流降级、多资产校验清单、缓存复用和下载失败清理。");
     }
@@ -168,6 +169,8 @@ internal static class DesktopUpdateChecks
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (request.RequestUri?.AbsoluteUri == GitHubPublicUpdates.RefsUrl)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             if (request.RequestUri?.Host == "api.github.com")
                 return Task.FromResult(new HttpResponseMessage(apiStatus));
             if (request.RequestUri?.AbsoluteUri != "https://github.com/sword0880/CRSTool/releases.atom")
@@ -184,6 +187,8 @@ internal static class DesktopUpdateChecks
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (request.RequestUri?.AbsoluteUri == GitHubPublicUpdates.RefsUrl)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             if (request.RequestUri is not { Host: "api.github.com" } uri || uri.AbsolutePath != "/repos/sword0880/CRSTool/releases")
                 throw new Exception("发行请求必须指向指定 GitHub 仓库。");
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(releases(++Requests)) });

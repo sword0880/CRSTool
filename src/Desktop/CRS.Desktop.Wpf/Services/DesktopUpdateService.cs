@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Xml;
 using Microsoft.Win32;
@@ -28,6 +29,7 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
     private const string Prefix = "desktop-v";
     private const string Manifest = "SHA256SUMS.txt";
     private const string Signature = "SHA256SUMS.txt.p7s";
+    private const string UpdateInfo = "CRS-Desktop-Update.json";
     private const long MaxArchive = 512L * 1024 * 1024;
     private const long MaxExpanded = 2L * 1024 * 1024 * 1024;
     internal static DesktopUpdateService Shared { get; } = new(CreateClient());
@@ -58,6 +60,16 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
     {
         try
         {
+            if (await CheckGitTagsAsync(token).ConfigureAwait(false) is { } discovered)
+                return discovered;
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException or JsonException)
+        {
+            // 兼容旧发行或 Git 标签服务异常。
+        }
+
+        try
+        {
             return new(await CheckApiAsync(token).ConfigureAwait(false));
         }
         catch (HttpRequestException error) when (IsGitHubRestriction(error))
@@ -76,6 +88,29 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
 
             return new(null, WorkerGitHubReleases.ReleasesPage);
         }
+    }
+
+    private async Task<DesktopUpdateCheck?> CheckGitTagsAsync(CancellationToken token)
+    {
+        var tags = await GitHubPublicUpdates.ReadTagsAsync(http, token).ConfigureAwait(false);
+        var version = tags.Select(ParseDesktopVersion).Max();
+        if (version is null) return null;
+        if (version <= CurrentVersion) return new(Release: null);
+        var tag = Prefix + version.ToString(3);
+        // 只有正式桌面发行流程发布此资产。即使标签已推送，草稿也无法匿名下载该文件。
+        var content = await GitHubPublicUpdates.ReadAssetAsync(http, tag, UpdateInfo, 4096, token).ConfigureAwait(false);
+        if (content is null) return null;
+        var info = JsonSerializer.Deserialize<PublicUpdateInfo>(content, JsonSerializerOptions.Web);
+        var candidate = new DesktopRelease(version, tag, 0, false, null);
+        if (info is null || info.Tag != tag || info.Archive != candidate.Archive ||
+            info.Size is <= 0 or > MaxArchive || info.Sha256 is not { Length: 64 } sha || !sha.All(Uri.IsHexDigit))
+            throw new InvalidDataException("桌面发行的更新清单无效。");
+
+        if (!await GitHubPublicUpdates.HasAssetAsync(http, tag, candidate.Archive, token).ConfigureAwait(false) ||
+            !await GitHubPublicUpdates.HasAssetAsync(http, tag, Manifest, token).ConfigureAwait(false))
+            return null;
+        var hasSignature = await GitHubPublicUpdates.HasAssetAsync(http, tag, Signature, token).ConfigureAwait(false);
+        return new(candidate with { ArchiveBytes = info.Size, HasSignature = hasSignature, Digest = "sha256:" + sha });
     }
 
     private async Task<DesktopRelease?> CheckApiAsync(CancellationToken token)
@@ -312,4 +347,5 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
 
     private sealed record Release([property: JsonPropertyName("tag_name")] string? Tag, bool Draft, bool Prerelease, Asset[]? Assets);
     private sealed record Asset(string? Name, long Size, string? Digest);
+    private sealed record PublicUpdateInfo(string? Tag, string? Archive, long Size, string? Sha256);
 }
