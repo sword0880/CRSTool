@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.IO;
-using System.Net.Http;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CRS.DesktopClient.Services;
@@ -71,19 +69,14 @@ public partial class BackgroundServiceViewModel
         {
             Interlocked.Exchange(ref preparedUpdate, null)?.Dispose();
             GitHubUpdateStatus = $"正在下载后台 {release.Version}……";
-            try
+            var prepared = await updateService.TryPrepareAsync(release, lifetime);
+            Interlocked.Exchange(ref preparedUpdate, prepared)?.Dispose();
+            if (lifetime.IsCancellationRequested)
             {
-                var prepared = await updateService.PrepareAsync(release, lifetime);
-                Interlocked.Exchange(ref preparedUpdate, prepared)?.Dispose();
-                if (lifetime.IsCancellationRequested)
-                {
-                    Interlocked.Exchange(ref preparedUpdate, null)?.Dispose();
-                    return;
-                }
+                Interlocked.Exchange(ref preparedUpdate, null)?.Dispose();
+                return;
             }
-            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { return; }
-            catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException
-                or UnauthorizedAccessException or OperationCanceledException)
+            if (prepared is null)
             {
                 GitHubUpdateStatus = $"后台 {release.Version} 下载未完成。可点击「安装更新」重试。";
                 return;

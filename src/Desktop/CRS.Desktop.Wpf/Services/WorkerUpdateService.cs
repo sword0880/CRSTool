@@ -218,6 +218,16 @@ internal sealed class WorkerUpdateService
         }
     }
 
+    internal async Task<PreparedWorkerUpdate?> TryPrepareAsync(WorkerGitHubRelease release, CancellationToken token)
+    {
+        try { return await PrepareAsync(release, token).ConfigureAwait(false); }
+        catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException
+            or UnauthorizedAccessException or System.Security.SecurityException or OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>下载并协调后台安装；临时安装包由本服务创建并在所有退出路径中清理。</summary>
     internal async Task<WorkerUpdateResult> InstallAsync(
         WorkerUpdateResult availability,

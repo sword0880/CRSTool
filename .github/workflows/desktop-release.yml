@@ -27,6 +27,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
           dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --desktop-release-checks
           if ($LASTEXITCODE -ne 0) { throw 'Desktop update checks failed.' }
+          dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --worker-release-checks
+          if ($LASTEXITCODE -ne 0) { throw 'Worker update checks failed.' }
           $acceptance = Join-Path $env:RUNNER_TEMP 'acceptance'
           try {
             ./tests/Run-ReleaseAcceptance.ps1 -SkipBuild -SkipCoverage -OutputDirectory $acceptance
