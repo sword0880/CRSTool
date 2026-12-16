@@ -112,7 +112,7 @@ internal static class DesktopPluginUpdateChecks
         var nationalTeam = Path.GetFileName(archive).StartsWith("CRS.NationalTeam.", StringComparison.Ordinal);
         var channel = nationalTeam ? DesktopPluginChannel.NationalTeam : DesktopPluginChannel.Xueqiu;
         var store = Store(storage, channel);
-        using var http = new HttpClient(new FakeGitHub(version, File.ReadAllBytes(archive), channel));
+        using var http = new HttpClient(new FakeGitHub(version, File.ReadAllBytes(archive), channel) { PublicOnly = true });
         await StageAsync(new DesktopPluginReleaseService(http, Host), nationalTeam ? new Version(2, 0, 0) : Bundled, store);
         var other = Store(storage, nationalTeam ? DesktopPluginChannel.Xueqiu : DesktopPluginChannel.NationalTeam);
         if (other.PendingVersion is not null) throw new Exception("A plugin update leaked into the other update channel.");
@@ -179,15 +179,22 @@ internal static class DesktopPluginUpdateChecks
         internal Version Version { get; set; } = version;
         internal byte[] Bytes { get; set; } = bytes;
         internal bool Tamper { get; set; }
+        internal bool PublicOnly { get; init; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var url = request.RequestUri?.AbsoluteUri;
+            var tag = releaseChannel.TagPrefix + Version;
+            if (url == GitHubPublicUpdates.RefsUrl)
+                return Task.FromResult(PublicOnly ? GitHubPublicUpdateChecks.Refs(tag) : new HttpResponseMessage(HttpStatusCode.NotFound));
             var name = $"CRS.{releaseChannel.AssetName}.Desktop-{Version}-wpf-{Host}-win-x64.zip";
             var digest = "sha256:" + Convert.ToHexString(SHA256.HashData(Bytes)).ToLowerInvariant();
             object Asset(string asset) => new { name = asset, state = "uploaded", size = Bytes.Length, digest };
             HttpContent content;
-            if (request.RequestUri?.Host == "api.github.com")
+            if (PublicOnly && url == $"{WorkerGitHubReleases.ReleasesPage}/download/{tag}/SHA256SUMS.txt")
+                content = new StringContent($"{digest[7..]}  {name}\n");
+            else if (!PublicOnly && request.RequestUri?.Host == "api.github.com")
                 content = JsonContent.Create(new[]
                 {
                     new { tag_name = $"{releaseChannel.TagPrefix}{Version}", draft = false, prerelease = false, assets = new[] { Asset(name) } },

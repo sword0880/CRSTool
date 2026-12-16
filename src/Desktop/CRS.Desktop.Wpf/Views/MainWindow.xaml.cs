@@ -139,6 +139,7 @@ public partial class MainWindow : FluentWindow
             }
             var management=CreateMenuItem("插件管理",SymbolRegular.Settings24);management.ToolTip="插件启停在下次启动时生效";
             management.Click+=(_,_)=>{OpenNavigationGroup(TasksGroup);ShowPluginManagement();};RegisterNavigationLeaf(management);pluginItems.Add(management);TasksGroup.MenuItems.Add(management);
+            _ = CheckDesktopPluginsOnStartupAsync();
         }
         catch(Exception error) {System.Windows.MessageBox.Show(this,"插件宿主不可用，现有工作区可继续使用；类别："+error.GetType().Name,"插件状态");}
     }
@@ -160,6 +161,12 @@ public partial class MainWindow : FluentWindow
     public Task NavigateWorkerHealthAsync() => OpenTaskCenterAsync(page => page.ShowServiceStatus());
 
     public Task NavigateScheduledTasksAsync() => OpenTaskCenterAsync(page => page.ShowCurrentTasks());
+
+    internal Task CheckWorkerUpdateOnStartupAsync()
+    {
+        if (forceClose || DataContext is not ShellViewModel shell) return Task.CompletedTask;
+        return (backgroundServiceModel ??= new(taskPageLifetime.Token, shell.WorkerClient, shell.Settings?.Cleanup)).OpenServiceStatusAsync();
+    }
 
     private async Task OpenTaskCenterAsync(Action<BackgroundServicePage> selectTab, Func<BackgroundServiceViewModel, Task>? prepare = null)
     {

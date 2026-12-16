@@ -115,6 +115,7 @@ public partial class App : System.Windows.Application
         System.Windows.Input.InputManager.Current.PreProcessInput+=InputActivity;
         automaticLock.RecordActivity(); workspace.Show(); _=shell.History.RefreshCommand.ExecuteAsync(null);
         _ = workspace.CheckDesktopUpdateOnStartupAsync();
+        _ = workspace.CheckWorkerUpdateOnStartupAsync();
         idle=new(TimeSpan.FromSeconds(1),System.Windows.Threading.DispatcherPriority.Input,(_,_)=> {if(automaticLock.IsExpired) LockWorkspace();},Dispatcher);
     }
     private void OpenDatabaseManagement(string currentDirectory)

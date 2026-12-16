@@ -123,6 +123,7 @@ jobs:
           需要 .NET 10 Desktop Runtime（x64）。首次安装或手动升级时，请下载 CRS-Desktop-Setup-x64.exe，核对 SHA256SUMS.txt 后运行，再从开始菜单打开「小财牛 (CRSTool)」。客户端在解锁后从 GitHub 下载后续正式版，下载完成后可在左下角确认安装。
 
           桌面和后台的更新检查优先通过 GitHub 公开 Git 标签发现版本。身份验证页和「设置 → 关于」均显示桌面版本，「关于」也提供「检查更新」入口。
+          解锁后会下载适用的后台更新和已启用的桌面插件更新。后台升级请在任务中心确认并通过 Windows 管理员提示，桌面插件在重启 WPF 后生效。
           包含国家队和雪球桌面插件。雪球股票清单及显示设置每页加载 200 只，股票标签按市场和代码匹配证券目录简称。完整功能需安装配套的 [CRS Worker {WORKER_VERSION}](https://github.com/sword0880/CRSTool/releases/tag/worker-v{WORKER_VERSION})。
 
           桌面支持辅助核算和资料核对。独立业务金额签认、公开分发许可审核和目标电脑验收状态见[发布验收记录](https://github.com/sword0880/CRSTool/blob/main/docs/validation/RELEASE_ACCEPTANCE.md)。

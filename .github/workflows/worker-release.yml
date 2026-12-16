@@ -147,6 +147,7 @@ jobs:
           $notes = @'
           Windows x64: download CRS-Worker-Setup-x64.exe and run the setup wizard. Install system-wide PowerShell 7.4 or later and the .NET 10 x64 runtime if prompted. The Windows release is unsigned.
           The CRS-Worker-Windows-Deploy.zip asset also contains the script entry point for administration and diagnostics.
+          WPF 1.0.4 and later can download and verify the Windows setup automatically. Start the upgrade from the Task Center and confirm the administrator prompt.
           See the [install, verification and upgrade guide](https://github.com/sword0880/CRSTool/blob/main/docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md).
 
           The Windows archive includes unmodified Mihomo v1.19.34 under GPL-3.0.

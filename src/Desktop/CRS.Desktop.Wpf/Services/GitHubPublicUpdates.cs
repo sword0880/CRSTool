@@ -62,14 +62,25 @@ internal static class GitHubPublicUpdates
     }
 
     internal static async Task<bool> HasAssetAsync(HttpClient http, string tag, string name, CancellationToken token)
+        => (await InspectAssetAsync(http, tag, name, token).ConfigureAwait(false)).Exists;
+
+    internal static async Task<(bool Exists, long? Length)> InspectAssetAsync(HttpClient http, string tag, string name, CancellationToken token)
     {
         var url = AssetUrl(tag, name);
         using var request = new HttpRequestMessage(HttpMethod.Head, url);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-        if (response.StatusCode == HttpStatusCode.NotFound) return false;
+        if (response.StatusCode == HttpStatusCode.NotFound) return (false, null);
         response.EnsureSuccessStatusCode();
         VerifyAssetAddress(response, url);
-        return true;
+        return (true, response.Content.Headers.ContentLength);
+    }
+
+    internal static string? FindChecksum(byte[] manifest, string asset)
+    {
+        var suffix = "  " + asset;
+        var rows = Encoding.UTF8.GetString(manifest).Split('\n', StringSplitOptions.TrimEntries)
+            .Where(line => line.EndsWith(suffix, StringComparison.Ordinal)).Take(2).ToArray();
+        return rows is [var row] && row.Length == 64 + suffix.Length && row[..64].All(Uri.IsHexDigit) ? row[..64] : null;
     }
 
     internal static async Task<string?> ReadLatestReleaseTagAsync(HttpClient http, CancellationToken token)

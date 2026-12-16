@@ -24,6 +24,7 @@ public partial class BackgroundServiceViewModel : ObservableObject
     {
         this.lifetime=lifetime;client=serviceClient??new();this.cleanup=cleanup;
         this.updateService=updateService;
+        lifetime.Register(() => Interlocked.Exchange(ref preparedUpdate, null)?.Dispose());
         maintenancePlan=new(cleanup);PlanRows.Add(maintenancePlan);
         Jobs.CollectionChanged+=OnJobsChanged;
         maintenancePlan.PropertyChanged+=(_,_)=>NotifyPlanCommands();

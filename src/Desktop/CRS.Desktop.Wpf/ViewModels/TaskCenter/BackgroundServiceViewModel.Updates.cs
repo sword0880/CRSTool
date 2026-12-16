@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CRS.DesktopClient.Services;
@@ -9,6 +11,7 @@ public partial class BackgroundServiceViewModel
 {
     private readonly WorkerUpdateService updateService;
     private WorkerUpdateResult? updateResult;
+    private PreparedWorkerUpdate? preparedUpdate;
     private Version? installedWorkerVersion;
     private DateTimeOffset? lastGitHubCheck;
     private Uri githubReleasePage = WorkerUpdateService.DefaultReleasePage;
@@ -43,6 +46,10 @@ public partial class BackgroundServiceViewModel
             if (result.State != WorkerUpdateState.Cancelled)
             {
                 ApplyUpdateResult(result);
+                if (result is { CanInstall: true, Release: { UsesSetup: true } release })
+                    await PrepareUpdateAsync(result, release);
+                else
+                    Interlocked.Exchange(ref preparedUpdate, null)?.Dispose();
                 lastGitHubCheck = result.State is WorkerUpdateState.RateLimited
                     or WorkerUpdateState.CheckUnavailable
                     or WorkerUpdateState.InvalidResponse
@@ -56,6 +63,33 @@ public partial class BackgroundServiceViewModel
         {
             IsCheckingWorkerUpdates = false;
         }
+    }
+
+    private async Task PrepareUpdateAsync(WorkerUpdateResult result, WorkerGitHubRelease release)
+    {
+        if (preparedUpdate?.Release != release)
+        {
+            Interlocked.Exchange(ref preparedUpdate, null)?.Dispose();
+            GitHubUpdateStatus = $"正在下载后台 {release.Version}……";
+            try
+            {
+                var prepared = await updateService.PrepareAsync(release, lifetime);
+                Interlocked.Exchange(ref preparedUpdate, prepared)?.Dispose();
+                if (lifetime.IsCancellationRequested)
+                {
+                    Interlocked.Exchange(ref preparedUpdate, null)?.Dispose();
+                    return;
+                }
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { return; }
+            catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException
+                or UnauthorizedAccessException or OperationCanceledException)
+            {
+                GitHubUpdateStatus = $"后台 {release.Version} 下载未完成。可点击「安装更新」重试。";
+                return;
+            }
+        }
+        ApplyUpdateResult(result with { Message = $"后台 {release.Version} 已下载，可确认安装。" });
     }
 
     private bool CanInstallWorkerUpdate() =>
@@ -87,8 +121,9 @@ public partial class BackgroundServiceViewModel
             ApplyUpdateResult(readiness);
             if (!readiness.CanInstall) return;
 
+            using var prepared = Interlocked.Exchange(ref preparedUpdate, null);
             var progress = new Progress<WorkerUpdateResult>(ApplyUpdateResult);
-            var result = await updateService.InstallAsync(readiness, installedWorkerVersion, lifetime, progress);
+            var result = await updateService.InstallAsync(readiness, installedWorkerVersion, lifetime, progress, prepared);
             ApplyUpdateResult(result);
 
             if (result.State == WorkerUpdateState.Installed)
@@ -111,7 +146,8 @@ public partial class BackgroundServiceViewModel
         updateResult = result;
         githubReleasePage = result.ReleasePage ?? WorkerUpdateService.DefaultReleasePage;
         if (result.State != WorkerUpdateState.Cancelled && !string.IsNullOrWhiteSpace(result.Message))
-            GitHubUpdateStatus = result.Message;
+            GitHubUpdateStatus = result.State == WorkerUpdateState.UpdateAvailable && preparedUpdate?.Release is { } prepared &&
+                prepared == result.Release ? $"后台 {prepared.Version} 已下载，可确认安装。" : result.Message;
         InstallWorkerUpdateCommand.NotifyCanExecuteChanged();
     }
 

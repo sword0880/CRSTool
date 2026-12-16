@@ -4,7 +4,6 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json.Serialization;
 using System.Xml;
 using System.Xml.Linq;
@@ -12,7 +11,7 @@ using CRS.Common.Integrity;
 
 namespace CRS.DesktopClient.Services;
 
-internal sealed record WorkerGitHubRelease(Version Version, string Tag, long Bytes, string Sha256)
+internal sealed record WorkerGitHubRelease(Version Version, string Tag, long Bytes, string Sha256, bool UsesSetup = false)
 {
     internal Uri Page => new($"{WorkerGitHubReleases.ReleasesPage}/tag/{Tag}");
 }
@@ -35,6 +34,7 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
     internal const string DeployKit = "CRS-Worker-Windows-Deploy.zip";
     internal const string WindowsSetup = "CRS-Worker-Setup-x64.exe";
     private const long MaxPackageBytes = 256L * 1024 * 1024;
+    private const long MaxSetupBytes = 512L * 1024 * 1024;
     private const string TagPrefix = "worker-v";
     internal static WorkerGitHubReleases Shared { get; } = new(CreateClient());
 
@@ -77,16 +77,16 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
         var manifest = await GitHubPublicUpdates.ReadAssetAsync(http, stable.Tag, "SHA256SUMS.txt", 8192, token)
             .ConfigureAwait(false);
         if (manifest is null) return null;
-        var lines = Encoding.UTF8.GetString(manifest).Split('\n', StringSplitOptions.TrimEntries);
         foreach (var asset in new[] { WindowsSetup, DeployKit })
         {
-            var suffix = "  " + asset;
-            var matches = lines.Where(line => line.EndsWith(suffix, StringComparison.Ordinal)).Take(2).ToArray();
-            if (matches is not [var row] || row.Length != 64 + suffix.Length || !ContentFingerprint.IsSha256Hex(row[..64]) ||
-                !await GitHubPublicUpdates.HasAssetAsync(http, stable.Tag, asset, token).ConfigureAwait(false))
-                continue;
-            return new(stable with { HasWindowsSetup = asset == WindowsSetup, HasWindowsDeployKit = asset == DeployKit },
-                Preview: null, Installable: null, FromPublicFeed: false);
+            if (GitHubPublicUpdates.FindChecksum(manifest, asset) is not { } hash) continue;
+            var probe = await GitHubPublicUpdates.InspectAssetAsync(http, stable.Tag, asset, token).ConfigureAwait(false);
+            if (!probe.Exists) continue;
+            var isSetup = asset == WindowsSetup;
+            var installable = isSetup && probe.Length is > 0 and <= MaxSetupBytes
+                ? new WorkerGitHubRelease(stable.Version, stable.Tag, probe.Length.Value, hash, UsesSetup: true) : null;
+            return new(stable with { HasWindowsSetup = isSetup, HasWindowsDeployKit = !isSetup },
+                Preview: null, Installable: installable, FromPublicFeed: false);
         }
         return null;
     }
@@ -180,7 +180,8 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
     }
 
     internal Task DownloadAsync(WorkerGitHubRelease release, string path, CancellationToken token) =>
-        DownloadAssetAsync(http, $"{ReleasesPage}/download/{release.Tag}/{Asset}", release.Bytes, MaxPackageBytes, release.Sha256, path, token);
+        DownloadAssetAsync(http, $"{ReleasesPage}/download/{release.Tag}/{(release.UsesSetup ? WindowsSetup : Asset)}",
+            release.Bytes, release.UsesSetup ? MaxSetupBytes : MaxPackageBytes, release.Sha256, path, token);
 
     internal static async Task DownloadAssetAsync(HttpClient http, string url, long bytes, long limit, string sha256,
         string path, CancellationToken token)

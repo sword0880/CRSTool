@@ -48,6 +48,11 @@ internal sealed record WorkerUpdateResult(
 /// <summary>更新环境快照；单元测试可注入确定性环境，生产环境始终读取本机真实状态。</summary>
 internal sealed record WorkerUpdateEnvironment(bool SupportsPackage, bool HasPowerShell, bool HasTrustedPublisher);
 
+internal sealed record PreparedWorkerUpdate(WorkerGitHubRelease Release, string Path) : IDisposable
+{
+    public void Dispose() => WorkerUpdateService.DeleteTemporaryPackage(Path);
+}
+
 /// <summary>
 /// 统一协调后台更新检查、异常分类、安装环境校验、下载与安装。
 /// WorkerGitHubReleases 只负责 GitHub 数据传输，WorkerReleaseInstaller 只负责本机维护程序。
@@ -186,7 +191,7 @@ internal sealed class WorkerUpdateService
             return new(WorkerUpdateState.PowerShellUnavailable,
                 "安装后台更新需要 PowerShell 7 x64。",
                 check, release, releasePage);
-        if (!environment.HasTrustedPublisher)
+        if (!release.UsesSetup && !environment.HasTrustedPublisher)
             return new(WorkerUpdateState.PublisherNotTrusted,
                 $"发现后台更新 {release.Version}。请由管理员配置受信发布者后安装。",
                 check, release, releasePage);
@@ -196,12 +201,29 @@ internal sealed class WorkerUpdateService
             check, release, releasePage, CanInstall: true);
     }
 
+    internal async Task<PreparedWorkerUpdate> PrepareAsync(WorkerGitHubRelease release, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(downloadTimeout);
+        var path = Path.Combine(Path.GetTempPath(), $"CRS-Worker-{Guid.NewGuid():N}.exe");
+        try
+        {
+            await github.DownloadAsync(release, path, deadline.Token).ConfigureAwait(false);
+            return new(release, path);
+        }
+        catch
+        {
+            DeleteTemporaryPackage(path);
+            throw;
+        }
+    }
+
     /// <summary>下载并协调后台安装；临时安装包由本服务创建并在所有退出路径中清理。</summary>
     internal async Task<WorkerUpdateResult> InstallAsync(
         WorkerUpdateResult availability,
         Version? installedVersion,
         CancellationToken cancellationToken,
-        IProgress<WorkerUpdateResult>? progress = null)
+        IProgress<WorkerUpdateResult>? progress = null, PreparedWorkerUpdate? prepared = null)
     {
         if (availability.Check is not { } check || availability.Release is not { } release)
             return new(WorkerUpdateState.NoRelease, "没有可安装的后台发行包。", availability.Check,
@@ -217,10 +239,18 @@ internal sealed class WorkerUpdateService
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(downloadTimeout);
 
-            packagePath = createTemporaryPackagePath();
-            progress?.Report(new(WorkerUpdateState.Downloading, $"正在下载后台 {release.Version}……",
-                check, release, release.Page));
-            await github.DownloadAsync(release, packagePath, deadline.Token).ConfigureAwait(false);
+            if (prepared?.Release == release && File.Exists(prepared.Path))
+            {
+                packagePath = prepared.Path;
+            }
+            else
+            {
+                packagePath = release.UsesSetup ? Path.Combine(Path.GetTempPath(), $"CRS-Worker-{Guid.NewGuid():N}.exe") :
+                    createTemporaryPackagePath();
+                progress?.Report(new(WorkerUpdateState.Downloading, $"正在下载后台 {release.Version}……",
+                    check, release, release.Page));
+                await github.DownloadAsync(release, packagePath, deadline.Token).ConfigureAwait(false);
+            }
             deadline.Token.ThrowIfCancellationRequested();
 
             progress?.Report(new(WorkerUpdateState.Installing, "正在校验并安装。升级期间后台任务会暂时停止。",
@@ -311,7 +341,7 @@ internal sealed class WorkerUpdateService
     private static bool IsRateLimit(HttpRequestException error) =>
         error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests;
 
-    private static void DeleteTemporaryPackage(string? path)
+    internal static void DeleteTemporaryPackage(string? path)
     {
         if (path is null) return;
         try

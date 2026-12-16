@@ -22,7 +22,16 @@ public partial class MainWindow
         return $"检查{updates.Channel.Name}更新";
     }
 
-    private async Task<string> UpdateDesktopPluginAsync(string id)
+    private async Task CheckDesktopPluginsOnStartupAsync()
+    {
+        if (desktopPluginUpdates is null) return;
+        foreach (var id in desktopPluginUpdates.Keys)
+            await UpdateDesktopPluginAsync(id, interactive: false);
+    }
+
+    private Task<string> UpdateDesktopPluginAsync(string id) => UpdateDesktopPluginAsync(id, interactive: true);
+
+    private async Task<string> UpdateDesktopPluginAsync(string id, bool interactive)
     {
         if (checkingPluginUpdate || forceClose || desktopPluginUpdates?.GetValueOrDefault(id) is not { } store) return "";
         checkingPluginUpdate = true;
@@ -32,6 +41,7 @@ public partial class MainWindow
         {
             if (store.RestartRequired || store.PendingVersion is not null)
             {
+                if (!interactive) return "";
                 if (!store.RestartRequired && plugins?.IsEnabledForNextStart(id)==false)
                     return $"请先启用{store.Channel.Name}，再重启 WPF 应用更新。";
                 if (DataContext is not ShellViewModel { State.IsIdle: true })

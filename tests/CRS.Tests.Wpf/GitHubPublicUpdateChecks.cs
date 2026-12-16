@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using CRS.DesktopClient.Services;
 
@@ -53,6 +55,9 @@ internal static class GitHubPublicUpdateChecks
     {
         const string tag = "worker-v2.0.3";
         var page = WorkerGitHubReleases.ReleasesPage;
+        var archive = new byte[] { 2, 3, 4 };
+        var hash = Convert.ToHexString(SHA256.HashData(archive));
+        var downloads = 0;
         using var http = new HttpClient(new PublicHandler(request =>
         {
             var url = request.RequestUri?.AbsoluteUri;
@@ -60,17 +65,33 @@ internal static class GitHubPublicUpdateChecks
             if (url == page + "/latest")
                 return new(HttpStatusCode.OK) { RequestMessage = new(HttpMethod.Get, $"{page}/tag/{tag}") };
             if (url == $"{page}/download/{tag}/SHA256SUMS.txt")
-                return new(HttpStatusCode.OK) { Content = new StringContent($"{new string('a', 64)}  {WorkerGitHubReleases.WindowsSetup}\n") };
-            if (url == $"{page}/download/{tag}/{WorkerGitHubReleases.WindowsSetup}" && request.Method == HttpMethod.Head)
-                return new(HttpStatusCode.OK);
+                return new(HttpStatusCode.OK) { Content = new StringContent($"{hash}  {WorkerGitHubReleases.WindowsSetup}\n") };
+            if (url == $"{page}/download/{tag}/{WorkerGitHubReleases.WindowsSetup}")
+            {
+                if (request.Method == HttpMethod.Get) downloads++;
+                return new(HttpStatusCode.OK) { Content = new ByteArrayContent(archive) };
+            }
             throw new InvalidOperationException($"Unexpected Worker update request: {request.RequestUri}");
         }));
         var result = await new WorkerGitHubReleases(http).CheckAsync(default);
-        if (result is not { Stable.HasWindowsSetup: true, Installable: null } || result.Stable.Tag != tag)
-            throw new InvalidOperationException("公开 Worker 发行应直接引导到已校验有清单记录的 Windows 安装向导。");
+        if (result is not { Stable.HasWindowsSetup: true, Installable: { UsesSetup: true, Bytes: 3 } setup } ||
+            result.Stable.Tag != tag || setup.Sha256 != hash)
+            throw new InvalidOperationException("公开 Worker 发行应找到有完整校验信息的 Windows 安装向导。");
+        var service = new WorkerUpdateService(new WorkerGitHubReleases(http), () => new(true, true, false),
+            (_, path) => Task.FromResult(File.ReadAllBytes(path).SequenceEqual(archive)
+                ? WorkerInstallResult.Completed : WorkerInstallResult.PackageRejected));
+        var installed = new Version(2, 0, 2);
+        var available = service.Evaluate(result, installed);
+        if (!available.CanInstall)
+            throw new InvalidOperationException("公开安装向导应允许经用户确认升级。");
+        using var prepared = await service.PrepareAsync(setup, default);
+        if (!File.Exists(prepared.Path) || !prepared.Path.EndsWith(".exe", StringComparison.Ordinal) ||
+            await service.InstallAsync(available, installed, default, prepared: prepared) is not { State: WorkerUpdateState.Installed } ||
+            downloads != 1 || File.Exists(prepared.Path))
+            throw new InvalidOperationException("Worker 应复用已经校验的后台下载文件，并在安装后清理。");
     }
 
-    private static HttpResponseMessage Refs(params string[] tags)
+    internal static HttpResponseMessage Refs(params string[] tags)
     {
         var text = new StringBuilder("001e# service=git-upload-pack\n0000");
         foreach (var tag in tags)

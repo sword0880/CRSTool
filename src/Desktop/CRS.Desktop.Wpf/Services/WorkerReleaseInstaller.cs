@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using CRS.Common.Integrity;
 using CRS.Worker.Ipc;
@@ -37,6 +38,18 @@ internal static class WorkerReleaseInstaller
     {
         if (!ContentFingerprint.IsSha256Hex(release.Sha256)) return WorkerInstallResult.PackageRejected;
         if (!File.Exists(PowerShellPath)) return WorkerInstallResult.PowerShellUnavailable;
+        if (release.UsesSetup)
+        {
+            // 持有只读句柄直到安装向导退出，防止校验后、本机管理员确认前安装文件被替换。
+            await using var setup = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+            if (setup.Length != release.Bytes ||
+                !Convert.ToHexString(await SHA256.HashDataAsync(setup).ConfigureAwait(false)).Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
+                return WorkerInstallResult.PackageRejected;
+            return await RunInstallerAsync(new ProcessStartInfo(path)
+            {
+                UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory
+            }, usesSetup: true).ConfigureAwait(false);
+        }
         using var resource = typeof(WorkerReleaseInstaller).Assembly.GetManifestResourceStream("CRS.WorkerUpdate.Install.ps1")
             ?? throw new InvalidOperationException("无法读取内置后台安装入口。");
         using var archiveResource = typeof(WorkerReleaseInstaller).Assembly.GetManifestResourceStream("CRS.WorkerUpdate.Archive.ps1")
@@ -56,6 +69,11 @@ internal static class WorkerReleaseInstaller
         foreach (var argument in new[] { "-NoProfile", "-NoLogo", "-NonInteractive", "-EncodedCommand",
             Convert.ToBase64String(Encoding.Unicode.GetBytes(command)) })
             start.ArgumentList.Add(argument);
+        return await RunInstallerAsync(start).ConfigureAwait(false);
+    }
+
+    private static async Task<WorkerInstallResult> RunInstallerAsync(ProcessStartInfo start, bool usesSetup = false)
+    {
         try
         {
             using var process = Process.Start(start) ?? throw new InvalidOperationException("无法启动后台安装。");
@@ -64,6 +82,7 @@ internal static class WorkerReleaseInstaller
             return process.ExitCode switch
             {
                 0 => WorkerInstallResult.Completed,
+                2 when usesSetup => WorkerInstallResult.Cancelled,
                 2 => WorkerInstallResult.PackageRejected,
                 _ => WorkerInstallResult.MaintenanceFailed
             };

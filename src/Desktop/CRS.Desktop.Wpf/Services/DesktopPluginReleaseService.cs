@@ -26,6 +26,33 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
 
     internal async Task<DesktopPluginRelease?> CheckAsync(Version current, DesktopPluginUpdateStore store, CancellationToken token)
     {
+        try
+        {
+            var tags = await GitHubPublicUpdates.ReadTagsAsync(http, token).ConfigureAwait(false);
+            var prefix = store.Channel.TagPrefix;
+            var versions = tags.Select(tag => ReadVersion(tag, prefix)).OfType<Version>().Distinct().OrderDescending().ToArray();
+            if (versions.Length > 0 && versions[0] <= current) return null;
+            foreach (var version in versions.Where(version => store.CanOffer(version, current)).Take(8))
+            {
+                var tag = prefix + version.ToString(3);
+                var name = ArchiveName(store.Channel, version);
+                var manifest = await GitHubPublicUpdates.ReadAssetAsync(http, tag, "SHA256SUMS.txt", 8192, token)
+                    .ConfigureAwait(false);
+                if (manifest is null || GitHubPublicUpdates.FindChecksum(manifest, name) is not { } hash) continue;
+                var asset = await GitHubPublicUpdates.InspectAssetAsync(http, tag, name, token).ConfigureAwait(false);
+                if (asset is { Exists: true, Length: > 0 and <= MaxArchive })
+                    return new(version, tag, name, asset.Length.Value, hash);
+            }
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException)
+        {
+            // 旧插件发行或公开 Git 查询失败时保留 API 兼容路径。
+        }
+        return await CheckApiAsync(current, store, token).ConfigureAwait(false);
+    }
+
+    private async Task<DesktopPluginRelease?> CheckApiAsync(Version current, DesktopPluginUpdateStore store, CancellationToken token)
+    {
         const int size = 30;
         var prefix = store.Channel.TagPrefix;
         DesktopPluginRelease? latest = null;
@@ -37,9 +64,7 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
             foreach (var release in releases)
             {
                 if (release.Draft || release.Prerelease || release.Tag is not { } tag ||
-                    !tag.StartsWith(prefix, StringComparison.Ordinal) ||
-                    !Version.TryParse(tag[prefix.Length..], out var version) || version.Build < 0 ||
-                    version.Revision >= 0 || tag != prefix + version.ToString(3) ||
+                    ReadVersion(tag, prefix) is not { } version ||
                     latest is not null && latest.Version >= version)
                     continue;
 
@@ -99,6 +124,10 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
 
     private string ArchiveName(DesktopPluginChannel channel, Version version) =>
         $"CRS.{channel.AssetName}.Desktop-{version.ToString(3)}-wpf-{hostVersion.ToString(3)}-win-x64.zip";
+
+    private static Version? ReadVersion(string tag, string prefix) =>
+        tag.StartsWith(prefix, StringComparison.Ordinal) && Version.TryParse(tag[prefix.Length..], out var version) &&
+        version.Build >= 0 && version.Revision < 0 && tag == prefix + version.ToString(3) ? version : null;
 
     private sealed record Publication([property: JsonPropertyName("tag_name")] string? Tag, bool Draft, bool Prerelease, Asset[]? Assets);
     private sealed record Asset(string? Name, string? State, long Size, string? Digest);
