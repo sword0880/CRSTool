@@ -135,7 +135,7 @@ internal sealed partial class WatchStore
                  WHERE v.account=m.account AND v.source=m.url AND v.market=m.market AND v.code=m.code
                     AND json_extract(v.body,'$.attribution')=$authorAttribution)
             {query}
-            ORDER BY {MentionDate} DESC,m.account,m.url LIMIT $limit OFFSET $offset
+            ORDER BY {MentionPublished} DESC,p.first_seen DESC,m.account,m.url LIMIT $limit OFFSET $offset
             """, transaction, [.. args,
                 ("$limit", filter.MentionPageSize == 0 ? WatchProtocol.OpinionsPerPage : filter.MentionPageSize),
                 ("$offset", filter.Offset), ("$authorAttribution", (int)Attribution.Author)]);

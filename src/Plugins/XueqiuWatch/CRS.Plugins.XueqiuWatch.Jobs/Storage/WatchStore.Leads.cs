@@ -161,6 +161,7 @@ internal sealed partial class WatchStore
 
     private LeadPage ReadLeads(ReviewFilter filter)
     {
+        var now = WatchProtocol.BeijingNow;
         var authors = Authors();
         var timelineCoverage = ReadTimelineCoverage();
         var backfill = PendingBackfillAccounts();
@@ -191,13 +192,12 @@ internal sealed partial class WatchStore
                 COALESCE(b.revision,0),COALESCE(b.origin,0),s.state,
                 COALESCE(s.published,p.timeline_published),s.http_status
             {joins} {condition}
-            """ +
-            " ORDER BY p.first_seen DESC,COALESCE(p.timeline_published,p.published) DESC,p.account,p.url LIMIT $limit OFFSET $offset";
+            ORDER BY {publishedExpression} DESC,p.first_seen DESC,p.account,p.url LIMIT $limit OFFSET $offset
+            """;
         using var leads = Command(query, null,
             [.. scope, ("$limit", WatchProtocol.LeadsPerPage), ("$offset", filter.Offset)]);
         using var rows = leads.ExecuteReader();
         var items = new List<PostLead>();
-        var now = WatchProtocol.BeijingNow;
         while (rows.Read())
         {
             var published = rows.IsDBNull(6) ? null : WatchInput.PostTime(BeijingTime(rows.GetInt64(6)), now);
@@ -212,11 +212,30 @@ internal sealed partial class WatchStore
         }
         rows.Close();
 
-        var coverageRows = authors.Select(author => new AuthorCoverage(author.Account,
-            timelineCoverage.GetValueOrDefault(author.Account), backfill.Contains(author.Account))).ToArray();
+        var todayStart = new DateTimeOffset(now.Date, now.Offset).ToUnixTimeSeconds();
+        using var counts = Command($"""
+            SELECT p.account,count(*) {joins}
+            WHERE {publishedExpression}>=$start AND {publishedExpression}<$end GROUP BY p.account
+            """, null, ("$start", todayStart), ("$end", todayStart + 86_400));
+        using var countRows = counts.ExecuteReader();
+        var todayCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        while (countRows.Read()) todayCounts.Add(countRows.GetString(0), countRows.GetInt32(1));
+        countRows.Close();
+
+        var coverageRows = authors.Select(author =>
+        {
+            var coverage = timelineCoverage.GetValueOrDefault(author.Account);
+            return new AuthorCoverage(author.Account, coverage.Timeline, backfill.Contains(author.Account))
+            {
+                TodayCount = todayCounts.GetValueOrDefault(author.Account),
+                LastSucceededAt = coverage.LastSucceededAt
+            };
+        }).ToArray();
+        var login = ReadLoginStatus(now);
         return FitLeadPreview(new(authors, coverageRows, items.ToArray(), total)
             {
-                TimelineSupported = true, BackfillSupported = true, AccessRestrictedUntil = AccessRestrictedUntil(now),
+                TimelineSupported = true, BackfillSupported = true,
+                AccessRestrictedUntil = login is { HttpStatus: 405 } ? login.RestrictedUntil : null, Login = login,
                 AppliedPublishedOn = filter.PublishedOn
             });
     }

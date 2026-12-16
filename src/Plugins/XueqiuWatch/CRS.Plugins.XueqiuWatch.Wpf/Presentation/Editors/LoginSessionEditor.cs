@@ -54,7 +54,9 @@ internal sealed class LoginSessionEditor : WatchEditor
     {
         var message = CurrentStatus.UpdatedAt is { } updated ? $"已配置，更新时间 {updated:yyyy-MM-dd HH:mm}（北京时间）。" : "当前使用匿名会话。";
         if (CurrentStatus.RestrictedUntil is { } resume)
-            message += $" 雪球返回 HTTP 405，暂停读取至 {resume:MM-dd HH:mm}（北京时间）。";
+            message += $" 雪球返回 HTTP {CurrentStatus.HttpStatus ?? 405}，暂停读取至 {resume:MM-dd HH:mm}（北京时间）。";
+        else if (CurrentStatus.HttpStatus is { } code)
+            message += $" Worker 最近收到 HTTP {code}。";
         status.Text = message;
         clear.IsEnabled = CurrentStatus.UpdatedAt is not null;
     }

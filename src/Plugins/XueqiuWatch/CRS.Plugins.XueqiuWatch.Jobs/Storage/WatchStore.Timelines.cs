@@ -42,6 +42,24 @@ internal sealed partial class WatchStore
         Scalar("SELECT continuation FROM author_timeline WHERE account=$account", null, ("$account", account)) is string value
             ? WatchProtocol.Decode<TimelineContinuation>(value) : null;
 
+    private void InitializeTimelineSuccessTime()
+    {
+        using var transaction = db.BeginTransaction();
+        Execute("""
+            ALTER TABLE author_timeline ADD COLUMN succeeded INTEGER;
+            UPDATE author_timeline SET succeeded=CASE WHEN state='Read' THEN observed ELSE completed END;
+            CREATE TABLE api_login_status(endpoint INTEGER PRIMARY KEY, observed INTEGER NOT NULL, http_status INTEGER NOT NULL);
+            INSERT INTO api_login_status
+                SELECT 1,observed,COALESCE(http_status,200) FROM author_timeline
+                WHERE state='Read' OR http_status IS NOT NULL ORDER BY observed DESC,rowid DESC LIMIT 1;
+            INSERT INTO api_login_status
+                SELECT 2,checked,COALESCE(http_status,200) FROM original_page_checks
+                WHERE state='FullText' OR http_status IS NOT NULL ORDER BY checked DESC,rowid DESC LIMIT 1;
+            PRAGMA user_version=25;
+            """, transaction);
+        transaction.Commit();
+    }
+
     internal int SaveTimeline(string account, TimelineScan scan, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -59,11 +77,13 @@ internal sealed partial class WatchStore
         var delay = scan.RetryAfter ?? (scan.HttpStatus == 567 ? TimeSpan.FromHours(6) : (TimeSpan?)null);
         if (scan.Backfill is { } backfill) SaveBackfill(account, backfill, transaction);
         Execute("""
-            INSERT INTO author_timeline(account,state,observed,matches,pages,completed,retry,http_status,continuation)
-            VALUES($account,$state,$observed,$matches,$pages,$completed,$retry,$http,$continuation)
+            INSERT INTO author_timeline(account,state,observed,matches,pages,completed,retry,http_status,continuation,succeeded)
+            VALUES($account,$state,$observed,$matches,$pages,$completed,$retry,$http,$continuation,
+                CASE WHEN $state='Read' THEN $observed END)
             ON CONFLICT(account) DO UPDATE SET state=excluded.state,observed=excluded.observed,
                 matches=excluded.matches,pages=excluded.pages,completed=COALESCE(excluded.completed,author_timeline.completed),
                 retry=excluded.retry,http_status=excluded.http_status,
+                succeeded=COALESCE(excluded.succeeded,author_timeline.succeeded),
                 continuation=CASE WHEN $clear=1 THEN NULL
                     ELSE COALESCE(excluded.continuation,author_timeline.continuation) END
             """, transaction, ("$account", account), ("$state", scan.State), ("$observed", observed.ToUnixTimeSeconds()),
@@ -73,18 +93,20 @@ internal sealed partial class WatchStore
             ("$http", (object?)scan.HttpStatus ?? DBNull.Value),
             ("$continuation", scan.Continuation is { } continuation ? WatchProtocol.Encode(continuation) : DBNull.Value),
             ("$clear", scan.State == "Read" || scan.RestartFromFirstPage ? 1 : 0));
+        RecordLoginHttpStatus(XueqiuEndpoint.Timeline, observed, scan.HttpStatus ?? (scan.State == "Read" ? 200 : null), transaction);
         token.ThrowIfCancellationRequested();
         transaction.Commit();
         return added;
     }
 
-    private Dictionary<string, TimelineCoverage> ReadTimelineCoverage()
+    private Dictionary<string, (TimelineCoverage Timeline, DateTimeOffset? LastSucceededAt)> ReadTimelineCoverage()
     {
-        var result = new Dictionary<string, TimelineCoverage>(StringComparer.Ordinal);
-        using var command = Command("SELECT account,state,observed,matches,pages FROM author_timeline", null);
+        var result = new Dictionary<string, (TimelineCoverage, DateTimeOffset?)>(StringComparer.Ordinal);
+        using var command = Command("SELECT account,state,observed,matches,pages,succeeded FROM author_timeline", null);
         using var rows = command.ExecuteReader();
         while (rows.Read())
-            result.Add(rows.GetString(0), new(rows.GetString(1), BeijingTime(rows.GetInt64(2)), rows.GetInt32(3), rows.GetInt32(4)));
+            result.Add(rows.GetString(0), (new(rows.GetString(1), BeijingTime(rows.GetInt64(2)), rows.GetInt32(3), rows.GetInt32(4)),
+                rows.IsDBNull(5) ? null : BeijingTime(rows.GetInt64(5))));
         return result;
     }
 }

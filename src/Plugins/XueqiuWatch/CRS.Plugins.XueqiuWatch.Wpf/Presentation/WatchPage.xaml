@@ -117,8 +117,13 @@
     </TabControl>
     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
      <Button x:Name="LoginButton" Click="ManageLogin" Style="{StaticResource UiGhostButton}"
-             Content="雪球登录" Height="30" MinHeight="0" Padding="8,0" Margin="0,0,4,0"
+             Content="雪球登录" Height="30" MinHeight="0" Padding="8,0" Margin="0,0,4,0" Visibility="Collapsed"
              AutomationProperties.Name="雪球登录设置"/>
+     <Button Click="ConfigureBrowser" Style="{StaticResource UiGhostButton}"
+             Width="30" Height="30" MinWidth="0" MinHeight="0" Padding="0"
+             ToolTip="原帖浏览器设置" AutomationProperties.Name="原帖浏览器设置">
+      <ui:SymbolIcon Symbol="Settings24" FontSize="18"/>
+     </Button>
      <Button x:Name="AuthorsButton" Click="ManageAuthors" Style="{StaticResource UiGhostButton}"
             Width="30" Height="30" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center"
             ToolTip="设置作者" AutomationProperties.Name="设置作者">
@@ -236,27 +241,23 @@
    </GridSplitter>
    <Border x:Name="DetailPane" Grid.Column="2" Style="{DynamicResource UiSurfaceCard}" Padding="12">
    <Grid>
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
      <RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel Margin="0,0,0,7">
      <WrapPanel>
       <TextBlock x:Name="DetailTitle" Text="请选择股票" Style="{DynamicResource UiSectionTitle}" FontSize="16" Margin="0,0,8,0"/>
       <TextBlock x:Name="DetailCode" VerticalAlignment="Center" Style="{DynamicResource UiHintText}"/>
      </WrapPanel>
-     <TextBlock x:Name="StockStanceSummary" Margin="0,4,0,0" FontSize="13" TextWrapping="Wrap" Visibility="Collapsed">
+     <TextBlock x:Name="StockMentionSummary" Margin="0,4,0,0" FontSize="13" TextWrapping="Wrap" Visibility="Collapsed">
       <Run Text="原帖提及 "/><Run x:Name="MentionCount" FontWeight="SemiBold" Foreground="{DynamicResource BrandAccentDarkBrush}"/><Run Text=" 篇"/>
-      <Run Text="   ·   看多 "/><Run x:Name="BullishCount" FontWeight="SemiBold"/><Run Text=" 位"/>
-      <Run Text="   ·   看空 "/><Run x:Name="BearishCount" FontWeight="SemiBold"/><Run Text=" 位"/>
      </TextBlock>
     </StackPanel>
     <ScrollViewer Grid.Row="1" x:Name="MentionAuthorSummary" Visibility="Collapsed" MaxHeight="78" Margin="0,0,0,7"
                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-     <TextBlock x:Name="MentionAuthorCounts" TextWrapping="Wrap" Style="{DynamicResource UiHintText}"
-                AutomationProperties.LiveSetting="Polite"/>
+     <WrapPanel x:Name="MentionAuthorCounts"/>
     </ScrollViewer>
-    <TextBlock Grid.Row="2" Text="原帖明细" Style="{DynamicResource UiSectionTitle}" FontSize="15" Margin="0,2,0,5"/>
-    <local:PostList Grid.Row="3" x:Name="Details" AutomationProperties.Name="原帖明细"/>
-    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
+    <local:PostList Grid.Row="2" x:Name="Details" AutomationProperties.Name="股票原帖列表"/>
+    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
      <TextBlock x:Name="DetailPageText" VerticalAlignment="Center" Margin="0,0,8,0" Style="{DynamicResource UiHintText}"/>
      <Button x:Name="PriorDetails" Content="上一页" Click="PriorDetailPage" MinHeight="28" FontSize="13" Padding="8,3"
              Margin="0,0,6,0" Visibility="Collapsed"/>

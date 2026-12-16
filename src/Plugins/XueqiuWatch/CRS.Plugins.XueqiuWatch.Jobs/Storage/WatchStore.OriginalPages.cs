@@ -94,6 +94,8 @@ internal sealed partial class WatchStore
             ("$retry", now.Add(delay).ToUnixTimeSeconds()),
             ("$published", (object?)originalTime?.ToUnixTimeSeconds() ?? DBNull.Value),
             ("$http", (object?)result.HttpStatus ?? DBNull.Value));
+        RecordLoginHttpStatus(XueqiuEndpoint.Original, now,
+            result.HttpStatus ?? (result.State is "FullText" or "BodyUnavailable" && result.Failure is null ? 200 : null), transaction);
         token.ThrowIfCancellationRequested();
         transaction.Commit();
         return saved;

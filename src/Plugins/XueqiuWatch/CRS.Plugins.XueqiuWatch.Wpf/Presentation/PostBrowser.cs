@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using CRS.Plugins.XueqiuWatch.Core;
@@ -10,17 +11,20 @@ namespace CRS.Plugins.XueqiuWatch.Wpf;
 
 internal sealed class PostBrowser : Window
 {
-    private const string PostStylesScript = """
+    private static string PostStylesScript(string[] selectors) => $$"""
         (() => {
             if (window !== window.top) return;
             if (location.origin !== 'https://xueqiu.com' && location.origin !== 'https://www.xueqiu.com') return;
             const postPath = /^\/[0-9]{1,20}\/[0-9]{1,20}\/?$/;
             const styles = new CSSStyleSheet();
-            styles.replaceSync(`
-                :is(body > nav, header nav, nav.nav, .nav.stickyFixed, .nav__placeholder):not(:is(main, article, [role="main"]) *) {
-                    display: none !important;
+            for (const selector of {{JsonSerializer.Serialize(selectors)}}) {
+                try {
+                    document.querySelector(selector);
+                    styles.insertRule(`${selector} { display: none !important; }`);
+                } catch (error) {
+                    if (!(error instanceof DOMException && error.name === 'SyntaxError')) throw error;
                 }
-            `);
+            }
             const applyStyles = () => {
                 const sheets = document.adoptedStyleSheets.filter(sheet => sheet !== styles);
                 if (postPath.test(location.pathname)) sheets.push(styles);
@@ -35,7 +39,7 @@ internal sealed class PostBrowser : Window
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private bool closed;
 
-    private PostBrowser(Window? owner, string url)
+    private PostBrowser(Window? owner, string url, WorkerWatchClient client, string[] selectors, CancellationToken lifetime)
     {
         if (owner is not null) Owner = owner;
         Title = "雪球原帖 · CRS 内置浏览器";
@@ -45,11 +49,6 @@ internal sealed class PostBrowser : Window
         ShowInTaskbar = false;
         SetResourceReference(BackgroundProperty, "BrandCanvasBrush");
 
-        browser.CreationProperties = new CoreWebView2CreationProperties
-        {
-            UserDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "CRS", "WebView2", "Xueqiu")
-        };
         var back = new Button { Content = "后退", IsEnabled = false, Margin = new(0, 0, 8, 0) };
         back.Click += (_, _) => browser.GoBack();
         var reload = new Button { Content = "刷新", IsEnabled = false };
@@ -72,13 +71,22 @@ internal sealed class PostBrowser : Window
             ShowStatus("正在打开雪球原帖…");
             try
             {
-                await browser.EnsureCoreWebView2Async();
+                var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CRS", "WebView2", "Xueqiu"));
+                if (closed) return;
+                var options = environment.CreateCoreWebView2ControllerOptions();
+                options.IsInPrivateModeEnabled = true;
+                await browser.EnsureCoreWebView2Async(environment, options);
                 if (closed) return;
 
                 var core = browser.CoreWebView2;
                 core.Settings.AreHostObjectsAllowed = false;
                 core.Settings.IsWebMessageEnabled = false;
-                await core.AddScriptToExecuteOnDocumentCreatedAsync(PostStylesScript);
+                var session = (await client.AskAsync(new("browser-cookie"), lifetime)).BrowserSession;
+                if (closed) return;
+                ApplyCookies(core.CookieManager, session?.Cookie);
+                if (selectors.Length > 0)
+                    await core.AddScriptToExecuteOnDocumentCreatedAsync(PostStylesScript(selectors));
                 if (closed) return;
 
                 core.HistoryChanged += (_, _) => back.IsEnabled = core.CanGoBack;
@@ -104,8 +112,20 @@ internal sealed class PostBrowser : Window
             {
                 if (!closed) ShowStatus("请安装 Microsoft Edge WebView2 Runtime，然后重新打开原帖。");
             }
+            catch (ArgumentException error) when (error.Message == "未知的观点追踪操作。")
+            {
+                if (!closed) ShowStatus("请更新 Worker 的观点追踪插件，以同步雪球登录状态。");
+            }
+            catch (WatchAccessException)
+            {
+                if (!closed) ShowStatus("无法读取 Worker 的雪球登录状态。请检查后台服务后重新打开原帖。");
+            }
+            catch (CRS.Worker.Ipc.BackgroundServiceException)
+            {
+                if (!closed) ShowStatus("无法连接 Worker。请检查后台服务后重新打开原帖。");
+            }
             catch (Exception error) when (error is COMException or IOException or InvalidOperationException
-                or UnauthorizedAccessException or DllNotFoundException or OperationCanceledException)
+                or UnauthorizedAccessException or DllNotFoundException or OperationCanceledException or JsonException)
             {
                 if (!closed) ShowStatus("无法启动内置浏览器，请检查 WebView2 Runtime 和当前用户的浏览器数据目录。");
             }
@@ -117,11 +137,28 @@ internal sealed class PostBrowser : Window
         };
     }
 
-    internal static void Open(Window? owner, string source)
+    internal static void Open(Window? owner, string source, WorkerWatchClient client, CancellationToken lifetime)
     {
         var url = WatchInput.SourceLink(source);
         if (url.Length == 0) throw new ArgumentException("该帖子没有可打开的原帖链接。");
-        new PostBrowser(owner, url).ShowDialog();
+        new PostBrowser(owner, url, client, BrowserSettingsEditor.ReadSelectors(), lifetime).ShowDialog();
+    }
+
+    private static void ApplyCookies(CoreWebView2CookieManager cookies, string? header)
+    {
+        cookies.DeleteAllCookies();
+        if (header is null) return;
+        foreach (var pair in header.Split("; ", StringSplitOptions.RemoveEmptyEntries))
+        {
+            var separator = pair.IndexOf('=');
+            if (separator <= 0) continue;
+            foreach (var host in new[] { "xueqiu.com", "www.xueqiu.com" })
+            {
+                var cookie = cookies.CreateCookie(pair[..separator], pair[(separator + 1)..], host, "/");
+                cookie.IsSecure = true;
+                cookies.AddOrUpdateCookie(cookie);
+            }
+        }
     }
 
     private void ShowStatus(string text)

@@ -18,7 +18,7 @@ internal partial class LeadCoverageDetails : UserControl
     private void ConfigureAuthors(object sender, RoutedEventArgs e) => ConfigureRequested?.Invoke();
 }
 
-internal sealed record AuthorCoverageRow(string Author, DateTimeOffset? CheckedAt, string Status, string Tone)
+internal sealed record AuthorCoverageRow(string Author, DateTimeOffset? LastSucceededAt, string Status, string Tone)
 {
-    public string Checked => CheckedAt?.ToOffset(TimeSpan.FromHours(8)).ToString("MM-dd HH:mm") ?? "";
+    public string SucceededTime => LastSucceededAt?.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm") ?? "";
 }

@@ -159,7 +159,7 @@ public partial class PostList : ListBox
 
     private Task OpenWithFeedbackAsync(PostRow row) => withFeedback?.Invoke(() =>
     {
-        PostBrowser.Open(Window.GetWindow(this), row.Post.Url);
+        if (client is { } watchClient) PostBrowser.Open(Window.GetWindow(this), row.Post.Url, watchClient, lifetime);
         return Task.CompletedTask;
     }) ?? Task.CompletedTask;
 }

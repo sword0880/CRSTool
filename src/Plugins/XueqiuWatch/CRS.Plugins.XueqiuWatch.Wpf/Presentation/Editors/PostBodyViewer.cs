@@ -7,7 +7,7 @@ namespace CRS.Plugins.XueqiuWatch.Wpf;
 internal sealed class PostBodyViewer : WatchEditor
 {
     private PostBodyViewer(Window? owner, PostBodyRequest post, PostBodyDocument? document,
-        DateTimeOffset? fallbackTime, CancellationToken token) : base(owner, "雪球原帖正文", 720)
+        DateTimeOffset? fallbackTime, WorkerWatchClient client, CancellationToken token) : base(owner, "雪球原帖正文", 720)
     {
         if (post.Revision > 0 && document is null) throw new ArgumentException("已关联的正文版本不存在。");
         Fields.Children.Add(new TextBlock
@@ -28,7 +28,7 @@ internal sealed class PostBodyViewer : WatchEditor
 
         Finish(AsyncAction("打开雪球原帖", () => WithFeedbackAsync(() =>
         {
-            PostBrowser.Open(this, post.Url);
+            PostBrowser.Open(this, post.Url, client, token);
             return Task.CompletedTask;
         }, token)), Action("关闭", Close));
     }
@@ -37,6 +37,6 @@ internal sealed class PostBodyViewer : WatchEditor
         DateTimeOffset? fallbackTime, CancellationToken token)
     {
         var document = await client.ReadPostBodyAsync(post, token);
-        new PostBodyViewer(owner, post, document, fallbackTime, token).ShowDialog();
+        new PostBodyViewer(owner, post, document, fallbackTime, client, token).ShowDialog();
     }
 }

@@ -38,7 +38,7 @@ internal sealed partial class WatchStore : IDisposable
                 Initialize();
                 version = 1;
             }
-            else if (application != ApplicationId || version is < 1 or > 24)
+            else if (application != ApplicationId || version is < 1 or > 25)
                 throw new InvalidDataException("观点库存储格式不兼容。");
             if (version == 1) InitializeLeads();
             if (version < 3) InitializeLeadScope();
@@ -63,6 +63,7 @@ internal sealed partial class WatchStore : IDisposable
             if (version < 22) InitializeTimelineBatch();
             if (version < 23) InitializeDefaultAuthors();
             if (version < 24) InitializeTimelineContinuation();
+            if (version < 25) InitializeTimelineSuccessTime();
             LoadStockDirectory();
         }
         catch
@@ -110,6 +111,10 @@ internal sealed partial class WatchStore : IDisposable
             "post-body-info" => new() { Body = ReadPostBodyInfo(request.Body) },
             "post-body-read" => ReadPostBodyChunk(request.Body),
             "login-status" => new() { Login = ReadLoginStatus() },
+            "browser-cookie" => new()
+            {
+                BrowserSession = ReadLoginCookie() is { } cookie ? new() { Cookie = cookie } : null
+            },
             "login-save" or "login-clear" => SaveLogin(request, token),
             "author-save" or "opinion-save" or "stock-visibility-save" => Save(request, payload, token),
             _ => throw new ArgumentException("未知的观点追踪操作。")

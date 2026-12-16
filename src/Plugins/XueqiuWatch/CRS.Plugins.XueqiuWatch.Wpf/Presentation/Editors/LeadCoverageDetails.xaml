@@ -49,8 +49,8 @@
            </TextBlock.Style>
           </TextBlock>
          </Border>
-         <TextBlock Grid.Column="2" Text="{Binding Checked}" Width="88" TextAlignment="Right"
-                    Style="{DynamicResource UiHintText}" VerticalAlignment="Center" ToolTip="最近检查（北京时间）"/>
+         <TextBlock Grid.Column="2" Text="{Binding SucceededTime}" MinWidth="108" TextAlignment="Right"
+                    Style="{DynamicResource UiHintText}" VerticalAlignment="Center" ToolTip="最近成功采集（北京时间）"/>
         </Grid>
        </Border>
       </DataTemplate>

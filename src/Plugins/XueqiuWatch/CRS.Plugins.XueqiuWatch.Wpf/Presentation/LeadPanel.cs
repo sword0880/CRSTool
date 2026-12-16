@@ -51,6 +51,7 @@ internal sealed class LeadPanel : UserControl
 
     internal TextBlock Feedback { get; } = new() { TextWrapping = TextWrapping.Wrap };
     internal event Action<int>? CountChanged;
+    internal event Action<WatchLoginStatus?>? LoginStatusChanged;
     internal bool HasLoadedMessages => loadedMessages;
     internal DateOnly? ActiveDate => followToday ? WatchProtocol.BeijingToday
         : dateFilter.SelectedDate is { } date ? DateOnly.FromDateTime(date) : null;
@@ -277,6 +278,7 @@ internal sealed class LeadPanel : UserControl
         next.IsEnabled = offset + rows.Length < result.Total;
         loadedMessages = true;
         CountChanged?.Invoke(result.Total);
+        LoginStatusChanged?.Invoke(result.Login);
 
         async Task<LeadPage> ReadAsync(int pageOffset)
         {
@@ -293,10 +295,10 @@ internal sealed class LeadPanel : UserControl
         var rows = currentAuthors.Select(author => CoverageRow(author, byAccount.GetValueOrDefault(author.Account))).ToArray();
         coverage.ShowAuthors(rows);
         var active = rows.Where((_, index) => currentAuthors[index] is { Active: true, Archived: false }).ToArray();
-        var latest = active.Select(row => row.CheckedAt).Max();
+        var latest = active.Select(row => row.LastSucceededAt).Max();
         var warnings = active.Count(row => row.Tone == "Warning");
-        var pending = active.Count(row => row.CheckedAt is null);
-        var summary = latest is { } checkedAt ? $"最近 {checkedAt.ToOffset(TimeSpan.FromHours(8)):MM-dd HH:mm}" : "暂无检查";
+        var pending = active.Count(row => row.LastSucceededAt is null);
+        var summary = latest is { } succeeded ? $"最近成功 {succeeded:yyyy-MM-dd HH:mm}" : "暂无成功记录";
         var detail = warnings > 0 ? $" · {warnings} 位待关注" : latest is not null && pending > 0 ? $" · {pending} 位待检查" : "";
         coverageSummary = summary + detail;
         var indicator = warnings > 0 ? "BrandStatusWarningBrush" : active.Length > 0 && active.All(row => row.Tone == "Success")
@@ -308,12 +310,12 @@ internal sealed class LeadPanel : UserControl
     private static AuthorCoverageRow CoverageRow(Author author, AuthorCoverage? item)
     {
         var timeline = item?.Timeline;
-        if (author.Archived) return new(author.Name, timeline?.CheckedAt, "已移除", "Info");
-        if (!author.Active) return new(author.Name, timeline?.CheckedAt, "已暂停", "Info");
+        var lastSucceeded = item?.LastSucceededAt ?? (timeline is { State: "Read" } ? timeline.CheckedAt : null);
+        if (author.Archived) return new(author.Name, lastSucceeded, "已移除", "Info");
+        if (!author.Active) return new(author.Name, lastSucceeded, "已暂停", "Info");
         var (status, tone) = timeline switch
         {
-            { State: "Read", Matches: > 0 } => ($"返回 {timeline.Matches} 条", "Success"),
-            { State: "Read" } => ("无新增动态", "Success"),
+            { State: "Read" } => ("", "Success"),
             { State: "Backfilling" } => ("正在回补近 30 天", "Info"),
             { State: "Partial" } => ("动态未读全", "Warning"),
             { State: "RateLimited" } => ("雪球限流", "Warning"),
@@ -322,7 +324,11 @@ internal sealed class LeadPanel : UserControl
             _ => ("尚未检查", "Info")
         };
         if (item?.BackfillPending == true && timeline?.State != "Backfilling") status += " · 近 30 天回补待续";
-        return new(author.Name, timeline?.CheckedAt, status, tone);
+        if (item?.TodayCount is { } count)
+            status = $"今日返回 {count} 条" + (status.Length > 0 ? $" · {status}" : "");
+        else if (status.Length == 0)
+            status = "已完成采集";
+        return new(author.Name, lastSucceeded, status, tone);
     }
 
     private sealed record GroupChoice(string? Group, string Label);

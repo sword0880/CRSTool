@@ -51,6 +51,10 @@ internal static class XueqiuTimelineChecks
         var savedLogin = await Ask(new("login-save") { Login = new() { Cookie = fixtureCookie } });
         Check(savedLogin.Login?.UpdatedAt is not null && !WatchProtocol.Encode(savedLogin).Contains("fixture-access", StringComparison.Ordinal),
             "保存结果只返回登录状态，不回显 Cookie");
+        Check((await Ask(new("browser-cookie"))).BrowserSession?.Cookie == "xq_a_token=fixture-access; xq_is_login=1; u=25" &&
+            !(await ((IBackgroundPrivateDataSession)session).AccessPrivateDataAsync("""{"operation":"login-status"}""", token))
+                .Contains("fixture-access", StringComparison.Ordinal),
+            "只有原帖浏览器专用请求才读取最少登录字段");
         var rejectedLogin = await Ask(new("login-save") { Login = new() { Cookie = fixtureCookie + "\r\nX-Test: injected" } });
         Check(rejectedLogin.Error is not null, "拒绝多行 Cookie 输入");
         Check((await Run()).Status == "Succeeded", "直接通过雪球 API 读取观察名单作者");
@@ -94,7 +98,8 @@ internal static class XueqiuTimelineChecks
             api.Calls == calls + 1 && api.DetailCalls == detailCalls && Completed() == completed,
             "HTTP 405 跳过其余作者与原帖请求并保留增量基准");
         var cleared = (await Ask(new("login-clear"))).Login;
-        Check(cleared is { UpdatedAt: null, RestrictedUntil: not null }, "清除凭据并保留上游退避时间");
+        Check(cleared is { UpdatedAt: null, RestrictedUntil: not null, HttpStatus: 405 } &&
+            (await Ask(new("browser-cookie"))).BrowserSession is null, "清除后浏览器不再取得凭据，上游退避期限保持");
         await session.StopAsync(token);
         await session.StartAsync(token);
         Check((await Run()).Status == "RetryDeferred" && api.Calls == calls + 1 && api.DetailCalls == detailCalls && appliedCookie is null,
@@ -166,7 +171,17 @@ internal static class XueqiuTimelineChecks
         {
             db.Open();
             using var reset = db.CreateCommand();
-            reset.CommandText = "DROP TABLE hidden_stocks; DROP TABLE lead_stocks; DROP TABLE login_session; DROP TABLE api_endpoint_pause; DROP TABLE timeline_batch; ALTER TABLE author_timeline DROP COLUMN continuation; PRAGMA user_version=15;";
+            reset.CommandText = """
+                DROP TABLE hidden_stocks;
+                DROP TABLE lead_stocks;
+                DROP TABLE login_session;
+                DROP TABLE api_endpoint_pause;
+                DROP TABLE timeline_batch;
+                DROP TABLE api_login_status;
+                ALTER TABLE author_timeline DROP COLUMN continuation;
+                ALTER TABLE author_timeline DROP COLUMN succeeded;
+                PRAGMA user_version=15;
+                """;
             reset.ExecuteNonQuery();
         }
         await session.StartAsync(token);
@@ -391,6 +406,24 @@ internal static class XueqiuTimelineChecks
         Check(scoped is { Total: 2, Rows: [{ Account: Primary }] } && Read(new()).Total == 5 &&
             Read(new() { PublishedOn = WatchProtocol.BeijingToday }).Total == 0,
             "日期与作者分组先合并筛选再分页，支持查看全部历史");
+
+        var today = new DateTimeOffset(now.Date, now.Offset);
+        var success = Read(new()).Coverage.Single(row => row.Account == Primary).LastSucceededAt;
+        store.SaveTimeline(Primary, new("Unavailable", now,
+            [new("914", "", "", "", today), new("915", "", "", "", midnight.AddDays(-1))], 1,
+            HttpStatus: 403), CancellationToken.None);
+        var history = Read(new(Account: Primary));
+        var coverage = history.Coverage.Single(row => row.Account == Primary);
+        Check(history.Rows[0].Url.EndsWith("/914", StringComparison.Ordinal) &&
+            history.Rows[^1].Url.EndsWith("/915", StringComparison.Ordinal),
+            "采集到历史原帖后仍按发布时间排序");
+        Check(coverage is { TodayCount: 1, Timeline.State: "Unavailable" } &&
+            coverage.LastSucceededAt == success && success is not null &&
+            Read(new() { PublishedOn = date }).Coverage.Single(row => row.Account == Primary).TodayCount == 1,
+            "显示今日发帖数，历史日期筛选与失败尝试不改写成功时间");
+        Check(history.Login is { HttpStatus: 403 }, "Worker 普通 HTTP 错误会进入雪球登录状态");
+        store.SaveTimeline(Primary, new("Read", now, [], 1), CancellationToken.None);
+        Check(Read(new()).Login is { HttpStatus: null }, "同一端点恢复后清除 HTTP 错误");
     }
 
     private static async Task RunEndpointPauseAsync()

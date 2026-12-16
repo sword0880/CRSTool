@@ -96,7 +96,16 @@ public sealed class WatchLoginInput
     public required string Cookie { get; init; }
 }
 
-public sealed record WatchLoginStatus(DateTimeOffset? UpdatedAt, DateTimeOffset? RestrictedUntil);
+public sealed class WatchBrowserSession
+{
+    public required string Cookie { get; init; }
+}
+
+public sealed record WatchLoginStatus(DateTimeOffset? UpdatedAt, DateTimeOffset? RestrictedUntil)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? HttpStatus { get; init; }
+}
 
 public sealed record WatchReply(WatchOverview? Overview = null, OpinionDetail? Detail = null,
     Author[]? Authors = null, Security[]? Securities = null, string? Error = null)
@@ -115,6 +124,8 @@ public sealed record WatchReply(WatchOverview? Overview = null, OpinionDetail? D
     public byte[]? BodyBytes { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WatchLoginStatus? Login { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WatchBrowserSession? BrowserSession { get; init; }
 }
 
 public sealed record PostLead(string Account, string Url, DateTimeOffset FirstSeen, string Title = "",
@@ -128,7 +139,13 @@ public sealed record PostLead(string Account, string Url, DateTimeOffset FirstSe
     public int? OriginalPageHttpStatus { get; init; }
 }
 public sealed record TimelineCoverage(string State, DateTimeOffset CheckedAt, int Matches, int Pages);
-public sealed record AuthorCoverage(string Account, TimelineCoverage? Timeline, bool BackfillPending);
+public sealed record AuthorCoverage(string Account, TimelineCoverage? Timeline, bool BackfillPending)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TodayCount { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? LastSucceededAt { get; init; }
+}
 public sealed record LeadPage(Author[] Authors, AuthorCoverage[] Coverage, PostLead[] Rows, int Total)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -139,6 +156,8 @@ public sealed record LeadPage(Author[] Authors, AuthorCoverage[] Coverage, PostL
     public DateTimeOffset? AccessRestrictedUntil { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateOnly? AppliedPublishedOn { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WatchLoginStatus? Login { get; init; }
 }
 
 public static class WatchProtocol

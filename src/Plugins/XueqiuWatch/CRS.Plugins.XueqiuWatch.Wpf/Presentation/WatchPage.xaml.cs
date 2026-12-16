@@ -44,6 +44,7 @@ public partial class WatchPage : UserControl
         Details.Configure(client, lifetime, RunAsync);
         messages = new(client, lifetime, RunAsync, EditAuthorsAsync, () => RefreshStocksAsync());
         messages.CountChanged += SetLeadCount;
+        messages.LoginStatusChanged += ShowLoginStatus;
         MessagesHost.Content = messages;
         ViewTabs.SelectedIndex = 0;
         var eye = new EyePath { Data = StockVisibilityIcons.Visible, Width = 16, Height = 16,
@@ -190,7 +191,11 @@ public partial class WatchPage : UserControl
             var leads = (await client.AskAsync(new("leads", new() { PublishedOn = date }), lifetime)).Leads;
             if (!messages.HasLoadedMessages)
                 SetLeadCount(leads?.AppliedPublishedOn == date ? leads?.Total ?? 0 : 0);
-            ShowLoginPause(leads?.AccessRestrictedUntil);
+            if (leads is not null)
+            {
+                var login = leads.Login ?? (await client.AskAsync(new("login-status"), lifetime)).Login;
+                ShowLoginStatus(login);
+            }
         }
         catch (ArgumentException error) when (error.Message == "未知的观点追踪操作。")
         {
@@ -298,12 +303,13 @@ public partial class WatchPage : UserControl
     private async Task RefreshDetailsAsync()
     {
         Details.ShowRows(null);
+        MentionAuthorCounts.Children.Clear();
         MentionAuthorSummary.Visibility = Visibility.Collapsed;
         DetailCode.Text = selected?.Security.DisplayCode ?? "";
         if (selected is not { } activeStock)
         {
             DetailTitle.Text = "请选择股票";
-            StockStanceSummary.Visibility = Visibility.Collapsed;
+            StockMentionSummary.Visibility = Visibility.Collapsed;
             SetDetailsPage(0, 0, "请选择股票");
             return;
         }
@@ -312,9 +318,7 @@ public partial class WatchPage : UserControl
         DetailPageText.Text = "";
         DetailTitle.Text = activeStock.Security.Name;
         MentionCount.Text = activeStock.Mentions.ToString();
-        BullishCount.Text = activeStock.Bullish.ToString();
-        BearishCount.Text = activeStock.Bearish.ToString();
-        StockStanceSummary.Visibility = Visibility.Visible;
+        StockMentionSummary.Visibility = Visibility.Visible;
         var request = Filters() with { Security = activeStock.Security, Offset = detailOffset,
             MentionPageSize = WatchProtocol.DetailRowsPerPage };
         var reply = await client.AskAsync(new("mentions", request), lifetime);
@@ -328,11 +332,25 @@ public partial class WatchPage : UserControl
 
         Details.ShowRows(mentions.Rows.Select(x => new MentionRow(x, AuthorName(x.Account), activeStock.Security.Key)).ToArray());
         MentionCount.Text = mentions.Total.ToString();
-        if (mentions.Total > 0)
+        if (mentions.AuthorCounts is { Length: > 0 } counts)
         {
-            MentionAuthorCounts.Text = mentions.AuthorCounts is { Length: > 0 } counts
-                ? "按作者统计  " + string.Join("  ·  ", counts.Select(x => $"{AuthorName(x.Account)} {x.Count} 篇"))
-                : "更新 Worker 后可查看按作者统计。";
+            foreach (var count in counts)
+            {
+                var name = AuthorName(count.Account);
+                var author = AuthorFilter.Items.OfType<Author>().FirstOrDefault(item => item.Account == count.Account);
+                var isCurrent = Equals(AuthorFilter.SelectedItem, author);
+                var button = new Button
+                {
+                    Content = $"{name}   {count.Count} 篇", MinHeight = 26, Padding = new(9, 2, 9, 2),
+                    FontSize = 12, Margin = new(0, 0, 6, 4), IsEnabled = author is not null,
+                    ToolTip = isCurrent ? "显示全部作者" : $"筛选 {name} 的原帖"
+                };
+                button.SetResourceReference(StyleProperty, "BrandButton");
+                if (isCurrent) button.SetResourceReference(ForegroundProperty, "BrandAccentDarkBrush");
+                button.Click += (_, _) =>
+                    AuthorFilter.SelectedItem = isCurrent ? AuthorFilter.Items[0] : author;
+                MentionAuthorCounts.Children.Add(button);
+            }
             MentionAuthorSummary.ScrollToTop();
             MentionAuthorSummary.Visibility = Visibility.Visible;
         }
@@ -353,14 +371,7 @@ public partial class WatchPage : UserControl
     }
 
     private sealed class MentionRow(StockMention mention, string author, string selectedKey)
-        : PostRow(author, new(mention.Account, mention.Url), mention.PublishedAt, mention.Excerpt, selectedKey,
-            mention.RecordedStance switch
-            {
-                Stance.Bullish => "看多",
-                Stance.Bearish => "看空",
-                Stance.Neutral => "中性",
-                _ => "原帖提及"
-            });
+        : PostRow(author, new(mention.Account, mention.Url), mention.PublishedAt, mention.Excerpt, selectedKey);
 
     private async void FilterChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -410,19 +421,29 @@ public partial class WatchPage : UserControl
 
     private async void ManageAuthors(object sender, RoutedEventArgs e) => await RunAsync(EditAuthorsAsync);
 
+    private async void ConfigureBrowser(object sender, RoutedEventArgs e) => await RunAsync(() =>
+    {
+        new BrowserSettingsEditor(Window.GetWindow(this), lifetime).ShowDialog();
+        return Task.CompletedTask;
+    });
+
     private async void ManageLogin(object sender, RoutedEventArgs e) => await RunAsync(async () =>
     {
         var status = (await client.AskAsync(new("login-status"), lifetime)).Login
             ?? throw new InvalidOperationException("当前 Worker 未提供雪球登录设置。");
         var dialog = new LoginSessionEditor(Window.GetWindow(this), client, status, lifetime);
         dialog.ShowDialog();
-        ShowLoginPause(dialog.CurrentStatus.RestrictedUntil);
+        ShowLoginStatus(dialog.CurrentStatus);
     });
 
-    private void ShowLoginPause(DateTimeOffset? until)
+    private void ShowLoginStatus(WatchLoginStatus? status)
     {
-        LoginButton.Content = until is null ? "雪球登录" : "HTTP 405 · 雪球登录";
-        LoginButton.ToolTip = until is { } resume ? $"雪球暂停读取至 {resume:MM-dd HH:mm}（北京时间）" : "雪球登录设置";
+        if (status is null) return;
+        var http = status.HttpStatus ?? (status.RestrictedUntil is null ? (int?)null : 405);
+        LoginButton.Visibility = status.UpdatedAt is null || http is not null ? Visibility.Visible : Visibility.Collapsed;
+        LoginButton.Content = http is { } code ? $"HTTP {code} · 雪球登录" : "雪球登录";
+        LoginButton.ToolTip = status.RestrictedUntil is { } resume
+            ? $"雪球暂停读取至 {resume:MM-dd HH:mm}（北京时间）" : "雪球登录设置";
     }
 
     private async Task EditAuthorsAsync()
