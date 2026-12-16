@@ -13,7 +13,9 @@ internal sealed class YahooPerformanceMarketData(HttpClient? suppliedClient=null
     {AllowAutoRedirect=false,UseCookies=false,ConnectTimeout=TimeSpan.FromSeconds(10),PooledConnectionLifetime=TimeSpan.FromMinutes(5),MaxConnectionsPerServer=4})
     {Timeout=Timeout.InfiniteTimeSpan};
     private static readonly BoundedWorkAdmission requests=new(4,8,TimeSpan.FromSeconds(2));
-    private sealed record QuoteResponse((DateOnly Date,decimal Close)[] Quotes,string Json);
+    internal sealed record QuoteResponse((DateOnly Date,decimal Close)[] Quotes,string Json);
+    internal static Task<QuoteResponse> FetchFxAsync(string native,string currency,DateOnly from,DateOnly to,CancellationToken token)
+        => RequestAsync(sharedClient,native+currency+"=X",from,to,token);
 
     public async Task<PerformanceDocument> FetchAsync(string symbol,DateOnly from,DateOnly to,string currency,CancellationToken cancellation)
     {

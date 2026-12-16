@@ -14,4 +14,6 @@ public interface IEtfHoldingsWorkspace:IWorkspaceAccess
     Task<List<NamedEtfHolding>> NamedEtfHoldingsAsync(EtfKey key,CancellationToken token);
     Task ReviewNamedEtfHoldingAsync(NamedEtfHoldingReview review,CancellationToken token);
     Task<EtfHolderCandidateReport> EtfHolderCandidatesAsync(EtfKey key,string documentId,CancellationToken token);
+    Task<HithinkHolderCheck> ReadHithinkHolderCheckAsync(EtfKey key,CancellationToken token) => throw new NotSupportedException();
+    Task RefreshHithinkHolderCheckAsync(EtfKey key,CancellationToken token) => throw new NotSupportedException();
 }

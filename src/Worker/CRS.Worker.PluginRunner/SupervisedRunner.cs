@@ -106,9 +106,11 @@ internal static class SupervisedRunner
     }
 
     private sealed class RunnerContext(string id,string directory,byte[] sourceKey,RunnerChannel channel)
-        : IBackgroundHostContext,IBackgroundSourceContext,IBackgroundNotificationContext,IDisposable
+        : IBackgroundHostContext,IBackgroundSourceContext,IBackgroundNotificationContext,IBackgroundFinancialDataContext,IDisposable
     {
         private readonly byte[] key=sourceKey.ToArray();
+        public Task<CRS.Common.Net.FinancialDataReply> FetchFinancialDataAsync(CRS.Common.Net.FinancialDataRequest request,CancellationToken token)
+            =>channel.CallAsync<CRS.Common.Net.FinancialDataReply>("FinancialData",request,token);
         public string PluginId=>id;
         public string DataDirectory=>directory;
         public byte[] OpenDataKey()=>key.ToArray();

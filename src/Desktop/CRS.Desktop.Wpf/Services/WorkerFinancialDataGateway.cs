@@ -1,0 +1,28 @@
+using System.IO;
+using System.Text.Json;
+using CRS.Common.Net;
+using CRS.Worker.Ipc;
+namespace CRS.DesktopClient.Services;
+internal sealed class WorkerFinancialDataGateway : IFinancialDataGateway
+{
+    private readonly BackgroundPipeClient client=new();
+    public async Task<FinancialDataSettings> ReadSettingsAsync(CancellationToken token)
+    {
+        try { return await SendAsync<FinancialDataSettings>("GetFinancialDataSettings",null,token); }
+        catch (Exception error) when(error is BackgroundServiceException or InvalidDataException or JsonException)
+        { return new(false,false,0,"WorkerUnavailable",null); }
+    }
+    public Task<FinancialDataSettings> SaveAsync(FinancialDataEdit edit,CancellationToken token) => SendAsync<FinancialDataSettings>("SaveFinancialDataSettings",edit,token);
+    public Task<FinancialDataSettings> TestAsync(CancellationToken token) => SendAsync<FinancialDataSettings>("TestFinancialDataSettings",null,token);
+    public async Task<FinancialDataReply> FetchAsync(FinancialDataRequest request,CancellationToken token)
+    {
+        try { return await SendAsync<FinancialDataReply>("FetchFinancialData",request,token); }
+        catch (Exception error) when(error is BackgroundServiceException or InvalidDataException or JsonException) { return new("WorkerUnavailable"); }
+    }
+    private async Task<T> SendAsync<T>(string command,object? data,CancellationToken token)
+    {
+        var reply=await client.SendAsync(new(WorkerProtocol.Version,Guid.NewGuid(),command,Payload:data is null?null:JsonSerializer.Serialize(data)),token);
+        if (reply.Code!="Ok" || reply.Payload is null) throw new InvalidDataException(reply.Code);
+        return JsonSerializer.Deserialize<T>(reply.Payload)??throw new InvalidDataException("InvalidResponse");
+    }
+}

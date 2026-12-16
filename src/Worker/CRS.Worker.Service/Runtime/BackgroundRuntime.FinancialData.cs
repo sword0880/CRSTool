@@ -1,0 +1,63 @@
+using CRS.Common.Net;
+using CRS.Worker.Ipc;
+using System.Text.Json;
+namespace CRS.Worker.Service;
+public sealed partial class BackgroundRuntime
+{
+    private async Task<BackgroundResponse> HandleFinancialDataAsync(BackgroundRequest request,BackgroundCaller caller,CancellationToken token)
+    {
+        var completed=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await gate.WaitAsync(token);
+        try
+        {
+            if (maintenance || fault is not null) return new(WorkerProtocol.Version,request.RequestId,fault??"Maintenance");
+            activeQueries.Add(completed);
+        }
+        finally { gate.Release(); }
+        using var cancellation=CancellationTokenSource.CreateLinkedTokenSource(token,queryStopping.Token);
+        try { return await HandleFinancialDataCoreAsync(request,caller,cancellation.Token); }
+        catch (Exception error) when(StorageError(error))
+        {
+            await gate.WaitAsync(CancellationToken.None);
+            try { await TripFaultAsync("StorageFault"); }
+            finally { gate.Release(); }
+            return new(WorkerProtocol.Version,request.RequestId,"StorageFault");
+        }
+        finally
+        {
+            await gate.WaitAsync(CancellationToken.None);
+            try { activeQueries.Remove(completed);completed.TrySetResult(); }
+            finally { gate.Release(); }
+        }
+    }
+    private async Task<BackgroundResponse> HandleFinancialDataCoreAsync(BackgroundRequest request,BackgroundCaller caller,CancellationToken token)
+    {
+        BackgroundResponse Reply(string code,object? data=null) => new(WorkerProtocol.Version,request.RequestId,code,
+            Payload:data is null?null:JsonSerializer.Serialize(data));
+        if (financialData is null) return Reply("UnknownCommand");
+        if (fault is not null) return Reply(fault);
+        if (request.Command=="GetFinancialDataSettings") return Reply("Ok",financialData.Read());
+        if (request.Command=="FetchFinancialData")
+        {
+            var query=JsonSerializer.Deserialize<FinancialDataRequest>(request.Payload??"")??throw new InvalidDataException();
+            if (query.Kind!="index") return Reply("InvalidRequest");
+            return Reply("Ok",await financialData.FetchAsync("performance",query,token));
+        }
+        if (!caller.CanManage) return Reply("Forbidden");
+        if (request.Command=="SaveFinancialDataSettings")
+        {
+            var edit=JsonSerializer.Deserialize<FinancialDataEdit>(request.Payload??"")??throw new InvalidDataException();
+            try
+            {
+                var saved=financialData.Save(edit);
+                repository.Audit(caller.Sid,request.RequestId,request.Command,"Ok");
+                return Reply("Ok",saved);
+            }
+            catch (InvalidDataException) { return Reply("InvalidSettings"); }
+        }
+        var today=DateOnly.FromDateTime(CRS.Timing.BeijingClock.Now.DateTime);
+        var result=await financialData.FetchAsync("settings",new("index","000001.SH",today.AddDays(-10),today),token);
+        repository.Audit(caller.Sid,request.RequestId,request.Command,result.Status);
+        return Reply("Ok",financialData.Read());
+    }
+}

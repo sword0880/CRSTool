@@ -4,8 +4,11 @@ using CRS.Worker.Abstractions;
 namespace CRS.Worker.Service;
 
 /// <summary>每个插件使用独立私有目录和域分离的密钥副本，主密钥不交给业务实现。</summary>
-public sealed class WorkerPluginContext(string id,string root,byte[] masterKey,IBackgroundNotificationContext? notifications=null,SourceBudgetRegistry? sources=null):IBackgroundHostContext,IBackgroundNotificationContext,IBackgroundSourceContext
+public sealed class WorkerPluginContext(string id,string root,byte[] masterKey,IBackgroundNotificationContext? notifications=null,SourceBudgetRegistry? sources=null,FinancialDataService? financialData=null):IBackgroundHostContext,IBackgroundNotificationContext,IBackgroundSourceContext,IBackgroundFinancialDataContext
 {
+    public Task<CRS.Common.Net.FinancialDataReply> FetchFinancialDataAsync(CRS.Common.Net.FinancialDataRequest request,CancellationToken token)
+        => id=="crs.national-team" && request.Kind=="holders" && financialData is not null
+            ? financialData.FetchAsync(id,request,token) : Task.FromResult(new CRS.Common.Net.FinancialDataReply("Unavailable"));
     public void ImportSourceState(string host,SourceBudgetState legacy)
     {
         if(sources is null)throw new SourceBudgetUnavailableException("SourceBudgetUnavailable");

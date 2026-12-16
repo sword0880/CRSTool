@@ -39,6 +39,7 @@ public sealed partial class EncryptedTaskRepository : ITaskRepository, IDisposab
             Execute("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
             using var migration = db.BeginTransaction();
             Execute("""
+                CREATE TABLE IF NOT EXISTS financial_data_settings(id INTEGER PRIMARY KEY CHECK(id=1),enabled INTEGER NOT NULL,api_key TEXT NOT NULL,revision INTEGER NOT NULL,status TEXT NOT NULL,last_success TEXT);
                 CREATE TABLE IF NOT EXISTS task(plugin TEXT NOT NULL,job TEXT NOT NULL,name TEXT NOT NULL,cron TEXT NOT NULL,zone TEXT NOT NULL,enabled INTEGER NOT NULL,revision INTEGER NOT NULL,reconcile INTEGER NOT NULL,not_before TEXT,failures INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(plugin,job));
                 CREATE TABLE IF NOT EXISTS task_vpn(plugin TEXT NOT NULL,job TEXT NOT NULL,node TEXT NOT NULL,PRIMARY KEY(plugin,job),FOREIGN KEY(plugin,job) REFERENCES task(plugin,job) ON DELETE CASCADE);
                 CREATE TABLE IF NOT EXISTS execution(id TEXT PRIMARY KEY,plugin TEXT NOT NULL,job TEXT NOT NULL,scheduled TEXT NOT NULL,started TEXT NOT NULL,ended TEXT,result TEXT NOT NULL,checkpoint TEXT,attempt INTEGER NOT NULL);

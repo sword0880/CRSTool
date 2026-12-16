@@ -9,6 +9,16 @@ namespace CRS.Plugins.NationalTeamWatch;
 
 public sealed partial class WorkerEtfWorkspace
 {
+    public Task RefreshHithinkHolderCheckAsync(EtfKey key,CancellationToken token)
+        => RunAsync("hithink-holder-check",new("hithink-holder-check",key.Market,key.Ticker),token);
+
+    public async Task<HithinkHolderCheck> ReadHithinkHolderCheckAsync(EtfKey key,CancellationToken token)
+    {
+        var blocks=(await ReadPagesAsync<JsonDocumentBlock>(new("hithink-holder-check",key.Market,key.Ticker,Count:2),token)).Rows;
+        var result=JsonDocumentBlocks.Decode<HithinkHolderCheck>(blocks,token);
+        if(result.Key!=key || result.Rows.Count>10)throw new InvalidDataException("同花顺持有人核对结果无效。");
+        return result;
+    }
     public async Task ReviewNamedEtfHoldingAsync(NamedEtfHoldingReview review,CancellationToken token)
     {
         if(!EtfHoldingPublication.HasValidShape(review.PublishedAt,review.PublicationDate,review.PublicationPrecision))throw new InvalidDataException("请选择准确公告时刻或仅公告日期，不能混填或补造时刻。");

@@ -12,7 +12,52 @@ internal static class PerformanceMarketConcurrencyChecks
     {if(!value)throw new InvalidOperationException(name);Console.WriteLine("PASS 行情并发："+name);}
     public static async Task RunAsync()
     {
-        await ParallelAndStable();await Cancel();await FailedSibling();await BodyAdmission();
+        await ParallelAndStable();await Cancel();await FailedSibling();await BodyAdmission();await HithinkContractAsync();await HithinkGatewayAsync();
+    }
+    private static async Task HithinkContractAsync()
+    {
+        var from=new DateOnly(2025,1,2);var to=new DateOnly(2025,1,3);
+        var first=CRS.Common.Net.HithinkFinanceClient.BeijingMilliseconds(from);
+        var second=CRS.Common.Net.HithinkFinanceClient.BeijingMilliseconds(to);
+        var json=JsonSerializer.Serialize(new{code=0,request_id="synthetic",data=new{adjust=(string?)null,item=new[]{new{date_ms=first,close_price=3100.25m},new{date_ms=second,close_price=3110.5m}}}});
+        {
+            using var http=new HttpClient(new Handler((request,_)=>
+            {
+                Check(request.RequestUri!.Host==CRS.Common.Net.HithinkFinanceClient.Host&&request.Headers.GetValues("X-api-key").Single()=="synthetic-key"&&!request.RequestUri.Query.Contains("synthetic-key"),"同花顺凭据仅进入请求头");
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(json)});
+            }));
+            var bytes=await new CRS.Common.Net.HithinkFinanceClient(http).GetAsync("/api/a-share-index/prices/historical?thscode=000300.SH","synthetic-key",default);
+            var quotes=HithinkPerformanceMarketData.Parse(bytes,from,to);
+            Check(quotes.SequenceEqual(new[]{(from,3100.25m),(to,3110.5m)}),"同花顺毫秒时间戳按北京时间转换与收盘价一致");
+            try{HithinkPerformanceMarketData.Parse(Encoding.UTF8.GetBytes(json.Replace(second.ToString(),first.ToString())),from,to);throw new InvalidOperationException("重复指数日线未拒绝");}catch(CRS.Domain.CrsException){}
+            using var denied=new HttpClient(new Handler((_,_)=>Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("""{"code":2004,"request_id":"synthetic","data":null}""")})));
+            try{await new CRS.Common.Net.HithinkFinanceClient(denied).GetAsync("/api/fund/holders/top?thscode=510300.SH","synthetic-key",default);throw new InvalidOperationException("业务错误未拒绝");}
+            catch(CRS.Common.Net.HithinkFinanceException error){Check(error.Status==403,"HTTP 200 的业务授权错误被识别");}
+        }
+    }
+    private static async Task HithinkGatewayAsync()
+    {
+        var gateway=new TestFinancialGateway();
+        var to=DateOnly.FromDateTime(CRS.Timing.BeijingClock.Now.DateTime).AddDays(-1);
+        var from=to.AddDays(-370);
+        var report=await new HithinkPerformanceMarketData(gateway).FetchAsync("CSI300",from,to,"CNY",default);
+        Check(gateway.Requests.Count==3 && gateway.Requests.All(r=>r.Code=="000300.SH" && r.Kind=="index"),"同花顺通过Worker分段请求沪深300");
+        using var raw=JsonDocument.Parse(report.Raw);
+        Check(raw.RootElement.GetProperty("Responses").GetArrayLength()==3 && report.Data.Prices.Length==378,"同花顺分段原始响应和完整报价合并");
+    }
+    private sealed class TestFinancialGateway : CRS.Common.Net.IFinancialDataGateway
+    {
+        public List<CRS.Common.Net.FinancialDataRequest> Requests {get;}=[];
+        public Task<CRS.Common.Net.FinancialDataSettings> ReadSettingsAsync(CancellationToken token)
+            =>Task.FromResult(new CRS.Common.Net.FinancialDataSettings(true,true,1,"Connected",null));
+        public Task<CRS.Common.Net.FinancialDataReply> FetchAsync(CRS.Common.Net.FinancialDataRequest request,CancellationToken token)
+        {
+            Requests.Add(request);
+            var from=request.From!.Value;
+            var to=request.To!.Value;
+            var bytes=JsonSerializer.SerializeToUtf8Bytes(new{code=0,data=new{adjust=(string?)null,item=Enumerable.Range(0,to.DayNumber-from.DayNumber+1).Select(i=>new{date_ms=CRS.Common.Net.HithinkFinanceClient.BeijingMilliseconds(from.AddDays(i)),close_price=3000m+i})}});
+            return Task.FromResult(new CRS.Common.Net.FinancialDataReply("Ok",bytes));
+        }
     }
     private static async Task ParallelAndStable()
     {

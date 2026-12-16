@@ -186,6 +186,7 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
             return await (context as IBackgroundNotificationContext??throw new InvalidOperationException())
                 .SendNotificationAsync(value.Channel,value.Profile,value.Message,token).ConfigureAwait(false);
         }
+        if(message.Command=="FinancialData") return await (context as IBackgroundFinancialDataContext ?? throw new InvalidOperationException()).FetchFinancialDataAsync(RunnerChannel.Data<CRS.Common.Net.FinancialDataRequest>(message),token);
         var source=context as IBackgroundSourceContext??throw new InvalidOperationException("Source capability unavailable.");
         var request=RunnerChannel.Data<RunnerSource>(message);
         if(message.Command=="SourceImport"){source.ImportSourceState(request.Host,request.State??throw new InvalidDataException());return true;}

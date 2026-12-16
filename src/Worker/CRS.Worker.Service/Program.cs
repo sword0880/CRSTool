@@ -120,13 +120,14 @@ namespace CRS.Worker.Service
                 var notifications=new WorkerNotificationGateway(email,dispatcher,webhooks);
                 using var diagnostics = new ServiceEventLog(locations.Data);
                 using var sources = new SourceBudgetRegistry(new SqliteSourceBudgetStore(locations.Data,key));
+                var financialData = new FinancialDataService(repository,sources);
                 await using var catalog = new BackgroundPluginCatalog(onUnresponsive: () =>
                     {try{diagnostics.Write("PluginUnresponsive","service","CancellationGraceExceeded");}finally{Environment.Exit(2);}},
-                    hostContext:id=>new WorkerPluginContext(id,locations.Data,key,notifications,sources),
+                    hostContext:id=>new WorkerPluginContext(id,locations.Data,key,notifications,sources,financialData),
                     lifecycleDiagnostic:(plugin,phase,code)=>diagnostics.Write("PluginLifecycle",plugin,phase+"."+code),
                     processSessions:package=>new IsolatedPluginSession(
                         Path.Combine(AppContext.BaseDirectory,"Runner","CRS.Worker.PluginRunner.exe"),locations.Plugins,locations.Trust,package,
-                        new WorkerPluginContext(package.Id,locations.Data,key,notifications,sources),
+                        new WorkerPluginContext(package.Id,locations.Data,key,notifications,sources,financialData),
                         (plugin,phase,code)=>diagnostics.Write("PluginLifecycle",plugin,phase+"."+code)));
                 await catalog.LoadAsync(locations.Plugins, locations.Trust, stoppingToken);
                 await using var cleanup=new WorkerDataCleanup(locations.Data,null,new WorkerLogSettingsStore(locations.Data,key));
@@ -135,7 +136,7 @@ namespace CRS.Worker.Service
                 using var vpn = new WorkerVpn(locations.Data, Path.Combine(AppContext.BaseDirectory, "Mihomo", "mihomo.exe"), key);
                 var runtime = new BackgroundRuntime(repository, catalog, diagnostics.Write, lifetime.StopApplication,
                     executionSettings: WorkerExecutionSettings.Read(locations.Data),notifications:notifications,sources:sources,cleanup:cleanup,
-                    documentInbox:new WorkerDocumentInbox(locations.Data),annualRates:annualRates) { Vpn = vpn };
+                    documentInbox:new WorkerDocumentInbox(locations.Data),annualRates:annualRates,financialData:financialData) { Vpn = vpn };
                 Task? pipeTask = null;
                 using var listeners = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 var securityTask=StorageSecurity.MonitorAsync(locations.Data,locations.Console,

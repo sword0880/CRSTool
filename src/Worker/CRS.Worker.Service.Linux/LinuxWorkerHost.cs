@@ -65,6 +65,9 @@ internal static class LinuxWorkerHost
             // Runner 启动会把插件已有的来源退避登记到宿主。离线业务也需要本地预算库，目录独立于调度模式。
             using var offlineSources = offlineState is null ? null : OpenSourceBudgets(offlineState, key);
             using var notifications = scheduled ? await OpenNotificationsAsync(credentials, cancellationToken) : null;
+            using var repository = new EncryptedTaskRepository(database, key);
+            var financialData = scheduled && sources is not null && Environment.GetEnvironmentVariable("CRS_WORKER_NETWORK")=="online"
+                ? new FinancialDataService(repository,sources) : null;
             await using var catalog = new BackgroundPluginCatalog(onUnresponsive: FatalStop,
                 processSessions: package => OpenSession(package, package.Id == Heartbeat ? null : OpenBusinessContext(package.Id, schedulingState, sources)));
             await catalog.LoadSingleAsync(plugins, trust, Heartbeat, cancellationToken);
@@ -78,10 +81,9 @@ internal static class LinuxWorkerHost
             if (business is not null) await LoadBusinessAsync(business);
             if (scheduled) await LoadBusinessAsync(catalog);
 
-            using var repository = new EncryptedTaskRepository(database, key);
             if (scheduled) BackgroundRuntime.RegisterPausedLinuxDefaults(repository, catalog.Jobs);
             await using var runtime = new BackgroundRuntime(repository, catalog, diagnostics.Write, FatalStop,
-                notifications: notifications, sources: sources);
+                notifications: notifications, sources: sources, financialData: financialData);
             await runtime.StartAsync(cancellationToken);
             if (mode == LinuxWorkerMode.HeartbeatDiagnostic) await RunHeartbeatAsync(runtime, repository, cancellationToken);
 
@@ -125,7 +127,7 @@ internal static class LinuxWorkerHost
 
             WorkerPluginContext OpenBusinessContext(string pluginId, string data, SourceBudgetRegistry? budgets)
             {
-                var context = new WorkerPluginContext(pluginId, data, key, sources: budgets);
+                var context = new WorkerPluginContext(pluginId, data, key, sources: budgets, financialData: data==schedulingState?financialData:null);
                 StorageSecurity.RejectLinks(Path.Combine(context.DataDirectory, "runner.lock"));
                 return context;
             }

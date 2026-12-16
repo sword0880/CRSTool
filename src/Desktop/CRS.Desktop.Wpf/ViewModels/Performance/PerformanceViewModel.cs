@@ -72,7 +72,7 @@ public partial class PerformanceViewModel : ObservableObject
     [ObservableProperty] private ChartPresentation netAssetsChart=ChartPresentation.Empty;
     [ObservableProperty] private ChartPresentation comparisonChart=ChartPresentation.Empty;
     [ObservableProperty] private string curveExplanation="联网获取基准指数及对比用汇率，与组合累计 TWR 按同币种、同起点对比；缺少估值证据时不生成收益率。";
-    public string[] Benchmarks {get;}=["SSE","SPX","HSI","IXIC"];
+    public string[] Benchmarks {get;}=["SSE","CSI300","SPX","HSI","IXIC"];
     [ObservableProperty] private string benchmark="SSE";
     partial void OnBenchmarkChanged(string value) {parameterRevision++;ComparisonChart=ChartPresentation.Empty;HasComparisonPoints=false;ComparisonStatus="指数已切换，请点击“更新曲线”联网获取并重新计算。";CurveExplanation=ComparisonStatus;}
     private bool CanRefreshCurve()=>CanCalculate();

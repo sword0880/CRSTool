@@ -10,7 +10,7 @@ internal static class LinuxWorkerControlPolicy
     internal const string TestWebhookSettings = "TestWebhookSettings";
 
     internal static bool IsMutation(string command) => LinuxXueqiuLoginCommands.IsWrite(command) || command is
-        "RunNow" or "CancelRun" or "Pause" or "Resume" or "ChangeSchedule" or TestEmailSettings or TestWebhookSettings or WorkerProtocol.AddPluginPlan;
+        "RunNow" or "CancelRun" or "Pause" or "Resume" or "ChangeSchedule" or TestEmailSettings or TestWebhookSettings or "SaveFinancialDataSettings" or "TestFinancialDataSettings" or WorkerProtocol.AddPluginPlan;
 
     internal static string? Validate(BackgroundRequest request) => Validate(request, out _);
 
@@ -27,6 +27,8 @@ internal static class LinuxWorkerControlPolicy
             return LinuxWorkerBusinessReads.TryMap(request, basic, out dispatch) ? null : "InvalidRequest";
         if (LinuxXueqiuLoginCommands.Handles(request.Command))
             return LinuxXueqiuLoginCommands.TryMap(request, basic, out dispatch) ? null : "InvalidRequest";
+        if (request.Command is "GetFinancialDataSettings" or "TestFinancialDataSettings") return request==basic?null:"InvalidRequest";
+        if (request.Command is "SaveFinancialDataSettings" or "FetchFinancialData") return request.Payload is not null && request==basic with {Payload=request.Payload}?null:"InvalidRequest";
         if (request.Command is "GetEmailSettings" or TestEmailSettings) return request == basic ? null : "InvalidRequest";
         if (request.Command is "GetWebhookSettings" or TestWebhookSettings)
             return request.Payload is ("dingtalk" or "wechat") && request == basic with { Payload = request.Payload } ? null : "InvalidRequest";

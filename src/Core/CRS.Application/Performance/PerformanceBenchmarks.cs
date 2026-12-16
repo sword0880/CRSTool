@@ -8,6 +8,7 @@ public static class PerformanceBenchmarks
     public static PerformanceBenchmark Get(string symbol)=>symbol switch
     {
         "SSE"=>new("SSE","上证指数","000001.SS","CNY"),
+        "CSI300"=>new("CSI300","沪深300","000300.SS","CNY"),
         "SPX"=>new("SPX","标普500","^GSPC","USD"),
         "HSI"=>new("HSI","恒生指数","^HSI","HKD"),
         "IXIC"=>new("IXIC","纳斯达克综合","^IXIC","USD"),

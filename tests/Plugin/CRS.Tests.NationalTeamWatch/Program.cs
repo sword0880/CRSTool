@@ -21,6 +21,7 @@ if(args is ["--etf-report-index"]){await EtfReportIndexChecks.RunAsync(Path.Comb
 if(args is ["--etf-report-index-sources",var etfReportSources]){await EtfReportIndexChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.EtfReportIndex",Guid.NewGuid().ToString("N")),etfReportSources);return;}
 if(args is ["--etf-document-boundaries"]){EtfDocumentBoundaryChecks.Run(Path.Combine(Path.GetTempPath(),"CRS.EtfDocumentBoundaries",Guid.NewGuid().ToString("N")));return;}
 if(args is ["--etf-holder-candidates"]){await EtfHolderCandidateChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.EtfHolders",Guid.NewGuid().ToString("N")));return;}
+if(args is ["--hithink-holders"]){EtfHolderCandidateChecks.HithinkContract();return;}
 if(args is ["--etf-holder-golden",var holderSourceDirectory]){await EtfHolderCandidateChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.EtfHolders",Guid.NewGuid().ToString("N")),holderSourceDirectory);return;}
 if(args is ["--shared-read-admission"]){await PluginCommonAdmissionChecks.RunAsync();return;}
 if(args is ["--bounded-content"]){await BoundedContentChecks.RunAsync();return;}

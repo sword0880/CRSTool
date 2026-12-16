@@ -146,7 +146,7 @@ internal sealed class PerformanceStore : IPerformanceStore
         ValidateProvenance(document);
         var encoded=PerformanceCodec.Encode(document.Data);
         var exists=c.ExecuteScalar<int>("SELECT COUNT(*) FROM performance_documents WHERE hash=@Hash",document,tx)>0;
-        if(exists && document.Format!="YahooChartJSON")return false;
+        if(exists && !IsOnlineIndexFormat(document.Format))return false;
         if(!exists && (c.ExecuteScalar<int>("SELECT COUNT(*) FROM performance_documents",transaction:tx)>=500 || c.ExecuteScalar<long>("SELECT COALESCE(SUM(length(data)),0) FROM performance_documents",transaction:tx)+encoded.Length>128L*1024*1024))throw new CrsException("导入后绩效工作区会超过限额。");
         // 导入预检在同一事务中完成，冲突或重复成交现金汇总不留下半份资料。
         var currentSettings=ReadSettings(c,tx);var excluded=currentSettings.Sources.OrderBy(s=>s.CreatedAt).GroupBy(s=>s.Hash).Where(g=>!g.Last().Included).Select(g=>g.Key).ToHashSet();
@@ -162,10 +162,10 @@ internal sealed class PerformanceStore : IPerformanceStore
     private static Settings PrepareIndexReplacement(Microsoft.Data.Sqlite.SqliteConnection c,Microsoft.Data.Sqlite.SqliteTransaction tx,
         PerformanceDocument document,Settings currentSettings,HashSet<string> excluded)
     {
-        if(document.Format=="YahooChartJSON")
+        if(IsOnlineIndexFormat(document.Format))
         {
             var symbol=document.Data.Prices.First(p=>p.Market=="INDEX").Security;
-            foreach(var old in c.Query<(string Hash,byte[] Data)>("SELECT hash,data FROM performance_documents WHERE format='YahooChartJSON'",transaction:tx))
+            foreach(var old in c.Query<(string Hash,byte[] Data)>("SELECT hash,data FROM performance_documents WHERE format IN ('YahooChartJSON','HithinkIndexJSON')",transaction:tx))
                 if(old.Hash!=document.Hash && !excluded.Contains(old.Hash) && PerformanceCodec.Decode<PerformanceData>(old.Data).Prices.Any(p=>p.Market=="INDEX" && p.Security==symbol))
                 {excluded.Add(old.Hash);currentSettings=currentSettings with{Sources=[..currentSettings.Sources,new(old.Hash,false,"联网更新同一指数，保留旧原响应和冻结历史。",CRS.Timing.BeijingClock.Now)]};}
             if(excluded.Remove(document.Hash))currentSettings=currentSettings with{Sources=[..currentSettings.Sources,new(document.Hash,true,"重新使用已缓存的指数响应。",CRS.Timing.BeijingClock.Now)]};
@@ -173,6 +173,7 @@ internal sealed class PerformanceStore : IPerformanceStore
         }
         return currentSettings;
     }
+    private static bool IsOnlineIndexFormat(string format)=>format is "YahooChartJSON" or "HithinkIndexJSON";
     /// <summary>复用既有资料一致性与规模约束，不改变金额、成本或绩效算法。</summary>
     private static void ValidateMergedImport(PerformanceData merged)
     {

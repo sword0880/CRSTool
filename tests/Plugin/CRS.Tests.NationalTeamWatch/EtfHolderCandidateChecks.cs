@@ -13,6 +13,7 @@ internal static partial class EtfHolderCandidateChecks
     private static int passed;
     public static async Task RunAsync(string root,string? sourceDirectory=null)
     {
+        HithinkContract();
         Directory.CreateDirectory(root);
         var unknown="%PDF-unknown-template"u8.ToArray();var document=new AlertDocument(new('A',64),Key.Market,Key.Ticker,"https://www.sse.com.cn/unknown.pdf",Hash(unknown),DateTimeOffset.UtcNow.ToString("O"));
         var report=Huatai300HolderPdf.Parse(new(document,unknown));
@@ -48,6 +49,20 @@ internal static partial class EtfHolderCandidateChecks
             else await Golden(root,sourceDirectory);
         }
         Console.WriteLine($"ETF持有人候选检查通过：{passed}项。原件未写入正式数据库。");
+    }
+    public static void HithinkContract()
+    {
+        var report=new DateOnly(2026,6,30);
+        var captured=new DateTimeOffset(2026,9,1,12,0,0,TimeSpan.FromHours(8));
+        var timestamp=CRS.Common.Net.HithinkFinanceClient.BeijingMilliseconds(report);
+        var published=CRS.Common.Net.HithinkFinanceClient.BeijingMilliseconds(new(2026,8,25));
+        var raw=JsonSerializer.SerializeToUtf8Bytes(new{code=0,request_id="synthetic",data=new{item=new[]{
+            new{rank=1,holder_name="A",report_date_ms=timestamp,publish_date_ms=published,hold_share=(decimal?)100,hold_rate_pct=(decimal?)1},
+            new{rank=2,holder_name="B",report_date_ms=timestamp,publish_date_ms=published,hold_share=(decimal?)null,hold_rate_pct=(decimal?)null},
+            new{rank=3,holder_name="C",report_date_ms=timestamp,publish_date_ms=published,hold_share=(decimal?)150,hold_rate_pct=(decimal?)2}}}});
+        var verified=new NamedEtfHolding("a",Key.Market,Key.Ticker,"a","法人A","A",report,captured,captured,100,"https://example.org/a.pdf",new('A',64),"1","test",true,true);
+        var result=HithinkEtfHolderSource.Compare(Key,captured,raw,[verified,verified with{Id="b",Account="B"},verified with{Id="c",Account="C"},verified with{Id="d",Account="D"},verified with{Id="old",Account="E",HoldingAsOf=report.AddMonths(-6)}]);
+        Check(result.Rows[0].Check=="份额一致"&&result.Rows[1].Shares is null&&result.Rows[1].Check=="同花顺份额缺失"&&result.Rows[2].Check=="份额差异"&&result.MissingReviewedAccounts.Count==1&&result.MissingReviewedAccounts[0].EndsWith(" D"),"同花顺ETF核对保留报告期、差异、空值及未列入前十账户");
     }
     private static async Task ClientContracts()
     {

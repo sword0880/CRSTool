@@ -48,6 +48,7 @@ public static class PerformanceCurveCalculator
             }
             var price=Quote(date);points.Add(new(date,nav,unit,baseline>0 && price.HasValue?price/baseline*100:null));
         }
-        return new(points.ToArray(),benchmark,"净资产按报告币种展示；比较曲线起点为 100，组合使用扣除外部资金流影响的 TWR，指数为同币种价格回报（不含分红）。指数和对比用汇率在非交易日沿用最近 7 天内报价；组合曲线仅连接有完整估值的日期，不生成缺失日期的数据。最多约 161 个采样点。行情来源 Yahoo Finance，保留每次响应。");
+        return new(points.ToArray(),benchmark,"净资产按报告币种展示；比较曲线起点为 100，组合使用扣除外部资金流影响的 TWR，指数为同币种价格回报（不含分红）。指数和对比用汇率在非交易日沿用最近 7 天内报价；组合曲线仅连接有完整估值的日期，不生成缺失日期的数据。最多约 161 个采样点。行情来源 "+Source(data,benchmark)+"，保留每次响应。");
     }
+    private static string Source(PerformanceData data,string benchmark)=>data.Prices.Any(p=>p.Market=="INDEX"&&p.Security==benchmark&&p.Id.StartsWith("Hithink:",StringComparison.Ordinal))?"同花顺（外币换算可使用 Yahoo Finance 汇率）":"Yahoo Finance";
 }

@@ -12,7 +12,7 @@ namespace CRS.Worker.Service;
 public sealed partial class BackgroundRuntime(ITaskRepository repository, BackgroundPluginCatalog catalog,
     Action<string, string, string>? diagnostics = null, Action? onUnresponsive = null,
     TimeSpan? executionTimeout = null, WorkerExecutionSettings? executionSettings = null,IWorkerNotificationGateway? notifications=null,SourceBudgetRegistry? sources=null,WorkerDataCleanup? cleanup=null,WorkerDocumentInbox? documentInbox=null,
-    WorkerAnnualExchangeRates? annualRates=null) : IBackgroundControl, IAsyncDisposable
+    WorkerAnnualExchangeRates? annualRates=null, FinancialDataService? financialData=null) : IBackgroundControl, IAsyncDisposable
 {
     private readonly WorkerExecutionSettings settings = (executionSettings ?? new()).Validate();
     internal IWorkerVpn? Vpn { get; init; }
@@ -161,6 +161,8 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
     }
     public async Task<BackgroundResponse> HandleAsync(BackgroundRequest request, BackgroundCaller caller, CancellationToken token)
     {
+        if (request.Command is "GetFinancialDataSettings" or "SaveFinancialDataSettings" or "TestFinancialDataSettings" or "FetchFinancialData")
+            return await HandleFinancialDataAsync(request,caller,token);
         if (request.Command == WorkerProtocol.GetAnnualExchangeRates)
             return annualRates?.Query(request, token) ?? new(WorkerProtocol.Version, request.RequestId, "UnknownCommand");
         if (request.Command == WorkerProtocol.RefreshAnnualExchangeRates)

@@ -91,7 +91,7 @@ internal sealed partial class SqlCipherVaultBackend
     /// <summary>绑定真实会话；online 决定是否提供行情适配器，绩效页面启用在线访问，锁定后取消。</summary>
     public IPerformanceUseCases CreatePerformanceUseCases(bool online=true) => CreatePerformanceUseCases(online, null);
 
-    public IPerformanceUseCases CreatePerformanceUseCases(bool online, OfficialAnnualExchangeRates? annualRates)
+    public IPerformanceUseCases CreatePerformanceUseCases(bool online, OfficialAnnualExchangeRates? annualRates, CRS.Common.Net.IFinancialDataGateway? financialData=null)
     {
         lock(gate)
         {
@@ -99,7 +99,7 @@ internal sealed partial class SqlCipherVaultBackend
             Func<DateOnly[], PerformanceFx[]>? fxRates = online && annualRates is not null
                 ? annualRates.ReadCachedValuationRates : null;
             return new PerformanceUseCases(new PerformanceStore(active),new PerformanceFiles(CaptureGuard(),exports),active.Lifetime,
-                online ? new YahooPerformanceMarketData() : null, fxRates);
+                online ? new HithinkPerformanceMarketData(financialData) : null, fxRates);
         }
     }
 }

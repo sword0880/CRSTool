@@ -40,7 +40,11 @@ public partial class ExitAlertViewModel
     partial void OnHoldingPublicationDateChanged(DateTime? value)=>HoldingConfirmed=false;
     partial void OnPublishedAtChanged(string value)=>HoldingConfirmed=false;
     public Task ProofLoadTask {get;private set;}=Task.CompletedTask;
-    partial void OnProofFundChanged(EtfConfiguration? value)=>ProofLoadTask=LoadProofDataAsync(++proofVersion);
+    partial void OnProofFundChanged(EtfConfiguration? value)
+    {
+        HithinkHolders.Clear();HithinkStatus="可读取上次同花顺采集结果或手动更新。";
+        ProofLoadTask=LoadProofDataAsync(++proofVersion);
+    }
     partial void OnProofDocumentChanged(AlertDocument? value){MetadataConfirmed=false;HoldingConfirmed=false;IndependentOwnershipConfirmed=false;ClearHolderCandidates();}
     private async Task LoadProofFundsAsync()
     {
