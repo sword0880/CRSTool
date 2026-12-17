@@ -1,6 +1,6 @@
 # 当前问题与验收缺口
 
-> 更新：2026-12-15。当前功能代码基线为 `03aeeb8`（WPF 源码 1.0.2 / Worker 2.0.3；之后 main 仅有文档同步提交）；各问题关闭前须附当前发行或目标环境的可复核证据。
+> 更新：2026-12-17。WPF 桌面生命周期 PR #57 已合并，文档 PR #58 及本轮同步补齐相关架构文档；WPF 源码版本仍为 1.0.2、Worker 版本为 2.0.3。各问题关闭前须附当前发行或目标环境的可复核证据。
 
 ## P0 — 阻止公开产品放行
 
@@ -26,6 +26,7 @@
 | P1-09 / ARCH-209 | 宿主共享来源预算已接入并通过有限隔离负载，但跨日负载、真实 Worker 部署/源站恢复和物理故障仍未验收。 | 提供多插件共享限流、429/403 冷却、跨日排队/重试、真实服务重启和源站恢复证据；同时完成查询竞争与维护排空的容量测量。见 [共享来源预算](architecture/SHARED_SOURCE_BUDGETS.md)、[查询性能](implementation/QUERY_PERFORMANCE.md)。 |
 | P1-10 | WPF 1.0.2 源码已加入解锁后自动检查/下载、用户确认安装、版本目录并存和开始菜单切换；公开发行仍为 1.0.1，尚无 1.0.2 发布包。Linux Worker 的应用内更新待实现。 | 发布 1.0.2 后，在目标机跨版本验证下载、SHA-256、安装确认、启动、快捷方式、插件、保险库和旧数据；演练旧版启动。签名发行另核对发布证书。见[发行计划](specifications/RELEASE_PLAN.md#81-github-更新接入)。 |
 | P1-11 | 桌面插件独立更新通道（观点追踪、国家队）及 Worker 插件独立打包/管理员更新脚本已进入当前 main；尚未取得当前 head 的 CI 结果，也未核实独立插件 Release 资产已发布。Worker 2.0.3 部署 ZIP 早于通用更新脚本，未包含 `Update-WorkerPlugin.ps1` / `Update-XueqiuWorkerPlugin.ps1`。 | 在当前功能代码基线对应的 main workflow 运行桌面更新/插件包测试；分别验证宿主版本与共享程序集绑定、包哈希、启动页验证、失败回退；Worker 插件须在隔离 Windows Worker 上验证 `-VerifyOnly`、维护窗口、恢复与数据不变。下一次 Worker 发行须提升版本号（例如 2.0.4）并重新打包，不得复用 `worker-v2.0.3`。不得把插件更新描述为热更新或任意第三方插件商店。 |
+| P1-12 / DESKTOP-LIFECYCLE | WPF 锁定、认证、退出和更新重启已由独立状态机管理，专项测试已接入 Windows CI；尚未核验新 head 的实际 CI 成功回执，也未完成真实 Windows 锁屏/注销、RDP 断连重连、休眠恢复及更新重启实机验收。 | 核验 Windows CI 中 `--automatic-lock-checks` 与 `--desktop-lifecycle-checks` 两项结果；在目标 Windows 设备覆盖重复/并发会话事件、锁定中认证、取消认证、RDP 断连重连、休眠恢复、更新失败回退和进程退出清理。见 [桌面生命周期架构](architecture/DESKTOP_LIFECYCLE.md) 与 [架构状态](architecture/ARCHITECTURE_STATUS.md)。 |
 
 ## 最近关闭问题
 
