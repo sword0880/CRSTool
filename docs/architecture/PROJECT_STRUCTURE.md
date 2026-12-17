@@ -166,3 +166,15 @@ Domain/Performance 存放独立净值、流量、TWR/XIRR 与区间市场成本�
 
 Worker服务按Hosting、Runtime、Sources、Persistence/SqlCipher、Security、Notifications、Diagnostics、Deployment分组，根目录保留Program.cs启动入口。仓储端口位于Persistence，数据库实现位于其SqlCipher子目录；命名空间、程序集、服务身份和数据路径不变。完整目录职责见 [Worker目录说明](../../src/Worker/CRS.Worker.Service/README.md)。架构门禁路径已同步，不因移动文件漏检Runtime。
 `CRS.Notifications` 按 Contracts、Dispatching、Configuration、Transport、Channels/Email、Channels/DingTalk、Channels/WeChat 分目录，入口与边界见 [组件目录](../../src/Shared/CRS.Notifications/README.md)。
+
+
+## WPF 进程与工作区生命周期
+
+桌面进程的生命周期控制由 `CRS.Desktop.Wpf/Services/DesktopLifecycle.cs` 承担，不能由 MainWindow、登录窗体或当前窗口数量推断。它将进程级资源、认证界面和已认证工作区分为不同所有权：
+
+- **进程级**：`App`、组合根、系统事件订阅、更新服务；仅在进程退出时释放。
+- **认证级**：VaultWindow 与认证提供方；负责从 Starting/Locked 进入 Authenticating，成功后才允许创建工作区。
+- **工作区级**：MainWindow、页面/插件 ViewModel、业务仓储和会话令牌；锁定时整体撤销并销毁。
+- **更新重启级**：桌面主程序更新进入 Updating 后退出旧进程；插件更新仍由独立插件发布/激活流程管理，不等同于桌面主程序更新。
+
+禁止将“关闭窗口”“锁定保险库”“退出进程”和“安装更新”复用为同一个操作。具体状态转换和测试见 [DESKTOP_LIFECYCLE.md](DESKTOP_LIFECYCLE.md)。

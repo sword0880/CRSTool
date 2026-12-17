@@ -3,6 +3,7 @@
 - [当前架构](CURRENT_ARCHITECTURE.md)：源码项目、依赖方向、进程边界和数据所有权。
 - [架构状态](ARCHITECTURE_STATUS.md)：当前实现、最近合并、部署证据和未关闭风险。
 - [项目目录](PROJECT_STRUCTURE.md)：Solution、项目和源码布局。
+- [WPF 桌面生命周期](DESKTOP_LIFECYCLE.md)：锁定、认证、退出、更新重启及 Windows 会话事件边界。
 - [插件化总体架构](PLUGIN_ARCHITECTURE.md)：WPF/Worker 双宿主、插件契约、生命周期和故障边界。
 - [后台任务服务设计](BACKGROUND_SERVICE_DESIGN.md)：Windows Service、Quartz.NET、IPC 和恢复边界。
 - [Linux 兼容性审计与迁移计划](DEBIAN_MIGRATION_PLAN.md)
