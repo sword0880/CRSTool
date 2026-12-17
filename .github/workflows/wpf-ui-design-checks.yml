@@ -23,6 +23,9 @@ jobs:
       - name: Verify automatic lock lifecycle remains open across repeated Windows events
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --automatic-lock-checks
+      - name: Verify desktop lock, authentication, exit and update lifecycles are isolated
+        shell: pwsh
+        run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --desktop-lifecycle-checks
       - name: Verify GitHub Worker update discovery and download integrity
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --worker-release-checks
