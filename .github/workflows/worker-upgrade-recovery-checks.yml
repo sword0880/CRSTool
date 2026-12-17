@@ -112,6 +112,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Restore release projects
+        run: dotnet restore CRS.sln --locked-mode
       - name: Compile and verify the Worker setup on a clean Windows runner
         shell: pwsh
         env:
