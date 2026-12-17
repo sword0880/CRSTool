@@ -37,6 +37,16 @@ internal static class DesktopLifecycleChecks
         Require(!session.TryBeginLock()&&!session.TryBeginAuthentication(),"退出过程中仍接受会话转换。");
         Require(!session.TryBeginExit(),"重复退出必须幂等。");
 
+        var concurrent=new DesktopLifecycle();
+        Require(concurrent.TryBeginAuthentication()&&concurrent.CompleteAuthentication(true),"并发测试认证失败。");
+        var winners=0;
+        System.Threading.Tasks.Parallel.For(0,64,_=>
+        {
+            if(concurrent.TryBeginLock())System.Threading.Interlocked.Increment(ref winners);
+        });
+        Require(winners==1&&concurrent.State==DesktopLifecycleState.Locking,
+            "并发 Windows 会话事件必须只允许一个锁定转换。");
+
         var updating=new DesktopLifecycle();
         Require(updating.TryBeginAuthentication()&&updating.CompleteAuthentication(true),"更新测试认证失败。");
         Require(updating.TryBeginUpdate(),"活动会话不能进入更新重启。");
