@@ -33,27 +33,27 @@ Release: https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.34
 $package=Join-Path $output 'Plugins/crs.heartbeat/2.0.0'
 & dotnet publish (Join-Path $repository 'src/Plugins/CRS.Plugins.Heartbeat') -c $Configuration --no-self-contained -o $package -p:NuGetAudit=false --no-restore -m:1
 if($LASTEXITCODE -ne 0){throw '心跳插件发布失败。'}
-$manifest=@{id='crs.heartbeat';version='2.0.0';hostContract='2.0';backgroundEntry=@{assembly='CRS.Plugins.Heartbeat.dll';type='CRS.Plugins.Heartbeat.HeartbeatEntry'};capabilities=@('public-data-jobs')}
+$manifest=@{id='crs.heartbeat';version='2.0.3';hostContract='2.0';backgroundEntry=@{assembly='CRS.Plugins.Heartbeat.dll';type='CRS.Plugins.Heartbeat.HeartbeatEntry'};capabilities=@('public-data-jobs')}
 $manifest | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $package 'plugin.json') -Encoding utf8
 $hashes=@{}
 foreach($file in Get-ChildItem -LiteralPath $package -Recurse -File){$relative=[IO.Path]::GetRelativePath($package,$file.FullName).Replace('\','/');$hashes[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
-@(@{id='crs.heartbeat';version='2.0.0';directory='crs.heartbeat/2.0.0';files=$hashes}) | ConvertTo-Json -Depth 8 -AsArray | Set-Content (Join-Path $output 'trusted-background-plugins.json') -Encoding utf8
+@(@{id='crs.heartbeat';version='2.0.3';directory='crs.heartbeat/2.0.0';files=$hashes}) | ConvertTo-Json -Depth 8 -AsArray | Set-Content (Join-Path $output 'trusted-background-plugins.json') -Encoding utf8
 # 只在宿主可靠性隔离套件中显式选择心跳包，实际安装默认包含ETF公开采集入口。
 if(-not $HeartbeatOnly){
-    $etf=Join-Path $output 'Plugins/crs.national-team/2.0.0'
+    $etf=Join-Path $output 'Plugins/crs.national-team/2.0.3'
     & (Join-Path $PSScriptRoot 'Publish-NationalTeamPackage.ps1') -OutputDirectory $etf -Configuration $Configuration
     $etfHashes=@{}
     foreach($file in Get-ChildItem -LiteralPath $etf -Recurse -File){$relative=[IO.Path]::GetRelativePath($etf,$file.FullName).Replace('\','/');$etfHashes[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
     $index=@(Get-Content (Join-Path $output 'trusted-background-plugins.json') -Raw | ConvertFrom-Json -AsHashtable)
-    $index+=@{id='crs.national-team';version='2.0.0';directory='crs.national-team/2.0.0';files=$etfHashes}
-    $xueqiu=Join-Path $output 'Plugins/crs.xueqiu-watch/1.0.0'
+    $index+=@{id='crs.national-team';version='2.0.3';directory='crs.national-team/2.0.3';files=$etfHashes}
+    $xueqiu=Join-Path $output 'Plugins/crs.xueqiu-watch/1.0.2'
     & (Join-Path $PSScriptRoot 'Publish-XueqiuWatchPackage.ps1') -OutputDirectory $xueqiu -Configuration $Configuration -BackgroundOnly
     $xueqiuHashes=@{}
     foreach($file in Get-ChildItem -LiteralPath $xueqiu -Recurse -File){
         $relative=[IO.Path]::GetRelativePath($xueqiu,$file.FullName).Replace('\','/')
         $xueqiuHashes[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
     }
-    $index+=@{id='crs.xueqiu-watch';version='1.0.0';directory='crs.xueqiu-watch/1.0.0';files=$xueqiuHashes}
+    $index+=@{id='crs.xueqiu-watch';version='1.0.2';directory='crs.xueqiu-watch/1.0.2';files=$xueqiuHashes}
     ConvertTo-Json -InputObject $index -Depth 9 | Set-Content (Join-Path $output 'trusted-background-plugins.json') -Encoding utf8
 }
 # 安装脚本随发行提供；完整索引需在正式发行时由组织证书生成 release.json.p7s。
