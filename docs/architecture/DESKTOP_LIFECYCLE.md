@@ -1,0 +1,82 @@
+# WPF Desktop Lifecycle
+
+## Ownership
+
+`DesktopLifecycle` is the single process-level state owner. WPF windows are views of a lifecycle state; closing a window is not, by itself, a process-exit instruction.
+
+The current state machine is implemented in:
+
+- `src/Desktop/CRS.Desktop.Wpf/Services/DesktopLifecycle.cs`
+- `src/Desktop/CRS.Desktop.Wpf/App.xaml.cs`
+
+## States and legal transitions
+
+| State | Meaning | Allowed next state |
+|---|---|---|
+| `Starting` | Process initialized; first authentication has not started | `Authenticating`, `Exiting` |
+| `Locked` | No authenticated workspace is alive | `Authenticating`, `Exiting` |
+| `Authenticating` | Vault authentication UI/provider is active | `Active`, `Locked`, `Exiting` |
+| `Active` | Authenticated workspace and its session resources are alive | `Locking`, `Exiting`, `Updating` |
+| `Locking` | Workspace is being hidden, cancelled, cleared, closed and vault-locked | `Locked`, `Exiting` |
+| `Exiting` | Process shutdown and one-time resource disposal | terminal |
+| `Updating` | Process is leaving to launch a verified staged desktop version | terminal for this process |
+
+All transitions are atomic. Windows session, power and RDP events may be duplicated; only the first `Active -> Locking` transition is admitted.
+
+## Lifecycle boundaries
+
+### Lock
+
+1. Admit only `Active -> Locking`.
+2. Stop idle monitoring and input activity observation.
+3. Hide the workspace and abort any modal database-management window.
+4. Cancel page/plugin/background work and clear sensitive view-model state.
+5. Lock the vault and close the old workspace.
+6. Complete `Locking -> Locked`.
+
+Lock does not call `Application.Shutdown` and does not dispose process-wide composition services.
+
+### Unlock / authentication
+
+1. Admit only `Starting|Locked -> Authenticating`.
+2. Run the current vault authentication UI.
+3. On success, transition to `Active` and create a new workspace/session graph.
+4. On cancellation, return to `Locked`; the caller then makes an explicit process-exit decision.
+
+The lifecycle state does not encode a specific authentication method. Password, MFA, Windows Hello, security-key or future providers can be selected behind the authentication UI/service boundary without changing lock or process-exit semantics.
+
+### Process exit
+
+1. Request `Exiting` explicitly, or enter it from `OnExit` when WPF/Windows shuts the process down.
+2. Stop timers and detach Windows event handlers.
+3. Best-effort prepare/clear the active workspace.
+4. Lock and dispose the vault.
+5. Shut down process-wide composition resources exactly once.
+
+A workspace `Closed` event requests process exit only when the lifecycle is `Active`. Closing the old workspace while `Locking` is expected and must not end the process.
+
+### Desktop update
+
+A verified update restart is a distinct `Active -> Updating` transition. The staged executable is launched only from `OnExit` while the state is `Updating`. Normal exit must never accidentally launch a staged update, and a lock event must never become an update restart.
+
+## Windows session and remote desktop events
+
+Session lock, logoff, console disconnect, remote disconnect, suspend and resume are lock signals, not process-exit signals. Repeated signals are idempotent. If a database restore dialog has already entered the lock transition, a subsequent session event closes that dialog and lets the existing transition complete; it must not start a second workspace teardown.
+
+## Extension rules
+
+- Windows Hello belongs to authentication/provider selection, not to `DesktopLifecycle`.
+- RDP reconnect/disconnect belongs to session-event adaptation; it may request lock but may not directly close the process.
+- Auto-update may enter `Updating` only after package verification and explicit restart approval.
+- New windows must declare whether they are workspace-owned, authentication-owned or process-owned. Do not infer the application lifetime from `Application.Current.Windows.Count`.
+- New shutdown paths must call the explicit exit request; they must not reuse the lock path.
+- Add transition tests whenever a state or transition is added. Keep inactivity timeout tests separate from lifecycle tests.
+
+## Regression coverage
+
+Run on Windows:
+
+```powershell
+dotnet run --project tests/CRS.Tests.Wpf -c Release -- --automatic-lock-checks
+dotnet run --project tests/CRS.Tests.Wpf -c Release -- --desktop-lifecycle-checks
+```
