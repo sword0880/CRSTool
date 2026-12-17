@@ -7,8 +7,8 @@ New-Item -ItemType Directory -Force -Path $destination | Out-Null
 dotnet publish "$repo/src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj" -c $Configuration --no-restore -m:1 -p:SyncDevelopmentPlugins=false -o $destination
 if ($LASTEXITCODE -ne 0) { throw 'Host publish failed' }
 $definitions = @(
-    @{Id='crs.national-team';Version='2.0.0';PublishScript='Publish-NationalTeamPackage.ps1';DesktopProject='NationalTeam/CRS.Plugins.NationalTeamWatch'}
-    @{Id='crs.xueqiu-watch';Version='1.0.0';PublishScript='Publish-XueqiuWatchPackage.ps1';DesktopProject='XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'}
+    @{Id='crs.national-team';Version='2.0.3';PublishScript='Publish-NationalTeamPackage.ps1';DesktopProject='NationalTeam/CRS.Plugins.NationalTeamWatch'}
+    @{Id='crs.xueqiu-watch';Version='1.0.2';PublishScript='Publish-XueqiuWatchPackage.ps1';DesktopProject='XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'}
 )
 if ($IncludeDemo) { $definitions += @{Id='crs.demo';Version='1.0.0';DesktopProject='CRS.Plugins.Demo'} }
 $index = @()
