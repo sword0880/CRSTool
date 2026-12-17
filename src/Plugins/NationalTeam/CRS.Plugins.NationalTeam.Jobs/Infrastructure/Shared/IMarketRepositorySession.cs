@@ -26,4 +26,5 @@ internal interface IMarketRepositorySession
     bool Committed(Guid? id);
     IReadOnlyDictionary<string,bool> ValidateEvidence(EtfKey? shareKey=null,bool includeCalendar=false,bool activityOnly=false,bool dashboardOnly=false,bool includeAttempts=false);
     string RecordFetch(string hash,string sourceUrl,string? originalHash=null,string provider="ReviewedNormalizedManualImport",string parserVersion="normalized-csv-v1");
+    string RecordStructuredMarketFetch(string hash,string sourceUrl,string originalHash,string provider,string parserVersion);
 }

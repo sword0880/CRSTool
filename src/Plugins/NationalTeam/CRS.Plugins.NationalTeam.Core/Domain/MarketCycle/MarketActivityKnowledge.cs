@@ -8,8 +8,10 @@ public sealed record MarketActivityKnowledgeRevision(string Id,string Market,Dat
     string Decision,MarketCycleObservationState State,DateTimeOffset FirstSeenAt,DateTimeOffset StateRecordedAt,
     DateTimeOffset SourceRetrievedAt,string KnowledgeOrigin,string EvidenceHash,string OriginalHash,string SourceUrl,string RegistrationHash,string StateEventHash,bool EvidenceHealthy,string? StateCommandId=null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StructuredOnly {get;init;}
     public DateTimeOffset? SourcePublishedAt=>null;
-    public string StateText=>State switch{MarketCycleObservationState.Accepted=>"可用于研究",MarketCycleObservationState.NeedsReview=>"差异待核验",MarketCycleObservationState.Critical=>"原件或登记异常",_=>"已否决"};
+    public string StateText=>State switch{MarketCycleObservationState.Accepted=>StructuredOnly?"仅存结构化数据，可用于研究":"可用于研究",MarketCycleObservationState.NeedsReview=>"差异待核验",MarketCycleObservationState.Critical=>"原件或登记异常",_=>"已否决"};
     public string KnowledgeText=>KnowledgeOrigin=="Native"?"已记录实际登记时刻":"旧版资料，本次迁移起可知";
 }
 

@@ -26,7 +26,7 @@ internal sealed class MarketCycleStudyStore(IMarketRepositorySession session,Ind
         {
             session.OperationCancellation.ThrowIfCancellationRequested();
             var live=day.Where(x=>x.State!=MarketCycleObservationState.Rejected).OrderBy(x=>x.Market,StringComparer.Ordinal).ThenBy(x=>x.Id,StringComparer.Ordinal).ToArray();
-            foreach(var row in live)sources.Add(new("Activity",row.Date,row.Id,"ExchangeOriginal",row.SourceUrl,row.EvidenceHash,row.OriginalHash,row.SourceRetrievedAt,row.FirstSeenAt,row.StateRecordedAt,row.State.ToString()));
+            foreach(var row in live)sources.Add(new("Activity",row.Date,row.Id,row.StructuredOnly?"ExchangeStructuredOnly":"ExchangeOriginal",row.SourceUrl,row.EvidenceHash,row.OriginalHash,row.SourceRetrievedAt,row.FirstSeenAt,row.StateRecordedAt,row.State.ToString()));
             if(live.Length==0)continue;
             // 同一市场同值多份原件只计一次；任何未决、损坏、异值或缺市均不得恢复为可计算的合计。
             var selected=new List<MarketActivityKnowledgeRevision>();var accepted=true;

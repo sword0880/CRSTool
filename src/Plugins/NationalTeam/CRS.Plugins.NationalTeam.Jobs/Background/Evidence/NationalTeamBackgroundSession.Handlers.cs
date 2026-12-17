@@ -13,8 +13,16 @@ public sealed partial class NationalTeamBackgroundSession
     [NationalTeamJob("evidence-integrity","证据完整性巡检","0 30 2 * * ?","China Standard Time",true,true,Group="collection",MaximumConcurrency=2,Order=0)]
     private async Task<BackgroundJobResult> ExecuteEvidenceIntegrity(EtfRequest request,CancellationToken token,Guid? commandId)
     {
+        if(request.Operation=="compact-daily-market")
+        {
+            var result=await workspace!.Evidence.CompactDailyMarketEvidenceAsync(true,token);
+            officialShares!.RetainFailedResponses=false;
+            return BackgroundJobResult.Success($"dailyMarket=StructuredOnly;records={result.Records};files={result.DeletedFiles};bytes={result.DeletedBytes};deferred={result.DeferredFiles}");
+        }
         if(!(request.Operation is "sync" or "integrity"))throw new InvalidDataException("任务与业务参数不匹配。");
         await workspace!.Evidence.ReconcileEvidenceIntegrityAsync(token);
+        if(await workspace.Evidence.StructuredMarketStorageEnabledAsync(token))
+            await workspace.Evidence.CompactDailyMarketEvidenceAsync(false,token);
         return BackgroundJobResult.Success("integrity=Reconciled");
     }
 }

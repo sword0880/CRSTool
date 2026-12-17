@@ -42,6 +42,7 @@ internal static class DataCleanupChecks
     {
         var parent=Path.Combine(Path.GetTempPath(),"CRS.DataCleanup",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(parent);
         VerifyServiceLog(Path.Combine(parent,"service-log"));
+        await IncompleteRollback(parent);
         var f=Create(parent);
         await using(var service=new WorkerDataCleanup(f.Root,f.Clock))
         {
@@ -141,6 +142,48 @@ internal static class DataCleanupChecks
             var result2=await Wait(service,service.BeginExecute(Guid.NewGuid(),next.OperationId,"admin"));Check(result2.State=="Completed"&&!Directory.EnumerateDirectories(Path.Combine(f.Root,"maintenance/cleanup-trash")).Any(),"重新扫描后完成残留副本清理");
         }
         Console.WriteLine($"资料清理隔离验证通过：{passed} 项。隔离资料：{parent}");
+    }
+    private static async Task IncompleteRollback(string parent)
+    {
+        var f=Create(parent);
+        var id=Guid.NewGuid().ToString("N");
+        var old=Path.Combine(f.Root,"maintenance",id);
+        var snapshot=Path.Combine(old,"snapshot");
+        var raw="plugins/crs.national-team/raw";
+        var body="still referenced PDF bytes";
+        var needed=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(body)));
+        var unusedBody="unused original bytes";
+        var unused=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(unusedBody)));
+        Put(Path.Combine(snapshot,raw,needed+".raw"),body);
+        Put(Path.Combine(snapshot,raw,unused+".raw"),unusedBody);
+        Put(Path.Combine(snapshot,"service-key.dpapi"),"synthetic backup service-key.dpapi");
+        var protectedPath=Path.Combine(snapshot,"plugins/crs.national-team/storage-migrations/legacy.db");
+        Put(protectedPath,"unknown archived original");
+        var archive=Path.Combine(f.Root,"maintenance",id+".json");
+        var record=new WorkerUpgradeRecord(1,id,new string('A',64),new string('B',64),"1.0.0","1.1.0","RolledBack",false,f.Clock.Value.AddDays(-20),null);
+        Put(archive,JsonSerializer.Serialize(record));
+        var database=Path.Combine(f.Root,"plugins/crs.national-team/data/market.db");
+        Directory.CreateDirectory(Path.GetDirectoryName(database)!);
+        SQLitePCL.Batteries_V2.Init();
+        using(var connection=new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={database};Pooling=False"))
+        {
+            connection.Open();
+            using var command=connection.CreateCommand();
+            command.CommandText=$"CREATE VIEW worker_retained_raw_hash_v1 AS SELECT '{needed}' AS hash";
+            command.ExecuteNonQuery();
+        }
+        var destination=Path.Combine(f.Root,raw,needed+".raw");
+        await using var service=new WorkerDataCleanup(f.Root,f.Clock);
+        var preview=service.Audit(new());
+        var item=preview.Entries.Single(x=>x.Id==id);
+        Check(item is{Category:"IncompleteUpgradeBackup",Selected:true,Files:3}&&!File.Exists(destination),"回滚残缺快照可预览，预览不恢复或删除原件");
+        var scheduled=service.TryStartAutomatic(default,AutomaticCleanupSchedule.Default with{DutyCycle=1})
+            ??throw new InvalidOperationException("自动清理任务未启动。");
+        var completed=await scheduled;
+        Check(completed.State=="Completed"&&completed.Message.Contains("恢复 1 份")&&Hash(destination)==needed
+            &&!File.Exists(Path.Combine(snapshot,raw,needed+".raw"))&&!File.Exists(Path.Combine(f.Root,raw,unused+".raw"))
+            &&File.Exists(protectedPath)&&File.Exists(archive),"后台清理恢复当前引用，清理可证明的回滚残留并保护未知迁移归档");
+        Check(!service.Audit(new()).Entries.Single(x=>x.Id==id).Eligible,"后续自动扫描不重复弃用已清理的文件");
     }
 
     private static void VerifyServiceLog(string root)

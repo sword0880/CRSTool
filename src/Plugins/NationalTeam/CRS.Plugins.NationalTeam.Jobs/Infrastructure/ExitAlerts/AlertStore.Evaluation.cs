@@ -12,7 +12,7 @@ internal sealed partial class AlertStore
         var today=DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(now,"China Standard Time").DateTime);
         var last=Scalar("SELECT at FROM nt_alert_evaluation WHERE id=1") as string;
         if(!force&&Scalar("SELECT changed_at FROM nt_alert_pending WHERE id=1") is null&&last is not null&&DateTimeOffset.Parse(last,CultureInfo.InvariantCulture)>now.AddMinutes(-10))return AlertOverview();
-        var acceptance=Acceptance(today.AddDays(-1));var gate=acceptance.Count>0&&acceptance.All(x=>x.DataAcceptancePassed);
+        var acceptance=Acceptance(today.AddDays(-1));var gate=!DailyMarketEvidence.Enabled(session)&&acceptance.Count>0&&acceptance.All(x=>x.DataAcceptancePassed);
         var active=Configuration().Where(x=>x.Active).ToArray();var facts=ReadEvidence();var metadata=AlertMetadata();
         var inputs=new List<(AlertFundInput Input,AlertWindows Window)>();var rules=configuration.Rules;
         foreach(var item in active)
@@ -89,6 +89,6 @@ internal sealed partial class AlertStore
         var acceptance=Acceptance(today.AddDays(-1));
         var pending=Convert.ToInt32(Scalar("SELECT count(*) FROM share_observation_revision WHERE status='NeedsReview'"));
         var events=Convert.ToInt32(Scalar("SELECT count(*) FROM nt_risk_event WHERE state IN ('Active','PendingVerification')"));
-        return new(active.Length,metadata.Count(x=>x.OriginalConfirmed),latest,acceptance.Count>0&&acceptance.All(x=>x.DataAcceptancePassed),pending,events,config.Rules.Version);
+        return new(active.Length,metadata.Count(x=>x.OriginalConfirmed),latest,!DailyMarketEvidence.Enabled(session)&&acceptance.Count>0&&acceptance.All(x=>x.DataAcceptancePassed),pending,events,config.Rules.Version);
     }
 }

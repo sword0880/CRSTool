@@ -9,6 +9,8 @@ namespace CRS.Plugins.NationalTeamWatch.Infrastructure;
 /// <summary>两市场分别采集和报告故障，一个来源异常不抹去另一个来源已经验证的数据。</summary>
 public sealed class OfficialShareSources(IPluginHttpGateway http,IRawEvidenceStore raw,Func<EtfProgress,Task>? progress=null):IOfficialShareSource
 {
+    private volatile bool retainFailedResponses=true;
+    public bool RetainFailedResponses { get=>retainFailedResponses; set=>retainFailedResponses=value; }
     private DateOnly? rangeFrom,rangeTo;
     private readonly Dictionary<string,SourceDay?> szseRanges=[];
     private readonly Dictionary<string,Exception> szseFailures=[];
@@ -18,7 +20,7 @@ public sealed class OfficialShareSources(IPluginHttpGateway http,IRawEvidenceSto
     }
     private async Task<SourceDay> FetchSzseAsync(EtfKey key,DateOnly day,CancellationToken token)
     {
-        var source=new SzseOfficialShareSource(http,raw,key.Ticker);
+        var source=new SzseOfficialShareSource(http,RetainFailedResponses?raw:null,key.Ticker);
         if(rangeFrom is not {} from || rangeTo is not {} to || from==to)return await source.FetchAsync(day,token);
         if(day<from || day>to)throw new InvalidDataException("查询日期不在已声明区间内。");
         if(!szseRanges.TryGetValue(key.Ticker,out var cached))
@@ -60,7 +62,7 @@ public sealed class OfficialShareSources(IPluginHttpGateway http,IRawEvidenceSto
         }
         async Task Szse()
         {foreach(var key in pool.Where(x=>x.Market=="SZSE"))await Capture("SZSE "+key.Ticker,()=>FetchSzseAsync(key,day,token));}
-        await Task.WhenAll(pool.Any(x=>x.Market=="SSE")?Capture("SSE",()=>new SseOfficialShareSource(http,raw).FetchAsync(day,token)):Task.CompletedTask,Szse());
+        await Task.WhenAll(pool.Any(x=>x.Market=="SSE")?Capture("SSE",()=>new SseOfficialShareSource(http,RetainFailedResponses?raw:null).FetchAsync(day,token)):Task.CompletedTask,Szse());
         if(pages.Count==0 && issues.Count==0)throw new InvalidDataException("有效池为空，没有采集来源。");
         return new(day,pages,issues,failures);
     }

@@ -36,6 +36,7 @@ internal sealed partial class AlertStore
     /// <summary>领取前核验本条通知冻结的原件，不用今天的新披露替代当次证据；历史更正检查其全部原快照。</summary>
     private bool DeliveryDocumentsHealthy(AlertOutboxItem notification)
     {
+        if(DailyMarketEvidence.Enabled(session))return false;
         var saved=NotificationInputs(notification);
         if(saved.Length==0||saved.Any(x=>x.Inputs.Length==0||x.Inputs.Any(i=>i.Metadata is not {OriginalConfirmed:true})
             ||x.Holdings.Any(h=>!ExitAlertEvaluator.NamedVerified(h))))return false;

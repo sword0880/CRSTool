@@ -37,8 +37,10 @@ public sealed record EtfSummary(string Market, string Ticker, string Name, strin
 public sealed record EvidenceRow(string RevisionId, string Market, string Ticker, string TradeDate, string Shares,
     string State, int Revision, string Hash, string OriginalHash, string SourceUrl, string RetrievedAt, string FirstSeenAt, string? AcceptedAt, string? Supersedes)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StructuredOnly { get; init; }
     public EvidenceLevel EvidenceLevel=>EvidenceLevel.MarketObservation;
-    public string EvidenceText=>EvidenceSemantics.Text(EvidenceLevel);
+    public string EvidenceText=>StructuredOnly?"仅存结构化数据":EvidenceSemantics.Text(EvidenceLevel);
     public string Basis=>EvidenceSemantics.EtfBasis;
 }
 /// <summary>单次采集最新阶段及来源证据；无日历时仍可查询，不凭阶段状态制造事实。</summary>

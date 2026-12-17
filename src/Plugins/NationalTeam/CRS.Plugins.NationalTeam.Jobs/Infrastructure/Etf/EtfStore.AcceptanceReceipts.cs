@@ -32,6 +32,7 @@ internal sealed partial class EtfStore
                 JOIN etf_collection_transition t ON t.attempt_id=a.id
                 JOIN source_fetch f ON f.fetch_id=t.fetch_id
                 WHERE t.state='Accepted'
+                    AND NOT EXISTS(SELECT 1 FROM structured_market_fetch s WHERE s.fetch_id=f.fetch_id)
                     AND t.sequence=(SELECT max(sequence) FROM etf_collection_transition WHERE attempt_id=a.id)
                 ORDER BY t.sequence DESC
                 """;

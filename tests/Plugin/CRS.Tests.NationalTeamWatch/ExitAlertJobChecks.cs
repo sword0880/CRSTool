@@ -143,7 +143,7 @@ internal static class ExitAlertJobChecks
         var page=JsonSerializer.Deserialize<EtfQueryPage>(await session.QueryAsync(JsonSerializer.Serialize(new EtfRequest("alert-outbox")),default))!;
         return JsonSerializer.Deserialize<List<AlertOutboxItem>>(page.Items)!;
     }
-    private sealed class Context(string root):IBackgroundHostContext,IBackgroundNotificationContext
+    internal sealed class Context(string root):IBackgroundHostContext,IBackgroundNotificationContext
     {
         public string PluginId=>"crs.national-team";public string DataDirectory=>root;public byte[] OpenDataKey()=>TestMarketData.Key.ToArray();
         public int Calls;public string? Profile;
@@ -154,7 +154,7 @@ internal static class ExitAlertJobChecks
             return Task.FromResult(new BackgroundNotificationResult(channelId,"Accepted","SyntheticAccepted",message.MessageId,"synthetic-receipt"));
         }
     }
-    private sealed class NoHttp:IPluginHttpGateway
+    internal sealed class NoHttp:IPluginHttpGateway
     {
         public Task<PublicHttpResponse> GetAsync(Uri uri,CancellationToken token)=>throw new Exception("预警评价不可发起额外采集或请求真实网络。");
     }

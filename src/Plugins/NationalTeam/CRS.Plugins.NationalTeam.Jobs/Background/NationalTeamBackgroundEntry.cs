@@ -39,6 +39,7 @@ public sealed partial class NationalTeamBackgroundSession(IBackgroundHostContext
     private NationalTeamApplication? workspace;
     private byte[]? key;
     private RawEvidenceStore? raw;
+    private OfficialShareSources? officialShares;
     private string rawPath="";
     private sealed class ExecutionProgress(Func<BackgroundProgress,Task>? report)
     {
@@ -84,7 +85,9 @@ public sealed partial class NationalTeamBackgroundSession(IBackgroundHostContext
         if(http is OfficialHttpGateway official)official.Progress=ReportAsync;
         var adapter=new WorkerContext(context.DataDirectory,http);
         workspace=NationalTeamApplicationComposition.Create(adapter,()=>storage.OpenMarket(Path.Combine(context.DataDirectory,"data"),raw,key),raw);
-        workspace.SetProgressSink(ReportAsync);workspace.Etf.SetOfficialSource(new OfficialShareSources(http,raw,ReportAsync));await workspace.InitializeAsync(token);
+        workspace.SetProgressSink(ReportAsync);await workspace.InitializeAsync(token);
+        officialShares=new(http,raw,ReportAsync){RetainFailedResponses=!await workspace.Evidence.StructuredMarketStorageEnabledAsync(token)};
+        workspace.Etf.SetOfficialSource(officialShares);
         workspace.Activity.SetMarketActivitySource(new OfficialMarketActivitySource(http));
     }
     public Task<BackgroundJobResult> ExecuteAsync(string jobId,CancellationToken token)=>ExecuteAsync(jobId,null,token);
@@ -245,6 +248,7 @@ public sealed partial class NationalTeamBackgroundSession(IBackgroundHostContext
             else
             {
                 var row=(await workspace!.Etf.EvidenceAsync(token)).SingleOrDefault(x=>x.RevisionId==request.Revision)??throw new ArgumentException("证据不存在。");
+                if(row.StructuredOnly)throw new InvalidDataException("仅存结构化数据，未保留可导出的原件。");
                 if(row.State=="Critical")throw new InvalidDataException("证据损坏。");hash=request.Original?row.OriginalHash:row.Hash;
             }
             var bytes=await raw!.ReadImportFileAsync(Path.Combine(rawPath,hash+".raw"),token);

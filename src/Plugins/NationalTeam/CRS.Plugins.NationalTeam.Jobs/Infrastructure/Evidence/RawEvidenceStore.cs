@@ -108,6 +108,17 @@ public sealed class RawEvidenceStore(string root,Action? beforeWrite=null,Func<s
         return hash;
     }
     public bool Verify(string hash)=>VerifyAsync(hash,CancellationToken.None).GetAwaiter().GetResult();
+    internal long? DeleteVerifiedPayload(string hash,CancellationToken token)
+    {
+        if(!ContentFingerprint.IsSha256Hex(hash))throw new InvalidDataException("待清理文件摘要无效。");
+        var path=CRS.IO.PhysicalPathGuard.Child(root,hash+".raw");
+        if(!File.Exists(path))return null;
+        if(!VerifyAsync(hash,token).GetAwaiter().GetResult())throw new InvalidDataException("文件与清理清单的摘要不符。");
+        token.ThrowIfCancellationRequested();
+        var length=new FileInfo(path).Length;
+        File.Delete(path);
+        return length;
+    }
     private async Task<bool> VerifyAsync(string hash,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

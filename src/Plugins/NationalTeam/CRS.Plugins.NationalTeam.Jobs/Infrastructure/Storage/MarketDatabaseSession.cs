@@ -61,6 +61,8 @@ internal sealed class MarketDatabaseSession : IMarketRepositorySession,IDisposab
     {if(id is {} value)Execute("INSERT INTO worker_business_command VALUES($r,$o,$now)",("$r",value.ToString("N")),("$o",operation),("$now",Now));}
     public string RecordFetch(string hash,string sourceUrl,string? originalHash=null,string provider="ReviewedNormalizedManualImport",string parserVersion="normalized-csv-v1")
         =>fetches.RecordFetch(hash,sourceUrl,originalHash,provider,parserVersion);
+    public string RecordStructuredMarketFetch(string hash,string sourceUrl,string originalHash,string provider,string parserVersion)
+        =>fetches.RecordStructuredMarketFetch(hash,sourceUrl,originalHash,provider,parserVersion);
     public void MarkFetchFailed(string fetchId)=>fetches.MarkFailed(fetchId);
     public void CheckReadLimit(int count)
     {

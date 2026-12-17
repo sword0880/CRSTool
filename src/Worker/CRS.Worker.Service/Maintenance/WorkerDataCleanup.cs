@@ -4,7 +4,7 @@ using System.Text.Json;
 using CRS.Maintenance;
 namespace CRS.Worker.Service;
 
-/// <summary>由后台资料所有者识别旧日志与已完成升级的历史副本；不解密数据库或服务密钥，不清理原始证据。</summary>
+/// <summary>后台资料所有者清理旧日志与历史副本，并保全残缺快照中仍被使用的原件。</summary>
 public sealed partial class WorkerDataCleanup:IAsyncDisposable
 {
     private const int MaximumFiles=500000;
@@ -21,7 +21,7 @@ public sealed partial class WorkerDataCleanup:IAsyncDisposable
         public DataCleanupStatus Status=new(id,"Scanning",CRS.Timing.BeijingClock.Now,null,[],0,0,"正在识别资料用途。")
         {Progress=new("ScanningLogs",null)};
         public List<Target> Targets=[];public List<Target> Retained=[];public string? CurrentJournalHash;public Task? Task;
-        public int UnverifiedBackups;
+        public int UnverifiedBackups,RecoveredEvidence;
         public bool Automatic,BackgroundTask;public DateTimeOffset SubmittedAt;public DateTimeOffset? StartedAt;public CleanupWorkPacer? Pacer;
     }
     private sealed record Target(DataCleanupEntry Entry,string FullPath,string? ArchiveHash,string? ManifestHash,
@@ -82,6 +82,7 @@ public sealed partial class WorkerDataCleanup:IAsyncDisposable
         var maintenanceFinished=current is not null&&current.UpdatedUtc<=Now&&current.Stage is ("Committed" or "RolledBack");
         Target? currentBackup=null;
         var backups=new List<(WorkerUpgradeRecord Record,string Archive,Target Target)>();
+        var incomplete=new List<(DataCleanupEntry Entry,string Directory,string Archive)>();
         if(Directory.Exists(maintenance))foreach(var directory in new DirectoryInfo(maintenance).EnumerateDirectories())
         {
             token.ThrowIfCancellationRequested();StorageSecurity.RejectLinks(directory.FullName);
@@ -101,6 +102,11 @@ public sealed partial class WorkerDataCleanup:IAsyncDisposable
                 }
                 if(!File.Exists(archive)){entries.Add(entry);operation.UnverifiedBackups++;continue;}
                 var record=ReadRecord(archive);
+                if(record.Id==directory.Name&&record.Stage=="RolledBack"&&record.BackupManifestHash is null&&
+                    maintenanceFinished&&current!.Stage=="Committed"&&record.UpdatedUtc<current.UpdatedUtc)
+                {
+                    incomplete.Add((entry,directory.FullName,archive));continue;
+                }
                 if(record.Id!=directory.Name||record.Stage is not ("Committed" or "RolledBack")||record.BackupManifestHash is null||record.UpdatedUtc>Now)
                 {entries.Add(entry with{Reason="维护未完成、时间异常或缺少完整备份证明，保留。"});operation.UnverifiedBackups++;continue;}
                 var target=InspectSnapshot(entry,directory.FullName,record,Hash(archive,token,operation),token,operation:operation);
@@ -115,15 +121,16 @@ public sealed partial class WorkerDataCleanup:IAsyncDisposable
         // 只有将其他副本清掉时才需要证明当前快照是可用的最后一份；无法证明则回退到完整历史副本。
         var trash=Child("maintenance/cleanup-trash");
         var hasRemainders=Directory.Exists(trash)&&Directory.EnumerateDirectories(trash).Any();
-        if(maintenanceFinished&&extraToKeep==0&&(backups.Count>0||hasRemainders))
+        var currentVerified=false;
+        if(maintenanceFinished&&(incomplete.Count>0||extraToKeep==0&&(backups.Count>0||hasRemainders)))
         {
             if(currentBackup is not null)
             {
-                try{VerifySnapshot(currentBackup,false,token,operation);operation.Retained.Add(currentBackup);}
+                try{VerifySnapshot(currentBackup,false,token,operation);operation.Retained.Add(currentBackup);currentVerified=true;}
                 catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException)
                 {operation.UnverifiedBackups++;}
             }
-            if(operation.Retained.Count==0)extraToKeep=1;
+            if(extraToKeep==0&&!currentVerified)extraToKeep=1;
         }
         var sorted=backups.OrderByDescending(x=>x.Record.UpdatedUtc).ThenByDescending(x=>x.Record.Id,StringComparer.Ordinal).ToArray();
         foreach(var backup in sorted)
@@ -141,6 +148,7 @@ public sealed partial class WorkerDataCleanup:IAsyncDisposable
                 Reason=eligible?"已完成的旧升级副本；清理后不能依靠此副本回退到该历史版本。":retained.Contains(backup.Record.Id)?"保留最近已验证的历史回退副本。":damaged.Contains(backup.Record.Id)?"备份字节与清单不符，保留现场供管理员处理。":"维护状态或可用恢复副本未确认，保留升级副本。"};
             entries.Add(entry);if(entry.Selected)targets.Add(backup.Target with{Entry=entry});
         }
+        AddIncompleteSnapshots(incomplete,currentVerified?currentBackup:null,entries,targets,token,operation);
         AddRemainders(entries,targets,canRetire?current:null,token,operation);
         Phase(operation,"FinishingScan","正在汇总扫描结果。");
         entries.Add(new("live","Protected","正在使用的数据库、密钥和插件原件",".",null,null,false,false,"scheduler-config.db、source-budgets.db、WAL/SHM、service-key.dpapi、owner.lock、plugins内data/raw均不属于本功能清理范围。"));

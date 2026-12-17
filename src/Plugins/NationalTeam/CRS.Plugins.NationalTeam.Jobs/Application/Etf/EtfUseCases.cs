@@ -99,12 +99,16 @@ public sealed partial class EtfUseCases : MarketUseCaseScope
                     foreach(var prepared in preparedPages)
                     {
                         token.ThrowIfCancellationRequested();var page=prepared.Source;var rows=prepared.Rows;
-                        var fetch=repository.RecordFetch(prepared.NormalizedHash,page.Uri.AbsoluteUri,prepared.OriginalHash,page.Market=="SZSE"?"OfficialSzseEtfJson":"OfficialSseEtfJson",page.Market=="SZSE"?"szse-etf-json-v1":"sse-etf-json-v1");
+                        var provider=page.Market=="SZSE"?"OfficialSzseEtfJson":"OfficialSseEtfJson";
+                        var parser=page.Market=="SZSE"?"szse-etf-json-v1":"sse-etf-json-v1";
+                        var fetch=prepared.StructuredOnly
+                            ?((IStructuredMarketStorage)repository).RecordStructuredMarketFetch(prepared.NormalizedHash,page.Uri.AbsoluteUri,prepared.OriginalHash,provider,parser)
+                            :repository.RecordFetch(prepared.NormalizedHash,page.Uri.AbsoluteUri,prepared.OriginalHash,provider,parser);
                         var pageKeys=poolKeys.Where(key=>key.Market==page.Market && (rows.Any(row=>row.Key==key)
                             || !result.Pages.Any(p=>p.Rows.Any(row=>row.Key==key)) && (page.Market=="SSE" || page.Uri.Query.Contains("txtDm="+key.Ticker,StringComparison.Ordinal)))).ToArray();
                         foreach(var key in pageKeys)
                         {
-                            repository.RecordCollection(attempts[key],"RawSaved","OriginalAndNormalizedSaved",fetch);
+                            if(!prepared.StructuredOnly)repository.RecordCollection(attempts[key],"RawSaved","OriginalAndNormalizedSaved",fetch);
                             repository.RecordCollection(attempts[key],"Parsed","OfficialResponseParsed",fetch);
                             repository.RecordCollection(attempts[key],"Validating","ShareQualityChecks",fetch);
                         }
@@ -182,6 +186,7 @@ public sealed partial class EtfUseCases : MarketUseCaseScope
     {
         var row=await RunAsync((IEtfRepository repository)=>repository!.Evidence().SingleOrDefault(x=>x.RevisionId==revisionId),token).ConfigureAwait(false)
             ??throw new InvalidDataException("所选证据修订不存在。");
+        if(row.StructuredOnly)throw new InvalidDataException("仅存结构化数据，未保留可导出的原件。");
         if(row.State=="Critical")throw new InvalidDataException("该修订的证据链损坏，拒绝导出为已核验文件。");
         var paths=context.DataPaths;
         // 数据库代次变化后仍保护整个插件目录，不能让导出覆盖旧库或恢复日志。

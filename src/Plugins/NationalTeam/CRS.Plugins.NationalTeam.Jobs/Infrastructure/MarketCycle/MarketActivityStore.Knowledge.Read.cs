@@ -63,10 +63,13 @@ internal sealed partial class MarketActivityStore
             var events=ReadActivityJournal(id,registration.Value,registration.ProofHash,registration.Head);
             if(registration.Value.FirstSeenAt>cutoff)continue;
             var latest=events.Last(x=>x.At<=cutoff);
-            if(!healthByHash.TryGetValue(proof.Hash,out var health)){health=_session.RawEvidence.Verify(proof.Hash);healthByHash.Add(proof.Hash,health);}
-            health&=Convert.ToInt32(_session.Scalar("SELECT count(*) FROM source_fetch f WHERE f.fetch_id=$id AND f.status='Accepted' AND NOT EXISTS(SELECT 1 FROM quality_issue q WHERE q.evidence_id=f.fetch_id AND q.rule_id='Q15' AND q.status='Open')",("$id",id)))==1;
-            result.Add(new(id,proof.Market,proof.Date,proof.AmountYuan,proof.VolumeShares,latest.Decision,health?latest.Decision=="Rejected"?MarketCycleObservationState.Rejected:MarketCycleObservationState.Accepted:MarketCycleObservationState.Critical,
-                registration.Value.FirstSeenAt,latest.At,proof.RetrievedAt,registration.Value.Origin,proof.Hash,proof.Original,proof.Url,registration.ProofHash,latest.Hash,health,latest.Command));
+            var structured=_session.Scalar("SELECT 1 FROM structured_market_fetch WHERE fetch_id=$id",("$id",id)) is not null;
+            var originalHealthy=false;
+            if(!structured&&!healthByHash.TryGetValue(proof.Hash,out originalHealthy))
+            {originalHealthy=_session.RawEvidence.Verify(proof.Hash);healthByHash.Add(proof.Hash,originalHealthy);}
+            var usable=(structured||originalHealthy)&&Convert.ToInt32(_session.Scalar("SELECT count(*) FROM source_fetch f WHERE f.fetch_id=$id AND f.status='Accepted' AND NOT EXISTS(SELECT 1 FROM quality_issue q WHERE q.evidence_id=f.fetch_id AND q.rule_id='Q15' AND q.status='Open')",("$id",id)))==1;
+            result.Add(new(id,proof.Market,proof.Date,proof.AmountYuan,proof.VolumeShares,latest.Decision,usable?latest.Decision=="Rejected"?MarketCycleObservationState.Rejected:MarketCycleObservationState.Accepted:MarketCycleObservationState.Critical,
+                registration.Value.FirstSeenAt,latest.At,proof.RetrievedAt,registration.Value.Origin,proof.Hash,proof.Original,proof.Url,registration.ProofHash,latest.Hash,usable&&originalHealthy,latest.Command){StructuredOnly=structured});
         }
         var conflicts=result.Where(x=>x.Decision!="Rejected").GroupBy(x=>(x.Market,x.Date)).Where(x=>x.Select(v=>(v.AmountYuan,v.VolumeShares)).Distinct().Count()>1).Select(x=>x.Key).ToHashSet();
         for(var i=0;i<result.Count;i++)if(conflicts.Contains((result[i].Market,result[i].Date))&&result[i].State==MarketCycleObservationState.Accepted)result[i]=result[i] with{State=MarketCycleObservationState.NeedsReview};

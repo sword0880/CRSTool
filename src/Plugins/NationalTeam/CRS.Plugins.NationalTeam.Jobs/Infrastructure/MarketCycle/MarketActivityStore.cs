@@ -19,10 +19,11 @@ internal sealed partial class MarketActivityStore
 
     public HashSet<(string Market,DateOnly Date)> VerifiedMarketActivityDates(DateOnly from,DateOnly to)
     {
-        var rows=new List<(string Market,DateOnly Date,decimal Amount,decimal Volume,string Hash,string Original,bool Valid)>();
+        var rows=new List<(string Market,DateOnly Date,decimal Amount,decimal Volume,string Hash,string Original,bool Valid,bool StructuredOnly)>();
         using(var command=_session.Command("""
             SELECT o.market,o.trade_date,o.amount_yuan,o.volume_shares,f.sha256,f.original_sha256,
-                NOT EXISTS(SELECT 1 FROM quality_issue q WHERE q.evidence_id=o.fetch_id AND q.rule_id='Q15' AND q.status='Open')
+                NOT EXISTS(SELECT 1 FROM quality_issue q WHERE q.evidence_id=o.fetch_id AND q.rule_id='Q15' AND q.status='Open'),
+                EXISTS(SELECT 1 FROM structured_market_fetch s WHERE s.fetch_id=o.fetch_id)
             FROM market_activity_observation o JOIN source_fetch f USING(fetch_id)
             WHERE o.trade_date BETWEEN $from AND $to
                 AND NOT EXISTS(SELECT 1 FROM market_activity_review r WHERE r.fetch_id=o.fetch_id AND r.decision='Rejected')
@@ -30,9 +31,9 @@ internal sealed partial class MarketActivityStore
         using(var reader=command.ExecuteReader())while(reader.Read())
             rows.Add((reader.GetString(0),DateOnly.ParseExact(reader.GetString(1),"yyyy-MM-dd",CultureInfo.InvariantCulture),
                 decimal.Parse(reader.GetString(2),CultureInfo.InvariantCulture),decimal.Parse(reader.GetString(3),CultureInfo.InvariantCulture),
-                reader.GetString(4),reader.GetString(5),reader.GetInt32(6)==1));
-        var verified=_session.RawEvidence.VerifyMany(rows.SelectMany(x=>new[]{x.Hash,x.Original}),_session.OperationCancellation);
-        return rows.GroupBy(x=>(x.Market,x.Date)).Where(group=>group.All(x=>x.Valid&&verified[x.Hash]&&verified[x.Original])
+                reader.GetString(4),reader.GetString(5),reader.GetInt32(6)==1,reader.GetInt32(7)==1));
+        var verified=_session.RawEvidence.VerifyMany(rows.Where(x=>!x.StructuredOnly).SelectMany(x=>new[]{x.Hash,x.Original}),_session.OperationCancellation);
+        return rows.GroupBy(x=>(x.Market,x.Date)).Where(group=>group.All(x=>x.Valid&&(x.StructuredOnly||verified[x.Hash]&&verified[x.Original]))
             &&group.Select(x=>(x.Amount,x.Volume)).Distinct().Count()==1).Select(x=>x.Key).ToHashSet();
     }
 
@@ -50,8 +51,8 @@ internal sealed partial class MarketActivityStore
     public List<MarketActivityRevision> MarketActivityRevisions()
     {
         _session.ValidateEvidence(activityOnly:true);var result=new List<MarketActivityRevision>();
-        using var command=_session.Command("SELECT o.fetch_id,o.market,o.trade_date,o.amount_yuan,o.volume_shares,coalesce(r.decision,'Unreviewed'),f.source_url,f.retrieved_utc FROM market_activity_observation o JOIN source_fetch f ON f.fetch_id=o.fetch_id LEFT JOIN market_activity_review r ON r.fetch_id=o.fetch_id ORDER BY o.trade_date DESC,f.retrieved_utc DESC");using var reader=command.ExecuteReader();
-        while(reader.Read())result.Add(new(reader.GetString(0),reader.GetString(1),DateOnly.Parse(reader.GetString(2),CultureInfo.InvariantCulture),decimal.Parse(reader.GetString(3),CultureInfo.InvariantCulture),decimal.Parse(reader.GetString(4),CultureInfo.InvariantCulture),reader.GetString(5),reader.GetString(6),reader.GetString(7)));return result;
+        using var command=_session.Command("SELECT o.fetch_id,o.market,o.trade_date,o.amount_yuan,o.volume_shares,coalesce(r.decision,'Unreviewed'),f.source_url,f.retrieved_utc,EXISTS(SELECT 1 FROM structured_market_fetch s WHERE s.fetch_id=f.fetch_id) FROM market_activity_observation o JOIN source_fetch f ON f.fetch_id=o.fetch_id LEFT JOIN market_activity_review r ON r.fetch_id=o.fetch_id ORDER BY o.trade_date DESC,f.retrieved_utc DESC");using var reader=command.ExecuteReader();
+        while(reader.Read())result.Add(new(reader.GetString(0),reader.GetString(1),DateOnly.Parse(reader.GetString(2),CultureInfo.InvariantCulture),decimal.Parse(reader.GetString(3),CultureInfo.InvariantCulture),decimal.Parse(reader.GetString(4),CultureInfo.InvariantCulture),reader.GetString(5),reader.GetString(6),reader.GetString(7)){StructuredOnly=reader.GetInt32(8)==1});return result;
     }
 
     public void ReviewMarketActivity(string id,bool accept,string reviewer,Guid? commandId=null)
@@ -85,11 +86,13 @@ internal sealed partial class MarketActivityStore
         _session.Execute("INSERT INTO market_activity_attempt VALUES($m,$d,$s) ON CONFLICT(market,trade_date) DO UPDATE SET state=excluded.state",("$m",market),("$d",date),("$s",_calendar.IsReviewedTradingDay(market,day)==false?"Closed":source is null?"Failed":source.Observation is null?"NoData":"Accepted"));
         if(source is not null)
         {
-            var hash=_session.RawEvidence.Save(source.Content);
+            var structured=DailyMarketEvidence.Enabled(_session);
+            var hash=structured?CRS.Common.Integrity.ContentFingerprint.Sha256(source.Content):_session.RawEvidence.Save(source.Content);
             // 同一原件重复采集不追加事实；不同值保留全部修订，查询时阻断冲突日。
             if(source.Observation is {} value && Convert.ToInt32(_session.Scalar("SELECT count(*) FROM market_activity_observation o JOIN source_fetch f USING(fetch_id) WHERE o.market=$m AND o.trade_date=$d AND f.sha256=$h",("$m",market),("$d",date),("$h",hash)))==0)
             {
-                var fetch=_session.RecordFetch(hash,source.Uri.AbsoluteUri,hash,"OfficialMarketActivity","market-activity-v1");
+                var fetch=structured?_session.RecordStructuredMarketFetch(hash,source.Uri.AbsoluteUri,hash,"OfficialMarketActivity","market-activity-v1"):
+                    _session.RecordFetch(hash,source.Uri.AbsoluteUri,hash,"OfficialMarketActivity","market-activity-v1");
                 _session.Execute("INSERT INTO market_activity_observation VALUES($m,$d,$a,$v,$f)",("$m",market),("$d",date),("$a",Decimal(value.AmountYuan)),("$v",Decimal(value.VolumeShares)),("$f",fetch));
                 _session.Execute("UPDATE source_fetch SET status='Accepted' WHERE fetch_id=$f",("$f",fetch));
                 RegisterActivityKnowledge(fetch,"Native",ActivityWriteAt());

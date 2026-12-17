@@ -89,7 +89,7 @@ internal sealed partial class EtfStore
         if(string.IsNullOrWhiteSpace(reviewer)) throw new InvalidDataException("审核人不能为空。");
         if(accept && !comparableConfirmed)throw new InvalidDataException("接受前必须核实份额可比，排除未处理的基金折算或合并。");
         var row = Evidence().Single(x=>x.RevisionId==revisionId && x.State=="NeedsReview");
-        if(!raw.Verify(row.Hash) || !raw.Verify(row.OriginalHash)) throw new InvalidDataException("Evidence integrity failure.");
+        if(!row.StructuredOnly&&(!raw.Verify(row.Hash) || !raw.Verify(row.OriginalHash))) throw new InvalidDataException("Evidence integrity failure.");
         using var transaction=db.BeginTransaction();
         if(accept && Convert.ToInt32(Scalar("SELECT max(revision_no) FROM share_observation_revision WHERE market=$m AND ticker=$t AND trade_date=$d",("$m",row.Market),("$t",row.Ticker),("$d",row.TradeDate)))!=row.Revision) throw new InvalidDataException("请审核该日最新候选修订，不能用旧候选覆盖新修订。");
         Execute("UPDATE share_observation_revision SET status=$state,accepted_at=$now WHERE revision_id=$id",("$state",accept?"Accepted":"Rejected"),("$now",accept?Now:null),("$id",revisionId));
@@ -112,9 +112,16 @@ internal sealed partial class EtfStore
     public List<EvidenceRow> Evidence(EtfKey key){ValidateEvidence(key);return ReadEvidence(key);}
     private List<EvidenceRow> ReadEvidence(EtfKey? key=null,DateOnly? from=null,DateOnly? to=null,int maximumRows=-1)
     {
-        using var command=Command("SELECT r.revision_id,r.market,r.ticker,r.trade_date,r.total_shares,CASE WHEN EXISTS(SELECT 1 FROM quality_issue q WHERE q.evidence_id=f.fetch_id AND q.rule_id='Q15' AND q.status='Open') THEN 'Critical' ELSE r.status END,r.revision_no,f.sha256,f.original_sha256,f.source_url,f.retrieved_utc,r.first_seen,r.accepted_at,r.supersedes_id FROM share_observation_revision r JOIN source_fetch f ON f.fetch_id=r.fetch_id WHERE ($m IS NULL OR (r.market=$m AND r.ticker=$t)) AND ($from IS NULL OR r.trade_date>=$from) AND ($to IS NULL OR r.trade_date<=$to) ORDER BY r.trade_date DESC,r.revision_no DESC,r.revision_id LIMIT $limit",("$m",key?.Market),("$t",key?.Ticker),("$from",from?.ToString("yyyy-MM-dd")),("$to",to?.ToString("yyyy-MM-dd")),("$limit",maximumRows));
+        using var command=Command("""
+            SELECT r.revision_id,r.market,r.ticker,r.trade_date,r.total_shares,CASE WHEN EXISTS(SELECT 1 FROM quality_issue q WHERE q.evidence_id=f.fetch_id AND q.rule_id='Q15' AND q.status='Open') THEN 'Critical' ELSE r.status END,
+                r.revision_no,f.sha256,f.original_sha256,f.source_url,f.retrieved_utc,r.first_seen,r.accepted_at,r.supersedes_id,
+                EXISTS(SELECT 1 FROM structured_market_fetch s WHERE s.fetch_id=f.fetch_id)
+            FROM share_observation_revision r JOIN source_fetch f ON f.fetch_id=r.fetch_id
+            WHERE ($m IS NULL OR (r.market=$m AND r.ticker=$t)) AND ($from IS NULL OR r.trade_date>=$from) AND ($to IS NULL OR r.trade_date<=$to)
+            ORDER BY r.trade_date DESC,r.revision_no DESC,r.revision_id LIMIT $limit
+            """,("$m",key?.Market),("$t",key?.Ticker),("$from",from?.ToString("yyyy-MM-dd")),("$to",to?.ToString("yyyy-MM-dd")),("$limit",maximumRows));
         using var reader=command.ExecuteReader(); var rows=new List<EvidenceRow>();
-        while(reader.Read()){CheckReadLimit(rows.Count+1);rows.Add(new(reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetString(3),reader.GetString(4),reader.GetString(5),reader.GetInt32(6),reader.GetString(7),reader.GetString(8),reader.GetString(9),reader.GetString(10),reader.GetString(11),reader.IsDBNull(12)?null:reader.GetString(12),reader.IsDBNull(13)?null:reader.GetString(13)));}
+        while(reader.Read()){CheckReadLimit(rows.Count+1);rows.Add(new(reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetString(3),reader.GetString(4),reader.GetString(5),reader.GetInt32(6),reader.GetString(7),reader.GetString(8),reader.GetString(9),reader.GetString(10),reader.GetString(11),reader.IsDBNull(12)?null:reader.GetString(12),reader.IsDBNull(13)?null:reader.GetString(13)){StructuredOnly=reader.GetInt32(14)==1});}
         return rows;
     }
     public List<DateOnly> Calendar(string market)

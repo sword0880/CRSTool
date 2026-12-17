@@ -39,6 +39,7 @@ if(args is ["--nav-research-verify",var navSnapshot]){NavResearchTool.Verify(nav
 if(args is ["--nav-share-study-live",var studyNav,var studyFrom,var studyThrough,var studyOutput]){await EtfNavStudyTool.Capture(studyNav,studyFrom,studyThrough,studyOutput);return;}
 if(args is ["--nav-share-study-verify",var frozenStudy]){EtfNavStudyTool.Verify(frozenStudy);return;}
 if(args is ["--read-isolation"]){await ReadIsolationChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.ReadIsolation",Guid.NewGuid().ToString("N")));return;}
+if(args is ["--structured-market"]){await StructuredMarketChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.StructuredMarket",Guid.NewGuid().ToString("N")));return;}
 if(args is ["--collection-commit"]){await CollectionCommitChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.CollectionCommit",Guid.NewGuid().ToString("N")));return;}
 if(args is ["--prepared-alert-evaluation",var preparedEvaluationRoot]){await ExitAlertPreparedChecks.RunAsync(preparedEvaluationRoot);return;}
 if(args is ["--repository-contracts"]){RepositoryContractChecks.Run(Path.Combine(Path.GetTempPath(),"CRS.RepositoryContracts",Guid.NewGuid().ToString("N")));return;}

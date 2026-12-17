@@ -87,6 +87,11 @@ public sealed partial class WorkerDataCleanup
                     {if(input.Length!=target.Length||File.GetLastWriteTimeUtc(target.FullPath).Ticks!=target.ModifiedTicks)throw new InvalidDataException("日志在扫描后被更新。");File.Delete(target.FullPath);}
                     Deleted(operation,target.Length);WriteAudit(operation,previewId);continue;
                 }
+                if(target.Entry.Category==IncompleteBackupCategory)
+                {
+                    ExecuteIncompleteSnapshot(operation,target,current!,token);
+                    WriteAudit(operation,previewId);continue;
+                }
                 Phase(operation,"VerifyingCleanup","正在核对即将清理的历史副本。");
                 Target retired=target;string container;
                 if(target.Entry.Category=="UpgradeBackup")
@@ -116,7 +121,8 @@ public sealed partial class WorkerDataCleanup
                 File.Delete(Path.Combine(container,"retired.json"));Directory.Delete(container,false);WriteAudit(operation,previewId);
             }
             Phase(operation,"SavingResults","正在保存清理结果。");
-            Update(operation,"Completed","清理完成。已保留使用中的资料、维护记录和恢复副本。"+UnverifiedHint(operation));
+            var recovered=operation.RecoveredEvidence==0?"":$" 已从旧快照恢复 {operation.RecoveredEvidence} 份仍被引用的原件。";
+            Update(operation,"Completed","清理完成。已保留使用中的资料、维护记录和恢复副本。"+recovered+UnverifiedHint(operation));
         }
         catch(OperationCanceledException){Update(operation,"Interrupted","清理中断；已清理的字节无法恢复，残留副本将在下次扫描中显示。");}
         catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or FormatException or InvalidOperationException or OverflowException)

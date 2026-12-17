@@ -6,6 +6,10 @@ public sealed class EvidenceUseCases : MarketUseCaseScope
     private readonly IRawEvidenceStore raw;
     private readonly SemaphoreSlim integrityGate=new(1,1);
     internal EvidenceUseCases(MarketApplicationSession session,IRawEvidenceStore raw):base(session)=>this.raw=raw;
+    internal Task<bool> StructuredMarketStorageEnabledAsync(CancellationToken token)
+        =>ReadPortAsync((IMarketRepository repository)=>repository is IStructuredMarketStorage {StructuredMarketStorageEnabled:true},token);
+    internal Task<MarketPayloadCleanup> CompactDailyMarketEvidenceAsync(bool enable,CancellationToken token)
+        =>RunAsync((IStructuredMarketStorage repository)=>repository.CompactDailyMarketEvidence(enable),token);
     public async Task ReconcileEvidenceIntegrityAsync(CancellationToken token)
     {
         await integrityGate.WaitAsync(token).ConfigureAwait(false);

@@ -40,7 +40,8 @@ internal sealed class EvidenceIntegrityStore(IMarketRepositorySession session,Ac
         var fetches=new List<(string Id,string Hash,string Original)>();
         using(var command=Command("""
             SELECT fetch_id,sha256,original_sha256 FROM source_fetch
-            WHERE ($activity=0 OR fetch_id IN(SELECT fetch_id FROM market_activity_observation)
+            WHERE NOT EXISTS(SELECT 1 FROM structured_market_fetch s WHERE s.fetch_id=source_fetch.fetch_id)
+            AND ($activity=0 OR fetch_id IN(SELECT fetch_id FROM market_activity_observation)
                 OR fetch_id IN(SELECT fetch_id FROM exchange_calendar_day))
             AND ($dashboard=0 OR fetch_id IN(SELECT fetch_id FROM share_observation_revision)
                 OR fetch_id IN(SELECT fetch_id FROM market_activity_observation)
@@ -89,7 +90,7 @@ internal sealed class EvidenceIntegrityStore(IMarketRepositorySession session,Ac
     }
     public IReadOnlyList<IntegrityEvidence> CaptureIntegrityEvidence()
     {
-        using var command=Command("SELECT fetch_id,sha256,original_sha256 FROM source_fetch");
+        using var command=Command("SELECT fetch_id,sha256,original_sha256 FROM source_fetch f WHERE NOT EXISTS(SELECT 1 FROM structured_market_fetch s WHERE s.fetch_id=f.fetch_id)");
         using var reader=command.ExecuteReader();var rows=new List<IntegrityEvidence>();
         while(reader.Read()){operationCancellation.ThrowIfCancellationRequested();rows.Add(new(reader.GetString(0),reader.GetString(1),reader.GetString(2)));}
         return rows;
