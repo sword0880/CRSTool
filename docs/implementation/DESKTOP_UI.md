@@ -87,3 +87,17 @@
 ### 自动化验证入口
 
 `tests/CRS.Tests.Wpf` 已增加 `--desktop-release-checks`、`--desktop-plugin-update-checks` 和 `--desktop-plugin-package-checks` 检查，并已写入 WPF UI design workflow。当前功能代码基线 `03aeeb8` 尚无对应 Actions 运行记录；在该 head 的工作流实际通过前，不将这些检查记为已验证。
+
+
+## WPF 锁定、解锁、退出生命周期（2026-12-17）
+
+桌面进程生命周期已由 `DesktopLifecycle` 统一管理，避免把窗口关闭、保险库锁定和应用退出混为一谈。
+
+- `LockWorkspace` 仅接受 Active → Locking；重复系统事件不会再次开始清理。
+- 锁定隐藏并清理旧工作区、取消后台操作、锁定保险库、关闭旧窗口，完成后重新进入独立认证流程。
+- 旧工作区关闭事件只在生命周期仍为 Active 时请求进程退出；Locking 阶段关闭旧窗口是预期动作。
+- `RequestExit` 负责显式请求退出，`OnExit` 负责幂等释放进程级资源。
+- `RestartWithDesktopUpdate` 必须先进入 Updating；只有 Updating 状态允许在 OnExit 启动暂存的新程序。
+- 数据库恢复对话框与系统锁定共享同一状态转换，防止重复关闭和重复重建工作区。
+
+Windows Hello 仍是认证提供方；远程桌面断开/重连通过 Windows 会话事件触发锁定/重新认证，不应直接退出进程。完整状态机、状态转换表及测试命令见 [桌面生命周期架构](../architecture/DESKTOP_LIFECYCLE.md)。
