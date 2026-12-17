@@ -4,6 +4,17 @@
 > 当前发行状态核对于 2026-12-15。以下注明日期的预检保留当时的证据。
 
 
+## 2026-12-17 当前发行与下一版本准备
+
+- **当前公开桌面发行**：[WPF 1.0.4（无签名）](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.4)，包含安装程序、WPF ZIP、更新元数据及 SHA-256 清单。
+- **当前公开 Windows Worker 发行**：[Worker 2.0.4（无签名）](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.4)，包含安装程序、一键部署 ZIP、Worker ZIP、Mihomo 许可证和 SHA-256 清单。Linux Worker 当前仍为 [2.0.1 内部签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)。
+- **当前独立插件发行**：[国家队 2.0.2](https://github.com/sword0880/CRSTool/releases/tag/plugin-national-team-v2.0.2)；[雪球观察 1.0.1](https://github.com/sword0880/CRSTool/releases/tag/plugin-xueqiu-watch-v1.0.1)。此前 README 中雪球 1.0.2 的发行链接不准确，现以 GitHub 实际 Release 为准。
+- **当前 main 代码基线**：`04fd562b2d326f00330548e958d59180d390b58a`，WPF 项目版本 1.0.4、Worker 版本 2.0.4。相较当前发行标签，main 已合入桌面生命周期状态机、金融数据服务/同花顺适配、Worker 数据清理与恢复改进，以及雪球和国家队插件功能更新。因此两款插件均需要重新构建验证，不能只发布 WPF/Worker 主程序而继续捆绑旧插件。
+- **本轮发行候选（尚未合并/尚未发布）**：WPF 1.0.5、Windows Worker 2.0.5、国家队 2.0.3、雪球观察 1.0.2。候选版本号和桌面默认插件清单在独立 release PR 中统一提升；发布必须以该 PR 合并后的 main SHA 为准。
+- **发布工作流**：桌面发布通过 `.github/workflows/desktop-release.yml` 手动触发；Worker 发布通过 `.github/workflows/worker-release.yml` 手动触发，版本输入必须与 `WorkerVersion.props` 一致，升级来源至少覆盖已发布的 2.0.4；两款插件分别通过 `.github/workflows/plugin-release.yml` 手动构建，目标宿主版本须与已发布的桌面/Worker 基线精确匹配。只有工作流成功且 GitHub Release 资产可下载、哈希可复核后，才能将其记为已发布。
+- **Worker 插件增量风险**：Worker 2.0.5 完整发行包会包含当前 main 的后台插件和通用维护脚本。若同时为仍在使用 Worker 2.0.4 的用户发布插件增量，必须先验证该基线的数据库 Schema/迁移兼容性；无法证明无破坏性迁移时，只发布桌面插件增量，并让后台插件随 Worker 2.0.5 完整升级。
+- **验收结论仍为 No-Go / ReleaseApproved=false**：发布流水线通过只证明构建与自动化检查，不代表税务/绩效独立金额签认、生产目标机升级恢复、生产签名、许可证/隐私审核或公开分发批准已完成。
+
 ## 2026-12-15 当前发行与 main 源码状态
 
 - **WPF 桌面公开发行**：[1.0.1 无签名版](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.1)，绑定提交 `f129825`。发布资产只有 `CRS.Desktop.Wpf-1.0.1-win-x64.zip` 和 `SHA256SUMS.txt`，没有安装器或分离签名。首次安装/手动升级仍需下载 ZIP、核对 SHA-256、解压并运行。发布流水线 [run 49421986524](https://github.com/sword0880/CRSTool/actions/runs/49421986524) 成功。

@@ -16,7 +16,7 @@ WPF 首次安装或手动升级使用 `CRS-Desktop-Setup-x64.exe`，Windows Work
 
 ## 当前项目状态（2026-12-17）
 
-- 技术基线包括 .NET 10、Windows WPF 桌面端以及 Windows Service 和 Linux systemd Worker。当前 main 为 WPF 1.0.4 / Worker 2.0.4 源码基线。
+- 技术基线包括 .NET 10、Windows WPF 桌面端以及 Windows Service 和 Linux systemd Worker。当前 main 发行基线为 WPF 1.0.4 / Worker 2.0.4；本次版本准备分支将源码版本提升至 WPF 1.0.5 / Worker 2.0.5，尚未发布。
 - Worker 更新：PR #46 已合并。新增 `WorkerUpdateService` 统一 GitHub 更新检查、异常分类、安装环境门禁、下载/安装协调及临时 ZIP 生命周期；ViewModel 只负责界面状态、命令和结果展示。
 - 历史汇率复算：用户显式发起历史复算时，按复算时加载的年度汇率提供方生成新结果并关联原任务；原历史结果不被覆盖。专项测试已注入独立官方年末快照。
 - 雪球观点追踪：仅跟踪指定作者，直接使用雪球时间线和原帖详情 API；按股票聚合；Google Alerts、Google RSS 和浏览器自动化不属于当前实现。
@@ -24,7 +24,7 @@ WPF 首次安装或手动升级使用 `CRS-Desktop-Setup-x64.exe`，Windows Work
 - 附件：首版仅支持 UTF-8 TXT、MD、CSV、JSON；不将原始文件或解析正文持久化到 CRS 聊天历史。
 - WPF 桌面生命周期重构 PR #57 已合并：锁定、身份验证、进程退出与更新重启由独立状态机管理；重复 Windows 会话/电源事件只允许一次锁定转换。专项测试已接入 Windows CI，仍需核验实际 CI 回执和实机锁屏/RDP 场景。架构说明见 [桌面生命周期](docs/architecture/DESKTOP_LIFECYCLE.md)。
 - WPF 1.0.4 解锁后自动检查并下载适用更新。桌面应用在左下角确认安装，Windows Worker 在任务中心确认后通过管理员安装向导升级。
-- [国家队 2.0.2](https://github.com/sword0880/CRSTool/releases/tag/plugin-national-team-v2.0.2) 和 [雪球观察 1.0.2](https://github.com/sword0880/CRSTool/releases/tag/plugin-xueqiu-watch-v1.0.2) 提供 WPF 1.0.4 与 Windows Worker 2.0.4 的兼容包。已启用的桌面插件自动下载，重启 WPF 后激活，启动失败时回退。Worker 整包包含后台插件，独立更新后台插件可使用随包维护脚本。
+- [国家队 2.0.2](https://github.com/sword0880/CRSTool/releases/tag/plugin-national-team-v2.0.2) 和 [雪球观察 1.0.1](https://github.com/sword0880/CRSTool/releases/tag/plugin-xueqiu-watch-v1.0.1) 是当前已发布插件版本，兼容 WPF 1.0.4 / Worker 2.0.4。本次源码包含两款插件的新功能与修复，候选版本分别为国家队 2.0.3、雪球观察 1.0.2，需随本轮发行独立打包。已启用的桌面插件自动下载，重启 WPF 后激活，启动失败时回退。Worker 整包包含后台插件，独立更新后台插件可使用随包维护脚本。
 - 目标机跨版本升级、独立业务金额签认和公开分发审核仍需完成。Linux Worker 应用内更新仍在计划中。 [发布验收](docs/validation/RELEASE_ACCEPTANCE.md)
 
 ## 从源码启动

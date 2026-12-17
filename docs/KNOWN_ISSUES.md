@@ -1,6 +1,6 @@
 # 当前问题与验收缺口
 
-> 更新：2026-12-17。WPF 桌面生命周期 PR #57 已合并，文档 PR #58 及本轮同步补齐相关架构文档；WPF 源码版本仍为 1.0.2、Worker 版本为 2.0.3。各问题关闭前须附当前发行或目标环境的可复核证据。
+> 更新：2026-12-17。WPF 桌面生命周期 PR #57 已合并，文档 PR #58 及本轮同步补齐相关架构文档；当前已发布版本为 WPF 1.0.4 / Worker 2.0.4；本分支准备升级至 WPF 1.0.5 / Worker 2.0.5，尚未发布。各问题关闭前须附当前发行或目标环境的可复核证据。
 
 ## P0 — 阻止公开产品放行
 
@@ -16,7 +16,7 @@
 | 编号 | 当前问题 | 关闭条件 / 证据入口 |
 | --- | --- | --- |
 
-| P1-02 | [Windows Worker 2.0.3 无签名发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.3)已提供安装程序、一键部署 ZIP 和 SHA-256 清单；[Linux Worker 2.0.1 内部签名发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)继续使用现有签名包。 | 补齐 2.0.3 目标机部署回执。按平台核对版本、发布包 SHA-256/签名边界、服务健康、插件状态、数据保全与恢复。隔离 Runner 发布成功不替代生产目标机验收。 |
+| P1-02 | [Windows Worker 2.0.4 无签名发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.4)已提供安装程序、一键部署 ZIP、无签名载荷和 SHA-256 清单；本分支准备 2.0.5，尚未发布。[Linux Worker 2.0.1 内部签名发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)继续使用现有签名包。 | 发布并验证 2.0.5 后，补齐目标机升级回执。按平台核对版本、发布包 SHA-256/签名边界、服务健康、插件状态、数据保全与恢复。隔离 Runner 发布成功不替代生产目标机验收。 |
 | P1-03 | 投资绩效缺少独立真实金额对账。 | 补齐真实期初净值、价格、现金流/转仓和原币逐项容差，独立核对 TWR/XIRR。见 [绩效验收](validation/PERFORMANCE_ACCEPTANCE.md)。 |
 | P1-04 / SEC-09 | 公开版安全发布门槛未关闭。 | 完成生产签名、依赖许可证/NOTICE、隐私告知、发行包敏感扫描、真实跨设备恢复和离线安全验收。见 [安全规范](specifications/security/README.md)。 |
 | P1-05 | AI 双入口已进入 main，但远程连接和生产安全边界未验收。 | 完成目标账号/地区策略核验、远程 HTTPS 或 Secure MCP Tunnel、真实 ChatGPT 工具调用、撤权、服务账户/ACL、审计归档与备份恢复；附件 fileParams 必须真实账号端到端通过。见 [AI 架构](architecture/AI_GATEWAY_MCP_ARCHITECTURE.md) 和 [AI 实施记录](implementation/AI_DUAL_ENTRY_POC.md)。 |
@@ -24,8 +24,8 @@
 | P1-07 / ARCH-207 | 每插件 Runner 与结果未知终态闭环已进入 main 并通过自动化 CI；仍未完成正式 Worker 安装、真实 Windows SCM 生命周期和 OS 权限隔离。独立进程不等于安全沙箱。 | 取得新 head 的正式安装回执；完成启动/升级/卸载、SCM 生命周期、服务身份、独立 ACL、密钥边界和网络隔离评审。当前最新 WPF CI [run 45927491641](https://github.com/sword0880/CRSTool/actions/runs/45927491641) 的插件监督步骤通过；旧版专项证据见 [Runner run 43422999954](https://github.com/sword0880/CRSTool/actions/runs/43422999954) 和 [Worker upgrade run 43423000041](https://github.com/sword0880/CRSTool/actions/runs/43423000041)。正式安装和 SCM 生命周期仍须独立验收。见 [插件进程隔离](architecture/WORKER_PLUGIN_PROCESS_ISOLATION.md)。 |
 | P1-08 / ARCH-208 | 券商不可变来源事实仍未形成完整、可跨版本复核的税务/绩效事实账本。 | 完成 IBKR/FUTU 原件与解析版本追溯、类型化事实、Tax/Performance 独立投影差异、幂等重导入及独立真实 Golden 样本；不得把版本字段通过等同于金额正确性验收。见 [券商来源事实](architecture/BROKER_SOURCE_FACTS.md)。 |
 | P1-09 / ARCH-209 | 宿主共享来源预算已接入并通过有限隔离负载，但跨日负载、真实 Worker 部署/源站恢复和物理故障仍未验收。 | 提供多插件共享限流、429/403 冷却、跨日排队/重试、真实服务重启和源站恢复证据；同时完成查询竞争与维护排空的容量测量。见 [共享来源预算](architecture/SHARED_SOURCE_BUDGETS.md)、[查询性能](implementation/QUERY_PERFORMANCE.md)。 |
-| P1-10 | WPF 1.0.2 源码已加入解锁后自动检查/下载、用户确认安装、版本目录并存和开始菜单切换；公开发行仍为 1.0.1，尚无 1.0.2 发布包。Linux Worker 的应用内更新待实现。 | 发布 1.0.2 后，在目标机跨版本验证下载、SHA-256、安装确认、启动、快捷方式、插件、保险库和旧数据；演练旧版启动。签名发行另核对发布证书。见[发行计划](specifications/RELEASE_PLAN.md#81-github-更新接入)。 |
-| P1-11 | 桌面插件独立更新通道（观点追踪、国家队）及 Worker 插件独立打包/管理员更新脚本已进入当前 main；尚未取得当前 head 的 CI 结果，也未核实独立插件 Release 资产已发布。Worker 2.0.3 部署 ZIP 早于通用更新脚本，未包含 `Update-WorkerPlugin.ps1` / `Update-XueqiuWorkerPlugin.ps1`。 | 在当前功能代码基线对应的 main workflow 运行桌面更新/插件包测试；分别验证宿主版本与共享程序集绑定、包哈希、启动页验证、失败回退；Worker 插件须在隔离 Windows Worker 上验证 `-VerifyOnly`、维护窗口、恢复与数据不变。下一次 Worker 发行须提升版本号（例如 2.0.4）并重新打包，不得复用 `worker-v2.0.3`。不得把插件更新描述为热更新或任意第三方插件商店。 |
+| P1-10 | WPF 1.0.4 无签名版已发布，包含 GitHub 自动检查/下载、用户确认安装、版本目录并存和开始菜单切换；本分支准备 WPF 1.0.5，尚未发布。Linux Worker 的应用内更新待实现。 | 发布 1.0.5 后，在目标机跨版本验证下载、SHA-256、安装确认、启动、快捷方式、插件、保险库和旧数据；演练旧版启动。签名发行另核对发布证书。见[发行计划](specifications/RELEASE_PLAN.md#81-github-更新接入)。 |
+| P1-11 | 国家队 2.0.2、雪球观察 1.0.1 已有独立 Release；当前 main 相对这两次发行均包含插件代码变更。本分支将候选版本提升至国家队 2.0.3、雪球观察 1.0.2，并准备 WPF 1.0.5 / Worker 2.0.5 配套包，尚未发布。Worker 2.0.5 完整包应包含更新后的后台插件及通用维护脚本。 | 分别构建桌面与 Worker 插件包，核对目标 WPF/Worker 基线、共享程序集、包哈希、启动页验证和失败回退；Worker 2.0.4 存量升级包须在隔离 Windows Worker 上验证 `-VerifyOnly`、维护窗口、恢复与数据不变。若插件存储迁移无法证明兼容，改由 Worker 2.0.5 完整升级承载，不发布独立 Worker 插件增量。不得把插件更新描述为热更新或任意第三方插件商店。 |
 | P1-12 / DESKTOP-LIFECYCLE | WPF 锁定、认证、退出和更新重启已由独立状态机管理，专项测试已接入 Windows CI；尚未核验新 head 的实际 CI 成功回执，也未完成真实 Windows 锁屏/注销、RDP 断连重连、休眠恢复及更新重启实机验收。 | 核验 Windows CI 中 `--automatic-lock-checks` 与 `--desktop-lifecycle-checks` 两项结果；在目标 Windows 设备覆盖重复/并发会话事件、锁定中认证、取消认证、RDP 断连重连、休眠恢复、更新失败回退和进程退出清理。见 [桌面生命周期架构](architecture/DESKTOP_LIFECYCLE.md) 与 [架构状态](architecture/ARCHITECTURE_STATUS.md)。 |
 
 ## 最近关闭问题
