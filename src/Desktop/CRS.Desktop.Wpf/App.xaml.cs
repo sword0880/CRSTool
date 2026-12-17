@@ -150,17 +150,39 @@ public partial class App : System.Windows.Application
     /// <summary>立即隐藏敏感窗口，取消后台请求并销毁会话；不复用已锁定的模型或密钥。</summary>
     private void LockWorkspace()
     {
-        if(locking) return;
-        // 休眠与恢复等事件可连续到达，已经锁定时保持遮挡，不重复退出或自动进入。
-        if(awaitingUnlock) {vault?.Lock();securityDialog?.AbortForLock();databaseDialog?.AbortForLock();return;}
-        // 创建／恢复向导也可能显示恢复秘密；系统锁屏时关闭启动层，重开应用后必须重新验证。
-        if(workspace is null) {foreach(Window window in Windows) window.Hide(); securityDialog?.AbortForLock();databaseDialog?.AbortForLock(); vault?.Lock(); Shutdown(); return;}
-        locking=true; idle?.Stop();
-        System.Windows.Input.InputManager.Current.PreProcessInput-=InputActivity;
-        workspace.Hide(); securityDialog?.AbortForLock(); securityDialog=null;
-        databaseDialog?.AbortForLock();databaseDialog=null;
-        workspace.PrepareLock(); vault?.Lock(); workspace.Close(); workspace=null;
-        locking=false; awaitingUnlock=true; try {OpenWorkspace();} finally {awaitingUnlock=false;}
+        // 系统锁屏、休眠恢复和 RDP 状态变化可能连续到达。没有已认证工作区、
+        // 正在清理旧工作区或已经等待身份验证时，重复事件必须是无操作。
+        // 尤其不能 AbortForLock() 身份验证窗口：ShowDialog() 返回 false 会被误判为用户取消并 Shutdown。
+        if(!AutomaticLockPolicy.ShouldBeginLock(workspace is not null,locking,awaitingUnlock)) return;
+
+        var previousWorkspace=workspace!;
+        locking=true;
+        // 在关闭任何窗口前进入等待解锁状态，防止关闭事件/嵌套消息循环重入锁定流程。
+        awaitingUnlock=true;
+        idle?.Stop();
+        try
+        {
+            System.Windows.Input.InputManager.Current.PreProcessInput-=InputActivity;
+            previousWorkspace.Hide();
+            databaseDialog?.AbortForLock();
+            databaseDialog=null;
+            try { previousWorkspace.PrepareLock(); }
+            catch(Exception error) { DesktopComposition.LogStartupFailure(error); }
+        }
+        finally
+        {
+            // 即使页面清理失败，也必须先锁保险库并销毁旧工作区；绝不能因此退出进程。
+            try { vault?.Lock(); }
+            catch(Exception error) { DesktopComposition.LogStartupFailure(error); }
+            try { previousWorkspace.Close(); }
+            catch(Exception error) { DesktopComposition.LogStartupFailure(error); }
+            workspace=null;
+            locking=false;
+        }
+
+        // 保留当前进程和模态验证窗口；用户成功验证后才创建全新的工作区会话。
+        try { OpenWorkspace(); }
+        finally { awaitingUnlock=false; }
     }
     /// <summary>退出时清空日志资源，令牌随窗口会话释放。</summary>
     protected override void OnExit(ExitEventArgs e) {idle?.Stop(); try {workspace?.PrepareLock();} catch { /* 退出时继续释放保险库；附件正文不会写入持久存储。 */ } Microsoft.Win32.SystemEvents.SessionSwitch-=SessionChanged; Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged; System.Windows.Input.InputManager.Current.PreProcessInput-=InputActivity; vault?.Dispose(); DesktopComposition.Shutdown(); base.OnExit(e); LaunchUpdatedDesktop(); }
