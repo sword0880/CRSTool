@@ -1,6 +1,6 @@
 # 当前架构
 
- > 基线：2026-12-15，Git main 功能代码基线（`03aeeb8fa8d1f06ccabb747edaf96747162395d4`；WPF 项目版本 1.0.2，Worker 版本 2.0.3；后续提交仅同步文档）。本文只描述当前源码中的分层、进程、依赖和数据所有权；部署证据见 [ARCHITECTURE_STATUS.md](ARCHITECTURE_STATUS.md)，未关闭事项见 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md)。
+ > 基线：2026-12-17，Git main；WPF 项目版本 1.0.2，Worker 版本 2.0.3。PR #57 合并 WPF 桌面生命周期状态机，PR #58 及后续文档同步补齐架构说明。本文只描述当前源码中的分层、进程、依赖和数据所有权；部署证据见 [ARCHITECTURE_STATUS.md](ARCHITECTURE_STATUS.md)，未关闭事项见 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md)。
 
 ## 1. 解决方案分层
 
@@ -31,6 +31,30 @@
 Worker Service 是唯一 Quartz 调度宿主。WPF 与 Worker 通过版本化 IPC/Named Pipes 契约通信；不得在 WPF 或 AI Gateway 中再创建第二套后台调度器。
 
 WPF 侧有三条互不混淆的维护链。Worker 业务版本更新仍由 `BackgroundServiceViewModel.Updates` 展示状态、由 `WorkerUpdateService` 协调 GitHub 检查、环境门禁、下载/安装和临时包生命周期；`WorkerGitHubReleases` 负责发行数据传输，`WorkerReleaseInstaller` 负责 Worker 本机维护安装。桌面主程序更新由 `DesktopUpdateService` 处理：检查 `desktop-v*` 正式发行、下载并校验 ZIP/清单/资产摘要，等待用户确认后安装到按版本分目录的当前用户路径并切换开始菜单快捷方式，旧程序目录保留。桌面插件更新由 `DesktopPluginReleaseService`、`DesktopPluginUpdateStore` 和 `PluginRuntime` 处理，按插件通道及当前 WPF 版本/构建选择候选包，核验插件清单、逐文件哈希、Worker 协议和共享程序集，待下次启动验证页面后才确认版本；启动失败时回退到上一可用版本。Worker 插件则通过管理员维护脚本单独升级，不由 WPF 自动热替换。安装器结束后仍需重新读取 Worker 健康快照核实版本与运行状态，不能把安装进程退出直接等同于服务升级成功。
+
+## 2.1 WPF 桌面生命周期边界
+
+WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单点管理，状态转换通过锁保护，窗口关闭不再天然等于进程退出。
+
+| 状态 | 所有权与含义 |
+| --- | --- |
+| `Starting` | 进程启动，尚未开始首次认证 |
+| `Locked` | 无活动业务工作区，保险库保持锁定 |
+| `Authenticating` | 正在执行已配置的身份验证流程 |
+| `Active` | 已认证，工作区和业务会话有效 |
+| `Locking` | 正在取消工作、清理并销毁旧工作区 |
+| `Exiting` | 进程退出和一次性资源释放 |
+| `Updating` | 已获准的桌面更新重启，当前进程准备退出 |
+
+生命周期边界：
+- 锁定只销毁当前工作区/业务会话，不释放进程级组合根，也不调用 `Application.Shutdown`。
+- 解锁由独立认证流程完成；认证成功后创建全新的工作区，旧 ViewModel、仓储和异步任务不得复活。
+- 进程退出由显式退出请求和唯一的 `OnExit` 清理路径处理；清理顺序包含定时器、系统事件、工作区、保险库及组合根资源。
+- 桌面更新重启独立进入 `Updating`，只有该状态才允许 `OnExit` 启动已暂存的新程序。
+- Windows SessionSwitch 的锁屏、注销、ConsoleDisconnect、RemoteDisconnect，以及 Suspend/Resume 电源事件作为锁定信号；重复事件由状态转换门禁抑制。
+- Windows Hello 是认证提供方，不是生命周期状态；RDP 是会话事件来源，不是进程退出条件。
+
+详细合法转换、测试入口和扩展规则见 [WPF 桌面生命周期](DESKTOP_LIFECYCLE.md)。自动化门禁存在不代表真实 Windows 锁屏、RDP、休眠或安装包验收已完成。
 
 ## 3. NationalTeam 模块边界
 
