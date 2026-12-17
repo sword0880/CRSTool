@@ -11,6 +11,10 @@ internal static class XueqiuTimelineChecks
 
     internal static async Task RunAsync()
     {
+        Check(!XueqiuApiFailure.IsGlobalPause(405, new(XueqiuFailureKind.Restricted, 405)) &&
+            XueqiuApiFailure.IsGlobalPause(405, new(XueqiuFailureKind.Restricted, 405, FromSession: true)) &&
+            XueqiuApiFailure.IsGlobalPause(429) && XueqiuApiFailure.IsGlobalPause(567),
+            "接口 405 只局部暂停，共享匿名会话入口 405 与 429/567 仍全局暂停");
         CheckPublishedDateFilter();
         RunAuthorArchiveTransactionChecks();
         await RunAuthorRemovalStopsCollectionAsync();
