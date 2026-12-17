@@ -37,7 +37,7 @@ $manifest=@{id='crs.heartbeat';version='2.0.0';hostContract='2.0';backgroundEntr
 $manifest | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $package 'plugin.json') -Encoding utf8
 $hashes=@{}
 foreach($file in Get-ChildItem -LiteralPath $package -Recurse -File){$relative=[IO.Path]::GetRelativePath($package,$file.FullName).Replace('\','/');$hashes[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
-@(@{id='crs.heartbeat';version='2.0.3';directory='crs.heartbeat/2.0.0';files=$hashes}) | ConvertTo-Json -Depth 8 -AsArray | Set-Content (Join-Path $output 'trusted-background-plugins.json') -Encoding utf8
+@(@{id='crs.heartbeat';version='2.0.0';directory='crs.heartbeat/2.0.0';files=$hashes}) | ConvertTo-Json -Depth 8 -AsArray | Set-Content (Join-Path $output 'trusted-background-plugins.json') -Encoding utf8
 # 只在宿主可靠性隔离套件中显式选择心跳包，实际安装默认包含ETF公开采集入口。
 if(-not $HeartbeatOnly){
     $etf=Join-Path $output 'Plugins/crs.national-team/2.0.3'
