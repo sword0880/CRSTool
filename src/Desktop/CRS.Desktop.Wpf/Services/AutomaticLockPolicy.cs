@@ -6,9 +6,6 @@ namespace CRS.DesktopClient.Services;
 public sealed class AutomaticLockPolicy(TimeProvider? time=null)
 {
     public static readonly TimeSpan Timeout=TimeSpan.FromMinutes(10);
-    /// <summary>只有存在已认证工作区且不在锁定/解锁转换中，才允许开始一次锁定。</summary>
-    public static bool ShouldBeginLock(bool hasWorkspace,bool locking,bool awaitingUnlock)=>
-        hasWorkspace && !locking && !awaitingUnlock;
     private readonly TimeProvider clock=time??TimeProvider.System;
     private long lastActivity=(time??TimeProvider.System).GetTimestamp();
     public void RecordActivity()=>lastActivity=clock.GetTimestamp();
