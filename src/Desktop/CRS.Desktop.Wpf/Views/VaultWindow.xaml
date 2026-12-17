@@ -12,7 +12,6 @@
    <StackPanel VerticalAlignment="Center" Margin="16,0,0,0">
     <TextBlock Text="{x:Static services:ProductIdentity.Name}" FontSize="30" FontWeight="Bold" Foreground="{DynamicResource BrandTextPrimaryBrush}"/>
     <TextBlock Text="{x:Static services:ProductIdentity.Slogan}" FontSize="14" Foreground="{DynamicResource BrandTextSecondaryBrush}" Margin="0,5,0,0"/>
-    <TextBlock x:Name="DesktopVersionText" Text="{x:Static services:ProductIdentity.VersionLabel}" FontSize="12" Foreground="{DynamicResource BrandTextSecondaryBrush}" Margin="0,4,0,0"/>
    </StackPanel>
   </StackPanel>
   <!-- 品牌固定在滚动区上方，输入框自动获得焦点或扫码内容较长时也不会把 Logo 滚走。 -->
@@ -98,7 +97,10 @@
   <TextBlock Text="旧明文库不会迁移或删除。原始报表、Excel 和结转导出仍需自行妥善管理。" Visibility="{Binding ShowMaintenance,Converter={StaticResource ShowWhenTrue}}" TextWrapping="Wrap" Foreground="#64748B"/>
   <Button Content="锁定保险库" Visibility="{Binding IsUnlocked,Converter={StaticResource ShowWhenTrue}}" Command="{Binding LockCommand}" HorizontalAlignment="Left" Margin="0,14"/>
   </StackPanel></Border>
-  <TextBlock Text="验证身份后，开启你的小财牛工作区" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextMutedBrush}" FontSize="12" Margin="0,20,0,0"/>
+  <StackPanel HorizontalAlignment="Center" Margin="0,20,0,0">
+   <TextBlock Text="验证身份后，开启你的小财牛工作区" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextMutedBrush}" FontSize="12"/>
+   <TextBlock x:Name="DesktopVersionText" Text="{x:Static services:ProductIdentity.VersionLabel}" HorizontalAlignment="Center" TextAlignment="Center" FontSize="11" Foreground="{DynamicResource BrandTextSecondaryBrush}" Margin="0,5,0,0"/>
+  </StackPanel>
  </StackPanel></ScrollViewer>
  </Grid>
 </Window>
