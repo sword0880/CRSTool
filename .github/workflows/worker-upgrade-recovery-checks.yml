@@ -119,29 +119,33 @@ jobs:
           $downloads = 'https://github.com/sword0880/CRSTool/releases/download'
           $testRoot = Join-Path $env:RUNNER_TEMP 'worker-setup-test'
           $null = New-Item -ItemType Directory -Path $testRoot
-          $archive = Join-Path $testRoot 'CRS.Worker.Service-win-x64-unsigned.zip'
-          Invoke-WebRequest "$downloads/worker-v2.0.2/CRS.Worker.Service-win-x64-unsigned.zip" -OutFile $archive
-          if ((Get-FileHash -LiteralPath $archive).Hash -ne '0f6653a2d570a0654368cd8f0a6409ab565482de3b46853ad84dce3ec85eb9dd') {
-            throw 'The Windows 2.0.2 release fixture did not match the recorded SHA-256.'
-          }
+          $workerVersion = ([xml](Get-Content -Raw src/Worker/WorkerVersion.props)).Project.PropertyGroup.Version
+          if ($workerVersion -cnotmatch '^\d+\.\d+\.\d+$') { throw 'WorkerVersion.props contains an invalid release version.' }
+
+          # Build the candidate from this exact PR head so the installer test covers the version being prepared.
+          $engine = Join-Path $testRoot 'mihomo-windows-amd64-compatible-v1.19.34.zip'
+          Invoke-WebRequest 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-windows-amd64-compatible-v1.19.34.zip' -OutFile $engine
+          $workerPackage = Join-Path $testRoot 'worker-package'
+          ./tests/Publish-BackgroundService.ps1 -OutputDirectory $workerPackage -MihomoArchive $engine
+          $releaseDirectory = Join-Path $testRoot 'release'
+          ./tools/background/New-WorkerGitHubRelease.ps1 -PackageDirectory $workerPackage -ExpectedVersion $workerVersion -UpgradeFromVersions @('2.0.4') -OutputDirectory $releaseDirectory
+          $archive = Join-Path $releaseDirectory 'CRS.Worker.Service-win-x64-unsigned.zip'
           $license = Join-Path $testRoot 'Mihomo-LICENSE.txt'
-          Invoke-WebRequest "$downloads/worker-v2.0.2/Mihomo-LICENSE.txt" -OutFile $license
+          Invoke-WebRequest 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.34/LICENSE' -OutFile $license
           $candidate = Join-Path $testRoot 'candidate'
-          ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $archive -Version 2.0.2 `
-            -MihomoLicensePath $license -OutputDirectory $candidate -BuildInstaller
-          $test = @{ SetupPath = Join-Path $candidate 'CRS-Worker-Setup-x64.exe'; Version = '2.0.2' }
+          ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $archive -Version $workerVersion -MihomoLicensePath $license -OutputDirectory $candidate -BuildInstaller
+          $test = @{ SetupPath = Join-Path $candidate 'CRS-Worker-Setup-x64.exe'; Version = $workerVersion }
           if ($env:DEPLOYMENT_CASE -eq 'upgrade') {
-            $asset = 'CRS.Worker.Service-win-x64.zip'
-            $previousHash = '501ce3ae1e76e3ed6936bd82ceea48b9186b33e50b1a6f65d3778587126e6c4b'
-            $previousArchive = Join-Path $testRoot $asset
-            Invoke-WebRequest "$downloads/worker-v2.0.1/$asset" -OutFile $previousArchive
-            if ((Get-FileHash -LiteralPath $previousArchive).Hash -ne $previousHash) { throw 'Invalid Windows 2.0.1 fixture.' }
+            $previousVersion = '2.0.4'
+            $previousHash = '0e82aeb153fface51086800e3ea03f8766f8e38092dd6d09952a3b0a619945ae'
+            $previousArchive = Join-Path $testRoot 'CRS.Worker.Service-win-x64-unsigned-previous.zip'
+            Invoke-WebRequest "$downloads/worker-v$previousVersion/CRS.Worker.Service-win-x64-unsigned.zip" -OutFile $previousArchive
+            if ((Get-FileHash -LiteralPath $previousArchive).Hash -ne $previousHash) { throw 'Invalid Windows Worker 2.0.4 fixture.' }
             $previous = Join-Path $testRoot 'previous'
-            ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $previousArchive -Version 2.0.1 `
-              -OutputDirectory $previous -BuildInstaller
+            ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $previousArchive -Version $previousVersion -MihomoLicensePath $license -OutputDirectory $previous -BuildInstaller
             $test.PreviousArchive = $previousArchive
             $test.PreviousArchiveSha256 = $previousHash
-            $test.PreviousVersion = '2.0.1'
+            $test.PreviousVersion = $previousVersion
             $test.PreviousSetupPath = Join-Path $previous 'CRS-Worker-Setup-x64.exe'
           }
           ./tests/Test-WorkerWindowsSetup.ps1 @test
