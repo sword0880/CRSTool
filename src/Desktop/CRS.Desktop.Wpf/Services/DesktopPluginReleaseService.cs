@@ -10,11 +10,14 @@ using CRS.PluginHost;
 namespace CRS.DesktopClient.Services;
 
 internal sealed record DesktopPluginRelease(Version Version, string Tag, string Asset, long Size, string Sha256);
+internal sealed record DesktopPluginListing(DesktopPluginChannel Channel, DesktopPluginRelease Release,
+    Version DesktopVersion, Version MinimumWorkerVersion);
 
 internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostVersion)
 {
     private const long MaxArchive = 64L * 1024 * 1024;
     private const long MaxExpanded = 200L * 1024 * 1024;
+    private static readonly Version LegacyMinimumWorker = new(2, 0, 5);
     internal static DesktopPluginReleaseService Shared { get; } = new(CreateClient(), DesktopUpdateService.CurrentVersion);
 
     private static HttpClient CreateClient()
@@ -22,6 +25,60 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
         var client = new HttpClient { MaxResponseContentBufferSize = 4 * 1024 * 1024 };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("CRS-Desktop-Plugin-Updater/1");
         return client;
+    }
+
+    internal async Task<IReadOnlyList<DesktopPluginListing>> BrowseAsync(IEnumerable<DesktopPluginChannel> channels,
+        CancellationToken token)
+    {
+        var official = channels.ToArray();
+        var found = new List<DesktopPluginListing>();
+        var metadataAssets = new HashSet<(string Tag, string Name)>();
+        for (var page = 1; page <= 10; page++)
+        {
+            var releases = await http.GetFromJsonAsync<Publication[]>(
+                $"https://api.github.com/repos/{WorkerGitHubReleases.Repository}/releases?per_page=50&page={page}", token)
+                .ConfigureAwait(false) ?? throw new InvalidDataException("GitHub 未返回插件发行列表。");
+            foreach (var publication in releases.Where(release => !release.Draft && !release.Prerelease && release.Tag is not null))
+            {
+                var tag = publication.Tag!;
+                foreach (var asset in publication.Assets ?? [])
+                    if (asset is { State: "uploaded", Name: { } metadataName } && metadataName.EndsWith(".zip.json", StringComparison.Ordinal))
+                        metadataAssets.Add((tag, metadataName));
+                foreach (var channel in official)
+                foreach (var asset in publication.Assets ?? [])
+                {
+                    var prefix = $"CRS.{channel.AssetName}.Desktop-";
+                    const string suffix = "-win-x64.zip";
+                    if (asset is not { Name: { } name, State: "uploaded", Size: > 0 and <= MaxArchive,
+                        Digest: { Length: 71 } digest } || !digest.StartsWith("sha256:", StringComparison.Ordinal) ||
+                        !ContentFingerprint.IsSha256Hex(digest[7..]) || !name.StartsWith(prefix, StringComparison.Ordinal) ||
+                        !name.EndsWith(suffix, StringComparison.Ordinal)) continue;
+                    var versions = name[prefix.Length..^suffix.Length].Split("-wpf-", StringSplitOptions.None);
+                    if (versions is not [var pluginText, var desktopText] || ReadVersion(pluginText, "") is not { } plugin ||
+                        ReadVersion(desktopText, "") is not { } desktop ||
+                        (tag != channel.TagPrefix + pluginText && tag != "desktop-v" + desktopText)) continue;
+                    found.Add(new(channel, new(plugin, tag, name, asset.Size, digest[7..]), desktop, LegacyMinimumWorker));
+                }
+            }
+            if (releases.Length < 50) break;
+        }
+        var selected = found.GroupBy(item => item.Channel.Id).Select(group => group
+            .OrderByDescending(item => item.DesktopVersion == hostVersion).ThenByDescending(item => item.Release.Version)
+            .ThenByDescending(item => item.DesktopVersion).First()).ToArray();
+        for (var i = 0; i < selected.Length; i++)
+        {
+            var item = selected[i];
+            var metadataName = item.Release.Asset + ".json";
+            if (!metadataAssets.Contains((item.Release.Tag, metadataName))) continue;
+            var metadata = await GitHubPublicUpdates.ReadAssetAsync(http, item.Release.Tag, metadataName, 2048, token)
+                .ConfigureAwait(false);
+            if (metadata is null) throw new InvalidDataException("GitHub 发行缺少已登记的插件兼容说明。");
+            var compatibility = System.Text.Json.JsonSerializer.Deserialize<Compatibility>(metadata);
+            if (compatibility?.MinimumWorkerVersion is not { } minimum || ReadVersion(minimum, "") is not { } worker)
+                throw new InvalidDataException("插件的 Worker 兼容版本无效。");
+            selected[i] = item with { MinimumWorkerVersion = worker };
+        }
+        return selected.OrderBy(item => item.Channel.Name).ToArray();
     }
 
     internal async Task<DesktopPluginRelease?> CheckAsync(Version current, DesktopPluginUpdateStore store, CancellationToken token)
@@ -84,7 +141,8 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
     internal async Task DownloadAndStageAsync(DesktopPluginRelease release, Version current, DesktopPluginUpdateStore store, CancellationToken token)
     {
         if (release.Version <= current || release.Version.Revision >= 0 || release.Version.Build < 0 ||
-            release.Tag != store.Channel.TagPrefix + release.Version.ToString(3) || release.Asset != ArchiveName(store.Channel, release.Version) ||
+            (release.Tag != store.Channel.TagPrefix + release.Version.ToString(3) && release.Tag != $"desktop-v{hostVersion.ToString(3)}") ||
+            release.Asset != ArchiveName(store.Channel, release.Version) ||
             release.Size is <= 0 or > MaxArchive || !ContentFingerprint.IsSha256Hex(release.Sha256))
             throw new InvalidDataException("GitHub 插件发行信息不符合当前更新通道。");
         var stage = store.CreateStagingDirectory();
@@ -131,4 +189,5 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
 
     private sealed record Publication([property: JsonPropertyName("tag_name")] string? Tag, bool Draft, bool Prerelease, Asset[]? Assets);
     private sealed record Asset(string? Name, string? State, long Size, string? Digest);
+    private sealed record Compatibility([property: JsonPropertyName("minimumWorkerVersion")] string? MinimumWorkerVersion);
 }

@@ -59,8 +59,9 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
     private async Task StartCoreAsync(CancellationToken external)
     {
         using var linked=CancellationTokenSource.CreateLinkedTokenSource(external,runtimeLifetime.Token);var token=linked.Token;
-        var index=Path.Combine(releaseRoot,"trusted-plugins.json");if(!File.Exists(index))return;
-        var packages=JsonSerializer.Deserialize<TrustedPackage[]>(await File.ReadAllTextAsync(index,token),PackageVerifier.Json)??[];
+        var index=Path.Combine(releaseRoot,"trusted-plugins.json");
+        var packages=File.Exists(index)
+            ? JsonSerializer.Deserialize<TrustedPackage[]>(await File.ReadAllTextAsync(index,token),PackageVerifier.Json)??[] : [];
         var verified=new List<(TrustedPackage Package,PluginManifest Manifest)>();
         foreach(var package in packages)
         {
@@ -68,19 +69,30 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
             catch(Exception error) {Statuses.Add(new(package.Directory,package.Directory){State=PluginState.Failed,Error=error.GetType().Name,Failure=error});}
         }
         foreach(var group in verified.GroupBy(x=>x.Manifest.Id))
-        {if(token.IsCancellationRequested)break;await StartPluginAsync(group.ToList(),token);}
+        {if(token.IsCancellationRequested)return;await StartPluginAsync(group.Key,group.First().Manifest.DisplayName,group.ToList(),token);}
+        if(desktopUpdates is null)return;
+        foreach(var store in desktopUpdates.Values.Where(store=>!verified.Any(x=>x.Manifest.Id==store.Channel.Id)))
+        {
+            if(token.IsCancellationRequested)return;
+            try
+            {
+                if(store.HasSelectionForThisProcess())await StartPluginAsync(store.Channel.Id,store.Channel.Name,[],token);
+            }
+            catch(Exception error) when(error is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+            {Statuses.Add(new(store.Channel.Id,store.Channel.Name){State=PluginState.Failed,Error=error.GetType().Name,Failure=error});}
+        }
     }
-    private async Task StartPluginAsync(List<(TrustedPackage Package,PluginManifest Manifest)> versions,CancellationToken token)
+    private async Task StartPluginAsync(string id,string name,List<(TrustedPackage Package,PluginManifest Manifest)> versions,CancellationToken token)
     {
-        var first=versions[0].Manifest;var status=new PluginStatus(first.Id,first.DisplayName){Version=versions.Count==1?first.Version:null};Statuses.Add(status);
+        var status=new PluginStatus(id,name){Version=versions.Count==1?versions[0].Manifest.Version:null};Statuses.Add(status);
         IDisposable? lease=null;VerifiedPluginLoad? load=null;IPluginSession? session=null;CancellationTokenSource? lifetime=null;PublicHttpGateway? http=null;
-        var layout=new PluginStorageLayout(storageRoot,first.Id);var coordinator=layout.Coordinator;var candidateStarting=false;
-        var desktopUpdate=desktopUpdates?.GetValueOrDefault(first.Id);
+        var layout=new PluginStorageLayout(storageRoot,id);var coordinator=layout.Coordinator;var candidateStarting=false;
+        var desktopUpdate=desktopUpdates?.GetValueOrDefault(id);
         TrustedPackage? desktopPackage=null;
         try
         {
             if(versions.Select(x=>x.Manifest.Version).Distinct().Count()!=versions.Count)throw new InvalidDataException("同一插件版本重复登记。");
-            status.State=PluginState.Verified;if(effectiveDisabled.Contains(first.Id)){status.State=PluginState.Disabled;return;}
+            status.State=PluginState.Verified;if(effectiveDisabled.Contains(id)){status.State=PluginState.Disabled;return;}
             lease=layout.AcquireLease();var journal=coordinator.Read();
             if(journal is {Stage:UpgradeStage.Prepared or UpgradeStage.Snapshotted or UpgradeStage.Migrated})
             {
@@ -96,13 +108,12 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
             }
             candidateStarting=journal?.Stage==UpgradeStage.Switched;
             var selected=active is null
-                ?versions.Count==1?versions[0]:throw new InvalidDataException("多个预装版本必须有明确的当前版本指针。")
+                ?versions.Count switch { 0=>default, 1=>versions[0], _=>throw new InvalidDataException("多个预装版本必须有明确的当前版本指针。") }
                 :versions.SingleOrDefault(x=>x.Manifest.Version==active.PackageVersion);
-            if(selected.Manifest is null)throw new InvalidDataException("当前版本不在可信发行清单中。");
             var packageRoot=releaseRoot;
             if (desktopUpdate is not null && journal is null && active is null)
             {
-                var bundledVersion=Version.Parse(selected.Manifest.Version);
+                var bundledVersion=selected.Manifest is { } manifestBaseline ? Version.Parse(manifestBaseline.Version) : new Version(0,0,0);
                 TrustedPackage? update=null;
                 try {update=desktopUpdate.Select(bundledVersion,out var recovery);status.RecoveryMessage=recovery;}
                 catch (Exception error) when (error is InvalidDataException or IOException or JsonException or UnauthorizedAccessException)
@@ -126,6 +137,7 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
                     }
                 }
             }
+            if(selected.Manifest is null)throw new InvalidDataException("没有通过验证的插件安装包。");
             status.Version=selected.Manifest.Version;
             var generation=active?.DbGeneration??"legacy";
             if(active is not null && !File.Exists(layout.Database(generation)))throw new InvalidDataException("当前数据库代次缺失，拒绝创建空库替代。");
@@ -141,19 +153,19 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
                 participant=new(layout,maintenanceEntry.CreateStorageMaintenance(paths),selected.Manifest.SchemaVersion);
                 await participant.VerifyCandidateAsync(active!,token);
             }
-            session=load.Entry.CreateSession(new PluginContext(first.Id,new PluginJobs(lifetime.Token),paths,http,new Diagnostics((code,_)=>status.Error=code),selected.Manifest.RequestedCapabilities));
+            session=load.Entry.CreateSession(new PluginContext(id,new PluginJobs(lifetime.Token),paths,http,new Diagnostics((code,_)=>status.Error=code),selected.Manifest.RequestedCapabilities));
             await session.StartAsync(lifetime.Token).AsTask().WaitAsync(TimeSpan.FromSeconds(15),token);token.ThrowIfCancellationRequested();
             if(session is IPluginWpfSession wpf)
             {
                 if(!selected.Manifest.RequestedCapabilities.Contains("navigation"))throw new InvalidDataException("未授予导航能力。");
                 var pages=wpf.GetPages();var routes=new HashSet<string>();
                 foreach(var page in pages)if(string.IsNullOrWhiteSpace(page.RouteKey) || page.RouteKey.Contains(':') || !routes.Add(page.RouteKey))throw new InvalidDataException("插件路由无效或重复。");
-                Pages.AddRange(pages.Select(page=>new HostedPage(first.Id,page)));
+                Pages.AddRange(pages.Select(page=>new HostedPage(id,page)));
                 if(desktopPackage is not null && pages.Count==0)throw new InvalidDataException("新版桌面插件缺少导航页面。");
                 if((candidateStarting || desktopPackage is not null) && pages.Count>0)
                 {
                     if(validatePage is null)throw new InvalidDataException("WPF候选升级必须提供Dispatcher页面验证。");
-                    foreach(var page in Pages.Where(x=>x.PluginId==first.Id))await validatePage(page,token);
+                    foreach(var page in Pages.Where(x=>x.PluginId==id))await validatePage(page,token);
                 }
             }
             // 存储核验、会话启动和导航注册全部成功，才允许确认候选版本。
@@ -164,7 +176,7 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
         }
         catch(Exception error)
         {
-            Pages.RemoveAll(x=>x.PluginId==first.Id);status.State=PluginState.Failed;status.Error=error.GetType().Name;status.Failure=error;lifetime?.Cancel();
+            Pages.RemoveAll(x=>x.PluginId==id);status.State=PluginState.Failed;status.Error=error.GetType().Name;status.Failure=error;lifetime?.Cancel();
             if(session is not null)
             {
                 try {await session.StopAsync(CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(5));await session.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));}

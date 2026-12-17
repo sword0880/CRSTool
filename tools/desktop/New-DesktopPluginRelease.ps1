@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][ValidateSet('crs.xueqiu-watch','crs.national-team')][string]$PluginId,
     [Parameter(Mandatory)][string]$DesktopDirectory,
     [Parameter(Mandatory)][string]$PluginVersion,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$MinimumWorkerVersion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -96,6 +97,12 @@ try {
     if ((Get-Item -LiteralPath $archive).Length -gt 64MB) { throw '插件 ZIP 超出客户端限制。' }
     $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText((Join-Path $destination 'SHA256SUMS.txt'), "$digest  $archiveName`n", [Text.Encoding]::ASCII)
+    if (!$MinimumWorkerVersion) {
+        $MinimumWorkerVersion = ([xml](Get-Content -LiteralPath (Join-Path $repository 'src/Worker/WorkerVersion.props') -Raw)).Project.PropertyGroup.Version
+    }
+    if ($MinimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+$') { throw '无法确定兼容的最低 Worker 版本。' }
+    @{minimumWorkerVersion=$MinimumWorkerVersion} | ConvertTo-Json -Compress |
+        Set-Content -LiteralPath "$archive.json" -Encoding utf8
     Write-Output "GitHub Release tag: $($profile.Tag)$PluginVersion"
     Write-Output $archive
 } finally {

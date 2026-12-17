@@ -1,7 +1,9 @@
 using System.IO;
 using CRS.DesktopClient.Services;
 using CRS.DesktopClient.ViewModels;
+using CRS.DesktopClient.Views.Pages;
 using CRS.PluginHost;
+using CRS.Worker.Ipc;
 
 namespace CRS.DesktopClient.Views;
 
@@ -30,6 +32,71 @@ public partial class MainWindow
     }
 
     private Task<string> UpdateDesktopPluginAsync(string id) => UpdateDesktopPluginAsync(id, interactive: true);
+
+    private async Task<IReadOnlyList<PluginCatalogRow>> ReadPluginCatalogAsync()
+    {
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(taskPageLifetime.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        var releases=DesktopPluginReleaseService.Shared.BrowseAsync(desktopPluginUpdates!.Values.Select(store=>store.Channel),timeout.Token);
+        var worker=ReadPluginWorkerVersionAsync(timeout.Token);
+        await Task.WhenAll(releases,worker);
+        return (await releases).Select(item=>CreateCatalogRow(item,worker.Result)).ToArray();
+    }
+
+    private PluginCatalogRow CreateCatalogRow(DesktopPluginListing item,Version? worker)
+    {
+        var store=desktopPluginUpdates![item.Channel.Id];
+        if(store.PendingVersion is { } pending)return new(item,$"{pending} 已下载，等待重启。","重启 WPF",true,true);
+        if(store.RestartRequired)return new(item,"需重启以恢复插件版本。","重启 WPF",true,true);
+        var installed=InstalledPluginVersion(item.Channel.Id);
+        if(installed>=item.Release.Version)return new(item,$"已安装 {installed.ToString(3)}。","已安装",false);
+        if(item.DesktopVersion!=DesktopUpdateService.CurrentVersion)
+            return new(item,$"当前 Desktop {DesktopUpdateService.CurrentVersion}，暂无匹配安装包。","无法安装",false);
+        if(worker is null)return new(item,"无法读取 Worker 版本，请启动后台服务后刷新。","无法安装",false);
+        if(worker<item.MinimumWorkerVersion)return new(item,$"当前 Worker {worker}，请先升级后台服务。","无法安装",false);
+        if(!store.CanOffer(item.Release.Version,installed))return new(item,"此版本已排队或曾启动失败。","无法安装",false);
+        return new(item,installed.Major==0?"未安装。":$"已安装 {installed.ToString(3)}。",installed.Major==0?"安装":"更新",true);
+    }
+
+    private Version InstalledPluginVersion(string id) =>
+        Version.TryParse(plugins?.Statuses.FirstOrDefault(plugin=>plugin.Id==id)?.Version,out var version) ? version : new(0,0,0);
+
+    private static async Task<Version?> ReadPluginWorkerVersionAsync(CancellationToken token)
+    {
+        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var response=await new BackgroundPipeClient().QueryAsync("GetHealth",deadline.Token);
+            return response.Code=="Ok" && response.Health is { State: "Running" } health &&
+                Version.TryParse(health.WorkerVersion,out var version) ? version : null;
+        }
+        catch (BackgroundServiceException) { return null; }
+        catch (OperationCanceledException) when(!token.IsCancellationRequested) { return null; }
+    }
+
+    private async Task<(string Notice,PluginCatalogRow Row)> InstallCatalogPluginAsync(PluginCatalogRow request)
+    {
+        if(forceClose || checkingPluginUpdate)return ("插件操作正在进行，请稍后重试。",request);
+        var id=request.Listing.Channel.Id;
+        if(request.Restart)return (await UpdateDesktopPluginAsync(id),request);
+        checkingPluginUpdate=true;
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(taskPageLifetime.Token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(5));
+        try
+        {
+            var worker=await ReadPluginWorkerVersionAsync(timeout.Token);
+            var current=CreateCatalogRow(request.Listing,worker);
+            if(!current.CanAct || current.Restart)return (current.State,current);
+            var store=desktopPluginUpdates![id];
+            var installed=InstalledPluginVersion(id);
+            await DesktopPluginReleaseService.Shared.DownloadAndStageAsync(request.Listing.Release,installed,store,timeout.Token);
+            if(installed.Major==0 && plugins?.IsEnabledForNextStart(id)==false)plugins.SetEnabledForNextStart(id,true);
+            var staged=CreateCatalogRow(request.Listing,worker);
+            return (staged.State,staged);
+        }
+        finally {checkingPluginUpdate=false;}
+    }
 
     private async Task<string> UpdateDesktopPluginAsync(string id, bool interactive)
     {

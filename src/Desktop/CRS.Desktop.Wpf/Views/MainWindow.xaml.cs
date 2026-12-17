@@ -146,8 +146,10 @@ public partial class MainWindow : FluentWindow
     private void ShowPluginManagement()
     {
         // 展示与操作统一使用宿主状态，不按具体插件编写分支。
-        ShowHostedPage(new PluginManagementPage(plugins!.Statuses,plugins.SetEnabledForNextStart,plugins.IsEnabledForNextStart,
-            desktopPluginUpdates is null ? null : UpdateDesktopPluginAsync, PluginUpdateAction));
+        var management = new PluginManagementPage(plugins!.Statuses,plugins.SetEnabledForNextStart,plugins.IsEnabledForNextStart,
+            desktopPluginUpdates is null ? null : UpdateDesktopPluginAsync, PluginUpdateAction);
+        if (desktopPluginUpdates is not null) management.SetCatalog(ReadPluginCatalogAsync,InstallCatalogPluginAsync);
+        ShowHostedPage(management);
     }
     /// <summary>左侧菜单和底栏共用任务中心，各入口选择对应页签。</summary>
     private async void OnTaskCenterClick(object sender,System.Windows.RoutedEventArgs e)=>await NavigateScheduledTasksAsync();

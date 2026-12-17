@@ -59,6 +59,27 @@ jobs:
           path: ${{ runner.temp }}/desktop
           if-no-files-found: error
           retention-days: 2
+      - name: Build first-install packages for this desktop version
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'desktop'
+          $output = Join-Path $env:RUNNER_TEMP 'desktop-plugins'
+          $plugins = Get-Content (Join-Path $package 'Plugins/trusted-plugins.json') -Raw | ConvertFrom-Json
+          foreach ($plugin in $plugins) {
+            $id, $version = $plugin.Directory.Split('/')
+            $pluginOutput = Join-Path $output $id
+            ./tools/desktop/New-DesktopPluginRelease.ps1 -PluginId $id -PluginVersion $version -DesktopDirectory $package -OutputDirectory $pluginOutput
+            $archive = (Get-ChildItem -LiteralPath $pluginOutput -Filter '*.zip' -File).FullName
+            dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --desktop-plugin-package-checks (Join-Path $package 'Plugins') $archive $version
+            if ($LASTEXITCODE -ne 0) { throw "First-install plugin verification failed for $id." }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: first-install-plugins
+          path: |
+            ${{ runner.temp }}/desktop-plugins/**/*.zip
+            ${{ runner.temp }}/desktop-plugins/**/*.zip.json
+          if-no-files-found: error
 
   publish:
     needs: package
@@ -75,6 +96,10 @@ jobs:
         with:
           name: desktop-package
           path: ${{ runner.temp }}/desktop
+      - uses: actions/download-artifact@v4
+        with:
+          name: first-install-plugins
+          path: ${{ runner.temp }}/desktop-plugins
       - name: Package the unsigned desktop and generate SHA-256 checksums
         shell: pwsh
         timeout-minutes: 4
@@ -111,6 +136,12 @@ jobs:
           $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
           $workerVersion = ([xml](Get-Content -Raw src/Worker/WorkerVersion.props)).Project.PropertyGroup.Version
           $release = Join-Path $env:RUNNER_TEMP 'desktop-release'
+          $pluginAssets = Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'desktop-plugins') -File -Recurse
+          foreach ($asset in $pluginAssets) {
+            Copy-Item -LiteralPath $asset.FullName -Destination $release
+            $hash = (Get-FileHash -LiteralPath $asset.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($asset.Name)" | Add-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt') -Encoding ascii
+          }
           $archive = Get-Item -LiteralPath (Join-Path $release "CRS.Desktop.Wpf-$version-win-x64.zip")
           @{
             tag = "desktop-v$version"

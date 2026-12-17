@@ -15,7 +15,6 @@ internal static class DesktopPluginUpdateChecks
 {
     private static readonly Version Host = DesktopUpdateService.CurrentVersion;
     private static readonly Guid HostBuild = typeof(CRS.DesktopClient.App).Module.ModuleVersionId;
-    private static readonly Version Bundled = new(1, 0, 0);
     private static readonly string[] SharedFiles = ["CRS.Plugin.Wpf.dll", "CRS.Plugin.Abstractions.dll", "CRS.Worker.Ipc.dll"];
     private static readonly string Id = DesktopPluginChannel.Xueqiu.Id;
 
@@ -61,42 +60,70 @@ internal static class DesktopPluginUpdateChecks
     internal static async Task RunAsync(string storage, string bundledRoot)
     {
         var bundled = Path.GetFullPath(bundledRoot);
-        var first = new Version(1, 0, 1);
-        var second = new Version(1, 0, 2);
-        var third = new Version(1, 0, 3);
+        using var trusted=JsonDocument.Parse(File.ReadAllText(Path.Combine(bundled,"trusted-plugins.json")));
+        var bundledDirectory=trusted.RootElement.EnumerateArray().Select(entry=>entry.GetProperty("Directory").GetString()!)
+            .Single(path=>path.StartsWith(Id+"/",StringComparison.Ordinal));
+        var bundledVersion=Version.Parse(bundledDirectory.Split('/')[1]);
+        Version Newer(int builds)=>new(bundledVersion.Major,bundledVersion.Minor,bundledVersion.Build+builds);
+        var first = Newer(1);
+        var second = Newer(2);
+        var third = Newer(3);
         var store = Store(storage);
-        using var http = new FakeGitHub(first, MakeArchive(bundled, first));
+        using var http = new FakeGitHub(first, MakeArchive(Path.Combine(bundled,bundledDirectory), first));
         using var client = new HttpClient(http);
         var service = new DesktopPluginReleaseService(client, Host);
-        var release = await service.CheckAsync(Bundled, store, default);
+        using var catalogHttp = new HttpClient(new FakeGitHub(first, http.Bytes) { DesktopRelease = true });
+        var catalogService = new DesktopPluginReleaseService(catalogHttp, Host);
+        var catalog = await catalogService.BrowseAsync([store.Channel], default);
+        if (catalog is not [{ DesktopVersion: var desktop, MinimumWorkerVersion: var worker, Release.Version: var offered }] ||
+            desktop != Host || worker != new Version(2, 0, 6) || offered != first)
+            throw new Exception("GitHub catalog did not list the compatible official plugin for an empty installation.");
+        var firstInstallStorage = Path.Combine(storage, "first-install");
+        var firstInstall = Store(firstInstallStorage);
+        var emptyReleaseRoot = Path.Combine(firstInstallStorage, "no-bundled-plugins");
+        await CheckEmptyAsync();
+        await catalogService.DownloadAndStageAsync(catalog[0].Release, new Version(0, 0, 0), firstInstall, default);
+        await CheckEmptyAsync();
+        await CheckStartupAsync(emptyReleaseRoot, firstInstallStorage, Store(firstInstallStorage), first);
+        await CheckStartupAsync(emptyReleaseRoot, firstInstallStorage, Store(firstInstallStorage), first);
+        Console.WriteLine("PASS official catalog, initial installation without bundled plugins, and two successive starts.");
+
+        async Task CheckEmptyAsync()
+        {
+            await using var runtime=new PluginRuntime(emptyReleaseRoot,firstInstallStorage,hostVersion:Host,
+                desktopUpdates:new Dictionary<string,DesktopPluginUpdateStore>{[Id]=firstInstall});
+            await runtime.StartAsync();
+            if(runtime.Statuses.Count!=0)throw new Exception("First installation was activated before restarting WPF.");
+        }
+        var release = await service.CheckAsync(bundledVersion, store, default);
         if (release?.Version != first) throw new Exception("Plugin discovery selected the wrong tag, host or asset.");
 
         http.Tamper = true;
-        await ExpectInvalidAsync(() => service.DownloadAndStageAsync(release, Bundled, store, default));
+        await ExpectInvalidAsync(() => service.DownloadAndStageAsync(release, bundledVersion, store, default));
         if (store.PendingVersion is not null) throw new Exception("A corrupt archive was scheduled.");
 
         http.Tamper = false;
-        http.Bytes = MakeArchive(bundled, first, badSharedHash: true);
-        release = await service.CheckAsync(Bundled, store, default) ?? throw new Exception("Missing host-mismatch fixture.");
-        await ExpectInvalidAsync(() => service.DownloadAndStageAsync(release, Bundled, store, default));
+        http.Bytes = MakeArchive(Path.Combine(bundled,bundledDirectory), first, badSharedHash: true);
+        release = await service.CheckAsync(bundledVersion, store, default) ?? throw new Exception("Missing host-mismatch fixture.");
+        await ExpectInvalidAsync(() => service.DownloadAndStageAsync(release, bundledVersion, store, default));
         if (store.PendingVersion is not null) throw new Exception("An incompatible host build was scheduled.");
 
-        http.Bytes = MakeArchive(bundled, first);
-        await StageAsync(service, Bundled, store);
+        http.Bytes = MakeArchive(Path.Combine(bundled,bundledDirectory), first);
+        await StageAsync(service, bundledVersion, store);
         if (store.PendingVersion != first.ToString(3)) throw new Exception("Verified plugin was not scheduled.");
         await CheckStartupAsync(bundled, storage, store, first, failPage: true);
         if (!store.RestartRequired || store.PendingVersion is not null ||
-            await service.CheckAsync(Bundled, store, default) is not null)
+            await service.CheckAsync(bundledVersion, store, default) is not null)
             throw new Exception("Failed startup did not roll back and prevent a retry of the same release.");
-        await CheckStartupAsync(bundled, storage, Store(storage), Bundled);
+        await CheckStartupAsync(bundled, storage, Store(storage), bundledVersion);
 
         http.Version = second;
-        http.Bytes = MakeArchive(bundled, second);
-        await StageAsync(service, Bundled, store = Store(storage));
+        http.Bytes = MakeArchive(Path.Combine(bundled,bundledDirectory), second);
+        await StageAsync(service, bundledVersion, store = Store(storage));
         await CheckStartupAsync(bundled, storage, store, second);
 
         http.Version = third;
-        http.Bytes = MakeArchive(bundled, third);
+        http.Bytes = MakeArchive(Path.Combine(bundled,bundledDirectory), third);
         await StageAsync(service, second, Store(storage));
         var candidate = Path.Combine(storage, "desktop-updates", Host.ToString(3), HostBuild.ToString("N"), Id, third.ToString(3), "plugin.json");
         File.AppendAllText(candidate, " ");
@@ -113,11 +140,12 @@ internal static class DesktopPluginUpdateChecks
         var channel = nationalTeam ? DesktopPluginChannel.NationalTeam : DesktopPluginChannel.Xueqiu;
         var store = Store(storage, channel);
         using var http = new HttpClient(new FakeGitHub(version, File.ReadAllBytes(archive), channel) { PublicOnly = true });
-        await StageAsync(new DesktopPluginReleaseService(http, Host), nationalTeam ? new Version(2, 0, 0) : Bundled, store);
+        await StageAsync(new DesktopPluginReleaseService(http, Host), new Version(0,0,0), store);
         var other = Store(storage, nationalTeam ? DesktopPluginChannel.Xueqiu : DesktopPluginChannel.NationalTeam);
         if (other.PendingVersion is not null) throw new Exception("A plugin update leaked into the other update channel.");
-        await CheckStartupAsync(Path.GetFullPath(bundled), storage, store, version);
-        Console.WriteLine("PASS packaged plugin was verified and loaded against its WPF baseline.");
+        await CheckStartupAsync(Path.Combine(storage,"no-bundled-plugins"), storage, store, version);
+        await CheckStartupAsync(Path.Combine(storage,"no-bundled-plugins"), storage, Store(storage,channel), version);
+        Console.WriteLine("PASS packaged plugin was verified and loaded twice against its WPF baseline without bundled plugins.");
     }
 
     private static async Task StageAsync(DesktopPluginReleaseService service, Version current, DesktopPluginUpdateStore store)
@@ -146,9 +174,8 @@ internal static class DesktopPluginUpdateChecks
             throw new Exception($"Expected plugin {expected}, got {status.Version} ({status.State}, {status.Error}).");
     }
 
-    private static byte[] MakeArchive(string bundledRoot, Version version, bool badSharedHash = false)
+    private static byte[] MakeArchive(string source, Version version, bool badSharedHash = false)
     {
-        var source = Path.Combine(bundledRoot, Id, Bundled.ToString(3));
         using var output = new MemoryStream();
         using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
         {
@@ -180,12 +207,13 @@ internal static class DesktopPluginUpdateChecks
         internal byte[] Bytes { get; set; } = bytes;
         internal bool Tamper { get; set; }
         internal bool PublicOnly { get; init; }
+        internal bool DesktopRelease { get; init; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var url = request.RequestUri?.AbsoluteUri;
-            var tag = releaseChannel.TagPrefix + Version;
+            var tag = DesktopRelease ? $"desktop-v{Host}" : releaseChannel.TagPrefix + Version;
             if (url == GitHubPublicUpdates.RefsUrl)
                 return Task.FromResult(PublicOnly ? GitHubPublicUpdateChecks.Refs(tag) : new HttpResponseMessage(HttpStatusCode.NotFound));
             var name = $"CRS.{releaseChannel.AssetName}.Desktop-{Version}-wpf-{Host}-win-x64.zip";
@@ -197,12 +225,14 @@ internal static class DesktopPluginUpdateChecks
             else if (!PublicOnly && request.RequestUri?.Host == "api.github.com")
                 content = JsonContent.Create(new[]
                 {
-                    new { tag_name = $"{releaseChannel.TagPrefix}{Version}", draft = false, prerelease = false, assets = new[] { Asset(name) } },
+                    new { tag_name = tag, draft = false, prerelease = false, assets = DesktopRelease ? new[] { Asset(name), Asset(name+".json") } : new[] { Asset(name) } },
                     new { tag_name = "plugin-xueqiu-watch-v99.0.0", draft = false, prerelease = true, assets = new[] { Asset(name) } },
                     new { tag_name = "plugin-xueqiu-watch-v98.0.0", draft = false, prerelease = false, assets = new[] { Asset("CRS.XueqiuWatch.Desktop-98.0.0-wpf-99.0.0-win-x64.zip") } },
                     new { tag_name = "worker-v99.0.0", draft = false, prerelease = false, assets = new[] { Asset(name) } }
                 });
-            else if (request.RequestUri?.AbsoluteUri == $"https://github.com/sword0880/CRSTool/releases/download/{releaseChannel.TagPrefix}{Version}/{name}")
+            else if (url == $"{WorkerGitHubReleases.ReleasesPage}/download/{tag}/{name}.json")
+                content = new StringContent("""{"minimumWorkerVersion":"2.0.6"}""");
+            else if (url == $"{WorkerGitHubReleases.ReleasesPage}/download/{tag}/{name}")
             {
                 var body = Bytes.ToArray();
                 if (Tamper) body[0] ^= 0xff;

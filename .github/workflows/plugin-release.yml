@@ -149,7 +149,9 @@ jobs:
             }
           }
 
-          $assets = @(foreach ($dir in $outputs) { (Get-ChildItem -LiteralPath $dir -Filter '*.zip' -File).FullName })
+          $assets = @(foreach ($dir in $outputs) {
+            (Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Name -match '\.zip(\.json)?$' }).FullName
+          })
           $checksums = Join-Path $root 'SHA256SUMS.txt'
           $lines = foreach ($asset in $assets) {
             '{0}  {1}' -f (Get-FileHash -LiteralPath $asset).Hash.ToLowerInvariant(), (Split-Path $asset -Leaf)

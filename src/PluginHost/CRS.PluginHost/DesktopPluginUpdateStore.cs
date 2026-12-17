@@ -26,6 +26,13 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         TrustedPackage? Pending = null, TrustedPackage? Starting = null, string? Rejected = null);
 
     public string? PendingVersion => Read().Pending is { } package ? VersionName(package) : null;
+    internal bool HasSelectionForThisProcess()
+    {
+        if (selectedThisProcess) return selected is not null || restartRequired;
+        if (Read() is { Pending: not null } or { Active: not null } or { Starting: not null } or { Rejected: not null }) return true;
+        selectedThisProcess = true;
+        return false;
+    }
     public bool RestartRequired => restartRequired;
 
     public bool CanOffer(Version version, Version current)

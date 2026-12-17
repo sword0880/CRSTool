@@ -2,6 +2,7 @@ using System.Windows.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CRS.PluginHost;
+using CRS.DesktopClient.Services;
 using Wpf.Ui.Controls;
 
 namespace CRS.DesktopClient.Views.Pages;
@@ -20,6 +21,10 @@ public partial class PluginManagementPage : UserControl
     private readonly Func<string, Task<string>>? updatePlugin;
     private readonly Func<string, string?>? updateAction;
     private bool updateRunning;
+    private Func<Task<IReadOnlyList<PluginCatalogRow>>>? readCatalog;
+    private Func<PluginCatalogRow,Task<(string Notice, PluginCatalogRow Row)>>? installCatalogPlugin;
+    private bool catalogLoaded;
+    private bool catalogBusy;
 
     public PluginManagementPage(IEnumerable<PluginStatus> statuses, Action<string, bool> save, Func<string, bool> nextEnabled,
         Func<string, Task<string>>? updatePlugin=null, Func<string, string?>? updateAction=null)
@@ -34,6 +39,62 @@ public partial class PluginManagementPage : UserControl
         InitializeComponent(); DataContext = this;
         if (updatePlugin is not null)
             PluginTable.SelectedItem=Rows.FirstOrDefault(row=>updateAction?.Invoke(row.Id) is not null);
+    }
+
+    internal void SetCatalog(Func<Task<IReadOnlyList<PluginCatalogRow>>> read, Func<PluginCatalogRow,Task<(string Notice, PluginCatalogRow Row)>> install)
+    {
+        readCatalog=read;
+        installCatalogPlugin=install;
+        if(Rows.Count==0) PluginTabs.SelectedItem=GitHubTab;
+    }
+
+    private async void OnPluginTabChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(ReferenceEquals(e.Source,PluginTabs) && ReferenceEquals(PluginTabs.SelectedItem,GitHubTab) && !catalogLoaded)
+            await LoadCatalogAsync();
+    }
+
+    private async void OnRefreshCatalog(object sender,System.Windows.RoutedEventArgs e) => await LoadCatalogAsync();
+
+    private async Task LoadCatalogAsync()
+    {
+        if(readCatalog is null || catalogBusy)return;
+        SetCatalogBusy(true);
+        CatalogNotice.Text="正在读取 GitHub 插件列表…";
+        try { await RefreshCatalogAsync(); }
+        catch(Exception error) { CatalogNotice.Text=DesktopUpdateService.DescribeFailure(error); }
+        finally { SetCatalogBusy(false); }
+    }
+
+    private async Task RefreshCatalogAsync()
+    {
+        var entries=await readCatalog!();
+        CatalogEntries.ItemsSource=entries;
+        catalogLoaded=true;
+        CatalogNotice.Text=entries.Count==0?"GitHub 当前没有发布官方插件。":"下载安装后，重启 WPF 使插件生效。";
+    }
+
+    private async void OnInstallCatalogPlugin(object sender,System.Windows.RoutedEventArgs e)
+    {
+        if(installCatalogPlugin is null || catalogBusy || sender is not System.Windows.Controls.Button { Tag: PluginCatalogRow row })return;
+        SetCatalogBusy(true);
+        CatalogNotice.Text="正在处理插件…";
+        try
+        {
+            var (notice, updated)=await installCatalogPlugin(row);
+            if(CatalogEntries.ItemsSource is IReadOnlyList<PluginCatalogRow> entries)
+                CatalogEntries.ItemsSource=entries.Select(entry=>ReferenceEquals(entry,row)?updated:entry).ToArray();
+            CatalogNotice.Text=notice;
+        }
+        catch(Exception error) { CatalogNotice.Text=DesktopUpdateService.DescribeFailure(error); }
+        finally { SetCatalogBusy(false); }
+    }
+
+    private void SetCatalogBusy(bool value)
+    {
+        catalogBusy=value;
+        RefreshCatalogButton.IsEnabled=!value;
+        CatalogEntries.IsEnabled=!value;
     }
 
     private void OnPluginSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -64,6 +125,12 @@ public partial class PluginManagementPage : UserControl
             PluginUpdateButton.IsEnabled=true;
         }
     }
+}
+
+internal sealed record PluginCatalogRow(DesktopPluginListing Listing,string State,string Action,bool CanAct,bool Restart=false)
+{
+    public string Title=>$"{Listing.Channel.Name} {Listing.Release.Version.ToString(3)}";
+    public string Requirements=>$"Desktop {Listing.DesktopVersion.ToString(3)} · Worker {Listing.MinimumWorkerVersion.ToString(3)} 或更高";
 }
 
 /// <summary>当前运行状态和下次启动设置分开显示，保存失败不伪装成操作成功。</summary>

@@ -3,7 +3,9 @@
  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
  <!-- 表格风格归全局语义样式；此页只保留插件数据与布局。 -->
 
- <Grid Margin="28,24"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+ <TabControl x:Name="PluginTabs" Margin="28,24" SelectionChanged="OnPluginTabChanged">
+ <TabItem Header="已安装">
+ <Grid Margin="0,16,0,0"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
   <StackPanel Margin="0,0,0,20"><TextBlock Text="插件管理" Style="{DynamicResource UiPageTitle}"/>
    <TextBlock Text="查看插件运行状态，管理下次启动时的启用设置。" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,8,0,0"/>
   </StackPanel>
@@ -17,7 +19,7 @@
   </Border>
   <Border Grid.Row="2" Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="18">
    <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <DockPanel Margin="0,0,0,12"><TextBlock DockPanel.Dock="Right" Text="{Binding TotalLabel}" Foreground="{DynamicResource BrandTextHintBrush}"/><TextBlock Text="官方预装插件" FontSize="18" FontWeight="SemiBold"/></DockPanel>
+    <DockPanel Margin="0,0,0,12"><TextBlock DockPanel.Dock="Right" Text="{Binding TotalLabel}" Foreground="{DynamicResource BrandTextHintBrush}"/><TextBlock Text="本机插件" FontSize="18" FontWeight="SemiBold"/></DockPanel>
     <ProgressBar Grid.Row="1" Height="5" Minimum="0" Maximum="{Binding ChartMaximum,Mode=OneWay}" Value="{Binding Running,Mode=OneWay}" Foreground="{DynamicResource BrandAccentBrush}" Background="{DynamicResource BrandBorderBrush}" ToolTip="{Binding RunningLabel}" Margin="0,0,0,16"/>
     <DataGrid x:Name="PluginTable" SelectionChanged="OnPluginSelectionChanged" Grid.Row="2" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserSortColumns="False" HeadersVisibility="Column" GridLinesVisibility="None" RowHeaderWidth="0" BorderThickness="0" Background="{DynamicResource BrandSurfaceBrush}" RowHeight="88" HorizontalScrollBarVisibility="Disabled" SelectionMode="Single" SelectionUnit="FullRow" AlternationCount="2" EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AutomationProperties.Name="插件运行状态表格" ColumnHeaderStyle="{DynamicResource UiPluginTableHeader}" RowStyle="{DynamicResource UiPluginTableRow}" CellStyle="{DynamicResource UiPluginTableCell}">
      <DataGrid.Columns>
@@ -49,4 +51,35 @@
    </Grid>
   </Border>
  </Grid>
+ </TabItem>
+ <TabItem x:Name="GitHubTab" Header="GitHub 插件">
+  <Grid Margin="0,16,0,0">
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+   <DockPanel Margin="0,0,0,12">
+    <Button x:Name="RefreshCatalogButton" DockPanel.Dock="Right" Click="OnRefreshCatalog" Padding="12,5">刷新列表</Button>
+    <TextBlock Text="官方 GitHub 插件" Style="{DynamicResource UiPageTitle}"/>
+   </DockPanel>
+   <TextBlock x:Name="CatalogNotice" Grid.Row="1" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+    Foreground="{DynamicResource BrandTextSecondaryBrush}" Margin="0,0,0,12"/>
+   <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ItemsControl x:Name="CatalogEntries">
+     <ItemsControl.ItemTemplate><DataTemplate>
+      <Border Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="1"
+       CornerRadius="10" Padding="16" Margin="0,0,0,10">
+       <DockPanel>
+        <Button DockPanel.Dock="Right" Content="{Binding Action}" IsEnabled="{Binding CanAct}" Click="OnInstallCatalogPlugin"
+         Tag="{Binding}" VerticalAlignment="Center" Padding="12,5" Margin="12,0,0,0"/>
+        <StackPanel>
+         <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap"/>
+         <TextBlock Text="{Binding Requirements}" Foreground="{DynamicResource BrandTextSecondaryBrush}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+         <TextBlock Text="{Binding State}" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+        </StackPanel>
+       </DockPanel>
+      </Border>
+     </DataTemplate></ItemsControl.ItemTemplate>
+    </ItemsControl>
+   </ScrollViewer>
+  </Grid>
+ </TabItem>
+ </TabControl>
 </UserControl>

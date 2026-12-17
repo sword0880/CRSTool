@@ -25,6 +25,19 @@ $builtVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($assembly).Product
 if ($version -cnotmatch '^\d+\.\d+\.\d+$' -or $version -cne $builtVersion) {
     throw '桌面实际构建版本与发行版本不一致。'
 }
+$pluginRoot = Join-Path $package 'Plugins'
+$pluginIndex = Join-Path $pluginRoot 'trusted-plugins.json'
+if (!(Test-Path -LiteralPath $pluginIndex -PathType Leaf)) {
+    throw '桌面包缺少预装插件清单。请使用 tests/Publish-Plugins.ps1 -DesktopOnly 生成完整桌面包。'
+}
+$plugins = @(Get-Content -LiteralPath $pluginIndex -Raw | ConvertFrom-Json)
+foreach ($id in @('crs.national-team', 'crs.xueqiu-watch')) {
+    $directoryPattern = '^' + [regex]::Escape($id) + '/\d+\.\d+\.\d+$'
+    $entries = @($plugins | Where-Object { $_.Directory -cmatch $directoryPattern })
+    if ($entries.Count -ne 1 -or !(Test-Path -LiteralPath (Join-Path $pluginRoot "$($entries[0].Directory)/plugin.json") -PathType Leaf)) {
+        throw "桌面包缺少 $id 预装插件。"
+    }
+}
 $packageFiles = Get-ChildItem -LiteralPath $package -Recurse -Force -File
 if ($packageFiles | Where-Object {
     $_.Name -match '\.(?:pfx|p12|key|db|sqlite3?|bak|log|crsvault|crsbak|Jobs\.dll)$' -or
