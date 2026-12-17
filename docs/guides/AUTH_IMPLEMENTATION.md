@@ -71,3 +71,15 @@ WPF 模型检查：两种恢复确认、密码与验证码清理、目录与认�
 本轮 Release 构建零警告、零错误；六组回归、架构及桌面冒烟通过。最后界面整理后再次通过 WPF 模型和真实窗口检查，重复锁定清理也已在冒烟验证。完整覆盖率记录与后续界面补验分别保留，不把合成结果算作手机实机验收。
 
 尚不能关闭全部 AUTH-01～AUTH-18：Android/iOS Microsoft Authenticator 实机离线扫码、干净 Windows 电脑跨账户/跨机恢复、真实锁屏/休眠、断电/磁盘满故障注入、原生供应链与发行许可复核仍需具名人工证据。ReleaseApproved=false 保持不变。
+
+
+## WPF 生命周期集成（2026-12-17）
+
+认证方式只负责回答“当前用户是否通过已登记的方式完成验证”；它不拥有桌面进程退出权。WPF 的 `DesktopLifecycle` 负责状态转换，认证窗体/Windows Hello/TOTP 只参与 `Authenticating` 阶段。
+
+- 锁定结束旧业务会话并转入 Locked；重新认证必须建立新会话代际。
+- 认证取消会回到 Locked，随后由调用方按明确策略决定是否退出；不能通过关闭认证窗口间接触发锁定清理。
+- Windows Hello 和 TOTP 是可替换的认证提供方，不应直接调用 `Application.Shutdown` 或修改进程生命周期状态。
+- 退出时统一由 App.OnExit 清理保险库和组合根资源；认证成功只创建工作区，不释放进程级资源。
+
+当前状态机和合法转换见 [桌面生命周期架构](../architecture/DESKTOP_LIFECYCLE.md)。当前自动化测试入口见 [桌面生命周期专项测试](../architecture/DESKTOP_LIFECYCLE.md#regression-coverage)；真实 Windows Hello 设备验证及锁屏/RDP 实机验收仍须单独完成。
