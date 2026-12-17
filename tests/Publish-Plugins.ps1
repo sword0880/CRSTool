@@ -10,7 +10,7 @@ $definitions = @(
     @{Id='crs.national-team';Version='2.0.3';PublishScript='Publish-NationalTeamPackage.ps1';DesktopProject='NationalTeam/CRS.Plugins.NationalTeamWatch'}
     @{Id='crs.xueqiu-watch';Version='1.0.2';PublishScript='Publish-XueqiuWatchPackage.ps1';DesktopProject='XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'}
 )
-if ($IncludeDemo) { $definitions += @{Id='crs.demo';Version='1.0.0';DesktopProject='CRS.Plugins.Demo'} }
+if ($IncludeDemo) { $definitions += @{Id='crs.demo';Version='1.0.2';DesktopProject='CRS.Plugins.Demo'} }
 $index = @()
 foreach ($definition in $definitions) {
     $version=$definition.Version
@@ -24,6 +24,13 @@ foreach ($definition in $definitions) {
         dotnet publish (Join-Path $repo "src/Plugins/$($definition.DesktopProject)") -c $Configuration --no-restore -m:1 -o $package
     }
     if ($LASTEXITCODE -ne 0) { throw 'Plugin publish failed' }
+    $entryName = if ($definition.Id -eq 'crs.national-team') { 'CRS.Plugins.NationalTeamWatch.dll' } else { 'CRS.Plugins.XueqiuWatch.Wpf.dll' }
+    $entryPath = Join-Path $package $entryName
+    $actualVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($entryPath).ProductVersion.Split('+')[0]
+    $manifest = Get-Content -LiteralPath (Join-Path $package 'plugin.json') -Raw | ConvertFrom-Json
+    if ($actualVersion -cne $version -or $manifest.version -cne $version) {
+        throw "插件版本不一致：$($definition.Id) expected=$version assembly=$actualVersion manifest=$($manifest.version)"
+    }
     # 预览针对Windows x64；生成可信文件索引前删除其他平台的原生资源。
     # 保留可移植依赖描述，运行时只解析当前平台需要的原生文件。
     $runtimeDirectory = Join-Path $package 'runtimes'
