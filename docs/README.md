@@ -7,6 +7,7 @@
 | 目标 | 唯一权威入口 | 职责 |
 | --- | --- | --- |
 | 当前代码架构 | [当前架构](architecture/CURRENT_ARCHITECTURE.md) | 项目分层、进程、依赖与数据所有权 |
+| WPF 桌面生命周期 | [桌面生命周期](architecture/DESKTOP_LIFECYCLE.md) | 锁定、身份验证、退出、更新重启的状态与扩展约束 |
 | 当前实现/部署状态 | [架构状态](architecture/ARCHITECTURE_STATUS.md) | 最近合并、已验证能力、正式部署基线和证据时点 |
 | 未关闭工作 | [问题清单](KNOWN_ISSUES.md) | 当前缺口、优先级、验收条件和证据入口 |
 | 是否允许发布 | [发布验收](validation/RELEASE_ACCEPTANCE.md) | ReleaseApproved 与 No-Go/Go 判断 |
@@ -16,6 +17,7 @@
 | AI 当前实现 | [AI 双入口与附件实现](implementation/AI_DUAL_ENTRY_POC.md) | 当前工具映射、Gateway、MCP、模型适配、附件与测试 |
 | 国家队研究 | [国家队模块文档](modules/national-team/README.md) | ETF、直接持股、披露证据、NAV、市场研究与南向 |
 
+| 桌面生命周期 | [生命周期架构](architecture/DESKTOP_LIFECYCLE.md) · [桌面 UI 实现](implementation/DESKTOP_UI.md) · [保险库指南](guides/VAULT_GUIDE.md) | WPF 状态机、认证边界、锁定中断和退出清理 |
 | 桌面与插件更新 | [发布计划](specifications/RELEASE_PLAN.md#81-github-更新接入) · [桌面 UI 实现](implementation/DESKTOP_UI.md) · [Worker 升级与恢复](deployment/WORKER_UPGRADE_AND_RECOVERY.md) | WPF 自动更新、桌面插件独立更新、Worker 插件维护升级和安装包边界 |
 
 ## 文档地图
