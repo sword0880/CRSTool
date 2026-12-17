@@ -140,16 +140,17 @@ public partial class App : System.Windows.Application
         try{dialog.ShowDialog();}finally{databaseDialog=null;}
         if(model.RestoreStarted&&ReferenceEquals(workspace,currentWorkspace))
         {
-            if(!lifecycle.TryBeginLock())
-                throw new InvalidOperationException("数据库恢复完成，但桌面生命周期未能进入锁定状态。");
+            // RestoreStarting 已经锁定保险库。若 Windows 会话事件先完成了锁定/退出，
+            // 不再从这个旧对话框重复重建工作区。
+            if(!lifecycle.TryBeginLock()) return;
             try { currentWorkspace.Close(); }
             finally
             {
                 workspace=null;
                 if(!lifecycle.CompleteLock())
-                    throw new InvalidOperationException("数据库恢复后的锁定状态转换失败。");
+                    DesktopComposition.LogStartupFailure(new InvalidOperationException("数据库恢复后的锁定状态转换失败。"));
             }
-            OpenWorkspace();
+            if(lifecycle.State==DesktopLifecycleState.Locked) OpenWorkspace();
         }
     }
     private void InputActivity(object sender,System.Windows.Input.PreProcessInputEventArgs e)
