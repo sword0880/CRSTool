@@ -132,18 +132,20 @@ public partial class App : System.Windows.Application
         var currentWorkspace=workspace;
         var model=new DatabaseBackupViewModel(vault,vaultSettings,currentDirectory);
         var dialog=new DatabaseBackupWindow(model){Owner=currentWorkspace};databaseDialog=dialog;
+        var restoreTransitionStarted=false;
         model.RestoreStarting+=()=>
         {
+            // 一旦恢复流程开始，旧工作区即被销毁；无论恢复成功、失败还是取消，都必须重新认证。
+            if(!lifecycle.TryBeginLock()) return;
+            restoreTransitionStarted=true;
             idle?.Stop();System.Windows.Input.InputManager.Current.PreProcessInput-=InputActivity;
             currentWorkspace.PrepareLock();vault.Lock();
         };
         try{dialog.ShowDialog();}finally{databaseDialog=null;}
-        if(model.RestoreStarted&&ReferenceEquals(workspace,currentWorkspace))
+        if(restoreTransitionStarted&&ReferenceEquals(workspace,currentWorkspace))
         {
-            // RestoreStarting 已经锁定保险库。若 Windows 会话事件先完成了锁定/退出，
-            // 不再从这个旧对话框重复重建工作区。
-            if(!lifecycle.TryBeginLock()) return;
             try { currentWorkspace.Close(); }
+            catch(Exception error) { DesktopComposition.LogStartupFailure(error); }
             finally
             {
                 workspace=null;
@@ -170,6 +172,15 @@ public partial class App : System.Windows.Application
         // 系统锁屏、休眠恢复和 RDP 状态变化可能连续到达。没有已认证工作区、
         // 正在清理旧工作区或已经等待身份验证时，重复事件必须是无操作。
         // 尤其不能 AbortForLock() 身份验证窗口：ShowDialog() 返回 false 会被误判为用户取消并 Shutdown。
+        if(lifecycle.State==DesktopLifecycleState.Locking)
+        {
+            // 数据库恢复可能正占用模态窗口；系统锁屏/RDP断开时关闭该窗口，
+            // 由其调用方完成唯一一次工作区销毁和重新认证。
+            var pendingDialog=databaseDialog;
+            databaseDialog=null;
+            pendingDialog?.AbortForLock();
+            return;
+        }
         if(workspace is null || !lifecycle.TryBeginLock()) return;
 
         var previousWorkspace=workspace!;
@@ -178,8 +189,9 @@ public partial class App : System.Windows.Application
         {
             System.Windows.Input.InputManager.Current.PreProcessInput-=InputActivity;
             previousWorkspace.Hide();
-            databaseDialog?.AbortForLock();
+            var activeDatabaseDialog=databaseDialog;
             databaseDialog=null;
+            activeDatabaseDialog?.AbortForLock();
             try { previousWorkspace.PrepareLock(); }
             catch(Exception error) { DesktopComposition.LogStartupFailure(error); }
         }
