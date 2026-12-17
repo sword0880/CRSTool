@@ -71,3 +71,15 @@ PR #46 已于 2026-11-27 合并。最新 Windows 工作流针对 PR head `1088ae
 - AI 外部连接、ChatGPT 真实 fileParams、生产 Gateway/Worker 配套部署、用户级身份和数据外发审查仍未完成。
 
 当前可执行事项和关闭条件见 [问题清单](../KNOWN_ISSUES.md)；发布门槛见 [发布验收](../validation/RELEASE_ACCEPTANCE.md)。
+
+
+## 2026-12-17 — WPF 桌面生命周期重构
+
+- PR #57 已合并：新增 `DesktopLifecycle` 状态机，将 Starting、Locked、Authenticating、Active、Locking、Exiting、Updating 明确区分。
+- 锁定与退出分离：锁定只销毁工作区和业务会话；进程级组合根、系统事件订阅和更新服务保留到进程退出。
+- 认证与窗口关闭分离：认证取消回到 Locked；工作区在 Locking 阶段关闭不再隐式结束进程。
+- 更新重启单独进入 Updating；仅该状态可在 OnExit 启动已暂存桌面程序。
+- 数据库恢复与 Windows 会话锁定共用状态门禁，避免模态窗口重复关闭及工作区重复创建。
+- PR #58 已合并生命周期架构基准文档；本轮文档同步补齐当前架构、项目结构、保险库指南、认证、Windows Hello、锁定中断、桌面 UI 和导航入口。
+
+**验证边界：** `DesktopLifecycleChecks` 与既有 `AutomaticLockChecks` 已加入 Windows WPF CI 工作流入口；当前尚未取得并核验该新 head 对应的实际 CI 成功回执。真实 Windows 锁屏/注销、RDP 断连重连、休眠恢复、Hello 设备与桌面更新重启仍需实机验收。不能将代码合并或测试入口存在描述为发布验收通过。
