@@ -122,7 +122,7 @@ jobs:
           $notes = @'
           小财牛 Windows x64 桌面无签名版。
 
-          需要 .NET 10 Desktop Runtime（x64）。首次安装或手动升级时，请下载 CRS-Desktop-Setup-x64.exe，核对 SHA256SUMS.txt 后运行，再从开始菜单打开「小财牛 (CRSTool)」。客户端在解锁后从 GitHub 下载后续正式版，下载完成后可在左下角确认安装。
+          需要 .NET 10 Desktop Runtime（x64）。首次安装或手动升级时，请下载 CRS-Desktop-Setup-x64.exe，核对 SHA256SUMS.txt 后运行，再从开始菜单打开「小财牛 (CRSTool)」。安装包默认安装在 C:\Program Files\CRS\Desktop 下。使用此安装方式时，客户端发现新版后会引导打开 GitHub 发行页面下载新版安装包。
 
           桌面和后台的更新检查优先通过 GitHub 公开 Git 标签发现版本。身份验证页和「设置 → 关于」均显示桌面版本，「关于」也提供「检查更新」入口。
           解锁后会下载适用的后台更新和已启用的桌面插件更新。后台升级请在任务中心确认并通过 Windows 管理员提示，桌面插件在重启 WPF 后生效。

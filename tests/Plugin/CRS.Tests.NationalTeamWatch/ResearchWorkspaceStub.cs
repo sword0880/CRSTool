@@ -68,6 +68,8 @@ internal abstract class ResearchWorkspaceStub : INationalTeamWorkspace
     public virtual Task<List<NamedEtfHolding>> NamedEtfHoldingsAsync(EtfKey key,CancellationToken token) => throw new InvalidOperationException("测试未配置此能力。");
     public virtual Task ReviewNamedEtfHoldingAsync(NamedEtfHoldingReview review,CancellationToken token) => throw new InvalidOperationException("测试未配置此能力。");
     public virtual Task<EtfHolderCandidateReport> EtfHolderCandidatesAsync(EtfKey key,string documentId,CancellationToken token) => throw new InvalidOperationException("测试未配置此能力。");
+    public virtual Task<HithinkHolderCheck> ReadHithinkHolderCheckAsync(EtfKey key,CancellationToken token) => throw new InvalidOperationException("测试未配置此能力。");
+    public virtual Task RefreshHithinkHolderCheckAsync(EtfKey key,CancellationToken token) => throw new InvalidOperationException("测试未配置此能力。");
     public virtual Task<IndustryPeReport> IndustryPeReportAsync(DateOnly from,DateOnly through,CancellationToken token) => throw new InvalidOperationException("测试未配置此能力。");
     public virtual Task<List<IndustryPeRevision>> IndustryPeRevisionsAsync(DateOnly from,DateOnly through,CancellationToken token) => throw new InvalidOperationException("测试未配置此能力。");
     public virtual Task<IndustryPeSyncReceipt> QueueIndustryPeAsync(DateOnly from,DateOnly through,bool refreshSource,CancellationToken token) => throw new InvalidOperationException("测试未配置此能力。");
