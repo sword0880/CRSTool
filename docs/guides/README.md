@@ -10,6 +10,7 @@
 - [境外抵免复核](FOREIGN_CREDIT_REVIEW.md)
 - [账户活动期间](ACCOUNT_PERIODS.md)
 - [保险库与恢复](VAULT_GUIDE.md)
+- [桌面锁定、重新认证与退出](../architecture/DESKTOP_LIFECYCLE.md)
 - [手机验证与登录](AUTH_IMPLEMENTATION.md)
 - [加密底稿](ENCRYPTED_EXPORT.md)
 - [本地数据与隐私](PRIVACY.md)
