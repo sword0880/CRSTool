@@ -10,6 +10,7 @@ if(args is ["--document-trust-checks"]){await DocumentAssemblyTrustChecks.RunAsy
 if(args.Length==0&&System.IO.Path.GetFileNameWithoutExtension(Environment.ProcessPath)=="CRS.MenuFocusProbe")
 {PluginHeaderNativeChecks.Run(System.IO.Path.Combine(AppContext.BaseDirectory,"FocusProbe"),true);return;}
 if(args is ["--automatic-lock-checks"]){AutomaticLockChecks.Run();return;}
+if(args is ["--desktop-lifecycle-checks"]){DesktopLifecycleChecks.Run();return;}
 if(args is ["--beijing-time"]){BeijingTimeChecks.Run();return;}
 if(args is ["--market-log"]){MarketExecutionLogChecks.Run();return;}
 if(args is ["--history-date"]){await HistoryDateChecks.RunAsync();return;}
