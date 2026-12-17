@@ -21,17 +21,17 @@ public partial class BackgroundServiceViewModel
         activityRefreshing=true;
         try
         {
-            if(cleanup?.TasksAvailable==true)await cleanup.RefreshTasksAsync(lifetime);
+            if(cleanup?.TasksAvailable==true)
+            {
+                await cleanup.RefreshTasksAsync(lifetime);
+                UpdateCleanupRow();
+            }
             var snapshot=await WorkerTaskActivityReader.ReadAsync(client,lifetime);
             if(snapshot is null)
-            {RunningTasks.Clear();WaitingTasks.Clear();PendingTasks.Clear();ActivityStatus="后台尚不支持当前任务明细，请更新配套 Worker；不能根据数量推断具体任务。";return;}
+            {RunningTasks.Clear();WaitingTasks.Clear();PendingTasks.Clear();UpdateCleanupRow();ActivityStatus="后台尚不支持当前任务明细，请更新配套 Worker；不能根据数量推断具体任务。";return;}
             var rows=snapshot.Rows;
             Replace(RunningTasks,"Running");Replace(WaitingTasks,"Waiting");Replace(PendingTasks,"Pending");
-            if(CleanupTaskPresentation.Active(cleanup?.CurrentTask))
-            {
-                var item=CleanupTaskPresentation.Activity(cleanup!.CurrentTask!,cleanup.TaskStatusKnown);
-                (item.Row.State=="Waiting"?WaitingTasks:RunningTasks).Add(item);
-            }
+            UpdateCleanupRow();
             ActivityStatus=$"执行中 {RunningTasks.Count} · 排队中 {WaitingTasks.Count} · 待执行请求 {PendingTasks.Count} · {snapshot.ObservedAt:yyyy-MM-dd HH:mm:ss}（北京时间）";
             if(cleanup?.TasksAvailable==true&&!cleanup.TaskStatusKnown)ActivityStatus+=" · 清理状态未确认，清理任务如有显示则为上次快照。";
             void Replace(ObservableCollection<TaskActivityItem> target,string state)
@@ -40,6 +40,19 @@ public partial class BackgroundServiceViewModel
         catch(OperationCanceledException) when(lifetime.IsCancellationRequested){}
         catch(Exception){ActivityStatus="当前任务未能更新；如有列表，内容为上次快照，请检查后台连接后刷新。";}
         finally{activityRefreshing=false;}
+    }
+    private void UpdateCleanupRow()
+    {
+        foreach(var rows in new[]{WaitingTasks,RunningTasks})
+        {
+            var prior=rows.FirstOrDefault(x=>x.Row.PluginId==CRS.Maintenance.DataCleanupTask.ServiceId&&x.Row.JobId==CRS.Maintenance.DataCleanupTask.JobId);
+            if(prior is not null)rows.Remove(prior);
+        }
+        if(CleanupTaskPresentation.Active(cleanup?.CurrentTask))
+        {
+            var item=CleanupTaskPresentation.Activity(cleanup!.CurrentTask!,cleanup.TaskStatusKnown);
+            (item.Row.State=="Waiting"?WaitingTasks:RunningTasks).Add(item);
+        }
     }
 }
 public sealed record TaskActivityItem(BackgroundTaskActivityRow Row,string? ProgressText=null,DateTimeOffset? SubmittedAt=null)

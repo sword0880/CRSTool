@@ -35,6 +35,7 @@ internal sealed class EvidenceIntegrityStore(IMarketRepositorySession session,Ac
     /// <summary>读取原始字节和规范化字节的哈希；仅在本次操作中缓存相同哈希的结果。</summary>
     private (List<string> Bad,List<string> Good,IReadOnlyDictionary<string,bool> Verified) Scan(EtfKey? shareKey=null,bool includeCalendar=false,bool activityOnly=false,bool dashboardOnly=false,bool includeAttempts=false)
     {
+        if(raw.DiscardsPayloads)return ([],[],new Dictionary<string,bool>(StringComparer.Ordinal));
         var stageStarted=System.Diagnostics.Stopwatch.GetTimestamp();
         var bad=new List<string>();var good=new List<string>();
         var fetches=new List<(string Id,string Hash,string Original)>();
@@ -90,6 +91,7 @@ internal sealed class EvidenceIntegrityStore(IMarketRepositorySession session,Ac
     }
     public IReadOnlyList<IntegrityEvidence> CaptureIntegrityEvidence()
     {
+        if(raw.DiscardsPayloads)return [];
         using var command=Command("SELECT fetch_id,sha256,original_sha256 FROM source_fetch f WHERE NOT EXISTS(SELECT 1 FROM structured_market_fetch s WHERE s.fetch_id=f.fetch_id)");
         using var reader=command.ExecuteReader();var rows=new List<IntegrityEvidence>();
         while(reader.Read()){operationCancellation.ThrowIfCancellationRequested();rows.Add(new(reader.GetString(0),reader.GetString(1),reader.GetString(2)));}

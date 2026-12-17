@@ -7,6 +7,55 @@ namespace CRS.Plugins.NationalTeamWatch.Infrastructure;
 /// <summary>SHA-256内容寻址存证；保存、核验和导出均保留原始字节。</summary>
 public sealed class RawEvidenceStore(string root,Action? beforeWrite=null,Func<string,Stream>? openRead=null) : IRawEvidenceStore,IRawEvidenceVerifier,IRawEvidenceStability
 {
+    private readonly object retentionGate=new();
+    private string? retentionMarker;
+    internal bool DiscardsPayloads=>retentionMarker is not null&&File.Exists(retentionMarker);
+    internal void ConfigureRetention(string pluginDirectory)
+        =>retentionMarker=CRS.IO.PhysicalPathGuard.Child(pluginDirectory,CRS.Maintenance.NationalTeamRawRetention.DisabledMarker);
+
+    internal void DisableRetention()
+    {
+        lock(retentionGate)
+        {
+            var marker=retentionMarker??throw new InvalidOperationException("未配置原件留存策略。");
+            if(File.Exists(marker))return;
+            using var stream=new FileStream(marker,FileMode.CreateNew,FileAccess.Write,FileShare.Read);
+            stream.Write("discard-v1\n"u8);
+            stream.Flush(true);
+        }
+    }
+
+    internal (int Files,long Bytes) RemoveRetainedFiles(CancellationToken token)
+    {
+        lock(retentionGate)
+        {
+            if(!DiscardsPayloads||!Directory.Exists(root))return (0,0);
+            var files=new List<FileInfo>();
+            var directories=new List<DirectoryInfo>{new(root)};
+            for(var index=0;index<directories.Count;index++)
+            {
+                var directory=directories[index];
+                foreach(var entry in directory.EnumerateFileSystemInfos())
+                {
+                    token.ThrowIfCancellationRequested();
+                    _=CRS.IO.PhysicalPathGuard.Child(root,Path.GetRelativePath(root,entry.FullName));
+                    if(entry is DirectoryInfo child)directories.Add(child);
+                    else files.Add((FileInfo)entry);
+                }
+            }
+            long bytes=0;
+            foreach(var file in files)
+            {
+                token.ThrowIfCancellationRequested();
+                var path=CRS.IO.PhysicalPathGuard.Child(root,Path.GetRelativePath(root,file.FullName));
+                var length=file.Length;
+                File.Delete(path);
+                bytes+=length;
+            }
+            foreach(var directory in directories.Skip(1).Reverse())directory.Delete();
+            return (files.Count,bytes);
+        }
+    }
     private readonly AsyncLocal<VerifiedContentLease?> stableEvidence=new();
     internal VerifiedContentLease? StableEvidence=>stableEvidence.Value;
     public IDisposable HoldVerifiedEvidence()
@@ -34,6 +83,7 @@ public sealed class RawEvidenceStore(string root,Action? beforeWrite=null,Func<s
     /// <summary>只导出已经复核哈希的字节；先写同目录临时文件，取消或失败不覆盖已有目标。</summary>
     public async Task ExportVerifiedAsync(string hash,string destination,IReadOnlyList<string> protectedDirectories,CancellationToken cancellationToken)
     {
+        if(DiscardsPayloads)throw new InvalidDataException("仅保留已解析数据，原件不可导出。");
         if(!ContentFingerprint.IsSha256Hex(hash))throw new InvalidDataException("证据哈希格式无效。");
         var target=Path.GetFullPath(destination);
         foreach(var directory in protectedDirectories)
@@ -60,6 +110,7 @@ public sealed class RawEvidenceStore(string root,Action? beforeWrite=null,Func<s
     /// <summary>同一份有界字节核验后交给后台解析，避免先验哈希再打开文件的内容竞态。</summary>
     internal byte[] ReadVerified(string hash,CancellationToken token)
     {
+        if(DiscardsPayloads)throw new InvalidDataException("仅保留已解析数据，原件不可复核。");
         if(!ContentFingerprint.IsSha256Hex(hash))throw new InvalidDataException("证据哈希格式无效。");
         using var lease=verificationReads.EnterAsync(queryVerification.Value,token).GetAwaiter().GetResult();
         var bytes=ReadBoundedAsync(Path.Combine(root,hash+".raw"),OfficialEquityDocuments.MaximumEvidenceBytes(hash),token).GetAwaiter().GetResult();
@@ -80,13 +131,19 @@ public sealed class RawEvidenceStore(string root,Action? beforeWrite=null,Func<s
     public string Save(byte[] content)=>Save(content,CancellationToken.None);
     public string Save(byte[] content,CancellationToken token)
     {
+        if(retentionMarker is null)return SaveCore(content,token);
+        lock(retentionGate)return SaveCore(content,token);
+    }
+    private string SaveCore(byte[] content,CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
         // 即便稍后失败或去重，也先通过宿主写入门槛；升级时保守保留候选数据。
         beforeWrite?.Invoke();
-        Directory.CreateDirectory(root);
         var hash = ContentFingerprint.Sha256(content); var target = Path.Combine(root, hash + ".raw");
         // 大小及身份不符在写临时原件前拒绝，不能留下之后必然无法核验的金融证据。
         if(content.Length>OfficialEquityDocuments.MaximumEvidenceBytes(hash))throw new InvalidDataException("原件超过允许的文件大小。");
+        if(DiscardsPayloads)return hash;
+        Directory.CreateDirectory(root);
         if (File.Exists(target)) { if (!VerifyAsync(hash,token).GetAwaiter().GetResult()) throw new InvalidDataException("Evidence integrity failure."); return hash; }
         var temporary = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -122,6 +179,7 @@ public sealed class RawEvidenceStore(string root,Action? beforeWrite=null,Func<s
     private async Task<bool> VerifyAsync(string hash,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if(DiscardsPayloads)return false;
         if (!ContentFingerprint.IsSha256Hex(hash)) return false;
         var path = Path.Combine(root, hash + ".raw");
         if(stableEvidence.Value is {} stable)

@@ -121,7 +121,8 @@ internal sealed partial class EtfStore
             ORDER BY r.trade_date DESC,r.revision_no DESC,r.revision_id LIMIT $limit
             """,("$m",key?.Market),("$t",key?.Ticker),("$from",from?.ToString("yyyy-MM-dd")),("$to",to?.ToString("yyyy-MM-dd")),("$limit",maximumRows));
         using var reader=command.ExecuteReader(); var rows=new List<EvidenceRow>();
-        while(reader.Read()){CheckReadLimit(rows.Count+1);rows.Add(new(reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetString(3),reader.GetString(4),reader.GetString(5),reader.GetInt32(6),reader.GetString(7),reader.GetString(8),reader.GetString(9),reader.GetString(10),reader.GetString(11),reader.IsDBNull(12)?null:reader.GetString(12),reader.IsDBNull(13)?null:reader.GetString(13)){StructuredOnly=reader.GetInt32(14)==1});}
+        var discard=raw.DiscardsPayloads;
+        while(reader.Read()){CheckReadLimit(rows.Count+1);rows.Add(new(reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetString(3),reader.GetString(4),reader.GetString(5),reader.GetInt32(6),reader.GetString(7),reader.GetString(8),reader.GetString(9),reader.GetString(10),reader.GetString(11),reader.IsDBNull(12)?null:reader.GetString(12),reader.IsDBNull(13)?null:reader.GetString(13)){StructuredOnly=discard||reader.GetInt32(14)==1});}
         return rows;
     }
     public List<DateOnly> Calendar(string market)

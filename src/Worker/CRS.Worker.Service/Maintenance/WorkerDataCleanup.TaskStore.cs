@@ -55,6 +55,7 @@ public sealed partial class WorkerDataCleanup
         {
             var record=ReadTaskRecord(operation.Id);
             AtomicJson(TaskPath(operation.Id),record with{Task=TaskSnapshot(operation)});
+            operation.LastTaskCheckpoint=System.Diagnostics.Stopwatch.GetTimestamp();
         }
     }
     /// <summary>仅持有服务所有权租约的组合根调用；构造器和只读审计绝不改写在途任务。</summary>

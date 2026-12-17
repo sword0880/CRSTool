@@ -68,4 +68,16 @@ public sealed partial class MarketRepository:IStructuredMarketStorage
     string IStructuredMarketStorage.RecordStructuredMarketFetch(string hash,string sourceUrl,string originalHash,string provider,string parserVersion)
         =>database.RecordStructuredMarketFetch(hash,sourceUrl,originalHash,provider,parserVersion);
     MarketPayloadCleanup IStructuredMarketStorage.CompactDailyMarketEvidence(bool enable)=>new DailyMarketEvidence(database,alertStore.MarkAlertPending).Compact(enable);
+    (int Files,long Bytes) IStructuredMarketStorage.DiscardOriginals(bool activate)
+    {
+        if(activate&&!raw.DiscardsPayloads)
+        {
+            beforeWrite?.Invoke();
+            stores.Southbound.PreserveParsedRows();
+            database.Execute("INSERT OR IGNORE INTO daily_market_storage VALUES(1,$now)",("$now",Now));
+            alertStore.MarkAlertPending();
+            raw.DisableRetention();
+        }
+        return raw.RemoveRetainedFiles(operationCancellation);
+    }
 }

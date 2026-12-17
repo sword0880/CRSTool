@@ -94,6 +94,7 @@ public sealed partial class WorkerDataCleanup
 
     private HashSet<string>? ReadRequiredNationalTeamEvidence(CancellationToken token)
     {
+        if(NationalTeamOriginalsDisabled())return new(StringComparer.OrdinalIgnoreCase);
         var path=Child("plugins/crs.national-team/data/market.db");
         if(!File.Exists(path))return null;
         try
@@ -120,6 +121,7 @@ public sealed partial class WorkerDataCleanup
 
     private bool RestoreRequiredEvidence(string source,string hash,CancellationToken token,Operation operation)
     {
+        if(NationalTeamOriginalsDisabled())return false;
         var destination=Child("plugins/crs.national-team/raw/"+hash+".raw");
         if(File.Exists(destination))
         {
@@ -133,10 +135,14 @@ public sealed partial class WorkerDataCleanup
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.Copy(source,temporary);
             if(Hash(temporary,token,operation)!=hash)throw new InvalidDataException("恢复原件的摘要不符。");
+            if(NationalTeamOriginalsDisabled())return false;
             try{File.Move(temporary,destination);}
             catch(IOException) when(File.Exists(destination)&&Hash(destination,token,operation)==hash){return false;}
+            if(NationalTeamOriginalsDisabled()){File.Delete(destination);return false;}
             return true;
         }
         finally {File.Delete(temporary);}
     }
+    private bool NationalTeamOriginalsDisabled()
+        =>File.Exists(Child("plugins/crs.national-team/"+NationalTeamRawRetention.DisabledMarker));
 }

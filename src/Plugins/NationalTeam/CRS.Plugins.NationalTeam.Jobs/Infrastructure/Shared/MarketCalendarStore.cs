@@ -64,9 +64,10 @@ internal sealed partial class MarketCalendarStore
             facts.Add((DateOnly.ParseExact(reader.GetString(0),"yyyy-MM-dd",CultureInfo.InvariantCulture),
                 reader.GetInt32(1)==1,reader.GetString(2),reader.GetString(3),reader.GetString(4),
                 reader.GetInt32(5)==1&&DateTimeOffset.Parse(reader.GetString(6),CultureInfo.InvariantCulture)<=cutoff));
-        var health=_session.RawEvidence.VerifyMany(facts.SelectMany(x=>new[]{x.Hash,x.Original}),_session.OperationCancellation);
+        var discard=_session.RawEvidence.DiscardsPayloads;
+        var health=discard?null:_session.RawEvidence.VerifyMany(facts.SelectMany(x=>new[]{x.Hash,x.Original}),_session.OperationCancellation);
         var days=Enumerable.Range(0,through.DayNumber-from.DayNumber+1).Select(from.AddDays).ToDictionary(x=>x,_=>(bool?)null);
-        foreach(var fact in facts)if(fact.Valid&&health[fact.Hash]&&health[fact.Original])days[fact.Day]=fact.Open;
+        foreach(var fact in facts)if(fact.Valid&&(discard||health![fact.Hash]&&health[fact.Original]))days[fact.Day]=fact.Open;
         var fingerprint=ExitAlertEvaluator.Hash(JsonSerializer.Serialize(new
         {
             Reference=market+"ReviewedCalendar",

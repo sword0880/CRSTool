@@ -23,6 +23,7 @@ public sealed partial class WorkerDataCleanup:IAsyncDisposable
         public List<Target> Targets=[];public List<Target> Retained=[];public string? CurrentJournalHash;public Task? Task;
         public int UnverifiedBackups,RecoveredEvidence;
         public bool Automatic,BackgroundTask;public DateTimeOffset SubmittedAt;public DateTimeOffset? StartedAt;public CleanupWorkPacer? Pacer;
+        public long LastTaskCheckpoint=System.Diagnostics.Stopwatch.GetTimestamp();
     }
     private sealed record Target(DataCleanupEntry Entry,string FullPath,string? ArchiveHash,string? ManifestHash,
         Dictionary<string,string>? ExpectedHashes,long Length=0,long ModifiedTicks=0);

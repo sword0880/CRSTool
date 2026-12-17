@@ -25,11 +25,14 @@ internal sealed class SourceFetchStore(IMarketRepositorySession session)
                 ||provider=="ReviewedEquityDisclosurePdf"&&OfficialEquityDocuments.IsReviewedIssuer(uri)
                 ||AutomaticSource(uri,provider,parserVersion)))
             throw new InvalidDataException("仅接受已登记的官方HTTPS来源；发行人原文须匹配固定证券、报告期及已核验哈希。");
-        if (!structured&&!raw.Verify(hash)) throw new InvalidDataException("Evidence is missing or damaged.");
-        if (!structured&&!raw.Verify(originalHash)) throw new InvalidDataException("Original official file evidence is missing or damaged.");
+        var withoutOriginal=structured||raw.DiscardsPayloads;
+        if(withoutOriginal&&(!CRS.Common.Integrity.ContentFingerprint.IsSha256Hex(hash)||!CRS.Common.Integrity.ContentFingerprint.IsSha256Hex(originalHash)))
+            throw new InvalidDataException("结构化采集的来源摘要无效。");
+        if (!withoutOriginal&&!raw.Verify(hash)) throw new InvalidDataException("Evidence is missing or damaged.");
+        if (!withoutOriginal&&!raw.Verify(originalHash)) throw new InvalidDataException("Original official file evidence is missing or damaged.");
         var id = Guid.NewGuid().ToString("N");
         // 自动响应与人工标准化来源分别登记，历史原件和解析器版本可以追溯。
-        Execute("INSERT INTO source_fetch VALUES($id,$provider,$now,NULL,$url,$hash,$original,$status,$parser)",("$id",id),("$provider",provider),("$parser",parserVersion),("$now",Now),("$url",sourceUrl),("$hash",hash),("$original",originalHash),("$status",structured?"Parsed":"RawSaved"));
+        Execute("INSERT INTO source_fetch VALUES($id,$provider,$now,NULL,$url,$hash,$original,$status,$parser)",("$id",id),("$provider",provider),("$parser",parserVersion),("$now",Now),("$url",sourceUrl),("$hash",hash),("$original",originalHash),("$status",withoutOriginal?"Parsed":"RawSaved"));
         if(structured)Execute("INSERT INTO structured_market_fetch VALUES($id,$now)",("$id",id),("$now",Now));
         return id;
     }

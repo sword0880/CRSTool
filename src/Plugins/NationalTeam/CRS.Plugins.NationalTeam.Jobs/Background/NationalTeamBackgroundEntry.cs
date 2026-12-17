@@ -80,6 +80,7 @@ public sealed partial class NationalTeamBackgroundSession(IBackgroundHostContext
         var storage=(storageProviders??new NationalTeamStorageProviders()).Create(databaseProvider??NationalTeamStorageProviders.ConfiguredProvider());
         Directory.CreateDirectory(context.DataDirectory);rawPath=Path.Combine(context.DataDirectory,"raw");
         key=context.OpenDataKey();raw=new(rawPath);
+        raw.ConfigureRetention(context.DataDirectory);
         // 来源退避是公开研究状态，使用普通SQLite持久化；密钥仅用于审批审计认证。
         http??=new OfficialHttpGateway(storage.OpenSourcePolicy(Path.Combine(context.DataDirectory,"data")),sources:context as IBackgroundSourceContext);
         if(http is OfficialHttpGateway official)official.Progress=ReportAsync;
@@ -108,6 +109,9 @@ public sealed partial class NationalTeamBackgroundSession(IBackgroundHostContext
             try{request=payload is null?new EtfRequest("sync"):Parse(payload);}
             catch(EtfContractException error){return new("Rejected","contract="+error.Code);}
             if(!Operations.Jobs.TryGetValue(jobId,out var handler))throw new InvalidDataException("任务与业务参数不匹配。");
+            if(raw!.DiscardsPayloads&&jobId is "equity-auto-sync" or "equity-direction-review"
+                or "market-breadth-review" or "nav-review" or "index-series-review" or "industry-pe-review")
+                return new("Rejected","originalRetention=Disabled;reason=RequiresOriginal");
             return await handler.Execute(request,token,commandId);
     }
 
@@ -237,6 +241,7 @@ public sealed partial class NationalTeamBackgroundSession(IBackgroundHostContext
     /// <summary>只导出登记过且哈希完好的原件；短期字节快照避免分块期间文件变化。</summary>
     private async Task<string> ExportAsync(EtfRequest request,CancellationToken token)
     {
+        if(raw!.DiscardsPayloads)throw new InvalidDataException("仅保留已解析数据，原件不可导出。");
         var id=request.Operation+":"+(request.Revision??"")+":"+request.Original;
         (DateTimeOffset Until,string Hash,byte[] Bytes) cached;
         bool found;lock(cacheGate)found=exports.TryGetValue(id,out cached);

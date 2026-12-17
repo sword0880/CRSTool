@@ -7,4 +7,5 @@ internal interface IStructuredMarketStorage
     bool StructuredMarketStorageEnabled { get; }
     string RecordStructuredMarketFetch(string hash,string sourceUrl,string originalHash,string provider,string parserVersion);
     MarketPayloadCleanup CompactDailyMarketEvidence(bool enable);
+    (int Files,long Bytes) DiscardOriginals(bool activate);
 }

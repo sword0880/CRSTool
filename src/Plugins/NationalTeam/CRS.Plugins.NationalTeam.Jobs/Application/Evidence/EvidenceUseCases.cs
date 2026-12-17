@@ -10,6 +10,8 @@ public sealed class EvidenceUseCases : MarketUseCaseScope
         =>ReadPortAsync((IMarketRepository repository)=>repository is IStructuredMarketStorage {StructuredMarketStorageEnabled:true},token);
     internal Task<MarketPayloadCleanup> CompactDailyMarketEvidenceAsync(bool enable,CancellationToken token)
         =>RunAsync((IStructuredMarketStorage repository)=>repository.CompactDailyMarketEvidence(enable),token);
+    internal Task<(int Files,long Bytes)> DiscardOriginalsAsync(bool activate,CancellationToken token)
+        =>RunAsync((IStructuredMarketStorage repository)=>repository.DiscardOriginals(activate),token);
     public async Task ReconcileEvidenceIntegrityAsync(CancellationToken token)
     {
         await integrityGate.WaitAsync(token).ConfigureAwait(false);

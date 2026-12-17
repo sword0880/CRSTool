@@ -39,7 +39,12 @@ internal static class TaskActivityChecks
             await model.RefreshTaskActivityAsync();
             Check(model.RunningTasks.Single(x=>x.Row.JobId=="data-cleanup").ReasonText.Contains("已清理 5"),"执行阶段展示真实已删除数量");
             await model.RefreshTaskActivityAsync();Check(model.RunningTasks.Count(x=>x.Row.JobId=="data-cleanup")==1,"连续刷新不重复累加清理任务");
+            control.Fail=true;
             gateway.Complete();await model.RefreshTaskActivityAsync();
+            Check(model.RunningTasks.All(x=>x.Row.JobId!="data-cleanup")&&model.ActivityStatus.Contains("上次快照"),
+                "插件分页失败时已结束的清理任务仍可独立移出列表");
+            control.Fail=false;
+            await model.RefreshTaskActivityAsync();
             Check(model.RunningTasks.Count==1&&model.WaitingTasks.Count==1&&cleanup.HasTaskNotification,"清理结束后退出当前任务列表，完成通知保留且插件任务不受影响");
         }
         finally{stop.Cancel();try{await server;}catch(OperationCanceledException){}}

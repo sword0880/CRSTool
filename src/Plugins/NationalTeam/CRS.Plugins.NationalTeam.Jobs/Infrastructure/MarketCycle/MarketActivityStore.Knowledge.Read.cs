@@ -63,7 +63,7 @@ internal sealed partial class MarketActivityStore
             var events=ReadActivityJournal(id,registration.Value,registration.ProofHash,registration.Head);
             if(registration.Value.FirstSeenAt>cutoff)continue;
             var latest=events.Last(x=>x.At<=cutoff);
-            var structured=_session.Scalar("SELECT 1 FROM structured_market_fetch WHERE fetch_id=$id",("$id",id)) is not null;
+            var structured=_session.RawEvidence.DiscardsPayloads||_session.Scalar("SELECT 1 FROM structured_market_fetch WHERE fetch_id=$id",("$id",id)) is not null;
             var originalHealthy=false;
             if(!structured&&!healthByHash.TryGetValue(proof.Hash,out originalHealthy))
             {originalHealthy=_session.RawEvidence.Verify(proof.Hash);healthByHash.Add(proof.Hash,originalHealthy);}

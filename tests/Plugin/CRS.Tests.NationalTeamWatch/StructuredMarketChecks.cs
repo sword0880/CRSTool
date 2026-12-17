@@ -78,6 +78,46 @@ internal static class StructuredMarketChecks
         var sync=await app.Etf.SyncAsync(newShareDay,newShareDay,default);
         Require(sync.ReceivedRows==1&&(await app.Etf.EvidenceAsync(key,newShareDay,newShareDay,default)).Single().StructuredOnly
             &&Directory.GetFiles(rawPath).Length==count,"新 ETF 份额保留结构化记录且不创建源响应或规范化文件");
+        await NoOriginals(Path.Combine(root,"no-originals"));
+    }
+
+    private static async Task NoOriginals(string root)
+    {
+        var rawPath=Path.Combine(root,"raw");
+        var raw=new RawEvidenceStore(rawPath);
+        var key=new EtfKey("SSE","510300");
+        var day=new DateOnly(2026,10,14);
+        using(var repository=TestMarketData.Open(Path.Combine(root,"data"),raw))
+        {
+            var hash=raw.Save("shared manual original"u8.ToArray());
+            var fetch=repository.RecordFetch(hash,"https://www.sse.com.cn/synthetic-manual");
+            repository.ImportCalendar(fetch,[(key.Market,day)],default);
+            repository.ImportShares(fetch,[new(key,day,100,"万份")],default);
+        }
+        Directory.CreateDirectory(Path.Combine(rawPath,"old"));
+        File.WriteAllText(Path.Combine(rawPath,"old","unregistered.txt"),"legacy");
+        var context=new ExitAlertJobChecks.Context(root);
+        await using(var session=new NationalTeamBackgroundSession(context,new ExitAlertJobChecks.NoHttp()))
+        {
+            await session.StartAsync(default);
+            var result=await session.ExecuteAsync("evidence-integrity",JsonSerializer.Serialize(new EtfRequest("discard-originals")),default);
+            Require(result.Checkpoint!.Contains("files=2;")&&!Directory.EnumerateFileSystemEntries(rawPath).Any(),
+                "永久留存禁用后清除共享原件和未登记文件");
+            var pointRequest=new EtfRequest("evidence",key.Market,key.Ticker,day,day);
+            var page=JsonSerializer.Deserialize<EtfQueryPage>(await session.QueryAsync(JsonSerializer.Serialize(pointRequest),default))!;
+            var row=JsonSerializer.Deserialize<EvidenceRow[]>(page.Items)!.Single();
+            Require(row.StructuredOnly&&row.State=="Accepted","原件弃用后结构化份额仍可读取");
+            var denied=false;
+            try{await session.QueryAsync(JsonSerializer.Serialize(new EtfRequest("export",Revision:row.RevisionId)),default);}
+            catch(InvalidDataException e) when(e.Message.Contains("原件不可导出")){denied=true;}
+            Require(denied,"弃用原件明确关闭导出");
+        }
+        await using var reopened=new NationalTeamBackgroundSession(context,new ExitAlertJobChecks.NoHttp());
+        await reopened.StartAsync(default);
+        File.WriteAllText(Path.Combine(rawPath,"leftover.tmp"),"legacy residue");
+        var repeat=await reopened.ExecuteAsync("evidence-integrity",null,default);
+        Require(repeat.Checkpoint!.Contains("originalRetention=Disabled;files=1;")&&!Directory.EnumerateFileSystemEntries(rawPath).Any(),
+            "重启保留永久策略，后台巡检继续清理遗留文件");
     }
 
     private static void Require(bool result,string name)

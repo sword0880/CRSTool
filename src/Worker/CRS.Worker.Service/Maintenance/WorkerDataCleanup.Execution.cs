@@ -76,6 +76,7 @@ public sealed partial class WorkerDataCleanup
                     VerifySnapshot(retained,false,token,operation);
                 }
             }
+            var deferredBackups=0;
             foreach(var target in operation.Targets)
             {
                 token.ThrowIfCancellationRequested();StorageSecurity.RejectLinks(target.FullPath);
@@ -104,12 +105,22 @@ public sealed partial class WorkerDataCleanup
                     Directory.CreateDirectory(container);StorageSecurity.RejectLinks(container);
                     AtomicJson(Path.Combine(container,"retired.json"),new Retirement(1,operation.Id,target.Entry.Id,target.ArchiveHash!,target.ManifestHash!));
                     var destination=Child(Path.GetRelativePath(root,Path.Combine(container,"backup")));
-                    Directory.Move(target.FullPath,destination);retired=target with{FullPath=destination};
+                    Phase(operation,"RetiringBackup","正在将已核验的历史副本移入清理区。");
+                    if(!TryRetireBackup(target.FullPath,destination,operation,token))
+                    {deferredBackups++;continue;}
+                    retired=target with{FullPath=destination};
                 }
-                else{container=Directory.GetParent(target.FullPath)!.FullName;var receipt=ReadRetirement(container);if(receipt.SnapshotId==current!.Id)throw new InvalidDataException("禁止清理当前快照。");}
-                VerifySnapshot(retired,true,token,operation);
+                else
+                {
+                    container=Directory.GetParent(target.FullPath)!.FullName;var receipt=ReadRetirement(container);
+                    if(receipt.SnapshotId==current!.Id)throw new InvalidDataException("禁止清理当前快照。");
+                    VerifySnapshot(retired,true,token,operation);
+                }
+                var files=Files(retired.FullPath,token,operation,countFiles:false);
+                if(files.Any(x=>!retired.ExpectedHashes!.ContainsKey(Path.GetRelativePath(retired.FullPath,x.FullName).Replace('\\','/'))))
+                    throw new InvalidDataException("弃用副本出现未登记文件。");
                 Phase(operation,"Deleting","正在逐文件清理已确认弃用的副本。");
-                foreach(var file in Files(retired.FullPath,token,operation,countFiles:false).OrderBy(x=>x.Name=="snapshot.json"?1:0))
+                foreach(var file in files.OrderBy(x=>x.Name=="snapshot.json"?1:0))
                 {
                     token.ThrowIfCancellationRequested();StorageSecurity.RejectLinks(file.FullName);
                     var relative=Path.GetRelativePath(retired.FullPath,file.FullName).Replace('\\','/');
@@ -122,13 +133,29 @@ public sealed partial class WorkerDataCleanup
             }
             Phase(operation,"SavingResults","正在保存清理结果。");
             var recovered=operation.RecoveredEvidence==0?"":$" 已从旧快照恢复 {operation.RecoveredEvidence} 份仍被引用的原件。";
-            Update(operation,"Completed","清理完成。已保留使用中的资料、维护记录和恢复副本。"+recovered+UnverifiedHint(operation));
+            var result=deferredBackups==0?"清理完成。已保留使用中的资料、维护记录和恢复副本。":
+                $"已清理其余可处理资料。另有 {deferredBackups} 份历史副本暂时无法移动，等待后台重新核对。";
+            Update(operation,deferredBackups==0?"Completed":"Interrupted",result+recovered+UnverifiedHint(operation));
         }
         catch(OperationCanceledException){Update(operation,"Interrupted","清理中断；已清理的字节无法恢复，残留副本将在下次扫描中显示。");}
         catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or FormatException or InvalidOperationException or OverflowException)
         {Update(operation,"Interrupted","清理未全部完成；部分文件可能已清理。请重新扫描核对剩余项。类别："+error.GetType().Name);}
         finally
         {try{WriteAudit(operation,previewId);}catch(Exception error) when(error is IOException or UnauthorizedAccessException){Update(operation,"Interrupted","清理记录未能保存；请重新扫描核实，不能视为全部成功。");}finally{lock(stateGate){operation.Targets.Clear();operation.Retained.Clear();}}}
+    }
+    private bool TryRetireBackup(string source,string destination,Operation operation,CancellationToken token)
+    {
+        for(var attempt=0;attempt<3;attempt++)
+        {
+            token.ThrowIfCancellationRequested();CurrentItem(operation,source);
+            try{Directory.Move(source,destination);return true;}
+            catch(Exception error) when(error is IOException or UnauthorizedAccessException)
+            {
+                if(!Directory.Exists(source)||Directory.Exists(destination))throw;
+                if(attempt<2&&token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(250*(attempt+1))))token.ThrowIfCancellationRequested();
+            }
+        }
+        return false;
     }
     private void Deleted(Operation operation,long bytes)
     {lock(stateGate)operation.Status=operation.Status with{DeletedBytes=checked(operation.Status.DeletedBytes+bytes),DeletedFiles=operation.Status.DeletedFiles+1,UpdatedAt=Now};}

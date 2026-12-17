@@ -184,6 +184,13 @@ internal static class DataCleanupChecks
             &&!File.Exists(Path.Combine(snapshot,raw,needed+".raw"))&&!File.Exists(Path.Combine(f.Root,raw,unused+".raw"))
             &&File.Exists(protectedPath)&&File.Exists(archive),"后台清理恢复当前引用，清理可证明的回滚残留并保护未知迁移归档");
         Check(!service.Audit(new()).Entries.Single(x=>x.Id==id).Eligible,"后续自动扫描不重复弃用已清理的文件");
+        File.Delete(destination);
+        Put(Path.Combine(snapshot,raw,needed+".raw"),body);
+        Put(Path.Combine(f.Root,"plugins/crs.national-team",NationalTeamRawRetention.DisabledMarker),"discard-v1");
+        var second=await Preview(service);
+        var afterOptOut=await Wait(service,service.BeginExecute(Guid.NewGuid(),second.OperationId,"admin"));
+        Check(afterOptOut.State=="Completed"&&!File.Exists(destination)&&!File.Exists(Path.Combine(snapshot,raw,needed+".raw")),
+            "永久弃用原件后清理旧快照不会把原件恢复到活动目录");
     }
 
     private static void VerifyServiceLog(string root)

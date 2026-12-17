@@ -18,6 +18,7 @@ public sealed partial class WorkerDataCleanup
         var relative=Path.GetRelativePath(root,path);
         lock(stateGate)operation.Status=operation.Status with
         {UpdatedAt=Now,Progress=(operation.Status.Progress??new("Scanning",null)) with{CurrentItem=relative}};
+        CheckpointProgress(operation);
     }
     private void ScannedFile(Operation operation,FileInfo file)
     {
@@ -29,6 +30,7 @@ public sealed partial class WorkerDataCleanup
             operation.Status=operation.Status with{UpdatedAt=Now,Progress=progress with
             {CurrentItem=relative,ScannedFiles=checked(progress.ScannedFiles+1),ScannedBytes=checked(progress.ScannedBytes+length)}};
         }
+        CheckpointProgress(operation);
     }
     private void Verified(Operation operation,int bytes,bool completed=false)
     {
@@ -39,5 +41,11 @@ public sealed partial class WorkerDataCleanup
             operation.Status=operation.Status with{UpdatedAt=Now,Progress=progress with
             {VerifiedBytes=checked(progress.VerifiedBytes+bytes),VerifiedFiles=checked(progress.VerifiedFiles+(completed?1:0))}};
         }
+        CheckpointProgress(operation);
+    }
+    private void CheckpointProgress(Operation operation)
+    {
+        if(operation.BackgroundTask&&System.Diagnostics.Stopwatch.GetElapsedTime(operation.LastTaskCheckpoint)>=TimeSpan.FromSeconds(15))
+            CheckpointTask(operation);
     }
 }

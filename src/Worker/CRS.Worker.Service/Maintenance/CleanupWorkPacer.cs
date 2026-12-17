@@ -10,7 +10,8 @@ internal sealed class CleanupWorkPacer(CancellationToken token, double dutyCycle
         if(!double.IsFinite(dutyCycle)||dutyCycle is <.01 or >1)throw new ArgumentOutOfRangeException(nameof(dutyCycle));
         token.ThrowIfCancellationRequested();
         if (dutyCycle == 1 || work.Elapsed < TimeSpan.FromMilliseconds(20)) return;
-        var pause = TimeSpan.FromTicks((long)(work.Elapsed.Ticks * (1 / dutyCycle - 1)));
+        // I/O contention is included in elapsed time. Never turn a slow read into minutes of pacing sleep.
+        var pause = TimeSpan.FromTicks((long)Math.Min(TimeSpan.TicksPerSecond,work.Elapsed.Ticks * (1 / dutyCycle - 1)));
         if (token.WaitHandle.WaitOne(pause)) token.ThrowIfCancellationRequested();
         work.Restart();
     }

@@ -14,6 +14,7 @@ internal static class CleanupTaskPresentation
         "Running"=>task.Progress?.Phase switch
         {
             "Verifying" or "VerifyingCleanup"=>"正在核验","Deleting"=>"正在清理",
+            "RetiringBackup"=>"正在移交已核验副本",
             "ScanningRemainders"=>"正在核对残留","RemovingDirectories"=>"正在整理目录","SavingResults"=>"正在保存结果",_=>"正在执行"
         },
         _=>"状态待确认"
@@ -23,9 +24,10 @@ internal static class CleanupTaskPresentation
         var detail=StateText(task);
         if(task.State=="Scanning"&&task.Progress is {} progress)
             detail+=$" · 已扫描 {progress.ScannedFiles:N0} 个文件 / {DataCleanupViewModel.FormatBytes(progress.ScannedBytes)}";
-        if(task.Progress is{VerifiedBytes:>0} verified)detail+=" · 校验已读取 "+DataCleanupViewModel.FormatBytes(verified.VerifiedBytes);
+        if(task.Progress is{VerifiedFiles:>0} or {VerifiedBytes:>0})
+            detail+=$" · 已核验 {task.Progress.VerifiedFiles:N0} 文件次 / {DataCleanupViewModel.FormatBytes(task.Progress.VerifiedBytes)}";
         if(task.State=="Running")detail+=task.CountsComplete?$" · 已清理 {task.DeletedFiles:N0} 个文件 / {DataCleanupViewModel.FormatBytes(task.DeletedBytes)}":" · 删除数量未完整记录";
-        return detail;
+        return detail+$" · 最近进展 {task.UpdatedAt:HH:mm:ss}";
     }
     internal static TaskActivityItem Activity(DataCleanupTask task,bool verified)=>new(
         new BackgroundTaskActivityRow(DataCleanupTask.ServiceId,DataCleanupTask.JobId,task.Origin=="Automatic"?"后台资料清理（自动）":"后台资料清理（手动）",
