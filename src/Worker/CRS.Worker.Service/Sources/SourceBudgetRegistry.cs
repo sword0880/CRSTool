@@ -120,7 +120,7 @@ public sealed class SourceBudgetRegistry : IDisposable
     {
         var state = store.Read(source);
         var failures = Math.Min(state.Failures + 1, 16);
-        var seconds = status is 403 or 429 ? 21600 : Math.Min(21600, 300 * Math.Pow(2, Math.Min(failures - 1, 7)));
+        var seconds = status is 403 or 429 or 446 ? 21600 : Math.Min(21600, 300 * Math.Pow(2, Math.Min(failures - 1, 7)));
         var until = CRS.Timing.BeijingClock.Read(clock).AddSeconds(seconds * (1 + Random.Shared.NextDouble() * .2));
         store.Save(source, state with { BlockedUtc = Max(Max(until, retryAfter ?? DateTimeOffset.MinValue), state.BlockedUtc), Failures = failures });
     }
@@ -129,7 +129,7 @@ public sealed class SourceBudgetRegistry : IDisposable
         lock (sync)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (status is 0 or 403 or 429 or >= 500) Failure(source, status, retryAfter);
+            if (status is 0 or 403 or 429 or 446 or >= 500) Failure(source, status, retryAfter);
             else if (status is >= 200 and < 300)
             {
                 var state = store.Read(source);

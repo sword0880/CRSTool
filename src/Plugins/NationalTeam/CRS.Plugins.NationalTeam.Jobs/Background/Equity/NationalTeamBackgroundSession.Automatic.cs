@@ -63,21 +63,26 @@ public sealed partial class NationalTeamBackgroundSession
             var checkpoint=$"automaticEquity:indexPages={indexed};handled={handled};verified={verified};pending={status.Pending};exceptions={status.NeedsReview};discoveryComplete={status.Cursor?.Complete==true}";
             return status.Pending>0||status.Cursor is{Complete:false}?new("RetryDeferred",checkpoint,TimeSpan.FromSeconds(30)):new("Succeeded",checkpoint);
         }
-        catch(SourceBudgetUnavailableException error){return new("RetryDeferred","automaticEquity=SourceWait;"+error.Code,AutomaticDelay(current,error.Until));}
+        catch(SourceBudgetUnavailableException error){return new("RetryDeferred",$"automaticEquity=SourceWait;stage={AutomaticSourceStage(current)};reason={error.Code}",AutomaticDelay(current,error.Until));}
         catch(Exception error) when(error is HttpRequestException or TimeoutException)
         {return AutomaticSourceWait(current,"SourceUnavailable");}
     }
     private static bool AutomaticContractError(Exception error)=>error is InvalidDataException or System.Text.Json.JsonException or KeyNotFoundException or FormatException or OverflowException;
+    private static string AutomaticSourceStage(Uri source)=>source==AutomaticEquitySource.SecuritiesUri?"SecuritiesDirectory":
+        source==AutomaticEquitySource.ReportsUri?"AnnouncementIndex":"ReportPdf";
     private BackgroundJobResult AutomaticSourceWait(Uri source,string reason)=>new("Failed","automaticEquity="+reason,AutomaticDelay(source,null));
     private async Task<BackgroundJobResult> AutomaticHttpUnavailable(Uri source,int status,CancellationToken token)
     {
-        await workspace!.Equity.RecordAutomaticEquityIssueAsync(null,$"官方来源返回HTTP{status}，尚未完成本次取数；保留队列等待",null,token);
-        return AutomaticSourceWait(source,"Http"+status);
+        var stage=AutomaticSourceStage(source);
+        var operation=stage switch{"SecuritiesDirectory"=>"证券清单","AnnouncementIndex"=>"公告目录",_=>"报告原文"};
+        await workspace!.Equity.RecordAutomaticEquityIssueAsync(null,$"巨潮{operation}返回 HTTP {status}，保留采集进度",null,token);
+        var checkpoint=$"automaticEquity=Http{status};stage={stage}";
+        return new(status is 403 or 429 or 446?"RetryDeferred":"Failed",checkpoint,AutomaticDelay(source,null));
     }
     private TimeSpan AutomaticDelay(Uri source,DateTimeOffset? until)
     {
         var next=(http as OfficialHttpGateway)?.RetryAt(source);
-        if(until>next)next=until;
+        if(until is {} blockedUntil&&(next is null||blockedUntil>next))next=blockedUntil;
         var delay=next-CRS.Timing.BeijingClock.Now;return delay>TimeSpan.FromSeconds(30)?delay.Value:TimeSpan.FromSeconds(30);
     }
     private async Task<BackgroundJobResult> AutomaticContractFailure(Uri source,byte[] original,CancellationToken token)

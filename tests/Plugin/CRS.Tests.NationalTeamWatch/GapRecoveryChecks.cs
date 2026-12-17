@@ -57,8 +57,8 @@ internal static class GapRecoveryChecks
         await using(var workspace=CRS.Plugins.NationalTeamWatch.Infrastructure.NationalTeamApplicationComposition.Create(new QueryOnlyContext(),()=>TestMarketData.Open(data,raw),raw))
         {
             await workspace.InitializeAsync(default);workspace.Etf.SetOfficialSource(source);await workspace.Etf.SyncRecentAsync(default);
-            var today=DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow,"China Standard Time").DateTime);
-            Check(source.Calls.First()>=today.AddDays(-7)&&source.Calls.Contains(new(2025,1,2)),"最新数据先采，再补旧缺口，旧游标不阻塞最新日期");
+            var through=AutomaticCollectionWindow.EtfShares(DateTimeOffset.UtcNow);
+            Check(source.Calls.First()>=through.AddDays(-7)&&source.Calls.Contains(new(2025,1,2)),"最新数据先采，再补旧缺口，旧游标不阻塞最新日期");
             Check((await workspace.Etf.PointsAsync(key,default)).Any(x=>x.Date==new DateOnly(2025,1,2)),"缺口经实际应用用例提交为有效事实");
         }
     }

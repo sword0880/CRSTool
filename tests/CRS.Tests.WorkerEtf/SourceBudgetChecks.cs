@@ -35,8 +35,10 @@ internal static class SourceBudgetChecks
             var cninfo=await a.AcquireSourceAsync("www.cninfo.com.cn",Empty,default);
             var cninfoCdn=b.AcquireSourceAsync("static.cninfo.com.cn",Empty,default);
             Check(!cninfoCdn.IsCompleted,"巨潮官网/CDN跨插件共享一个并发额度");
-            cninfo.Complete(403);cninfo.Dispose();await Denied(cninfoCdn,"SourceCooldown");
-            Check(registry.Snapshot().Single(x=>x.Source=="CNINFO").State=="Cooldown","巨潮拒绝在宿主可观测");
+            var cninfoRetryAt=clock.GetUtcNow().AddHours(7);
+            cninfo.Complete(446,cninfoRetryAt);cninfo.Dispose();await Denied(cninfoCdn,"SourceCooldown");
+            var cninfoState=registry.Snapshot().Single(x=>x.Source=="CNINFO");
+            Check(cninfoState.State=="Cooldown"&&cninfoState.BlockedUtc>=cninfoRetryAt,"巨潮 HTTP 446 在宿主共享冷却并遵守 Retry-After");
             // 南向第三方来源共用宿主持久预算，其拒绝不得影响任何交易所来源。
             var southbound=await a.AcquireSourceAsync("datacenter-web.eastmoney.com",Empty,default);
             var southboundQueued=b.AcquireSourceAsync("datacenter-web.eastmoney.com",Empty,default);
@@ -173,6 +175,8 @@ internal static class SourceBudgetChecks
         try{await b.GetAsync(new("https://etf.sse.com.cn/test"),default);throw new Exception("跨插件未阻断");}
         catch(SourceBudgetUnavailableException){check(second.Calls==0,"第二插件私有策略为空也不再发出HTTP");}
         check((await b.GetAsync(new("https://www.szse.cn/test"),default)).StatusCode==200,"共享冷却不阻断另一交易所网关");
+        var cninfoUri=new Uri("https://www.cninfo.com.cn/new/data/szse_stock.json");
+        check((await b.GetAsync(cninfoUri,default)).StatusCode==200&&second.UserAgent=="CRS-Worker","巨潮请求发送 Worker 自身的 User-Agent");
         b.RejectContract(new("https://www.szse.cn/test"));
         check(registry.Snapshot().Single(x=>x.Source=="SZSE").State=="Cooldown","正文契约校验失败反馈到宿主");
         using var old=new SourceRequestPolicy(Path.Combine(root,"legacy"));
@@ -226,8 +230,10 @@ internal static class SourceBudgetChecks
     private sealed class Handler(HttpStatusCode status):HttpMessageHandler
     {
         public int Calls;
+        public string? UserAgent;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
         {
+            UserAgent=request.Headers.UserAgent.ToString();
             Calls++;var response=new HttpResponseMessage(status){Content=new StringContent("test")};
             if(status==HttpStatusCode.TooManyRequests)response.Headers.RetryAfter=new RetryConditionHeaderValue(TimeSpan.FromDays(2));
             return Task.FromResult(response);

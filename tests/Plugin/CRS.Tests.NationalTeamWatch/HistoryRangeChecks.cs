@@ -7,8 +7,8 @@ internal static class HistoryRangeChecks
     public static async Task Run(string root)
     {
         var from=new DateOnly(2026,9,1);var to=from.AddDays(2);
-        byte[] Page(int page,string[] dates,int total=3,int count=2)=>JsonSerializer.SerializeToUtf8Bytes(new[]{new{metadata=new{catalogid="fund_jjgm",cols=new{current_size="基金规模<br>(万份)"},recordcount=total,pagecount=count,pageno=page},data=dates.Select(d=>new{size_date=d,fund_code="159919",current_size="100"}).ToArray(),error=(string?)null}});
-        var first=Page(1,["2026-09-01","2026-09-02"]);var second=Page(2,["2026-09-03"]);
+        byte[] Page(int page,string[] dates,int total=3,int count=2,string ticker="159919")=>JsonSerializer.SerializeToUtf8Bytes(new[]{new{metadata=new{catalogid="fund_jjgm",cols=new{current_size="基金规模<br>(万份)"},recordcount=total,pagecount=count,pageno=page},data=dates.Select(d=>new{size_date=d,fund_code=ticker,current_size="100"}).ToArray(),error=(string?)null}});
+        var first=Page(1,["2026-09-01","2026-09-02"]);var second=Page(2,["2026-09-03"],ticker:"159919  ");
         var http=new RangeHttp(first,second);var raw=new RawEvidenceStore(Path.Combine(root,"range-raw"));
         var sources=new OfficialShareSources(http,raw);
         await sources.PrepareRangeAsync(from,to,default);
@@ -31,6 +31,7 @@ internal static class HistoryRangeChecks
         await Reject(first,Page(2,["2026-09-03"],4));
         await Reject(first,Page(2,[]));
         await Reject(first,Page(2,["2026-09-04"]));
+        await Reject(first,Page(2,["2026-09-03"],ticker:"159918  "));
         var brokenHttp=new RangeHttp(first,Page(2,[]));var broken=new OfficialShareSources(brokenHttp,raw);
         await broken.PrepareRangeAsync(from,to,default);
         for(var i=0;i<2;i++)try{await broken.FetchAsync(from.AddDays(i),[new EtfKey("SZSE","159919")],default);}catch(System.IO.InvalidDataException){ }

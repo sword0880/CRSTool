@@ -26,7 +26,7 @@ public partial class ExitAlertViewModel
             if (version != proofVersion || lifetime.IsCancellationRequested) return;
             HithinkHolders.Clear();
             foreach (var row in check.Rows) HithinkHolders.Add(row);
-            HithinkStatus = check.CapturedAt is null ? "尚无同花顺采集结果。请在 Worker 配置 HITHINK_FINANCE_API_KEY 后手动更新。" :
+            HithinkStatus = check.CapturedAt is null ? "尚无同花顺采集结果。请在系统设置 → 网络 → 金融数据源启用同花顺，再手动更新。" :
                 $"最近成功采集 {check.CapturedAt:yyyy-MM-dd HH:mm:ss zzz}，{check.Rows.Count} 条。请求标识 {check.RequestId}。" +
                 (check.MissingReviewedAccounts.Count == 0 ? "" : " 同报告期已核验账户未列入前十（不能认定为零持仓）：" + string.Join("、", check.MissingReviewedAccounts));
         }

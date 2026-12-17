@@ -186,7 +186,12 @@ public sealed class OfficialHttpGateway : IPluginHttpGateway, IPluginJsonHttpGat
             if(OfficialEtfReportIndex.IsSseRequest(uri))request.Headers.Referrer=new("https://www.sse.com.cn/disclosure/fund/announcement/");
             if(uri==OfficialEtfReportIndex.SzseEndpoint)request.Headers.Referrer=new("https://www.szse.cn/disclosure/fund/notice/index.html");
             if(OfficialEquityDocuments.IsReviewedIssuer(uri))request.Headers.Referrer=OfficialEquityDocuments.IssuerReferrer(uri);
-            if(AutomaticEquitySource.IsSource(uri))request.Headers.Referrer=new("https://www.cninfo.com.cn/new/commonUrl/pageOfSearch?url=disclosure/list/search");
+            if(AutomaticEquitySource.IsSource(uri))
+            {
+                // 巨潮证券目录拒绝没有 User-Agent 的请求，使用程序自身的标识。
+                request.Headers.UserAgent.ParseAdd("CRS-Worker");
+                request.Headers.Referrer=new("https://www.cninfo.com.cn/new/commonUrl/pageOfSearch?url=disclosure/list/search");
+            }
             if(EfundsNavResearch.IsSource(uri))request.Headers.Referrer=new(EfundsNavResearch.ProductUrl);
             if(OfficialIndexSeriesSource.IsSource(uri))request.Headers.Referrer=OfficialIndexSeriesSource.UnitsSource;
             if(SouthboundHistorySource.IsSource(uri))request.Headers.Referrer=new(SouthboundHistorySource.ProviderPage);

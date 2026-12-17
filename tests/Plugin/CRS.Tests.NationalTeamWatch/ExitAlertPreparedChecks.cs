@@ -48,6 +48,15 @@ internal static class ExitAlertPreparedChecks
                 Check(rejected&&Count(directory,"nt_risk_event")==0&&Count(directory,"nt_alert_pending")==1,(external?"其它连接":"原写连接")+"变更使旧准备结果失效，保留待评价标记");
             }
         }
+        var largeRoot=Copy(seed,root,"large-snapshot");
+        Sql(largeRoot,"CREATE TABLE synthetic_evaluation_padding(value BLOB); INSERT INTO synthetic_evaluation_padding VALUES(zeroblob(268435456))");
+        using(var large=Open(largeRoot,clock,out var largeRaw))
+        using(largeRaw.HoldVerifiedEvidence())
+        using(var plan=Prepare(large,true)!)
+        {
+            ((IExitAlertEvaluationRepository)large).CommitExitAlertEvaluation(plan);
+            Check(Rows(legacyRoot,"nt_risk_event")==Rows(largeRoot,"nt_risk_event"),"大库使用临时快照并得到相同的预警事件");
+        }
         var rollbackRoot=Copy(seed,root,"rollback");using(var repository=Open(rollbackRoot,clock,out var raw))
         using(raw.HoldVerifiedEvidence())using(var plan=Prepare(repository,true)!)
         {

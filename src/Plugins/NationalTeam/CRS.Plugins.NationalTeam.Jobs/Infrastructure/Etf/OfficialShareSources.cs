@@ -91,7 +91,7 @@ public sealed class SzseOfficialShareSource(IPluginHttpGateway http,IRawEvidence
         foreach(var value in table.GetProperty("data").EnumerateArray())
         {
             var date=DateOnly.ParseExact(value.GetProperty("size_date").GetString()!,"yyyy-MM-dd",CultureInfo.InvariantCulture);
-            var code=value.GetProperty("fund_code").GetString();var number=value.GetProperty("current_size").GetString()!;
+            var code=value.GetProperty("fund_code").GetString()?.TrimEnd(' ');var number=value.GetProperty("current_size").GetString()!;
             if(date<from || date>to || !dates.Add(date) || code!=ticker || number.Length>100 || !Regex.IsMatch(number,@"^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$",RegexOptions.None,TimeSpan.FromMilliseconds(100)))throw new InvalidDataException("深交所日期、代码或份额格式校验失败。");
             rows.Add(new(new("SZSE",ticker),date,decimal.Parse(number,NumberStyles.AllowDecimalPoint|NumberStyles.AllowThousands,CultureInfo.InvariantCulture),"万份"));
         }

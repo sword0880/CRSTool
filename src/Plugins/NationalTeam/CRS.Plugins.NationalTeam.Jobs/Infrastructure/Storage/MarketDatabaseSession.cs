@@ -106,13 +106,17 @@ internal sealed class MarketDatabaseSession : IMarketRepositorySession,IDisposab
     internal MarketDatabaseSession CopyForEvaluation()
     {
         ThrowIfDisposed();OperationCancellation.ThrowIfCancellationRequested();
-        // 只允许已经冻结的公开研究读事务；有界内存副本不创建磁盘临时库，不复制收入报税资料。
+        // 只允许已经冻结的公开研究读事务；评价副本由当前连接独占。
         if(!IsReadSnapshot)throw new InvalidOperationException("评价副本必须来自独立只读快照。");
         var pages=Convert.ToInt64(Scalar("PRAGMA page_count"));var pageBytes=Convert.ToInt64(Scalar("PRAGMA page_size"));
-        if(pages>256L*1024*1024/pageBytes)throw new InvalidDataException("评价数据库快照超过256MiB，请先调整研究资料范围。");
-        var copy=new MarketDatabaseSession(":memory:",RawEvidence,null,Clock,false,evaluationOwner);
+        const long memoryLimit=256L*1024*1024, snapshotLimit=1024L*1024*1024;
+        if(pages>snapshotLimit/pageBytes)throw new InvalidDataException("评价数据库快照超过1GiB，请先调整研究资料范围。");
+        // SQLite 的空文件名创建连接关闭后自动清理的临时数据库，让大库使用有界的页缓存。
+        var useTemporaryFile=pages>memoryLimit/pageBytes;
+        var copy=new MarketDatabaseSession(useTemporaryFile?"":":memory:",RawEvidence,null,Clock,false,evaluationOwner);
         try
         {
+            if(useTemporaryFile)copy.Execute("PRAGMA temp_store=FILE; PRAGMA cache_size=-16384;");
             Connection.BackupDatabase(copy.Connection);
             // 副本结构校验由连接所有者完成，聚合仓储不再直接查询SQLite元数据。
             if(Convert.ToInt64(copy.Scalar("SELECT count(*) FROM sqlite_master WHERE type='trigger'"))!=0)

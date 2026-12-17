@@ -20,7 +20,6 @@ public sealed partial class EtfUseCases
             var preparing=System.Diagnostics.Stopwatch.GetTimestamp();
             var snapshot=await ReadPortAsync((IEtfRepository r)=>
             {
-                ((IEtfCollectionEvidenceRepository)r).ValidateCollectionEvidence();
                 return(Version:((IEtfCollectionEvidenceRepository)r).CaptureCollectionEvidenceVersion(),Pool:r.Configuration().Where(x=>x.Active).Select(x=>new EtfKey(x.Market,x.Ticker)).ToHashSet());
             },token).ConfigureAwait(false);
             var prepared=await Task.Run(()=>
@@ -35,6 +34,12 @@ public sealed partial class EtfUseCases
                 var verified=verifier.VerifyMany(result.SelectMany(x=>new[]{x.OriginalHash,x.NormalizedHash}),token);
                 if(verified.Values.Any(x=>!x))throw new InvalidDataException("份额批次原件损坏，拒绝提交。");
                 return result;
+            },token).ConfigureAwait(false);
+            // 补采可重新取得历史缺失的同哈希原件。先落盘并验证，避免把落盘前的缺失缓存到本次提交租约。
+            await ReadPortAsync((IEtfRepository r)=>
+            {
+                ((IEtfCollectionEvidenceRepository)r).ValidateCollectionEvidence();
+                return true;
             },token).ConfigureAwait(false);
             preparation+=(long)System.Diagnostics.Stopwatch.GetElapsedTime(preparing).TotalMilliseconds;
             try

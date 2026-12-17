@@ -21,12 +21,33 @@ internal static class CollectionCommitChecks
         await ContinuousChanges(Path.Combine(root,"unrelated-change"),false);
         await ConcurrentEvidence(Path.Combine(root,"concurrent-evidence"),false);
         await ConcurrentEvidence(Path.Combine(root,"concurrent-damage"),true);
+        await RecoverMissingEvidence(Path.Combine(root,"recover-missing"));
         await PostFetchAdmission(Path.Combine(root,"post-fetch-admission"));
         VersionCapabilities(Path.Combine(root,"versions"));
         await RawCaptureCancellation(Path.Combine(root,"capture-cancel"));
     }
     public class UnsupportedRawProxy:System.Reflection.DispatchProxy
     {protected override object? Invoke(System.Reflection.MethodInfo? method,object?[]? arguments)=>throw new Exception("不应调用缺少能力的原件代理。");}
+    private static async Task RecoverMissingEvidence(string root)
+    {
+        var rawPath=Path.Combine(root,"raw");var raw=new RawEvidenceStore(rawPath);
+        MarketRepository? repository=null;
+        await using var app=NationalTeamApplicationComposition.Create(new QueryOnlyContext(),()=>repository=TestMarketData.Open(Path.Combine(root,"data"),raw),raw);
+        await app.InitializeAsync(default);
+        var key=new EtfKey("SSE","510300");var day=new DateOnly(2026,10,14);
+        var calendar=repository!.RecordFetch(raw.Save("synthetic recovery calendar"u8.ToArray()),"https://www.sse.com.cn/synthetic-recovery-calendar");
+        repository.ImportCalendar(calendar,[(key.Market,day.AddDays(-1)),(key.Market,day)],default);
+        var hash=raw.Save("synthetic collection incoming"u8.ToArray());
+        var previous=repository.RecordFetch(hash,"https://www.sse.com.cn/synthetic-recovery-shares");
+        repository.ImportShares(previous,[new(key,day.AddDays(-1),100,"万份")],default);
+        File.Delete(Path.Combine(rawPath,hash+".raw"));
+        repository.ReconcileEvidenceIntegrity();
+        app.Etf.SetOfficialSource(new Source(key,day));
+        var report=await app.Etf.SyncAsync(day,day,default);
+        if(report.ReceivedRows!=1||!raw.Verify(hash)||!(await app.Etf.PointsAsync(key,default)).Any(x=>x.Date==day))
+            throw new Exception("已重新取得的同哈希原件仍被本轮采集视为缺失。");
+        Console.WriteLine("PASS 份额提交：补采重新取得缺失的同哈希原件后能够入库");
+    }
     private static async Task PausedImport(string root,bool cancel)
     {
         var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -40,7 +61,7 @@ internal static class CollectionCommitChecks
         MarketRepository? repository=null;
         await using var app=NationalTeamApplicationComposition.Create(new QueryOnlyContext(),()=>repository=TestMarketData.Open(Path.Combine(root,"data"),raw,()=>
         {
-            if(!File.Exists(incomingPath)||!File.Exists(normalizedPath))return;
+            if(cancel||!File.Exists(incomingPath)||!File.Exists(normalizedPath))return;
             foreach(var path in new[]{incomingPath,normalizedPath})
             {
                 var denied=false;try{using var write=new FileStream(path,FileMode.Open,FileAccess.Write,FileShare.ReadWrite);}catch(IOException){denied=true;}
