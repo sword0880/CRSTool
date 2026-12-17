@@ -47,3 +47,8 @@ Core 定义观点和采集协议；WPF 负责交互；Jobs 管理独立 SQLCiphe
 - `CRS.Tests.Background --xueqiu-original-page-fixture`
 
 桌面加载使用 `CRS.Tests.PluginHost --load-probe`。
+
+
+### 雪球 API 状态隔离
+
+作者动态 API 与原帖详情 API 分别记录最近 HTTP 状态及接口暂停期限。HTTP 405 默认仅暂停返回该状态的接口，不影响另一接口；如果 405 来自共享匿名会话入口，则仍按全局会话故障处理。HTTP 429/567 仍按共享上游限制处理。登录设置窗口分别显示两个接口的状态，避免把单接口异常显示为整个雪球采集暂停。

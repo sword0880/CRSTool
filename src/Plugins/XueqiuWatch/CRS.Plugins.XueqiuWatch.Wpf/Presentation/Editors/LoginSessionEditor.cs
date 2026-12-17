@@ -54,10 +54,24 @@ internal sealed class LoginSessionEditor : WatchEditor
     {
         var message = CurrentStatus.UpdatedAt is { } updated ? $"已配置，更新时间 {updated:yyyy-MM-dd HH:mm}（北京时间）。" : "当前使用匿名会话。";
         if (CurrentStatus.RestrictedUntil is { } resume)
-            message += $" 雪球返回 HTTP {CurrentStatus.HttpStatus ?? 405}，暂停读取至 {resume:MM-dd HH:mm}（北京时间）。";
-        else if (CurrentStatus.HttpStatus is { } code)
-            message += $" Worker 最近收到 HTTP {code}。";
+            message += $" 雪球 API 全局受限（HTTP {CurrentStatus.HttpStatus}），暂停至 {resume:MM-dd HH:mm}（北京时间）。";
+        message += Environment.NewLine + EndpointStatus("作者动态 API", CurrentStatus.TimelineHttpStatus,
+            CurrentStatus.TimelineRestrictedUntil);
+        message += Environment.NewLine + EndpointStatus("原帖详情 API", CurrentStatus.OriginalHttpStatus,
+            CurrentStatus.OriginalRestrictedUntil);
         status.Text = message;
+
+        static string EndpointStatus(string name, int? code, DateTimeOffset? until)
+        {
+            var state = code switch
+            {
+                200 => "正常（最近请求 HTTP 200）",
+                { } value => $"最近请求 HTTP {value}",
+                null => "尚无状态记录"
+            };
+            if (until is { } resume) state += $"，该接口暂停至 {resume:MM-dd HH:mm}（北京时间）";
+            return $"{name}：{state}。";
+        }
         clear.IsEnabled = CurrentStatus.UpdatedAt is not null;
     }
 }

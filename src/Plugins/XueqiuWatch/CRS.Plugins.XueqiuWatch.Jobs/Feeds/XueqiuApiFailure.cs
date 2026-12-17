@@ -13,7 +13,10 @@ internal sealed record XueqiuApiFailure(XueqiuFailureKind Kind, int? HttpStatus 
 {
     internal static readonly TimeSpan EndpointDelay = TimeSpan.FromMinutes(30);
 
-    internal static bool IsGlobalPause(int? status) => status is 405 or 429 or 567;
+    // A 405 rejects only the request method on the current endpoint. It must not pause
+    // the other endpoint. 429/567 remain shared upstream restrictions.
+    internal static bool IsGlobalPause(int? status, XueqiuApiFailure? failure = null) =>
+        status is 429 or 567 || status == 405 && failure?.FromSession == true;
 
     internal string Describe()
     {

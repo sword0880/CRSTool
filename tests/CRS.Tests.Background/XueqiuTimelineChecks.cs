@@ -11,6 +11,10 @@ internal static class XueqiuTimelineChecks
 
     internal static async Task RunAsync()
     {
+        Check(!XueqiuApiFailure.IsGlobalPause(405, new(XueqiuFailureKind.Restricted, 405)) &&
+            XueqiuApiFailure.IsGlobalPause(405, new(XueqiuFailureKind.Restricted, 405, FromSession: true)) &&
+            XueqiuApiFailure.IsGlobalPause(429) && XueqiuApiFailure.IsGlobalPause(567),
+            "接口 405 只局部暂停，共享匿名会话入口 405 与 429/567 仍全局暂停");
         CheckPublishedDateFilter();
         RunAuthorArchiveTransactionChecks();
         await RunAuthorRemovalStopsCollectionAsync();
@@ -96,10 +100,30 @@ internal static class XueqiuTimelineChecks
         Check(restricted is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 30 } &&
             restricted.Checkpoint?.Contains("HTTP 405", StringComparison.Ordinal) == true &&
             api.Calls == calls + 1 && api.DetailCalls == detailCalls && Completed() == completed,
-            "HTTP 405 跳过其余作者与原帖请求并保留增量基准");
+            "作者动态 API 的 HTTP 405 仅暂停动态接口并保留增量基准");
+        var statusBeforeClear = (await Ask(new("login-status"))).Login;
+        Check(statusBeforeClear is { RestrictedUntil: null, HttpStatus: null, TimelineHttpStatus: 405,
+                TimelineRestrictedUntil: not null },
+            "单接口 HTTP 405 不再被错误展示为全局暂停");
+        using (var store = new WatchStore(directory, context.OpenDataKey()))
+        {
+            var now = WatchProtocol.BeijingNow;
+            store.SaveTimeline(ApiOnly, new("Read", now,
+                [new("456", "详情接口独立状态测试", "", "", now.AddMinutes(-1))], 1), token);
+            var pending = store.OriginalPageQueue(now, 1).Single(row => row.Account == ApiOnly);
+            var failure = new XueqiuApiFailure(XueqiuFailureKind.Restricted, 405);
+            store.SaveOriginalPage(pending, new("AccessRestricted", HttpStatus: 405, Failure: failure), now, token);
+            store.PauseEndpoint(XueqiuEndpoint.Original, now.Add(XueqiuApiFailure.EndpointDelay), failure);
+        }
+        var independent = (await Ask(new("login-status"))).Login;
+        Check(independent is { RestrictedUntil: null, HttpStatus: null, TimelineHttpStatus: 200,
+                OriginalHttpStatus: 405, OriginalRestrictedUntil: not null },
+            "原帖详情 API 的 405 只暂停详情接口，作者动态 API 仍保持正常");
         var cleared = (await Ask(new("login-clear"))).Login;
-        Check(cleared is { UpdatedAt: null, RestrictedUntil: not null, HttpStatus: 405 } &&
-            (await Ask(new("browser-cookie"))).BrowserSession is null, "清除后浏览器不再取得凭据，上游退避期限保持");
+        Check(cleared is { UpdatedAt: null, RestrictedUntil: null, HttpStatus: null,
+                TimelineHttpStatus: 200, OriginalHttpStatus: 405, OriginalRestrictedUntil: not null } &&
+            (await Ask(new("browser-cookie"))).BrowserSession is null,
+            "清除凭据不抹除接口诊断，且原帖 405 不转成全局暂停");
         await session.StopAsync(token);
         await session.StartAsync(token);
         Check((await Run()).Status == "RetryDeferred" && api.Calls == calls + 1 && api.DetailCalls == detailCalls && appliedCookie is null,

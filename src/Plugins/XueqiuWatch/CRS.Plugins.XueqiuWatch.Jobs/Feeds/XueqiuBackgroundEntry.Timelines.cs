@@ -93,7 +93,7 @@ public sealed partial class XueqiuBackgroundEntry
                     if (needsContinuation)
                         pending.Enqueue(account);
                     store?.SaveTimelineBatch(pending);
-                    if (repeatedRestrictions >= 3 && firstPageRestriction is not null && !XueqiuApiFailure.IsGlobalPause(scan.HttpStatus))
+                    if (repeatedRestrictions >= 3 && firstPageRestriction is not null && !XueqiuApiFailure.IsGlobalPause(scan.HttpStatus, scan.Failure))
                         store?.PauseEndpoint(XueqiuEndpoint.Timeline, WatchProtocol.BeijingNow.Add(XueqiuApiFailure.EndpointDelay), firstPageRestriction);
                 }
                 finally { gate.Release(); }
@@ -102,7 +102,7 @@ public sealed partial class XueqiuBackgroundEntry
                 if ((scan.State == "Backfilling" || needsContinuation) && retry is null)
                     retry = BatchInterval;
 
-                if (XueqiuApiFailure.IsGlobalPause(scan.HttpStatus))
+                if (XueqiuApiFailure.IsGlobalPause(scan.HttpStatus, scan.Failure))
                 {
                     retry = scan.RetryAfter ?? (scan.HttpStatus == 567 ? TimeSpan.FromHours(6) : null);
                     pause = $" 雪球动态 API（HTTP {scan.HttpStatus}）暂停，剩余作者本轮跳过。";

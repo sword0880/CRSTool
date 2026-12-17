@@ -105,6 +105,14 @@ public sealed record WatchLoginStatus(DateTimeOffset? UpdatedAt, DateTimeOffset?
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? HttpStatus { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TimelineHttpStatus { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? TimelineRestrictedUntil { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OriginalHttpStatus { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? OriginalRestrictedUntil { get; init; }
 }
 
 public sealed record WatchReply(WatchOverview? Overview = null, OpinionDetail? Detail = null,
