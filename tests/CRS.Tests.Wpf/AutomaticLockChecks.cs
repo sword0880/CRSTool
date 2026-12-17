@@ -17,6 +17,12 @@ internal static class AutomaticLockChecks
         if(AutomaticLockPolicy.RequiresLock(SessionSwitchReason.SessionUnlock) || AutomaticLockPolicy.RequiresLock(PowerModes.StatusChange)
             || !AutomaticLockPolicy.RequiresLock(PowerModes.Suspend) || !AutomaticLockPolicy.RequiresLock(PowerModes.Resume))
             throw new Exception("锁屏／休眠事件策略错误。");
+        // 重复系统事件不能再次进入锁定流程，尤其不能关闭正在等待验证的模态窗口。
+        if(AutomaticLockPolicy.ShouldBeginLock(false,false,false)
+            || AutomaticLockPolicy.ShouldBeginLock(true,true,false)
+            || AutomaticLockPolicy.ShouldBeginLock(true,false,true)
+            || !AutomaticLockPolicy.ShouldBeginLock(true,false,false))
+            throw new Exception("锁定生命周期门禁错误：重复事件或无工作区事件不应触发锁定/退出。");
         Console.WriteLine("自动锁定通过：十分钟边界、真实输入重置、锁屏／注销／断开、休眠／恢复及非锁定事件。");
     }
     private sealed class Clock:TimeProvider
