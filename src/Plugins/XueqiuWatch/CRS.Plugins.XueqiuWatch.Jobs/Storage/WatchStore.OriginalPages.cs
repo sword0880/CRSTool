@@ -64,6 +64,14 @@ internal sealed partial class WatchStore
             UNION ALL
             SELECT http_status,retry FROM author_timeline
             WHERE retry>$now AND http_status IN (429,567)
+            UNION ALL
+            SELECT p.http_status,p.retry FROM original_page_checks p
+            JOIN api_login_status s ON s.endpoint=2 AND s.observed=p.checked AND s.from_session=1
+            WHERE p.retry>$now AND p.http_status=405
+            UNION ALL
+            SELECT p.http_status,p.retry FROM author_timeline p
+            JOIN api_login_status s ON s.endpoint=1 AND s.observed=p.observed AND s.from_session=1
+            WHERE p.retry>$now AND p.http_status=405
             ORDER BY retry DESC LIMIT 1
             """, null, ("$now", now.ToUnixTimeSeconds()));
         using var row = command.ExecuteReader();
@@ -95,7 +103,8 @@ internal sealed partial class WatchStore
             ("$published", (object?)originalTime?.ToUnixTimeSeconds() ?? DBNull.Value),
             ("$http", (object?)result.HttpStatus ?? DBNull.Value));
         RecordLoginHttpStatus(XueqiuEndpoint.Original, now,
-            result.HttpStatus ?? (result.State is "FullText" or "BodyUnavailable" && result.Failure is null ? 200 : null), transaction);
+            result.HttpStatus ?? (result.State is "FullText" or "BodyUnavailable" && result.Failure is null ? 200 : null),
+            transaction, result.Failure?.FromSession == true);
         token.ThrowIfCancellationRequested();
         transaction.Commit();
         return saved;

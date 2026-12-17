@@ -44,7 +44,7 @@ public sealed partial class XueqiuBackgroundEntry
                 var result = await reader.ReadAsync(post, token);
                 read++;
                 var localRestriction = result.State == "AccessRestricted" && result.Failure is not null &&
-                    !XueqiuApiFailure.IsGlobalPause(result.HttpStatus);
+                    !XueqiuApiFailure.IsGlobalPause(result.HttpStatus, result.Failure);
                 bool stillActive;
                 await gate.WaitAsync(token);
                 try
@@ -62,7 +62,7 @@ public sealed partial class XueqiuBackgroundEntry
                 // 每条结果单独落库。后续请求限流、访问受限或连续连接失败时，已取得的结果仍可查询。
                 // Endpoint-local restrictions stop only this detail pass. Only shared
                 // 429/567 restrictions defer the whole collection job.
-                retry = XueqiuApiFailure.IsGlobalPause(result.HttpStatus)
+                retry = XueqiuApiFailure.IsGlobalPause(result.HttpStatus, result.Failure)
                     ? result.RetryAfter ?? (result.HttpStatus == 567 ? TimeSpan.FromHours(6) : null)
                     : null;
                 restricted = result.State == "AccessRestricted" ? result : null;

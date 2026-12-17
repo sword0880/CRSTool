@@ -93,7 +93,8 @@ internal sealed partial class WatchStore
             ("$http", (object?)scan.HttpStatus ?? DBNull.Value),
             ("$continuation", scan.Continuation is { } continuation ? WatchProtocol.Encode(continuation) : DBNull.Value),
             ("$clear", scan.State == "Read" || scan.RestartFromFirstPage ? 1 : 0));
-        RecordLoginHttpStatus(XueqiuEndpoint.Timeline, observed, scan.HttpStatus ?? (scan.State == "Read" ? 200 : null), transaction);
+        RecordLoginHttpStatus(XueqiuEndpoint.Timeline, observed, scan.HttpStatus ?? (scan.State == "Read" ? 200 : null),
+            transaction, scan.Failure?.FromSession == true);
         token.ThrowIfCancellationRequested();
         transaction.Commit();
         return added;

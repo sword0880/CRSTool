@@ -15,6 +15,16 @@ internal sealed partial class WatchStore
         transaction.Commit();
     }
 
+    private void InitializeApiLoginStatusScope()
+    {
+        using var transaction = db.BeginTransaction();
+        Execute("""
+            ALTER TABLE api_login_status ADD COLUMN from_session INTEGER NOT NULL DEFAULT 0;
+            PRAGMA user_version=26;
+            """, transaction);
+        transaction.Commit();
+    }
+
     internal string? ReadLoginCookie() => Scalar("SELECT cookie FROM login_session WHERE id=1") as string;
 
     private WatchLoginStatus ReadLoginStatus() => ReadLoginStatus(WatchProtocol.BeijingNow);
@@ -52,13 +62,17 @@ internal sealed partial class WatchStore
         return until is long timestamp ? BeijingTime(timestamp) : null;
     }
 
-    private void RecordLoginHttpStatus(XueqiuEndpoint endpoint, DateTimeOffset observed, int? status, SqliteTransaction transaction)
+    private void RecordLoginHttpStatus(XueqiuEndpoint endpoint, DateTimeOffset observed, int? status,
+        SqliteTransaction transaction, bool fromSession = false)
     {
         if (status is not { } code) return;
         Execute("""
-            INSERT INTO api_login_status(endpoint,observed,http_status) VALUES($endpoint,$observed,$status)
-            ON CONFLICT(endpoint) DO UPDATE SET observed=excluded.observed,http_status=excluded.http_status
-            """, transaction, ("$endpoint", (int)endpoint), ("$observed", observed.ToUnixTimeSeconds()), ("$status", code));
+            INSERT INTO api_login_status(endpoint,observed,http_status,from_session)
+            VALUES($endpoint,$observed,$status,$fromSession)
+            ON CONFLICT(endpoint) DO UPDATE SET observed=excluded.observed,http_status=excluded.http_status,
+                from_session=excluded.from_session
+            """, transaction, ("$endpoint", (int)endpoint), ("$observed", observed.ToUnixTimeSeconds()),
+            ("$status", code), ("$fromSession", fromSession ? 1 : 0));
     }
 
     private WatchReply SaveLogin(WatchRequest request, CancellationToken token)
