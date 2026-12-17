@@ -16,9 +16,13 @@ internal static class DesktopLifecycleChecks
         Require(lifecycle.State==DesktopLifecycleState.Locking,"锁定状态未建立。");
         Require(!lifecycle.TryBeginLock(),"重复锁定事件必须幂等。");
         Require(!lifecycle.TryBeginAuthentication(),"锁定清理期间不能认证。");
-        Require(!lifecycle.TryBeginExit() || lifecycle.State==DesktopLifecycleState.Exiting,
-            "锁定转换和退出状态不得隐式混用。");
-        // 本轮测试独立验证退出优先级；新实例覆盖正常的锁定完成与重新认证。
+        var shutdownDuringLock=new DesktopLifecycle();
+        Require(shutdownDuringLock.TryBeginAuthentication()&&shutdownDuringLock.CompleteAuthentication(true),
+            "建立退出优先级测试工作区失败。");
+        Require(shutdownDuringLock.TryBeginLock(),"退出测试无法进入锁定。");
+        Require(shutdownDuringLock.TryBeginExit()&&shutdownDuringLock.State==DesktopLifecycleState.Exiting,
+            "操作系统退出必须能够中断锁定流程。");
+        // 新实例覆盖正常的锁定完成与重新认证。
         var session=new DesktopLifecycle();
         Require(session.TryBeginAuthentication()&&session.CompleteAuthentication(true),"建立测试工作区失败。");
         Require(session.TryBeginLock()&&session.CompleteLock(),"锁定完成转换失败。");
