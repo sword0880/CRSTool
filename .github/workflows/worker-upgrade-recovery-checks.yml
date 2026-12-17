@@ -6,6 +6,8 @@ on:
       - 'src/Worker/CRS.Worker.Service/**'
       - 'src/Shared/CRS.Feed/**'
       - 'src/Plugins/XueqiuWatch/**'
+      - 'src/Plugins/NationalTeam/**'
+      - 'src/Worker/WorkerVersion.props'
       - 'src/Shared/CRS.Common/**'
       - 'src/Worker/CRS.Worker.Ipc/**'
       - 'src/Worker/CRS.Worker.PluginHost/**'
