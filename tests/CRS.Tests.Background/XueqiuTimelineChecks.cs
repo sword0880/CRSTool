@@ -445,9 +445,11 @@ internal static class XueqiuTimelineChecks
             coverage.LastSucceededAt == success && success is not null &&
             Read(new() { PublishedOn = date }).Coverage.Single(row => row.Account == Primary).TodayCount == 1,
             "显示今日发帖数，历史日期筛选与失败尝试不改写成功时间");
-        Check(history.Login is { HttpStatus: 403 }, "Worker 普通 HTTP 错误会进入雪球登录状态");
+        Check(history.Login is { HttpStatus: null, TimelineHttpStatus: 403, OriginalHttpStatus: null },
+            "动态接口的 HTTP 403 只出现在该端点的登录状态");
         store.SaveTimeline(Primary, new("Read", now, [], 1), CancellationToken.None);
-        Check(Read(new()).Login is { HttpStatus: null }, "同一端点恢复后清除 HTTP 错误");
+        Check(Read(new()).Login is { HttpStatus: null, TimelineHttpStatus: 200, OriginalHttpStatus: null },
+            "同一端点恢复后用 HTTP 200 替换之前的错误");
     }
 
     private static async Task RunEndpointPauseAsync()

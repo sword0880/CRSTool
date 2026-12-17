@@ -51,14 +51,14 @@ internal static class XueqiuLegacyMigrationChecks
         {
             using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version";
-            Require(Convert.ToInt32(command.ExecuteScalar()) == 25, "旧版数据库升级到 v25");
+            Require(Convert.ToInt32(command.ExecuteScalar()) == 26, "旧版数据库升级到 v26");
             command.CommandText = """
                 SELECT count(*) FROM author_timeline WHERE account='1556808774' AND state='Partial'
                     AND completed=1763900000 AND succeeded=1763900000 AND pages=8 AND continuation IS NULL
                 """;
             Require(Convert.ToInt32(command.ExecuteScalar()) == 1, "旧版部分采集记录和已完成基准完整保留");
-            command.CommandText = "SELECT http_status FROM api_login_status WHERE endpoint=2";
-            Require(Convert.ToInt32(command.ExecuteScalar()) == 403, "旧版最近 HTTP 错误仍可用于登录提示");
+            command.CommandText = "SELECT count(*) FROM api_login_status WHERE endpoint=2 AND http_status=403 AND from_session=0";
+            Require(Convert.ToInt32(command.ExecuteScalar()) == 1, "保留旧版最近 HTTP 错误且不推定来自共享会话");
             command.CommandText = """
                 SELECT count(*) FROM sqlite_schema
                 WHERE type='table' AND name IN
@@ -98,7 +98,7 @@ internal static class XueqiuLegacyMigrationChecks
                 "全新数据库默认只初始化 HIS1963 一位作者");
         }
 
-        Console.WriteLine("PASS 雪球观点追踪：v17 数据库升级到 v25，保留用户资料和采集状态，并仅初始化 HIS1963。");
+        Console.WriteLine("PASS 雪球观点追踪：v17 数据库升级到 v26，保留用户资料和采集状态，并仅初始化 HIS1963。");
         return Task.CompletedTask;
     }
 
