@@ -10,7 +10,7 @@ $definitions = @(
     @{Id='crs.national-team';Version='2.0.3';PublishScript='Publish-NationalTeamPackage.ps1';DesktopProject='NationalTeam/CRS.Plugins.NationalTeamWatch'}
     @{Id='crs.xueqiu-watch';Version='1.0.2';PublishScript='Publish-XueqiuWatchPackage.ps1';DesktopProject='XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'}
 )
-if ($IncludeDemo) { $definitions += @{Id='crs.demo';Version='1.0.2';DesktopProject='CRS.Plugins.Demo'} }
+if ($IncludeDemo) { $definitions += @{Id='crs.demo';Version='1.0.0';DesktopProject='CRS.Plugins.Demo'} }
 $index = @()
 foreach ($definition in $definitions) {
     $version=$definition.Version
