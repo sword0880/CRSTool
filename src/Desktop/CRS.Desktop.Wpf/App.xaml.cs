@@ -13,12 +13,11 @@ public partial class App : System.Windows.Application
     private CRS.Application.Abstractions.IVaultService? vault;
     private CRS.Application.Abstractions.IDesktopSettingsService? vaultSettings;
     private MainWindow? workspace;
-    private bool locking;
     private System.Windows.Threading.DispatcherTimer? idle;
     private readonly AutomaticLockPolicy automaticLock=new();
-    private bool awaitingUnlock;
-    private VaultWindow? securityDialog;
+    private readonly DesktopLifecycle lifecycle=new();
     private DatabaseBackupWindow? databaseDialog;
+    private bool exitResourcesReleased;
 
     public App()
     {
@@ -33,7 +32,7 @@ public partial class App : System.Windows.Application
         catch(Exception)
         {
             MessageBox.Show("文档组件缺失、被替换或未经验证。为保护报税资料，程序已停止启动，请重新安装完整程序包。",ProductIdentity.Name);
-            Shutdown(1);return;
+            RequestExit(1);return;
         }
         StartVerified(e);
     }
@@ -55,7 +54,7 @@ public partial class App : System.Windows.Application
             {
                 // 即使是窗口验收诊断也不落盘完整异常，避免原件路径和业务内容泄露。
                 System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "CRS-UI-smoke-error.txt"), CRS.Application.SensitiveDiagnostics.FormatError(failure.Exception));
-                failure.Handled = true; Shutdown(1);
+                failure.Handled = true; RequestExit(1);
             };
         }
         try
@@ -76,8 +75,8 @@ public partial class App : System.Windows.Application
             {
                 window.Loaded += async (_, _) =>
                 {
-                    try { await SmokeCheck.RunAsync(window, viewModel, runtime.Operations, e.Args,runtime.Vault,runtime.Settings); Shutdown(0); }
-                    catch (Exception error) { System.IO.File.WriteAllText(System.IO.Path.Combine(runtime.DirectoryPath, "smoke-error.txt"), CRS.Application.SensitiveDiagnostics.FormatError(error)); Shutdown(1); }
+                    try { await SmokeCheck.RunAsync(window, viewModel, runtime.Operations, e.Args,runtime.Vault,runtime.Settings); RequestExit(0); }
+                    catch (Exception error) { System.IO.File.WriteAllText(System.IO.Path.Combine(runtime.DirectoryPath, "smoke-error.txt"), CRS.Application.SensitiveDiagnostics.FormatError(error)); RequestExit(1); }
                 };
             }
             window.Show();
@@ -89,17 +88,26 @@ public partial class App : System.Windows.Application
             if (e.Args.Contains("--smoke-test")) System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "CRS-UI-smoke-error.txt"), CRS.Application.SensitiveDiagnostics.FormatError(error));
             DesktopComposition.LogStartupFailure(error);
             if (!e.Args.Contains("--smoke-test")) MessageBox.Show("程序无法启动，请检查本地数据目录及配置文件。", ProductIdentity.Name);
-            Shutdown(1);
+            RequestExit(1);
         }
     }
     /// <summary>每次解锁都建立全新的工作区和仓储会话，旧后台任务无法借新会话继续提交。</summary>
     private void OpenWorkspace()
     {
+        if(!lifecycle.TryBeginAuthentication())
+            throw new InvalidOperationException("当前桌面生命周期不允许开始身份验证。");
         var security=new VaultViewModel(vault!,vaultSettings!,new UserInteraction());
         var gate=new VaultWindow(security); MainWindow=gate;
-        securityDialog=gate;
-        var accepted=gate.ShowDialog();securityDialog=null;
-        if(accepted!=true || !vault!.IsUnlocked) {vault!.Lock(); Shutdown(); return;}
+        var accepted=gate.ShowDialog();
+        if(accepted!=true || !vault!.IsUnlocked)
+        {
+            lifecycle.CompleteAuthentication(false);
+            vault!.Lock();
+            RequestExit();
+            return;
+        }
+        if(!lifecycle.CompleteAuthentication(true))
+            throw new InvalidOperationException("桌面身份验证生命周期状态不一致。");
         OpenAuthenticatedWorkspace();
     }
     /// <summary>完整身份验证后建立工作区；数据库管理使用独立窗口。</summary>
@@ -111,7 +119,7 @@ public partial class App : System.Windows.Application
         workspace=new MainWindow(shell); MainWindow=workspace;
         workspace.DatabaseManagementRequested+=()=>OpenDatabaseManagement(runtime.DirectoryPath);
         workspace.LockRequested+=LockWorkspace;
-        workspace.Closed+=(_,_)=> {if(!locking) Shutdown();};
+        workspace.Closed+=(_,_)=> {if(lifecycle.State==DesktopLifecycleState.Active) RequestExit();};
         System.Windows.Input.InputManager.Current.PreProcessInput+=InputActivity;
         automaticLock.RecordActivity(); workspace.Show(); _=shell.History.RefreshCommand.ExecuteAsync(null);
         _ = workspace.CheckDesktopUpdateOnStartupAsync();
@@ -124,16 +132,27 @@ public partial class App : System.Windows.Application
         var currentWorkspace=workspace;
         var model=new DatabaseBackupViewModel(vault,vaultSettings,currentDirectory);
         var dialog=new DatabaseBackupWindow(model){Owner=currentWorkspace};databaseDialog=dialog;
+        var restoreTransitionStarted=false;
         model.RestoreStarting+=()=>
         {
+            // 一旦恢复流程开始，旧工作区即被销毁；无论恢复成功、失败还是取消，都必须重新认证。
+            if(!lifecycle.TryBeginLock()) return;
+            restoreTransitionStarted=true;
             idle?.Stop();System.Windows.Input.InputManager.Current.PreProcessInput-=InputActivity;
             currentWorkspace.PrepareLock();vault.Lock();
         };
         try{dialog.ShowDialog();}finally{databaseDialog=null;}
-        if(model.RestoreStarted&&ReferenceEquals(workspace,currentWorkspace))
+        if(restoreTransitionStarted&&ReferenceEquals(workspace,currentWorkspace))
         {
-            locking=true;currentWorkspace.Close();workspace=null;locking=false;
-            OpenWorkspace();
+            try { currentWorkspace.Close(); }
+            catch(Exception error) { DesktopComposition.LogStartupFailure(error); }
+            finally
+            {
+                workspace=null;
+                if(!lifecycle.CompleteLock())
+                    DesktopComposition.LogStartupFailure(new InvalidOperationException("数据库恢复后的锁定状态转换失败。"));
+            }
+            if(lifecycle.State==DesktopLifecycleState.Locked) OpenWorkspace();
         }
     }
     private void InputActivity(object sender,System.Windows.Input.PreProcessInputEventArgs e)
@@ -153,19 +172,26 @@ public partial class App : System.Windows.Application
         // 系统锁屏、休眠恢复和 RDP 状态变化可能连续到达。没有已认证工作区、
         // 正在清理旧工作区或已经等待身份验证时，重复事件必须是无操作。
         // 尤其不能 AbortForLock() 身份验证窗口：ShowDialog() 返回 false 会被误判为用户取消并 Shutdown。
-        if(!AutomaticLockPolicy.ShouldBeginLock(workspace is not null,locking,awaitingUnlock)) return;
+        if(lifecycle.State==DesktopLifecycleState.Locking)
+        {
+            // 数据库恢复可能正占用模态窗口；系统锁屏/RDP断开时关闭该窗口，
+            // 由其调用方完成唯一一次工作区销毁和重新认证。
+            var pendingDialog=databaseDialog;
+            databaseDialog=null;
+            pendingDialog?.AbortForLock();
+            return;
+        }
+        if(workspace is null || !lifecycle.TryBeginLock()) return;
 
         var previousWorkspace=workspace!;
-        locking=true;
-        // 在关闭任何窗口前进入等待解锁状态，防止关闭事件/嵌套消息循环重入锁定流程。
-        awaitingUnlock=true;
         idle?.Stop();
         try
         {
             System.Windows.Input.InputManager.Current.PreProcessInput-=InputActivity;
             previousWorkspace.Hide();
-            databaseDialog?.AbortForLock();
+            var activeDatabaseDialog=databaseDialog;
             databaseDialog=null;
+            activeDatabaseDialog?.AbortForLock();
             try { previousWorkspace.PrepareLock(); }
             catch(Exception error) { DesktopComposition.LogStartupFailure(error); }
         }
@@ -177,15 +203,44 @@ public partial class App : System.Windows.Application
             try { previousWorkspace.Close(); }
             catch(Exception error) { DesktopComposition.LogStartupFailure(error); }
             workspace=null;
-            locking=false;
+            if(!lifecycle.CompleteLock())
+                DesktopComposition.LogStartupFailure(new InvalidOperationException("桌面锁定状态转换失败。"));
         }
 
-        // 保留当前进程和模态验证窗口；用户成功验证后才创建全新的工作区会话。
+        // 锁定只结束工作区会话；进程继续存活并进入独立身份验证阶段。
         try { OpenWorkspace(); }
-        finally { awaitingUnlock=false; }
+        catch(Exception error)
+        {
+            DesktopComposition.LogStartupFailure(error);
+            RequestExit(1);
+        }
     }
     /// <summary>退出时清空日志资源，令牌随窗口会话释放。</summary>
-    protected override void OnExit(ExitEventArgs e) {idle?.Stop(); try {workspace?.PrepareLock();} catch { /* 退出时继续释放保险库；附件正文不会写入持久存储。 */ } Microsoft.Win32.SystemEvents.SessionSwitch-=SessionChanged; Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged; System.Windows.Input.InputManager.Current.PreProcessInput-=InputActivity; vault?.Dispose(); DesktopComposition.Shutdown(); base.OnExit(e); LaunchUpdatedDesktop(); }
+    protected override void OnExit(ExitEventArgs e)
+    {
+        if(lifecycle.State!=DesktopLifecycleState.Updating) lifecycle.TryBeginExit();
+        if(!exitResourcesReleased)
+        {
+            exitResourcesReleased=true;
+            idle?.Stop();
+            try { workspace?.PrepareLock(); }
+            catch { /* 退出时继续释放保险库；附件正文不会写入持久存储。 */ }
+            Microsoft.Win32.SystemEvents.SessionSwitch-=SessionChanged;
+            Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged;
+            System.Windows.Input.InputManager.Current.PreProcessInput-=InputActivity;
+            try { vault?.Lock(); } catch { /* 退出时仍继续释放其他进程资源。 */ }
+            try { vault?.Dispose(); } catch { /* 保险库释放失败不能阻止组合根清理。 */ }
+            try { DesktopComposition.Shutdown(); } catch { /* 进程退出不能因某个清理器异常而中断。 */ }
+        }
+        base.OnExit(e);
+        LaunchUpdatedDesktop();
+    }
+
+    private void RequestExit(int exitCode=0)
+    {
+        lifecycle.TryBeginExit();
+        Shutdown(exitCode);
+    }
 
     private string? updatedDesktopExecutable;
     private IReadOnlyDictionary<string, CRS.PluginHost.DesktopPluginUpdateStore>? desktopPluginUpdates;
@@ -195,11 +250,16 @@ public partial class App : System.Windows.Application
             .ToDictionary(channel => channel.Id, channel => new CRS.PluginHost.DesktopPluginUpdateStore(storage,
                 DesktopUpdateService.CurrentVersion, typeof(App).Module.ModuleVersionId, CRS.Worker.Ipc.WorkerProtocol.Version, channel));
 
-    internal void RestartWithDesktopUpdate(string executable) => updatedDesktopExecutable = executable;
+    internal void RestartWithDesktopUpdate(string executable)
+    {
+        if(!lifecycle.TryBeginUpdate())
+            throw new InvalidOperationException("当前桌面生命周期不允许切换到更新重启。");
+        updatedDesktopExecutable=executable;
+    }
 
     private void LaunchUpdatedDesktop()
     {
-        if (updatedDesktopExecutable is not { } executable) return;
+        if (lifecycle.State!=DesktopLifecycleState.Updating || updatedDesktopExecutable is not { } executable) return;
         try
         {
             using var launched = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable)
