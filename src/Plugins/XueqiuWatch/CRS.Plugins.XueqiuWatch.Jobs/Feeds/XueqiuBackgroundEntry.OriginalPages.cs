@@ -60,7 +60,11 @@ public sealed partial class XueqiuBackgroundEntry
                 if (result.State is "Unavailable" or "AccessRestricted" or "RateLimited") unavailable++;
                 lastFailure = result.Failure ?? lastFailure;
                 // 每条结果单独落库。后续请求限流、访问受限或连续连接失败时，已取得的结果仍可查询。
-                retry = result.RetryAfter ?? (result.HttpStatus == 567 ? TimeSpan.FromHours(6) : null);
+                // Endpoint-local restrictions stop only this detail pass. Only shared
+                // 429/567 restrictions defer the whole collection job.
+                retry = XueqiuApiFailure.IsGlobalPause(result.HttpStatus)
+                    ? result.RetryAfter ?? (result.HttpStatus == 567 ? TimeSpan.FromHours(6) : null)
+                    : null;
                 restricted = result.State == "AccessRestricted" ? result : null;
                 consecutiveFailures = result.State == "Unavailable" ? consecutiveFailures + 1 : 0;
                 if (retry is not null || restricted is not null || consecutiveFailures >= 3) break;

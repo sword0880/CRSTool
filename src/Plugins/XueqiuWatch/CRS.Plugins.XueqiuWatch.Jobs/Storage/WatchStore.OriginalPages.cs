@@ -60,10 +60,10 @@ internal sealed partial class WatchStore
     {
         using var command = Command("""
             SELECT http_status,retry FROM original_page_checks
-            WHERE retry>$now AND (http_status IN (429,567) OR (http_status=405 AND state='AccessRestricted'))
+            WHERE retry>$now AND http_status IN (429,567)
             UNION ALL
             SELECT http_status,retry FROM author_timeline
-            WHERE retry>$now AND (http_status IN (429,567) OR (http_status=405 AND state='AccessRestricted'))
+            WHERE retry>$now AND http_status IN (429,567)
             ORDER BY retry DESC LIMIT 1
             """, null, ("$now", now.ToUnixTimeSeconds()));
         using var row = command.ExecuteReader();
@@ -84,7 +84,7 @@ internal sealed partial class WatchStore
         if (!saved && state == "FullText") state = "BodyUnavailable";
         // 临时访问受限或限流时，按任务退避时间恢复。
         var delay = result.RetryAfter ?? TimeSpan.FromHours(result.HttpStatus == 567 ? 6 :
-            state is "BodyUnavailable" or "AccessRestricted" ? 24 : 2);
+            result.HttpStatus == 405 ? 0.5 : state is "BodyUnavailable" or "AccessRestricted" ? 24 : 2);
         Execute("""
             INSERT INTO original_page_checks(account,url,state,checked,retry,published,http_status)
             VALUES($a,$u,$s,$c,$retry,$published,$http)

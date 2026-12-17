@@ -23,13 +23,33 @@ internal sealed partial class WatchStore
     {
         var saved = Scalar("SELECT updated FROM login_session WHERE id=1") as long?;
         var updated = saved is { } timestamp ? BeijingTime(timestamp) : (DateTimeOffset?)null;
-        if (ApiPause(now) is { } pause) return new(updated, pause.Until) { HttpStatus = pause.Status };
+        var globalPause = ApiPause(now);
+        return new(updated, globalPause?.Until)
+        {
+            HttpStatus = globalPause?.Status,
+            TimelineHttpStatus = ReadEndpointHttpStatus(XueqiuEndpoint.Timeline, saved),
+            TimelineRestrictedUntil = ReadLocalEndpointPause(XueqiuEndpoint.Timeline, now),
+            OriginalHttpStatus = ReadEndpointHttpStatus(XueqiuEndpoint.Original, saved),
+            OriginalRestrictedUntil = ReadLocalEndpointPause(XueqiuEndpoint.Original, now)
+        };
+    }
 
+    private int? ReadEndpointHttpStatus(XueqiuEndpoint endpoint, long? saved)
+    {
         var status = Scalar("""
             SELECT http_status FROM api_login_status
-            WHERE observed>=$updated AND http_status>=400 ORDER BY observed DESC,endpoint LIMIT 1
-            """, null, ("$updated", saved ?? 0L));
-        return new(updated, null) { HttpStatus = status is long code ? (int)code : null };
+            WHERE endpoint=$endpoint AND observed>=$updated
+            """, null, ("$endpoint", (int)endpoint), ("$updated", saved ?? 0L));
+        return status is long code ? (int)code : null;
+    }
+
+    private DateTimeOffset? ReadLocalEndpointPause(XueqiuEndpoint endpoint, DateTimeOffset now)
+    {
+        var until = Scalar("""
+            SELECT until FROM api_endpoint_pause
+            WHERE endpoint=$endpoint AND until>$now
+            """, null, ("$endpoint", (int)endpoint), ("$now", now.ToUnixTimeSeconds()));
+        return until is long timestamp ? BeijingTime(timestamp) : null;
     }
 
     private void RecordLoginHttpStatus(XueqiuEndpoint endpoint, DateTimeOffset observed, int? status, SqliteTransaction transaction)
@@ -55,7 +75,8 @@ internal sealed partial class WatchStore
                 ON CONFLICT(id) DO UPDATE SET cookie=excluded.cookie,updated=excluded.updated WHERE cookie<>excluded.cookie
                 """, transaction, ("$cookie", cookie), ("$updated", WatchProtocol.BeijingNow.ToUnixTimeSeconds()));
         }
-        if (Convert.ToInt32(Scalar("SELECT changes()", transaction)) > 0)
+        if (request.Operation == "login-save" &&
+            Convert.ToInt32(Scalar("SELECT changes()", transaction)) > 0)
             Execute("DELETE FROM api_login_status", transaction);
         transaction.Commit();
         return new() { Login = ReadLoginStatus() };
