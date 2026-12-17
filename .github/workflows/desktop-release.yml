@@ -81,7 +81,7 @@ jobs:
         run: |
           ./tools/desktop/New-DesktopGitHubRelease.ps1 -PackageDirectory (Join-Path $env:RUNNER_TEMP 'desktop') `
             -OutputDirectory (Join-Path $env:RUNNER_TEMP 'desktop-release') -Unsigned
-      - name: Build the per-user desktop installer
+      - name: Build the machine-wide desktop installer
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

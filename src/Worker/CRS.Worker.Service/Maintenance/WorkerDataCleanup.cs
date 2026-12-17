@@ -26,7 +26,8 @@ public sealed partial class WorkerDataCleanup:IAsyncDisposable
         public long LastTaskCheckpoint=System.Diagnostics.Stopwatch.GetTimestamp();
     }
     private sealed record Target(DataCleanupEntry Entry,string FullPath,string? ArchiveHash,string? ManifestHash,
-        Dictionary<string,string>? ExpectedHashes,long Length=0,long ModifiedTicks=0);
+        Dictionary<string,string>? ExpectedHashes,long Length=0,long ModifiedTicks=0,string? RetirementDirectory=null,
+        bool MissingOriginals=false);
     private sealed record SnapshotManifest(int Format,string ReleaseHash,Dictionary<string,string> Files);
     private static readonly JsonSerializerOptions Json=new(){RespectRequiredConstructorParameters=true,RespectNullableAnnotations=true};
     public WorkerDataCleanup(string dataDirectory,TimeProvider? timeProvider=null) : this(dataDirectory,timeProvider,null) { }
@@ -83,6 +84,7 @@ public sealed partial class WorkerDataCleanup:IAsyncDisposable
         var maintenanceFinished=current is not null&&current.UpdatedUtc<=Now&&current.Stage is ("Committed" or "RolledBack");
         Target? currentBackup=null;
         var backups=new List<(WorkerUpgradeRecord Record,string Archive,Target Target)>();
+        var redacted=new List<Target>();
         var incomplete=new List<(DataCleanupEntry Entry,string Directory,string Archive)>();
         if(Directory.Exists(maintenance))foreach(var directory in new DirectoryInfo(maintenance).EnumerateDirectories())
         {
@@ -110,8 +112,21 @@ public sealed partial class WorkerDataCleanup:IAsyncDisposable
                 }
                 if(record.Id!=directory.Name||record.Stage is not ("Committed" or "RolledBack")||record.BackupManifestHash is null||record.UpdatedUtc>Now)
                 {entries.Add(entry with{Reason="维护未完成、时间异常或缺少完整备份证明，保留。"});operation.UnverifiedBackups++;continue;}
-                var target=InspectSnapshot(entry,directory.FullName,record,Hash(archive,token,operation),token,operation:operation);
-                backups.Add((record,archive,target));
+                var archiveHash=Hash(archive,token,operation);
+                try
+                {
+                    var target=InspectSnapshot(entry,directory.FullName,record,archiveHash,token,operation:operation);
+                    backups.Add((record,archive,target));
+                }
+                catch(InvalidDataException) when(maintenanceFinished&&current!.Stage=="Committed"&&
+                    record.UpdatedUtc<current.UpdatedUtc&&NationalTeamOriginalsDisabled())
+                {
+                    var target=InspectSnapshot(entry,directory.FullName,record,archiveHash,token,allowMissing:true,operation:operation);
+                    var present=Files(directory.FullName,token).Select(x=>Relative(directory.FullName,x.FullName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var missing=target.ExpectedHashes!.Keys.Where(x=>!present.Contains(x)).ToArray();
+                    if(missing.Length==0||missing.Any(x=>NationalTeamRawHash(x) is null&&!SnapshotServiceLog(x)))throw;
+                    redacted.Add(target with{MissingOriginals=true});
+                }
             }
             catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or FormatException)
             {entries.Add(entry with{Reason="备份身份、路径或文件清单无法核实，保留。"});operation.UnverifiedBackups++;}
@@ -123,7 +138,7 @@ public sealed partial class WorkerDataCleanup:IAsyncDisposable
         var trash=Child("maintenance/cleanup-trash");
         var hasRemainders=Directory.Exists(trash)&&Directory.EnumerateDirectories(trash).Any();
         var currentVerified=false;
-        if(maintenanceFinished&&(incomplete.Count>0||extraToKeep==0&&(backups.Count>0||hasRemainders)))
+        if(maintenanceFinished&&(incomplete.Count>0||redacted.Count>0||extraToKeep==0&&(backups.Count>0||hasRemainders)))
         {
             if(currentBackup is not null)
             {
@@ -150,7 +165,16 @@ public sealed partial class WorkerDataCleanup:IAsyncDisposable
             entries.Add(entry);if(entry.Selected)targets.Add(backup.Target with{Entry=entry});
         }
         AddIncompleteSnapshots(incomplete,currentVerified?currentBackup:null,entries,targets,token,operation);
+        foreach(var backup in redacted)
+        {
+            var eligible=currentVerified&&currentBackup!.ExpectedHashes!.ContainsKey("snapshot/plugins/crs.national-team/"+NationalTeamRawRetention.DisabledMarker);
+            var entry=backup.Entry with{Eligible=eligible,Selected=eligible&&operation.Options.IncludeHistoricalBackups,
+                Reason=eligible?"旧快照仅缺少已停用留存的原件或例行日志，当前回退点已核验。":"当前回退点尚未核实原件停用策略，保留旧快照。"};
+            entries.Add(entry);if(entry.Selected)targets.Add(backup with{Entry=entry});
+        }
         AddRemainders(entries,targets,canRetire?current:null,token,operation);
+        if(maintenanceFinished)AddDetachedUpgradeReceipts(entries,targets,current!,token,operation);
+        AddExpiredCleanupHistory(entries,targets,token,operation);
         Phase(operation,"FinishingScan","正在汇总扫描结果。");
         entries.Add(new("live","Protected","正在使用的数据库、密钥和插件原件",".",null,null,false,false,"scheduler-config.db、source-budgets.db、WAL/SHM、service-key.dpapi、owner.lock、plugins内data/raw均不属于本功能清理范围。"));
         entries.Add(new("journal","Protected","维护日志与未识别资料","maintenance",null,null,false,false,"保留upgrade.json、历史维护记录、未知目录和无法核实的文件；不按大小或扩展名猜测用途。"));

@@ -20,6 +20,7 @@ public partial class MainWindow
     public string DesktopUpdateActionText => (string)GetValue(DesktopUpdateActionTextProperty);
     public bool CanUseDesktopUpdate => (bool)GetValue(CanUseDesktopUpdateProperty);
     private DownloadedDesktopUpdate? readyDesktopUpdate;
+    private DesktopRelease? machineDesktopUpdate;
 
     internal Task CheckDesktopUpdateOnStartupAsync() => CheckAndDownloadDesktopUpdateAsync(null);
 
@@ -29,7 +30,9 @@ public partial class MainWindow
     {
         if (!CanUseDesktopUpdate || forceClose || DataContext is not ShellViewModel { State.IsIdle: true }) return;
         CloseCompactNavigation();
-        if (readyDesktopUpdate is { } download)
+        if(machineDesktopUpdate is { } machine)
+            OfferDesktopReleasePage(UpdateDialogOwner(promptOwner),$"发现桌面版本 {machine.Version}。请使用发行页的安装程序更新系统目录中的版本。",machine.Page);
+        else if (readyDesktopUpdate is { } download)
             await InstallDesktopUpdateAsync(download, promptOwner);
         else
             await CheckAndDownloadDesktopUpdateAsync(promptOwner);
@@ -68,6 +71,13 @@ public partial class MainWindow
                 return;
             }
 
+            if(update.UsesMachineInstaller)
+            {
+                machineDesktopUpdate=release;
+                if(promptOwner is not null)
+                    OfferDesktopReleasePage(UpdateDialogOwner(promptOwner),$"发现桌面版本 {release.Version}。请使用发行页的安装程序更新系统目录中的版本。",release.Page);
+                return;
+            }
             SetDesktopUpdateStatus($"正在下载 {release.Version}…");
             readyDesktopUpdate = await update.DownloadUpdateAsync(release, timeout.Token);
         }
@@ -121,7 +131,8 @@ public partial class MainWindow
     private void FinishDesktopUpdate()
     {
         if (forceClose) return;
-        SetDesktopUpdateStatus(readyDesktopUpdate is { } ready ? $"安装更新 {ready.Release.Version}" : CheckUpdatesText);
+        SetDesktopUpdateStatus(machineDesktopUpdate is { } machine?$"查看更新 {machine.Version}":
+            readyDesktopUpdate is { } ready ? $"安装更新 {ready.Release.Version}" : CheckUpdatesText);
         SetValue(CanUseDesktopUpdateProperty, true);
     }
 

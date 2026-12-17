@@ -206,6 +206,7 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
 
     internal async Task<string> InstallAsync(DownloadedDesktopUpdate download, CancellationToken token)
     {
+        if(UsesMachineInstaller)throw new InvalidOperationException("系统目录中的桌面版本须使用发行页的安装程序更新。");
         var release = download.Release;
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
         if (string.IsNullOrEmpty(programs)) throw new InvalidOperationException("当前 Windows 用户的开始菜单目录不可用。");
@@ -254,6 +255,17 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
             return Path.Combine(destination, DesktopRelease.Executable);
         }
         finally { RemoveStage(stage); }
+    }
+
+    internal bool UsesMachineInstaller
+    {
+        get
+        {
+            if(updateRoot is not null)return false;
+            var programFiles=Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            return !string.IsNullOrEmpty(programFiles)&&Path.GetFullPath(AppContext.BaseDirectory)
+                .StartsWith(Path.Combine(programFiles,"CRS","Desktop")+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     private static string ReadPublisher()

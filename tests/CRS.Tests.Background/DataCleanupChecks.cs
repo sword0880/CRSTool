@@ -43,6 +43,8 @@ internal static class DataCleanupChecks
         var parent=Path.Combine(Path.GetTempPath(),"CRS.DataCleanup",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(parent);
         VerifyServiceLog(Path.Combine(parent,"service-log"));
         await IncompleteRollback(parent);
+        await RedactedBackupsAndReceipts(parent);
+        await CleanupHistoryRetention(parent);
         var f=Create(parent);
         await using(var service=new WorkerDataCleanup(f.Root,f.Clock))
         {
@@ -143,6 +145,52 @@ internal static class DataCleanupChecks
         }
         Console.WriteLine($"资料清理隔离验证通过：{passed} 项。隔离资料：{parent}");
     }
+    private static async Task CleanupHistoryRetention(string parent)
+    {
+        var f=Create(parent);
+        var maintenance=Path.Combine(f.Root,"maintenance");
+        var old=f.Clock.Value.AddDays(-21);
+        var expiredAudit=Guid.NewGuid();
+        var referencedAudit=Guid.NewGuid();
+        var recentAudit=Guid.NewGuid();
+        var expiredTask=Guid.NewGuid();
+        var indexedTask=Guid.NewGuid();
+        var queuedTask=Guid.NewGuid();
+        var reindexedTask=Guid.NewGuid();
+        foreach(var id in new[]{expiredAudit,referencedAudit,recentAudit})
+        {
+            var at=id==recentAudit?f.Clock.Value.AddDays(-1):old;
+            var status=new DataCleanupStatus(id,"Completed",at,null,[],0,0,"synthetic audit");
+            WriteHistory("cleanup",id,new{Format=1,Id=id,Sid="admin",PreviewId=Guid.NewGuid(),Status=status},at);
+        }
+        Directory.CreateDirectory(Path.Combine(maintenance,"cleanup-trash",referencedAudit.ToString("N")+"-"+f.Old[0]));
+        foreach(var id in new[]{expiredTask,indexedTask,queuedTask,reindexedTask})
+        {
+            var queued=id==queuedTask;
+            var task=new DataCleanupTask(id,"Manual",queued?"Queued":"Completed",old,old,queued?null:old,0,0,true,"synthetic task");
+            WriteHistory("cleanup-tasks",id,new{Format=1,Sid="admin",Task=task,AcknowledgedBy=Array.Empty<string>()},old);
+        }
+        var index=Path.Combine(maintenance,"cleanup-tasks/index.json");
+        Put(index,JsonSerializer.Serialize(new{Format=1,Ids=new[]{indexedTask}}));
+        await using var service=new WorkerDataCleanup(f.Root,f.Clock);
+        var preview=await Wait(service,service.BeginPreview(Guid.NewGuid(),"admin",new(14,0,false)));
+        Check(preview.Entries.Single(x=>x.Category=="ExpiredCleanupAudits").Files==1&&
+            preview.Entries.Single(x=>x.Category=="ExpiredCleanupTasks").Files==2,"仅预览过期无引用的审计与已完成的脱离索引任务");
+        Put(index,JsonSerializer.Serialize(new{Format=1,Ids=new[]{indexedTask,reindexedTask}}));
+        var result=await Wait(service,service.BeginExecute(Guid.NewGuid(),preview.OperationId,"admin"));
+        Check(result.State=="Completed"&&result.DeletedFiles==3&&!Exists("cleanup",expiredAudit)&&!Exists("cleanup-tasks",expiredTask)&&
+            Exists("cleanup",referencedAudit)&&Exists("cleanup",recentAudit)&&Exists("cleanup-tasks",indexedTask)&&
+            Exists("cleanup-tasks",queuedTask)&&Exists("cleanup-tasks",reindexedTask),
+            "后台清理执行前重新核对索引并保留引用中的审计及未完成任务");
+
+        void WriteHistory(string category,Guid id,object value,DateTimeOffset at)
+        {
+            var path=Path.Combine(maintenance,category,id.ToString("N")+".json");
+            Put(path,JsonSerializer.Serialize(value));
+            File.SetLastWriteTimeUtc(path,at.UtcDateTime);
+        }
+        bool Exists(string category,Guid id)=>File.Exists(Path.Combine(maintenance,category,id.ToString("N")+".json"));
+    }
     private static async Task IncompleteRollback(string parent)
     {
         var f=Create(parent);
@@ -191,6 +239,45 @@ internal static class DataCleanupChecks
         var afterOptOut=await Wait(service,service.BeginExecute(Guid.NewGuid(),second.OperationId,"admin"));
         Check(afterOptOut.State=="Completed"&&!File.Exists(destination)&&!File.Exists(Path.Combine(snapshot,raw,needed+".raw")),
             "永久弃用原件后清理旧快照不会把原件恢复到活动目录");
+    }
+    private static async Task RedactedBackupsAndReceipts(string parent)
+    {
+        var f=Create(parent);
+        var maintenance=Path.Combine(f.Root,"maintenance");
+        var marker="plugins/crs.national-team/"+NationalTeamRawRetention.DisabledMarker;
+        Put(Path.Combine(f.Root,marker),"discard-v1");
+        var markerCopy=Path.Combine(maintenance,f.Current,"snapshot",marker);
+        Put(markerCopy,"discard-v1");
+        Amend(f.Current,"upgrade.json",marker,Hash(markerCopy));
+        var raw="plugins/crs.national-team/raw/"+new string('A',64)+".raw";
+        Amend(f.Old[0],f.Old[0]+".json",raw,new string('A',64));
+        Amend(f.Old[0],f.Old[0]+".json","logs/service-20260901.jsonl",new string('C',64));
+        Amend(f.Old[1],f.Old[1]+".json","backup/missing.db",new string('B',64));
+        var id=Guid.NewGuid().ToString("N");
+        var detached=Path.Combine(maintenance,id+".json");
+        var prior=JsonSerializer.Deserialize<WorkerUpgradeRecord>(File.ReadAllText(Path.Combine(maintenance,f.Old[0]+".json")))!;
+        Put(detached,JsonSerializer.Serialize(prior with{Id=id,UpdatedUtc=f.Clock.Value.AddDays(-60)}));
+        File.SetLastWriteTimeUtc(detached,f.Clock.Value.UtcDateTime.AddDays(-60));
+        await using var cleanup=new WorkerDataCleanup(f.Root,f.Clock);
+        var preview=await Wait(cleanup,cleanup.BeginPreview(Guid.NewGuid(),"admin",new()));
+        Check(preview.Entries.Single(x=>x.Id==f.Old[0]).Selected&&!preview.Entries.Single(x=>x.Id==f.Old[1]).Eligible
+            &&preview.Entries.Any(x=>x.Id==id&&x.Category=="DetachedUpgradeReceipt"&&x.Selected),
+            "新回退点已验证原件停用时，区分可弃用快照、缺少数据库的快照和过期无关联回执");
+        var result=await Wait(cleanup,cleanup.BeginExecute(Guid.NewGuid(),preview.OperationId,"admin"));
+        Check(result.State=="Completed"&&!Directory.Exists(Path.Combine(maintenance,f.Old[0]))&&!File.Exists(detached)
+            &&Directory.Exists(Path.Combine(maintenance,f.Old[1]))&&Directory.Exists(Path.Combine(maintenance,f.Current)),
+            "清理后保留当前回退点和缺少重要资料的历史快照");
+
+        void Amend(string snapshotId,string journalName,string relative,string hash)
+        {
+            var manifestFile=Path.Combine(maintenance,snapshotId,"snapshot.json");
+            var document=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestFile))!;
+            document["Files"]![relative]=hash;
+            Put(manifestFile,document.ToJsonString());
+            var journalPath=Path.Combine(maintenance,journalName);
+            var journal=JsonSerializer.Deserialize<WorkerUpgradeRecord>(File.ReadAllText(journalPath))!;
+            Put(journalPath,JsonSerializer.Serialize(journal with{BackupManifestHash=Hash(manifestFile)}));
+        }
     }
 
     private static void VerifyServiceLog(string root)

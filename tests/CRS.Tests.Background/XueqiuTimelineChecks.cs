@@ -107,13 +107,13 @@ internal static class XueqiuTimelineChecks
             "单接口 HTTP 405 不再被错误展示为全局暂停");
         using (var store = new WatchStore(directory, context.OpenDataKey()))
         {
-            var now = WatchProtocol.BeijingNow;
-            store.SaveTimeline(ApiOnly, new("Read", now,
-                [new("456", "详情接口独立状态测试", "", "", now.AddMinutes(-1))], 1), token);
-            var pending = store.OriginalPageQueue(now, 1).Single(row => row.Account == ApiOnly);
+            var detailTime = WatchProtocol.BeijingNow;
+            store.SaveTimeline(ApiOnly, new("Read", detailTime,
+                [new("456", "详情接口独立状态测试", "", "", detailTime.AddMinutes(-1))], 1), token);
+            var pending = store.OriginalPageQueue(detailTime, 1).Single(row => row.Account == ApiOnly);
             var failure = new XueqiuApiFailure(XueqiuFailureKind.Restricted, 405);
-            store.SaveOriginalPage(pending, new("AccessRestricted", HttpStatus: 405, Failure: failure), now, token);
-            store.PauseEndpoint(XueqiuEndpoint.Original, now.Add(XueqiuApiFailure.EndpointDelay), failure);
+            store.SaveOriginalPage(pending, new("AccessRestricted", HttpStatus: 405, Failure: failure), detailTime, token);
+            store.PauseEndpoint(XueqiuEndpoint.Original, detailTime.Add(XueqiuApiFailure.EndpointDelay), failure);
         }
         var independent = (await Ask(new("login-status"))).Login;
         Check(independent is { RestrictedUntil: null, HttpStatus: null, TimelineHttpStatus: 200,

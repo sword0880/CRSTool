@@ -4,7 +4,7 @@ namespace CRS.Worker.Service;
 
 public sealed partial class WorkerDataCleanup
 {
-    private sealed record Retirement(int Format,Guid OperationId,string SnapshotId,string ArchiveHash,string ManifestHash);
+    private sealed record Retirement(int Format,Guid OperationId,string SnapshotId,string ArchiveHash,string ManifestHash,bool InPlace=false);
     private void VerifySnapshot(Target target,bool allowMissing,CancellationToken token,Operation? operation=null)
     {
         StorageSecurity.RejectLinks(target.FullPath);
@@ -31,13 +31,19 @@ public sealed partial class WorkerDataCleanup
                 var archive=Child("maintenance/"+receipt.SnapshotId+".json");
                 if(!Hash(archive,token,operation).Equals(receipt.ArchiveHash,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("历史维护记录已改变。");
                 var record=ReadRecord(archive);if(record.BackupManifestHash!=receipt.ManifestHash||record.Stage is not ("Committed" or "RolledBack"))throw new InvalidDataException("弃用副本身份异常。");
-                var backup=Path.Combine(directory.FullName,"backup");Target target;
+                var backup=receipt.InPlace?Child("maintenance/"+receipt.SnapshotId):Path.Combine(directory.FullName,"backup");Target target;
                 if(File.Exists(Path.Combine(backup,"snapshot.json")))target=InspectSnapshot(entry,backup,record,receipt.ArchiveHash,token,true,operation);
                 else
                 {if(Directory.Exists(backup)&&Files(backup,token).Count!=0)throw new InvalidDataException("残留副本缺少清单。");target=new(entry,backup,receipt.ArchiveHash,receipt.ManifestHash,new(StringComparer.OrdinalIgnoreCase));}
                 VerifySnapshot(target,true,token,operation);
                 entry=target.Entry with{Eligible=true,Selected=true,Bytes=target.Entry.Bytes??0,Files=target.Entry.Files??0,Reason="上次已确认弃用且移出回退位置的副本；可继续清理剩余文件。"};
-                entries.Add(entry);targets.Add(target with{Entry=entry});
+                if(receipt.InPlace)
+                {
+                    entry=entry with{Reason="上次已确认弃用并保留清理回执，可继续原地清理。"};
+                    if(targets.Any(x=>x.RetirementDirectory is not null&&x.FullPath==backup))continue;
+                    targets.RemoveAll(x=>x.Entry.Id==receipt.SnapshotId);
+                }
+                entries.Add(entry);targets.Add(target with{Entry=entry,RetirementDirectory=directory.FullName});
             }
             catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or FormatException){entries.Add(entry);}
         }
@@ -66,7 +72,7 @@ public sealed partial class WorkerDataCleanup
             var journal=Child("maintenance/upgrade.json");var currentHash=File.Exists(journal)?Hash(journal,token,operation):null;
             if(currentHash!=operation.CurrentJournalHash)throw new InvalidDataException("扫描后维护状态发生变化，请重新扫描。");
             var current=new WorkerUpgradeJournal(root).Read();
-            if(operation.Targets.Any(x=>x.Entry.Category!="Logs"))
+            if(operation.Targets.Any(x=>x.Entry.Category is not ("Logs" or CleanupAuditCategory or CleanupTaskCategory)))
             {
                 if(current?.Stage is not ("Committed" or "RolledBack"))throw new InvalidDataException("当前升级尚未完成。");
                 foreach(var retained in operation.Retained)
@@ -93,6 +99,17 @@ public sealed partial class WorkerDataCleanup
                     ExecuteIncompleteSnapshot(operation,target,current!,token);
                     WriteAudit(operation,previewId);continue;
                 }
+                if(target.Entry.Category=="DetachedUpgradeReceipt")
+                {
+                    DeleteDetachedUpgradeReceipt(target,current!,token,operation);
+                    WriteAudit(operation,previewId);continue;
+                }
+                if(target.Entry.Category is CleanupAuditCategory or CleanupTaskCategory)
+                {
+                    Phase(operation,"Deleting","正在清理过期且无引用的历史回执。");
+                    DeleteExpiredCleanupHistory(target,token,operation);
+                    WriteAudit(operation,previewId);continue;
+                }
                 Phase(operation,"VerifyingCleanup","正在核对即将清理的历史副本。");
                 Target retired=target;string container;
                 if(target.Entry.Category=="UpgradeBackup")
@@ -100,19 +117,23 @@ public sealed partial class WorkerDataCleanup
                     if(target.Entry.Id==current!.Id)throw new InvalidDataException("禁止清理当前快照。");
                     var archive=Child("maintenance/"+target.Entry.Id+".json");
                     if(Hash(archive,token,operation)!=target.ArchiveHash)throw new InvalidDataException("历史维护记录已改变。");
-                    VerifySnapshot(target,false,token,operation);
+                    VerifySnapshot(target,target.MissingOriginals,token,operation);
                     container=Child("maintenance/cleanup-trash/"+operation.Id.ToString("N")+"-"+target.Entry.Id);
                     Directory.CreateDirectory(container);StorageSecurity.RejectLinks(container);
                     AtomicJson(Path.Combine(container,"retired.json"),new Retirement(1,operation.Id,target.Entry.Id,target.ArchiveHash!,target.ManifestHash!));
                     var destination=Child(Path.GetRelativePath(root,Path.Combine(container,"backup")));
                     Phase(operation,"RetiringBackup","正在将已核验的历史副本移入清理区。");
                     if(!TryRetireBackup(target.FullPath,destination,operation,token))
-                    {deferredBackups++;continue;}
-                    retired=target with{FullPath=destination};
+                    {
+                        // LocalService may delete individual entries even when a directory rename is denied.
+                        AtomicJson(Path.Combine(container,"retired.json"),new Retirement(1,operation.Id,target.Entry.Id,target.ArchiveHash!,target.ManifestHash!,InPlace:true));
+                        retired=target;
+                    }
+                    else retired=target with{FullPath=destination};
                 }
                 else
                 {
-                    container=Directory.GetParent(target.FullPath)!.FullName;var receipt=ReadRetirement(container);
+                    container=target.RetirementDirectory??Directory.GetParent(target.FullPath)!.FullName;var receipt=ReadRetirement(container);
                     if(receipt.SnapshotId==current!.Id)throw new InvalidDataException("禁止清理当前快照。");
                     VerifySnapshot(retired,true,token,operation);
                 }
@@ -120,13 +141,18 @@ public sealed partial class WorkerDataCleanup
                 if(files.Any(x=>!retired.ExpectedHashes!.ContainsKey(Path.GetRelativePath(retired.FullPath,x.FullName).Replace('\\','/'))))
                     throw new InvalidDataException("弃用副本出现未登记文件。");
                 Phase(operation,"Deleting","正在逐文件清理已确认弃用的副本。");
+                var blocked=false;
                 foreach(var file in files.OrderBy(x=>x.Name=="snapshot.json"?1:0))
                 {
+                    if(blocked&&file.Name=="snapshot.json")continue;
                     token.ThrowIfCancellationRequested();StorageSecurity.RejectLinks(file.FullName);
                     var relative=Path.GetRelativePath(retired.FullPath,file.FullName).Replace('\\','/');
                     if(!retired.ExpectedHashes!.TryGetValue(relative,out var expected)||Hash(file.FullName,token,operation)!=expected.ToUpperInvariant())throw new InvalidDataException("弃用副本文件发生变化。");
-                    var bytes=file.Length;File.Delete(file.FullName);Deleted(operation,bytes);
+                    var bytes=file.Length;
+                    try{File.Delete(file.FullName);Deleted(operation,bytes);}
+                    catch(Exception error) when(error is IOException or UnauthorizedAccessException){blocked=true;}
                 }
+                if(blocked){deferredBackups++;WriteAudit(operation,previewId);continue;}
                 Phase(operation,"RemovingDirectories","正在整理已清空的副本目录。");
                 RemoveEmptyDirectories(retired.FullPath,token,operation);StorageSecurity.RejectLinks(container);
                 File.Delete(Path.Combine(container,"retired.json"));Directory.Delete(container,false);WriteAudit(operation,previewId);
@@ -134,7 +160,7 @@ public sealed partial class WorkerDataCleanup
             Phase(operation,"SavingResults","正在保存清理结果。");
             var recovered=operation.RecoveredEvidence==0?"":$" 已从旧快照恢复 {operation.RecoveredEvidence} 份仍被引用的原件。";
             var result=deferredBackups==0?"清理完成。已保留使用中的资料、维护记录和恢复副本。":
-                $"已清理其余可处理资料。另有 {deferredBackups} 份历史副本暂时无法移动，等待后台重新核对。";
+                $"已清理其余可处理资料。另有 {deferredBackups} 份历史副本存在暂时无法删除的文件，等待后台重新核对。";
             Update(operation,deferredBackups==0?"Completed":"Interrupted",result+recovered+UnverifiedHint(operation));
         }
         catch(OperationCanceledException){Update(operation,"Interrupted","清理中断；已清理的字节无法恢复，残留副本将在下次扫描中显示。");}
