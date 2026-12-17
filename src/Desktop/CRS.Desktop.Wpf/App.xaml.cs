@@ -215,9 +215,9 @@ public partial class App : System.Windows.Application
             Microsoft.Win32.SystemEvents.SessionSwitch-=SessionChanged;
             Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged;
             System.Windows.Input.InputManager.Current.PreProcessInput-=InputActivity;
-            try { vault?.Lock(); } catch { }
-            vault?.Dispose();
-            DesktopComposition.Shutdown();
+            try { vault?.Lock(); } catch { /* 退出时仍继续释放其他进程资源。 */ }
+            try { vault?.Dispose(); } catch { /* 保险库释放失败不能阻止组合根清理。 */ }
+            try { DesktopComposition.Shutdown(); } catch { /* 进程退出不能因某个清理器异常而中断。 */ }
         }
         base.OnExit(e);
         LaunchUpdatedDesktop();
