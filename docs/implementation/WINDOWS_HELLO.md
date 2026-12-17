@@ -38,3 +38,15 @@ Hello 是系统身份验证门槛，DEK 仍由 Windows 当前用户 DPAPI 保管
 本轮构建零警告、零错误；Hello 专项、Infrastructure 全套、WPF 交互及桌面窗口检查通过。项目分层检查通过，文档本地链接和目录索引无遗漏。这里的系统验证成功/失败由端口替身提供，不能替代上述人工验收。
 
 [返回当前实现](README.md)
+
+
+## 与 WPF 生命周期状态机的关系（2026-12-17）
+
+Windows Hello 只实现身份验证，不拥有工作区销毁或进程退出职责。它在 WPF `Authenticating` 阶段作为认证提供方被调用：
+
+- 锁定时由桌面生命周期撤销旧会话；尚未完成的 Hello 请求不能在旧会话代际上重新放行业务。
+- Hello 验证成功由认证流程完成状态转换并创建新工作区；失败/取消保持 Locked，不能被解释为退出或成功解锁。
+- Hello 不直接调用 `Application.Shutdown`，不负责释放 Worker IPC、插件宿主或进程级组合根。
+- Windows 会话锁屏、注销、ConsoleDisconnect、RemoteDisconnect 和电源 Suspend/Resume 由外层会话事件适配器请求锁定；不是 Hello 自己决定是否退出。
+
+桌面生命周期的统一状态、认证/退出边界和扩展规则见 [DESKTOP_LIFECYCLE.md](../architecture/DESKTOP_LIFECYCLE.md)。真实设备可用性、Windows 策略禁用、RDP 及锁屏/恢复实机测试仍是独立验收项。
