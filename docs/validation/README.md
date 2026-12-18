@@ -12,6 +12,7 @@
 - [Linux Worker 试运行与服务验证](../../tests/README.md#linux-worker-迁移验证)
 - [Linux 阶段一可移植性验证](LINUX_PORTABLE_VALIDATION_20261206.md)
 - [Windows 源端冷备导出验证（2026-12-05）](WORKER_LINUX_COLD_EXPORT_VALIDATION_20261205.md)
+- [Windows C# 安装维护迁移与旧 PowerShell 入口清理验收（2026-12-18）](WINDOWS_INSTALLER_CSHARP_CLEANUP_20261218.md)
 - [国家队架构调整后的反方复核（2026-10-26）](NATIONAL_TEAM_POST_REFACTOR_REVIEW_20261026.md)
 - [投资绩效 P0 场景追踪与真实资料缺口](PERFORMANCE_ACCEPTANCE.md)
 
