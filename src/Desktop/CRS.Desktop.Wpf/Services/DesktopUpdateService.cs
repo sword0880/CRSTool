@@ -6,7 +6,6 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Xml;
@@ -188,7 +187,7 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
             {
                 publisher = ReadPublisher();
                 await DownloadAsync(release.Asset(Signature), Path.Combine(stage, Signature), 128 * 1024, token).ConfigureAwait(false);
-                await RunVerifierAsync("manifest", stage, publisher, token).ConfigureAwait(false);
+                await DesktopUpdateVerifier.VerifyManifestAsync(stage, publisher, token).ConfigureAwait(false);
             }
             var asset=machineInstaller?DesktopRelease.Setup:release.Archive;
             var archiveSuffix = "  " + asset;
@@ -269,13 +268,13 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
                 FileVersionInfo.GetVersionInfo(assembly).ProductVersion?.Split('+')[0] != release.Version.ToString(3))
                 throw new InvalidDataException("桌面程序的版本与发行标签不符，或更新包缺少应用入口。");
             if (download.Publisher is { } publisher)
-                await RunVerifierAsync("executable", extracted, publisher, token).ConfigureAwait(false);
+                DesktopUpdateVerifier.VerifyExecutable(executable, publisher);
             token.ThrowIfCancellationRequested();
             Directory.Move(extracted, destination);
             try
             {
                 // Once the version directory is committed, finish updating the shortcut.
-                await RunVerifierAsync("shortcut", destination, null, CancellationToken.None, programs).ConfigureAwait(false);
+                DesktopUpdateVerifier.UpdateStartMenuShortcut(Path.Combine(destination, DesktopRelease.Executable), programs);
             }
             catch
             {
@@ -416,42 +415,6 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
             length += read;
             if (length > maxBytes) throw new InvalidDataException("更新文件超过大小限制。");
             await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
-        }
-    }
-
-    private static async Task RunVerifierAsync(string mode, string directory, string? publisher, CancellationToken token, string? programs = null)
-    {
-        using var resource = typeof(DesktopUpdateService).Assembly.GetManifestResourceStream("CRS.DesktopUpdate.Verify.ps1")
-            ?? throw new InvalidOperationException("桌面更新验证器缺失。");
-        using var reader = new StreamReader(resource);
-        var command = Convert.ToBase64String(Encoding.Unicode.GetBytes(await reader.ReadToEndAsync(token).ConfigureAwait(false)));
-        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand", command })
-            start.ArgumentList.Add(argument);
-        start.Environment["CRS_UPDATE_MODE"] = mode;
-        start.Environment["CRS_UPDATE_DIRECTORY"] = directory;
-        start.Environment["CRS_UPDATE_PUBLISHER"] = publisher ?? string.Empty;
-        start.Environment["CRS_UPDATE_PROGRAMS"] = programs ?? string.Empty;
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("无法启动 Windows 更新验证器。");
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromMinutes(1));
-        try { await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false); }
-        catch (OperationCanceledException)
-        {
-            if (!process.HasExited) process.Kill();
-            await process.WaitForExitAsync().ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            throw new IOException("桌面更新验证超时。");
-        }
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidDataException(mode == "shortcut"
-                ? "无法保存开始菜单快捷方式，上一个可运行版本仍可访问。"
-                : "签名验证失败，请检查发布者指纹、Windows 信任链及下载包。");
         }
     }
 

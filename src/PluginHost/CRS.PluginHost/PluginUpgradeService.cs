@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using CRS.Plugin.Abstractions;
+using CRS.Installer.Core.Diagnostics;
 
 namespace CRS.PluginHost;
 
@@ -13,7 +14,20 @@ public sealed class PluginUpgradeService(string releaseRoot,string storageRoot,A
         var verified=await Task.Run(()=>packages.Select(p=>(Package:p,Manifest:PackageVerifier.Verify(releaseRoot,p,new(1,0,0)))).Where(x=>x.Manifest.Id==pluginId).ToList(),cancellationToken);
         var candidate=verified.SingleOrDefault(x=>x.Manifest.Version==candidateVersion);
         if(candidate.Manifest is null)throw new InvalidDataException("候选版本不在可信发行清单中。");
-        var layout=new PluginStorageLayout(storageRoot,pluginId);using var lease=layout.AcquireLease();var coordinator=new UpgradeCoordinator(layout.DataRoot,checkpoint);
+        var layout=new PluginStorageLayout(storageRoot,pluginId);
+        using var lease=layout.AcquireLease();
+        var log=new InstallerLog(Path.Combine(layout.DataRoot,"maintenance","plugin-storage-upgrade.jsonl"));
+        UpgradeCoordinator? coordinator=null;
+        void Trace(string stage)
+        {
+            checkpoint?.Invoke(stage);
+            var record=coordinator?.Read();
+            Guid? transactionId=Guid.TryParse(record?.Id,out var parsed)?parsed:null;
+            log.WriteAsync("Information","PluginStorage"+stage,transactionId,
+                new Dictionary<string,object?> { ["pluginId"]=pluginId,["candidateVersion"]=candidateVersion,["stage"]=record?.Stage.ToString() },
+                CancellationToken.None).GetAwaiter().GetResult();
+        }
+        coordinator=new UpgradeCoordinator(layout.DataRoot,Trace);
         var active=coordinator.Active();
         var alternatives=verified.Where(x=>x.Manifest.Version!=candidateVersion).ToList();
         if(active is null && alternatives.Count!=1)throw new InvalidDataException("未明确选择既有版本，拒绝猜测升级起点。");

@@ -1,6 +1,8 @@
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
+using CRS.Installer.Core.Diagnostics;
+using CRS.Installer.Core.Transactions;
 
 namespace CRS.PluginHost;
 
@@ -16,6 +18,11 @@ public sealed record DesktopPluginChannel(string Id, string Name, string TagPref
 public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVersion, Guid hostBuild, int workerProtocol, DesktopPluginChannel channel)
 {
     private readonly string root = PackageVerifier.Resolve(storageRoot, $"desktop-updates/{hostVersion.ToString(3)}/{hostBuild:N}");
+    private readonly JsonInstallationJournal transactionJournal =
+        new(PackageVerifier.Resolve(storageRoot, $"desktop-updates/{hostVersion.ToString(3)}/{hostBuild:N}"), $"plugin-{channel.Id}.json");
+    private readonly InstallerLog transactionLog =
+        new(Path.Combine(PackageVerifier.Resolve(storageRoot, $"desktop-updates/{hostVersion.ToString(3)}/{hostBuild:N}"), "maintenance", "plugin-updates.jsonl"));
+    private readonly string transactionProduct = "CRS.Plugin." + channel.Id;
     public DesktopPluginChannel Channel => channel;
     private string SelectionName => channel == DesktopPluginChannel.Xueqiu ? "selection" : channel.Id;
     private bool selectedThisProcess;
@@ -50,13 +57,51 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         if (!CanOffer(Version.Parse(manifest.Version), current))
             throw new InvalidOperationException("此插件版本已安装、已排队或曾启动失败。");
 
+        var existing = ReadTransaction();
+        if (existing is not null && existing.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
+            throw new InvalidOperationException("插件存在未完成的安装事务，拒绝覆盖候选版本。");
+
+        var state = Read();
+        var previous = state.Active ?? state.Previous;
+        var previousVersion = previous is null ? string.Empty : VersionName(previous);
+        var previousHash = previous is null ? string.Empty : PackageManifestHash(root, previous);
+        var candidateHash = PackageManifestHash(stagingRoot, package);
+        var now = DateTimeOffset.UtcNow;
+        var transaction = new InstallationJournalEntry(1, Guid.NewGuid(), transactionProduct,
+            previousVersion, manifest.Version, previousHash, candidateHash,
+            InstallationStage.Prepared, false, now, now);
+        WriteTransaction(transaction, "PluginUpdatePrepared");
+
         var destination = PackageVerifier.Resolve(root, package.Directory);
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        if (Directory.Exists(destination))
-            Verify(root, package);
-        else
-            Directory.Move(PackageVerifier.Resolve(stagingRoot, package.Directory), destination);
-        Write(Read() with { Pending = package });
+        var created = false;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            if (Directory.Exists(destination))
+                Verify(root, package);
+            else
+            {
+                Directory.Move(PackageVerifier.Resolve(stagingRoot, package.Directory), destination);
+                created = true;
+            }
+
+            transaction = AdvanceTransaction(transaction, InstallationStage.Staged, "PluginPackageStaged");
+            Write(state with { Pending = package });
+        }
+        catch (Exception error)
+        {
+            var cleanupSucceeded = true;
+            try { if (created && Directory.Exists(destination)) Directory.Delete(destination, recursive: true); }
+            catch { cleanupSucceeded = false; }
+            var failed = transaction with
+            {
+                Stage = cleanupSucceeded ? InstallationStage.RolledBack : InstallationStage.NeedsManualRepair,
+                FailureCode = error.GetType().Name,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            WriteTransaction(failed, cleanupSucceeded ? "PluginUpdateRolledBack" : "PluginUpdateNeedsManualRepair");
+            throw;
+        }
     }
 
     public string CreateStagingDirectory() =>
@@ -67,25 +112,27 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         recovery = null;
         if (restartRequired) throw new InvalidOperationException("请重启 WPF 以恢复上一个可用的插件版本。");
         if (selectedThisProcess) return selected;
+        using var fileLock = AcquireSelectionLock();
+        var state = Read();
+        RecoverUnselectedTransaction(state);
         if (!File.Exists(Path.Combine(root, SelectionName + ".json")))
         {
             selectedThisProcess = true;
             return null;
         }
-
-        using var fileLock = AcquireSelectionLock();
-        var state = Read();
         if (state.Rejected is { } rejected) recovery = $"插件 {rejected} 更新失败，当前使用上一个可用版本。";
         if (state.Starting is { } interrupted)
         {
             state = state with { Starting = null, Rejected = VersionName(interrupted) };
             Write(state);
+            FinishTransaction(interrupted, InstallationStage.RolledBack, "PluginUpdateInterruptedAndRolledBack");
             recovery = "上次插件启动中断，已恢复到上一个可用版本。";
         }
         else if (state.Pending is { } pending && Version.Parse(VersionName(pending)) > bundled)
         {
             selected = pending;
             Write(state with { Pending = null, Starting = pending });
+            AdvanceTransactionFor(pending, InstallationStage.Switched, "PluginUpdateStarting");
             selectedThisProcess = true;
             return selected;
         }
@@ -104,7 +151,11 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         using var fileLock = AcquireSelectionLock();
         var state = Read();
         if (state.Starting?.Directory == package.Directory)
+        {
             Write(state with { Active = package, Previous = state.Active, Starting = null, Rejected = null });
+            AdvanceTransactionFor(package, InstallationStage.Healthy, "PluginUpdateHealthy");
+            AdvanceTransactionFor(package, InstallationStage.Committed, "PluginUpdateCommitted");
+        }
     }
 
     internal void Reject(TrustedPackage package, bool canLoadPreviousInThisProcess)
@@ -118,6 +169,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         Write(state);
         restartRequired = !canLoadPreviousInThisProcess;
         selected = state.Active;
+        FinishTransaction(package, InstallationStage.RolledBack, "PluginUpdateRejected");
     }
 
     internal TrustedPackage? PreviousForThisProcess => selected;
@@ -150,6 +202,85 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
                 throw new InvalidDataException("插件与当前 WPF 的共享组件不匹配。");
         }
         return manifest;
+    }
+
+    private void RecoverUnselectedTransaction(Selection state)
+    {
+        var record = ReadTransaction();
+        if (record is null) return;
+        var candidateDirectory = $"{channel.Id}/{record.CandidateVersion}";
+        if (state.Active?.Directory == candidateDirectory && state.Starting?.Directory != candidateDirectory)
+        {
+            if (record.Stage == InstallationStage.Staged)
+                record = AdvanceTransaction(record, InstallationStage.Switched, "PluginUpdateRecoveredSwitched");
+            if (record.Stage == InstallationStage.Switched)
+                record = AdvanceTransaction(record, InstallationStage.Healthy, "PluginUpdateRecoveredHealthy");
+            if (record.Stage == InstallationStage.Healthy)
+                AdvanceTransaction(record, InstallationStage.Committed, "PluginUpdateRecoveredCommitted");
+            return;
+        }
+        if (state.Pending?.Directory == candidateDirectory || state.Starting?.Directory == candidateDirectory)
+            return;
+        if (record.Stage is not (InstallationStage.Prepared or InstallationStage.Staged))
+            return;
+
+        var candidatePath = PackageVerifier.Resolve(root, candidateDirectory);
+        if (Directory.Exists(candidatePath))
+        {
+            foreach (var entry in Directory.EnumerateFileSystemEntries(candidatePath, "*", SearchOption.AllDirectories))
+                if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("未完成的插件更新包含重解析点，拒绝自动清理。");
+            if ((File.GetAttributes(candidatePath) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("未完成的插件更新目录是重解析点，拒绝自动清理。");
+            Directory.Delete(candidatePath, recursive: true);
+        }
+
+        AdvanceTransaction(record, InstallationStage.RolledBack, "PluginUpdateRecoveredBeforeActivation");
+    }
+
+    private InstallationJournalEntry? ReadTransaction() =>
+        transactionJournal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+
+    private InstallationJournalEntry AdvanceTransaction(InstallationJournalEntry record,
+        InstallationStage stage, string eventName)
+    {
+        var next = record with { Stage = stage, UpdatedAt = DateTimeOffset.UtcNow };
+        WriteTransaction(next, eventName);
+        return next;
+    }
+
+    private void AdvanceTransactionFor(TrustedPackage package, InstallationStage stage, string eventName)
+    {
+        var record = ReadTransaction();
+        if (record is null || record.CandidateVersion != VersionName(package)) return;
+        AdvanceTransaction(record, stage, eventName);
+    }
+
+    private void FinishTransaction(TrustedPackage package, InstallationStage stage, string eventName)
+    {
+        var record = ReadTransaction();
+        if (record is null || record.CandidateVersion != VersionName(package) ||
+            record.Stage is InstallationStage.Committed or InstallationStage.RolledBack) return;
+        AdvanceTransaction(record, stage, eventName);
+    }
+
+    private void WriteTransaction(InstallationJournalEntry record, string eventName)
+    {
+        transactionJournal.WriteAsync(record, CancellationToken.None).GetAwaiter().GetResult();
+        transactionLog.WriteAsync("Information", eventName, record.TransactionId,
+            new Dictionary<string, object?>
+            {
+                ["product"] = record.Product,
+                ["version"] = record.CandidateVersion,
+                ["stage"] = record.Stage.ToString()
+            }, CancellationToken.None).GetAwaiter().GetResult();
+    }
+
+    private static string PackageManifestHash(string packageRoot, TrustedPackage package)
+    {
+        var manifest = PackageVerifier.Resolve(PackageVerifier.Resolve(packageRoot, package.Directory), "plugin.json");
+        using var input = File.OpenRead(manifest);
+        return Convert.ToHexString(SHA256.HashData(input));
     }
 
     private FileStream AcquireSelectionLock()

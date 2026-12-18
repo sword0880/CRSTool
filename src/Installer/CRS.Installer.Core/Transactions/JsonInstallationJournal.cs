@@ -16,8 +16,13 @@ public sealed class JsonInstallationJournal : IInstallationJournal
     private readonly string _path;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public JsonInstallationJournal(string dataDirectory) =>
-        _path = Path.Combine(Path.GetFullPath(dataDirectory), "maintenance", "installation.json");
+    public JsonInstallationJournal(string dataDirectory, string journalName = "installation.json")
+    {
+        if (string.IsNullOrWhiteSpace(journalName) || Path.GetFileName(journalName) != journalName ||
+            !journalName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Journal name must be a simple JSON file name.", nameof(journalName));
+        _path = Path.Combine(Path.GetFullPath(dataDirectory), "maintenance", journalName);
+    }
 
     public async Task<InstallationJournalEntry?> ReadAsync(CancellationToken cancellationToken)
     {
@@ -71,21 +76,26 @@ public sealed class JsonInstallationJournal : IInstallationJournal
     private static void Validate(InstallationJournalEntry entry)
     {
         if (entry.SchemaVersion != 1 || entry.TransactionId == Guid.Empty ||
-            entry.Product != "CRS.Worker.Service" ||
+            string.IsNullOrWhiteSpace(entry.Product) ||
+            !(entry.Product == "CRS.Worker.Service" || entry.Product == "CRS.Desktop.Wpf" ||
+              entry.Product.StartsWith("CRS.Plugin.", StringComparison.Ordinal)) ||
+            !Enum.IsDefined(entry.Stage) ||
             string.IsNullOrWhiteSpace(entry.CandidateVersion) ||
             !Version.TryParse(entry.CandidateVersion, out _) ||
-            entry.CandidateManifestSha256.Length != 64 ||
+            string.IsNullOrEmpty(entry.CandidateManifestSha256) || entry.CandidateManifestSha256.Length != 64 ||
             entry.CandidateManifestSha256.Any(c => !Uri.IsHexDigit(c)) ||
             entry.UpdatedAt < entry.CreatedAt ||
-            (entry.Stage is InstallationStage.Starting or InstallationStage.Healthy or InstallationStage.Committed
-                && !entry.NewFactsPossible && entry.PreviousVersion.Length > 0))
+            (entry.Product == "CRS.Worker.Service" &&
+             (entry.Stage is InstallationStage.Starting or InstallationStage.Healthy or InstallationStage.Committed) &&
+             !entry.NewFactsPossible && !string.IsNullOrEmpty(entry.PreviousVersion)))
         {
-            // NewFactsPossible is reserved for upgrades. First install has no previous version and remains false.
+            // NewFactsPossible is reserved for Worker upgrades. Desktop/plugin code activation has no tax-data write boundary.
             throw new InvalidDataException("Installation journal violates its schema or transaction invariants.");
         }
-        if (entry.PreviousVersion.Length > 0 && !Version.TryParse(entry.PreviousVersion, out _))
+        if (!string.IsNullOrEmpty(entry.PreviousVersion) && !Version.TryParse(entry.PreviousVersion, out _))
             throw new InvalidDataException("Previous installation version is invalid.");
-        if (entry.PreviousManifestSha256.Length is not (0 or 64) ||
+        if (entry.PreviousManifestSha256 is null ||
+            entry.PreviousManifestSha256.Length is not (0 or 64) ||
             entry.PreviousManifestSha256.Any(c => !Uri.IsHexDigit(c)))
             throw new InvalidDataException("Previous manifest digest is invalid.");
     }

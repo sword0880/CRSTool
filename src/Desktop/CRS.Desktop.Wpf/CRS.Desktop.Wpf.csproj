@@ -4,7 +4,7 @@
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <AssemblyName>CRS.Desktop.Wpf</AssemblyName>
-    <Version>1.0.8</Version>
+    <Version>1.0.9</Version>
     <ApplicationIcon>Assets/Brand/XiaoCaiNiu.ico</ApplicationIcon>
     <!-- Windows 文件属性采用产品全称，程序集技术标识继续使用 CRS。 -->
     <Product>小财牛</Product>
@@ -17,11 +17,11 @@
   <ItemGroup>
     <Resource Include="Assets/Brand/XiaoCaiNiu.ico" />
     <Resource Include="Assets/Brand/XiaoCaiNiu_256.png" />
-    <EmbeddedResource Include="../../../tools/desktop/Verify-DownloadedDesktopUpdate.ps1" LogicalName="CRS.DesktopUpdate.Verify.ps1" />
     <PackageReference Include="WPF-UI" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="DataGridExtensions" />
     <PackageReference Include="LiveChartsCore.SkiaSharpView.WPF" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <ProjectReference Include="../../Core/CRS.Application/CRS.Application.csproj" />
     <ProjectReference Include="../../Core/CRS.Infrastructure/CRS.Infrastructure.csproj" />
     <ProjectReference Include="../../PluginHost/CRS.PluginHost/CRS.PluginHost.csproj" />

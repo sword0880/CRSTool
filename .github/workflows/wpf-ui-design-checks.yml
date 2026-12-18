@@ -48,9 +48,6 @@ jobs:
           ./tools/desktop/New-DesktopPluginRelease.ps1 -PluginId crs.national-team -DesktopDirectory $desktop -PluginVersion 2.0.3 -OutputDirectory $national
           $archive = (Get-ChildItem -LiteralPath $national -File -Filter '*.zip').FullName
           dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --desktop-plugin-package-checks (Join-Path $desktop 'Plugins') $archive '2.0.3'
-      - name: Verify desktop update manifest signature and pinned publisher
-        shell: pwsh
-        run: ./tests/Test-DesktopUpdateManifest.ps1
       - name: Verify atomic tax and performance import commits
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.Infrastructure -c Release --no-build -- --calculation-commit
