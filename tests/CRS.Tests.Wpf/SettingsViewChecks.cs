@@ -74,6 +74,7 @@ internal static class SettingsViewChecks
                             "cleanup"=>"CleanupSection",
                             "security"=>"SecuritySection",
                             "documents"=>"DocumentsSection",
+                            "financial-data"=>"FinancialDataSection",
                             "vpn"=>"VpnSection",
                             "ai-models"=>"AiModelSection",
                             "notifications"=>"NotificationsSection",
@@ -86,7 +87,7 @@ internal static class SettingsViewChecks
                         if(window.FindName(viewName) is not FrameworkElement panel || !panel.IsVisible)
                             throw new Exception("设置子视图未随目录显示："+section.Key);
                         // SettingsSectionHost 只折叠非当前分类，子控件必须保留同一实例与草稿。
-                        foreach(var other in new[]{"StorageSection","CleanupSection","SecuritySection","DocumentsSection","VpnSection","AiModelSection","NotificationsSection","DingTalkSection","WeChatSection","LoggingSection","AboutSection"})
+                        foreach(var other in new[]{"StorageSection","CleanupSection","SecuritySection","DocumentsSection","FinancialDataSection","VpnSection","AiModelSection","NotificationsSection","DingTalkSection","WeChatSection","LoggingSection","AboutSection"})
                             if(other!=viewName && window.FindName(other) is FrameworkElement hidden && hidden.IsVisible)
                                 throw new Exception("非当前设置分类仍显示："+other);
                         Capture(window,Path.Combine(directory,section.Key+".png"));
