@@ -39,7 +39,14 @@ internal static class UpgradeExecutionChecks
             if (fault == "")
             {
                 var finished = await coordinator.UpgradeAsync(candidate, newHash, program, data, timeout);
-                Check(finished.Stage == "Committed" && finished.NewFactsPossible, "Successful upgrade must confirm.");
+                Check(finished.Stage == "Committed" && finished.NewFactsPossible, "成功升级应提交。");
+                var layout = UpgradeFiles.Paths(program, finished);
+                Check(finished.ProgramLayout == 1 &&
+                    layout.Previous == Path.Combine(dir, "Maintenance", "Background", finished.Id, "previous") &&
+                    UpgradeFiles.Hash(Path.Combine(layout.Previous, "release.json")) == oldHash,
+                    "程序事务应归入共享维护目录，并保留上一代。");
+                var legacy = UpgradeFiles.Paths(program, finished with { ProgramLayout = null });
+                Check(legacy.Previous == program + ".previous-" + finished.Id, "旧日志继续识别原备份目录。");
                 var resumed = await coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.ResumeConfirmed, timeout);
                 Check(resumed.Stage == "Committed", "Confirmed generation resumes.");
             }
@@ -154,6 +161,7 @@ internal static class UpgradeExecutionChecks
         File.WriteAllText(Path.Combine(root, "release.json"), JsonSerializer.Serialize(new
         {
             format = 1, product = "CRS.Worker.Service", version, development = false, maintenanceFormat = 1,
+            programLayoutProtocol = 1,
             upgradeFromVersions = new[] { "2.0.4" }, files
         }));
         return UpgradeFiles.Hash(Path.Combine(root, "release.json"));

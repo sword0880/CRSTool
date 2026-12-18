@@ -21,6 +21,15 @@ public sealed partial class BackgroundPluginCatalog
                 throw new InvalidDataException("插件标识重复或发行文件数超限。");
         return packages;
     }
+    public static async Task RequireRegisteredPackagesAsync(string trustFile, IReadOnlyCollection<string> pluginIds,
+        CancellationToken token)
+    {
+        var packages = await ReadPackagesAsync(trustFile, token);
+        foreach (var pluginId in pluginIds)
+            if (!packages.Any(package => package.Id == pluginId))
+                throw new InvalidDataException($"信任索引缺少必需的后台插件：{pluginId}。");
+    }
+
     private static BackgroundManifest VerifyManifest(string root,TrustedPackage package,out string directory)
     {
         directory=Contained(root,package.Directory);

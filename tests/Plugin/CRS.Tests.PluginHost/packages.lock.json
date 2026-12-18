@@ -305,6 +305,9 @@
       "crs.common": {
         "type": "Project"
       },
+      "crs.installer.core": {
+        "type": "Project"
+      },
       "crs.plugin.abstractions": {
         "type": "Project",
         "dependencies": {
@@ -321,6 +324,7 @@
       "crs.pluginhost": {
         "type": "Project",
         "dependencies": {
+          "CRS.Installer.Core": "[1.0.0, )",
           "CRS.Plugin.Wpf": "[1.0.0, )",
           "Quartz": "[4.1.0, )"
         }

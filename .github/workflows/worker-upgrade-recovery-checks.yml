@@ -139,6 +139,7 @@ jobs:
           $setupOptions = @{}
           if ($managed) {
             $publish.SelfContained = $true
+            $publish.ManagedDeployment = $true
             $manager = Join-Path $testRoot 'manager'
             dotnet publish src/Installer/CRS.Installer.Windows -c Release -r win-x64 --self-contained -o $manager -p:NuGetLockFilePath=obj/installer-win-x64.publish.lock.json
             if ($LASTEXITCODE -ne 0) { throw 'C# installer publish failed.' }
@@ -173,11 +174,17 @@ jobs:
           $test.CandidateManifestSha256 = (Get-FileHash (Join-Path $verified 'release.json')).Hash
           if ($managed) {
             $test.ManagerPath = Join-Path $manager 'CRS.Installer.Windows.exe'
+            $test.ManagedDeployKit = Join-Path $candidate 'CRS-Worker-Windows-Deploy.zip'
             if ($env:DEPLOYMENT_CASE -eq 'upgrade') {
               dotnet build tests/CRS.Tests.Background -c Release --no-restore -m:1
               if ($LASTEXITCODE -ne 0) { throw 'Windows acceptance helper build failed.' }
               $test.AcceptanceAssembly = Join-Path $PWD 'tests/CRS.Tests.Background/bin/Release/net10.0-windows/CRS.Tests.Background.dll'
               $test.CandidatePackage = $verified
+            } else {
+              $delta = ./tools/background/New-WorkerPluginRelease.ps1 -PluginId crs.xueqiu-watch `
+                -BaselineDirectory $verified -BaselineManifestSha256 $test.CandidateManifestSha256 `
+                -PluginVersion 1.0.3 -OutputDirectory (Join-Path $testRoot 'plugin-delta')
+              $test.PluginArchive = $delta.Archive
             }
           }
           ./tests/Test-WorkerWindowsSetup.ps1 @test

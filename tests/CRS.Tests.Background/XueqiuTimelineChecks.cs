@@ -93,14 +93,22 @@ internal static class XueqiuTimelineChecks
         Check(appliedCookie == "xq_a_token=fixture-access; xq_is_login=1; u=25", "重启后重新读取加密保存的登录凭据");
 
         using (var store = new WatchStore(directory, context.OpenDataKey()))
-            store.SaveTimeline(Primary, new("Unavailable", WatchProtocol.BeijingNow, [], 0), token);
+        {
+            var probeTime = WatchProtocol.BeijingNow;
+            store.SaveTimeline(Primary, new("Unavailable", probeTime, [], 0), token);
+            // 独立动态退避到期时才执行单页恢复探测。全局限流本身不创建独立退避。
+            store.PauseEndpoint(XueqiuEndpoint.Timeline, probeTime.AddMinutes(-1),
+                new(XueqiuFailureKind.Restricted, 405));
+        }
         api.Round = 4;
         var detailCalls = api.DetailCalls;
         var restricted = await Run();
         Check(restricted is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 30 } &&
             restricted.Checkpoint?.Contains("HTTP 405", StringComparison.Ordinal) == true &&
-            api.Calls == calls + 1 && api.DetailCalls == detailCalls && Completed() == completed,
-            "作者动态 API 的 HTTP 405 仅暂停动态接口并保留增量基准");
+            api.Calls == calls + 1 && api.DetailCalls == detailCalls + 1 && Completed() == completed,
+            $"作者动态 API 的 HTTP 405 仅暂停动态接口并保留增量基准" +
+            $"（结果 {restricted.Status}，等待 {restricted.RetryAfter}，动态请求 {api.Calls - calls}，" +
+            $"原帖请求 {api.DetailCalls - detailCalls}，增量基准是否保留 {Completed() == completed}，检查点 {restricted.Checkpoint}）");
         var statusBeforeClear = (await Ask(new("login-status"))).Login;
         Check(statusBeforeClear is { RestrictedUntil: null, HttpStatus: null, TimelineHttpStatus: 405,
                 TimelineRestrictedUntil: not null },
@@ -108,25 +116,25 @@ internal static class XueqiuTimelineChecks
         using (var store = new WatchStore(directory, context.OpenDataKey()))
         {
             var detailTime = WatchProtocol.BeijingNow;
-            store.SaveTimeline(ApiOnly, new("Read", detailTime,
-                [new("456", "详情接口独立状态测试", "", "", detailTime.AddMinutes(-1))], 1), token);
-            var pending = store.OriginalPageQueue(detailTime, 1).Single(row => row.Account == ApiOnly);
+            var pending = store.OriginalPageQueue(detailTime, 1).Single();
             var failure = new XueqiuApiFailure(XueqiuFailureKind.Restricted, 405);
             store.SaveOriginalPage(pending, new("AccessRestricted", HttpStatus: 405, Failure: failure), detailTime, token);
             store.PauseEndpoint(XueqiuEndpoint.Original, detailTime.Add(XueqiuApiFailure.EndpointDelay), failure);
         }
         var independent = (await Ask(new("login-status"))).Login;
-        Check(independent is { RestrictedUntil: null, HttpStatus: null, TimelineHttpStatus: 200,
-                OriginalHttpStatus: 405, OriginalRestrictedUntil: not null },
-            "原帖详情 API 的 405 只暂停详情接口，作者动态 API 仍保持正常");
+        Check(independent is { RestrictedUntil: null, HttpStatus: null, TimelineHttpStatus: 405,
+                OriginalHttpStatus: 405, OriginalRestrictedUntil: not null } &&
+            independent.TimelineRestrictedUntil == statusBeforeClear!.TimelineRestrictedUntil,
+            "原帖详情 API 的 405 单独登记暂停，动态接口原有退避不变");
         var cleared = (await Ask(new("login-clear"))).Login;
         Check(cleared is { UpdatedAt: null, RestrictedUntil: null, HttpStatus: null,
-                TimelineHttpStatus: 200, OriginalHttpStatus: 405, OriginalRestrictedUntil: not null } &&
+                TimelineHttpStatus: 405, OriginalHttpStatus: 405, OriginalRestrictedUntil: not null } &&
             (await Ask(new("browser-cookie"))).BrowserSession is null,
             "清除凭据不抹除接口诊断，且原帖 405 不转成全局暂停");
         await session.StopAsync(token);
         await session.StartAsync(token);
-        Check((await Run()).Status == "RetryDeferred" && api.Calls == calls + 1 && api.DetailCalls == detailCalls && appliedCookie is null,
+        Check((await Run()).Status == "RetryDeferred" && api.Calls == calls + 1 &&
+            api.DetailCalls == detailCalls + 1 && appliedCookie is null,
             "插件重启后不再读取已清除凭据，HTTP 405 的暂停期限仍生效");
 
         using (var store = new WatchStore(directory, context.OpenDataKey()))
@@ -1045,7 +1053,8 @@ internal static class XueqiuTimelineChecks
                 (2, Primary, 1) => new("Read", [pinned, newest], 2, 10),
                 (2, Primary, 2) => new("Unavailable", []),
                 (3, Primary, 1) => new("RateLimited", [], RetryAfter: TimeSpan.FromMinutes(3), HttpStatus: 429),
-                (4, ApiOnly, 1) => new("AccessRestricted", [], RetryAfter: TimeSpan.FromMinutes(30), HttpStatus: 405),
+                (4, Primary or ApiOnly, 1) => new("AccessRestricted", [], HttpStatus: 405,
+                    Failure: new(XueqiuFailureKind.Restricted, 405)),
                 _ => throw new InvalidOperationException($"意外地读取作者 {account} 的第 {page} 页。")
             };
             return Task.FromResult(result);

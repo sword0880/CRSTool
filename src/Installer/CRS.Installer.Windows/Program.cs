@@ -77,9 +77,16 @@ static void Deploy(Arguments options)
     using var identity = WindowsIdentity.GetCurrent();
     if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
         throw new UnauthorizedAccessException("Run from an elevated Administrator session.");
-    if (options.Values.Count != 1 || options.Get("--manifest-sha256") is not { } digest)
-        throw new ArgumentException("deploy requires --manifest-sha256 from a trusted source.");
-    RunWithDeploymentMutex(() => DeployAsync(options.Positionals.Single(), digest).GetAwaiter().GetResult());
+    var registerManager = options.Get("--register-manager");
+    if (options.Get("--manifest-sha256") is not { } digest || options.Values.Count != (registerManager is null ? 1 : 2) ||
+        (registerManager is not null && registerManager != "true"))
+        throw new ArgumentException("部署需要可信清单摘要，--register-manager 只接受 true。");
+    RunWithDeploymentMutex(() =>
+    {
+        DeployAsync(options.Positionals.Single(), digest).GetAwaiter().GetResult();
+        if (registerManager is not null)
+            WindowsManagerRegistration.Register(AppContext.BaseDirectory);
+    });
 }
 
 static void RunWithDeploymentMutex(Action action)
@@ -123,15 +130,17 @@ static async Task DeployArchiveAsync(Arguments options)
     var signed = options.Command == "upgrade-signed";
     var plugin = options.Get("--plugin");
     var verifyOnly = options.Get("--verify-only");
+    var registerManager = options.Get("--register-manager");
     var allowed = options.Command switch
     {
         "upgrade-signed" => new[] { "--archive-sha256", "--version", "--desktop-protocol" },
         "plugin-archive" => new[] { "--archive-sha256", "--plugin", "--verify-only" },
-        _ => new[] { "--archive-sha256", "--verify-only" }
+        _ => new[] { "--archive-sha256", "--verify-only", "--register-manager" }
     };
     if (options.Values.Keys.Any(key => !allowed.Contains(key, StringComparer.OrdinalIgnoreCase)) ||
         (options.Command == "plugin-archive" && plugin is not ("crs.national-team" or "crs.xueqiu-watch")) ||
-        (verifyOnly is not null && verifyOnly != "true"))
+        (verifyOnly is not null && verifyOnly != "true") ||
+        (registerManager is not null && (registerManager != "true" || verifyOnly is not null)))
         throw new ArgumentException("压缩包命令参数无效。");
 
     var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
@@ -171,7 +180,11 @@ static async Task DeployArchiveAsync(Arguments options)
         WriteJson(new { Success = true, Transaction = result });
     }
     else
+    {
         await DeployAsync(staged.Package, candidate.ManifestSha256);
+        if (registerManager is not null)
+            WindowsManagerRegistration.Register(AppContext.BaseDirectory);
+    }
     Environment.ExitCode = 0;
 }
 
@@ -277,7 +290,7 @@ CRS Installer Windows
   CRS.Installer.Windows.exe verify <package-directory> --manifest-sha256 <trusted-sha256>
   CRS.Installer.Windows.exe install <package-directory> --manifest-sha256 <trusted-sha256>
   CRS.Installer.Windows.exe deploy <package-directory> --manifest-sha256 <trusted-sha256>
-  CRS.Installer.Windows.exe deploy-archive <archive> --archive-sha256 <trusted-sha256> [--verify-only true]
+  CRS.Installer.Windows.exe deploy-archive <archive> --archive-sha256 <trusted-sha256> [--verify-only true | --register-manager true]
   CRS.Installer.Windows.exe upgrade-signed <archive> --archive-sha256 <trusted-sha256> --version <version> --desktop-protocol <number>
   CRS.Installer.Windows.exe plugin-archive <archive> --archive-sha256 <trusted-sha256> --plugin <id> [--verify-only true]
   CRS.Installer.Windows.exe uninstall

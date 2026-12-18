@@ -55,7 +55,7 @@ begin
     try
       ExtractTemporaryFiles('{tmp}\*');
       if ExecAndLogOutput(ExpandConstant('{tmp}\manager\CRS.Installer.Windows.exe'),
-        'deploy ' + AddQuotes(ExpandConstant('{tmp}\worker')) + ' --manifest-sha256 {#WorkerManifestHash}',
+        'deploy ' + AddQuotes(ExpandConstant('{tmp}\worker')) + ' --manifest-sha256 {#WorkerManifestHash} --register-manager true',
         ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code, nil) then
       begin
         Log(Format('CRS Worker deployment exited with code %d.', [Code]));

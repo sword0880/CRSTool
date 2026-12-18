@@ -3,8 +3,7 @@ using System.Text.Json;
 
 namespace CRS.Installer.Core.Transactions;
 
-/// <summary>Stop-time snapshot, compatible with the format-1 Worker and PowerShell readers.
-/// No operation restores or deletes live data.</summary>
+/// <summary>停机快照与格式 1 日志相容，保留所有活动数据。</summary>
 public static class UpgradeFiles
 {
     public sealed record SnapshotManifest(int Format, string ReleaseHash, Dictionary<string, string> Files);
@@ -13,9 +12,26 @@ public static class UpgradeFiles
     {
         var id = Guid.ParseExact(record.Id, "N").ToString("N");
         var active = Path.GetFullPath(program);
-        var result = new Generations(active, active + ".stage-" + id, active + ".previous-" + id, active + ".failed-" + id);
+        var result = record.ProgramLayout switch
+        {
+            null => new Generations(active, active + ".stage-" + id, active + ".previous-" + id, active + ".failed-" + id),
+            1 => MaintenancePaths(active, id),
+            _ => throw new InvalidDataException("未知的程序事务目录格式。")
+        };
         foreach (var path in new[] { result.Active, result.Stage, result.Previous, result.Failed }) RejectLinks(path);
         return result;
+    }
+
+    private static Generations MaintenancePaths(string active, string id)
+    {
+        var root = TransactionProgramRoot(active, Guid.ParseExact(id, "N"));
+        return new Generations(active, Child(root, "staged"), Child(root, "previous"), Child(root, "failed"));
+    }
+
+    public static string TransactionProgramRoot(string productRoot, Guid id)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(productRoot));
+        return Child(Path.GetDirectoryName(full)!, $"Maintenance/{Path.GetFileName(full)}/{id:N}");
     }
 
     public static void RejectLinks(string path)

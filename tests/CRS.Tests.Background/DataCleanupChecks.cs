@@ -63,8 +63,11 @@ internal static class DataCleanupChecks
         await using(var cleanup=new WorkerDataCleanup(dataRoot,new Clock(),null,desktopRoot))
         {
             var preview=await Wait(cleanup,cleanup.BeginPreview(Guid.NewGuid(),"admin",new()));
-            var target=preview.Entries.Single(x=>x.Id=="desktop:1.0.7");
-            Check(!target.Eligible,"新增更高版本后重新预览，原回滚版已被保护");
+            var oldest=preview.Entries.Single(x=>x.Id=="desktop:1.0.7");
+            var rollback=preview.Entries.Single(x=>x.Id=="desktop:1.0.8");
+            var latest=preview.Entries.Single(x=>x.Id=="desktop:1.0.9");
+            Check(oldest.Eligible&&!rollback.Eligible&&!latest.Eligible,
+                "新增更高版本后，重新预览只保护新的最新版本与回滚版本");
         }
     }
 

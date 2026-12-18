@@ -8,7 +8,7 @@ using CRS.Installer.Core.Transactions;
 
 namespace CRS.Installer.Windows.Installation;
 
-/// <summary>Transactional first install for the versioned WPF desktop layout.</summary>
+/// <summary>按版本部署桌面程序并通过事务切换开始菜单快捷方式。</summary>
 internal static class DesktopPackageInstaller
 {
     private const long MaxArchiveBytes = 512L * 1024 * 1024;
@@ -42,18 +42,21 @@ internal static class DesktopPackageInstaller
         Directory.CreateDirectory(root);
         EnsureDirectoryPathNotReparsePoint(root);
         var target = Path.Combine(root, version);
-        var stage = Path.Combine(root, ".setup-" + Guid.NewGuid().ToString("N"));
+        var transactionId = Guid.NewGuid();
+        var transaction = UpgradeFiles.TransactionProgramRoot(root, transactionId);
+        var stage = UpgradeFiles.Child(transaction, "staged");
         var maintenance = Path.Combine(root, "maintenance");
         Directory.CreateDirectory(maintenance);
         EnsureDirectoryPathNotReparsePoint(maintenance);
-        var transactionId = Guid.NewGuid();
+        using var operation = new FileStream(UpgradeFiles.Child(maintenance, "installation.lock"),
+            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var journal = new JsonInstallationJournal(root, "desktop-installation.json");
         var log = new InstallerLog(Path.Combine(maintenance, "installer.jsonl"));
         var existing = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
         if (existing is not null && existing.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
             existing = RecoverInterruptedInstall(existing, root, programs, journal, log);
         if (existing is { Stage: InstallationStage.Committed } && Directory.Exists(Path.Combine(root, existing.CandidateVersion)))
-            _ = CleanupOldVersions(root, Path.Combine(root, existing.CandidateVersion));
+            _ = InstalledDesktopVersions.Cleanup(root, Path.Combine(root, existing.CandidateVersion));
 
         if (Directory.Exists(target) || File.Exists(target))
         {
@@ -84,8 +87,7 @@ internal static class DesktopPackageInstaller
             EnsureNoReparsePoints(stage);
             record = Advance(journal, log, record, InstallationStage.Staged, "DesktopPayloadVerified");
 
-            // Directory.Move is an atomic same-volume commit. The final version folder
-            // is never visible until every archive entry and the executable version pass.
+            // 包文件和程序版本通过校验后，再同卷移动到正式版本目录。
             Directory.Move(stage, target);
             stageCreated = false;
             targetCommitted = true;
@@ -94,14 +96,17 @@ internal static class DesktopPackageInstaller
             shortcutCommitted = true;
             record = Advance(journal, log, record, InstallationStage.Healthy, "DesktopShortcutVerified");
             record = Advance(journal, log, record, InstallationStage.Committed, "DesktopInstallCommitted");
-            var removed = CleanupOldVersions(root, target);
+            var removed = InstalledDesktopVersions.Cleanup(root, target);
             try
             {
                 log.WriteAsync("Information", "DesktopVersionRetentionCompleted", record.TransactionId,
                     new Dictionary<string, object?> { ["removedDirectories"] = removed, ["retainedDirectories"] = 2 },
                     CancellationToken.None).GetAwaiter().GetResult();
             }
-            catch { /* Retention and its diagnostic log must never invalidate a committed installation. */ }
+            catch { /* 保留清理和诊断失败，不影响已提交的桌面安装。 */ }
+            try { CleanTransactionStage(root, transactionId); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
         catch (Exception error)
         {
@@ -115,8 +120,8 @@ internal static class DesktopPackageInstaller
                 {
                     if (targetCommitted && Directory.Exists(target))
                         SafeDeleteVersionDirectory(target, root);
-                    if (stageCreated && Directory.Exists(stage))
-                        SafeDeleteVersionDirectory(stage, root, allowSetupDirectory: true);
+                    if (stageCreated)
+                        CleanTransactionStage(root, transactionId);
                 }
                 catch
                 {
@@ -134,34 +139,6 @@ internal static class DesktopPackageInstaller
                 cleanupSucceeded ? "DesktopInstallRolledBack" : "DesktopInstallNeedsManualRepair");
             throw;
         }
-    }
-
-    private static int CleanupOldVersions(string root, string activeDirectory)
-    {
-        var versions = new List<(string Path, Version Version)>();
-        foreach (var directory in Directory.EnumerateDirectories(root, "*", SearchOption.TopDirectoryOnly))
-        {
-            var name = Path.GetFileName(directory);
-            if (IsVersion(name)) versions.Add((directory, Version.Parse(name)));
-        }
-
-        var retained = versions.OrderByDescending(item => item.Version).Take(2)
-            .Select(item => Path.GetFullPath(item.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        retained.Add(Path.GetFullPath(activeDirectory));
-        var removed = 0;
-        foreach (var item in versions)
-        {
-            var candidate = Path.GetFullPath(item.Path);
-            if (retained.Contains(candidate)) continue;
-            try
-            {
-                SafeDeleteVersionDirectory(candidate, root);
-                removed++;
-            }
-            catch (IOException) { /* Running older Desktop processes keep their files until a later install. */ }
-            catch (UnauthorizedAccessException) { /* Retention is best-effort after a committed install. */ }
-        }
-        return removed;
     }
 
     private static InstallationJournalEntry RecoverInterruptedInstall(InstallationJournalEntry record,
@@ -184,8 +161,10 @@ internal static class DesktopPackageInstaller
 
         if (Directory.Exists(candidate))
             SafeDeleteVersionDirectory(candidate, root);
+        CleanTransactionStage(root, record.TransactionId);
         foreach (var temporary in Directory.EnumerateDirectories(root, ".setup-*", SearchOption.TopDirectoryOnly))
-            SafeDeleteVersionDirectory(temporary, root, allowSetupDirectory: true);
+            if (Guid.TryParseExact(Path.GetFileName(temporary)[7..], "N", out _))
+                SafeDeleteVersionDirectory(temporary, root, allowSetupDirectory: true);
         record = record with
         {
             Stage = InstallationStage.RolledBack,
@@ -403,13 +382,27 @@ internal static class DesktopPackageInstaller
                 throw new IOException("桌面安装目录中发现链接或重解析点。");
     }
 
+    private static void CleanTransactionStage(string root, Guid id)
+    {
+        var transaction = UpgradeFiles.TransactionProgramRoot(root, id);
+        var stage = UpgradeFiles.Child(transaction, "staged");
+        if (Directory.Exists(stage))
+        {
+            EnsureNoReparsePoints(stage);
+            Directory.Delete(stage, recursive: true);
+        }
+        if (Directory.Exists(transaction) && !Directory.EnumerateFileSystemEntries(transaction).Any())
+            Directory.Delete(transaction);
+    }
+
     private static void SafeDeleteVersionDirectory(string directory, string root, bool allowSetupDirectory = false)
     {
         var full = Path.GetFullPath(directory);
         var parent = Path.GetDirectoryName(full);
         var name = Path.GetFileName(full);
         if (!string.Equals(parent, root, StringComparison.OrdinalIgnoreCase) ||
-            !(IsVersion(name) || (allowSetupDirectory && name.StartsWith(".setup-", StringComparison.Ordinal))))
+            !(IsVersion(name) || (allowSetupDirectory && name.StartsWith(".setup-", StringComparison.Ordinal) &&
+                Guid.TryParseExact(name[7..], "N", out _))))
             throw new IOException("拒绝清理安装范围之外的目录。");
         EnsureNoReparsePoints(full);
         Directory.Delete(full, recursive: true);

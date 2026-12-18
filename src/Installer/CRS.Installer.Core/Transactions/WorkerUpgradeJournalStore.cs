@@ -72,6 +72,7 @@ public sealed class WorkerUpgradeJournalStore(string dataDirectory)
             !Version.TryParse(record.CandidateVersion, out _) ||
             (record.BackupManifestHash is not null && !IsHash(record.BackupManifestHash)) ||
             (record.StorageMigrationReceiptHash is not null && !IsHash(record.StorageMigrationReceiptHash)) ||
+            record.ProgramLayout is not (null or 1) ||
             (record.Stage is "Switched" or "Starting" or "Healthy" or "Committed" && record.BackupManifestHash is null) ||
             (record.Stage is "Starting" or "Healthy" or "Committed" && !record.NewFactsPossible) ||
             (record.Stage == "RolledBack" && record.NewFactsPossible))

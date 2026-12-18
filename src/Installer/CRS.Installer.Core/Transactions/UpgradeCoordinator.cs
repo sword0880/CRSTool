@@ -51,6 +51,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         verifyPrevious?.Invoke(previous, existing);
         ReleaseUpgradePolicy.Check(previous, candidate, pluginId);
         var migrationTime = ReleaseUpgradePolicy.MigrationBudget(candidate);
+        var programLayout = ReleaseUpgradePolicy.ProgramLayout(candidate);
         await platform.PauseCleanupAsync(program, ct);
         Directory.CreateDirectory(UpgradeFiles.Child(data, "maintenance"));
         if (existing is not null)
@@ -64,7 +65,10 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
             else UpgradeFiles.WriteNewJson(archive, existing);
         }
         var record = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"), previous.ManifestSha256, candidate.ManifestSha256,
-            previous.Manifest!.Version, candidate.Manifest!.Version, "Prepared", false, DateTimeOffset.UtcNow);
+            previous.Manifest!.Version, candidate.Manifest!.Version, "Prepared", false, DateTimeOffset.UtcNow)
+        {
+            ProgramLayout = programLayout
+        };
         var machine = new WorkerUpgradeStateMachine(journal);
         await journal.WriteAsync(record, ct);
         try
@@ -196,12 +200,13 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
     private async Task<WorkerUpgradeRecord> StartAndConfirm(WorkerUpgradeJournalStore journal, WorkerUpgradeRecord record,
         string program, string data, TimeSpan timeout, string expected, CancellationToken ct)
     {
-        // Do not write Starting here: Worker verifies snapshot under owner.lock, then writes Starting before opening storage.
+        // Worker 持有数据租约核对快照后，在打开数据库前写入 Starting。
         await platform.EnableStartAndWaitHealthyAsync(program, timeout, ct);
         var current = await journal.ReadAsync(ct) ?? throw new InvalidDataException("Worker did not persist health.");
-        Require(current.Id == record.Id && current.Stage == expected && UpgradeFiles.Equal(ActiveHash(current), ActiveHash(record)),
+        Require(current.Id == record.Id && current.Stage == expected && current.ProgramLayout == record.ProgramLayout &&
+            UpgradeFiles.Equal(ActiveHash(current), ActiveHash(record)),
             "Worker health journal does not match the expected generation.");
-        var active = await Verify(program, ActiveHash(current), ct);
+        var active = await Verify(program, ActiveHash(current), ct, allowDevelopment: current.Stage == "RolledBack");
         if (expected == "Healthy")
         {
             Require(current.NewFactsPossible, "Worker did not record the data-open boundary.");
@@ -209,7 +214,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
             checkpoint?.Invoke("CandidateHealthy");
             current = await new WorkerUpgradeStateMachine(journal).AdvanceAsync(current, "Committed", ct);
             checkpoint?.Invoke("Committed");
-            // Retain evidence on any cleanup error; never prune snapshots, failed or staging generations.
+            // 清理只处理旧程序，保留维护快照、失败候选和暂存现场。
             await PruneOldPrograms(program, data, current);
         }
         return current;
@@ -221,23 +226,27 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         {
             var paths = UpgradeFiles.Paths(program, current);
             await Verify(paths.Previous, current.PreviousReleaseHash, CancellationToken.None, allowDevelopment: true);
-            var prefix = Path.GetFileName(program) + ".previous-";
-            foreach (var folder in Directory.EnumerateDirectories(Path.GetDirectoryName(program)!))
+            var maintenance = UpgradeFiles.Child(data, "maintenance");
+            foreach (var file in Directory.EnumerateFiles(maintenance, "*.json"))
             {
-                var name = Path.GetFileName(folder);
-                if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
-                    !Guid.TryParseExact(name[prefix.Length..], "N", out var id) || id.ToString("N") == current.Id) continue;
+                var id = Path.GetFileNameWithoutExtension(file);
+                if (!Guid.TryParseExact(id, "N", out _) || id == current.Id) continue;
                 try
                 {
-                    // Delete only a verified old program with its own already-confirmed archived journal.
-                    var archive = UpgradeFiles.Child(data, "maintenance/" + id.ToString("N") + ".json");
+                    // 由归档日志确认旧程序所属事务及目录，只清理已经提交且文件摘要一致的上一代。
+                    var archive = UpgradeFiles.Child(maintenance, id + ".json");
+                    if (new FileInfo(archive).Length is <= 0 or > 16 * 1024) continue;
                     var past = System.Text.Json.JsonSerializer.Deserialize<WorkerUpgradeRecord>(File.ReadAllBytes(archive));
-                    if (past is null || past.Id != id.ToString("N") || past.Stage != "Committed") continue;
+                    if (past is null || past.Format != 1 || past.Id != id || past.Stage != "Committed") continue;
+                    var folder = UpgradeFiles.Paths(program, past).Previous;
+                    if (!Directory.Exists(folder)) continue;
                     await Verify(folder, past.PreviousReleaseHash, CancellationToken.None, allowDevelopment: true);
                     _ = UpgradeFiles.Inventory(folder, false);
                     Directory.Delete(folder, recursive: true);
+                    if (past.ProgramLayout == 1 && !Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(folder)!).Any())
+                        Directory.Delete(Path.GetDirectoryName(folder)!);
                 }
-                catch (Exception ex) { Console.Error.WriteLine("Old program retained: " + ex.GetType().Name); }
+                catch (Exception ex) { Console.Error.WriteLine("保留旧程序：" + ex.GetType().Name); }
             }
         }
         catch (Exception ex) { Console.Error.WriteLine("Old program cleanup skipped: " + ex.GetType().Name); }
@@ -245,7 +254,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
 
     private async Task PreserveForRepair(WorkerUpgradeJournalStore journal)
     {
-        // Never use a stale cached record: Worker may have persisted NewFactsPossible while starting.
+        // Worker 启动时可能已写入新事实标记，以磁盘上的事务状态为准。
         await platform.DisableAndStopAsync(CancellationToken.None);
         var current = await journal.ReadAsync(CancellationToken.None);
         if (current is not null && !Terminal(current))

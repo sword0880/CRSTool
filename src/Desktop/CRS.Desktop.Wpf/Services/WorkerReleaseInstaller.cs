@@ -30,7 +30,7 @@ internal static class WorkerReleaseInstaller
 
     internal static bool SupportsPackage => RuntimeInformation.OSArchitecture == Architecture.X64;
 
-    private static string ManagerPath => Path.Combine(AppContext.BaseDirectory, "WorkerInstaller", "CRS.Installer.Windows.exe");
+    private static string ManagerPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "WorkerInstaller", "CRS.Installer.Windows.exe");
     internal static bool HasInstaller => File.Exists(ManagerPath);
 
     internal static async Task<WorkerInstallResult> InstallAsync(WorkerGitHubRelease release, string path)

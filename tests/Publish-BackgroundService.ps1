@@ -1,5 +1,6 @@
-param([Parameter(Mandatory)][string]$OutputDirectory,[ValidateSet('Debug','Release')][string]$Configuration='Release',[switch]$HeartbeatOnly,[switch]$MigrateNationalTeamStorage,[string]$MihomoArchive,[switch]$SelfContained,[ValidatePattern('^\d+\.\d+\.\d+$')][string]$WorkerBuildVersion)
+param([Parameter(Mandatory)][string]$OutputDirectory,[ValidateSet('Debug','Release')][string]$Configuration='Release',[switch]$HeartbeatOnly,[switch]$MigrateNationalTeamStorage,[string]$MihomoArchive,[switch]$SelfContained,[switch]$ManagedDeployment,[ValidatePattern('^\d+\.\d+\.\d+$')][string]$WorkerBuildVersion)
 $ErrorActionPreference='Stop'
+if($ManagedDeployment -and -not $SelfContained){throw 'C# 部署发行必须自包含。'}
 if($HeartbeatOnly -and $MigrateNationalTeamStorage){throw '国家队存储迁移发行必须包含国家队插件。'}
 $repository=Split-Path $PSScriptRoot -Parent
 $output=[IO.Path]::GetFullPath($OutputDirectory)
@@ -65,13 +66,19 @@ if(-not $HeartbeatOnly){
     $index+=@{id='crs.xueqiu-watch';version='1.0.2';directory='crs.xueqiu-watch/1.0.2';files=$xueqiuHashes}
     ConvertTo-Json -InputObject $index -Depth 9 | Set-Content (Join-Path $output 'trusted-background-plugins.json') -Encoding utf8
 }
-# 安装脚本随发行提供；完整索引需在正式发行时由组织证书生成 release.json.p7s。
-Copy-Item -LiteralPath (Join-Path $repository 'tools/background/Install-Service.ps1'),(Join-Path $repository 'tools/background/Uninstall-Service.ps1'),(Join-Path $repository 'tools/background/Upgrade-Service.ps1'),(Join-Path $repository 'tools/background/Recover-Service.ps1'),(Join-Path $repository 'tools/background/Enter-WorkerColdRecovery.ps1'),(Join-Path $repository 'tools/background/WorkerMaintenance.psm1'),(Join-Path $repository 'tools/background/WorkerUpgradeTransaction.psm1') -Destination $output
+# 旧入口仅供历史兼容验收使用，正式 Windows 发行由 C# 管理器维护。
+if (-not $ManagedDeployment) {
+    $legacyScripts = @('Install-Service.ps1','Uninstall-Service.ps1','Upgrade-Service.ps1','Recover-Service.ps1',
+        'Enter-WorkerColdRecovery.ps1','WorkerMaintenance.psm1','WorkerUpgradeTransaction.psm1')
+    foreach ($script in $legacyScripts) {
+        Copy-Item -LiteralPath (Join-Path $repository "tools/background/$script") -Destination $output
+    }
+}
 $files=@{}
 foreach($file in Get-ChildItem -LiteralPath $output -Recurse -File){$relative=[IO.Path]::GetRelativePath($output,$file.FullName).Replace('\','/');$files[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
 $workerVersion=[Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $output 'CRS.Worker.Service.exe'))
 $version="$($workerVersion.FileMajorPart).$($workerVersion.FileMinorPart).$($workerVersion.FileBuildPart)"
-$release=@{format=1;product='CRS.Worker.Service';version=$version;development=$true;maintenanceFormat=1;upgradeFromVersions=@('2.0.0',$version | Select-Object -Unique);automaticCleanupProtocol=1;dataCleanupTaskProtocol=1;maintenancePlanProtocol=1;diagnosticJobsProtocol=1;coldRecoveryProtocol=1;files=$files}
+$release=@{format=1;product='CRS.Worker.Service';version=$version;development=$true;maintenanceFormat=1;upgradeFromVersions=@('2.0.0',$version | Select-Object -Unique);programLayoutProtocol=1;automaticCleanupProtocol=1;dataCleanupTaskProtocol=1;maintenancePlanProtocol=1;diagnosticJobsProtocol=1;coldRecoveryProtocol=1;files=$files}
 # 迁移只属于显式维护发行；日常构建、首次安装及普通重启不自动改写旧资料格式。
 if($MigrateNationalTeamStorage){$release.storageMigrations=@(@{pluginId='crs.national-team';migrationId='national-team-plaintext-v1';timeoutSeconds=600})}
 $release | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $output 'release.json') -Encoding utf8

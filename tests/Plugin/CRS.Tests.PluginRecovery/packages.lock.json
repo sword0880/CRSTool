@@ -375,7 +375,7 @@
           "CRS.AI.Contracts": "[0.1.0, )",
           "CRS.AI.Infrastructure": "[0.1.0, )",
           "CRS.AI.Query": "[0.1.0, )",
-          "CRS.Worker.Ipc": "[2.0.1, )",
+          "CRS.Worker.Ipc": "[2.0.5, )",
           "System.ServiceProcess.ServiceController": "[8.0.0, )"
         }
       },
@@ -398,7 +398,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.AI.Contracts": "[0.1.0, )",
-          "CRS.Worker.Ipc": "[2.0.1, )"
+          "CRS.Worker.Ipc": "[2.0.5, )"
         }
       },
       "crs.application": {
@@ -417,8 +417,9 @@
           "CRS.AI.Models": "[1.0.0, )",
           "CRS.Application": "[1.0.0, )",
           "CRS.Infrastructure": "[1.0.0, )",
+          "CRS.Installer.Core": "[1.0.0, )",
           "CRS.PluginHost": "[1.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.1, )",
+          "CRS.Worker.Ipc": "[2.0.5, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "DataGridExtensions": "[2.9.1, )",
           "LiveChartsCore.SkiaSharpView.WPF": "[2.0.5, )",
@@ -453,6 +454,9 @@
           "Serilog.Sinks.File": "[7.0.0, )"
         }
       },
+      "crs.installer.core": {
+        "type": "Project"
+      },
       "crs.plugin.abstractions": {
         "type": "Project",
         "dependencies": {
@@ -469,6 +473,7 @@
       "crs.pluginhost": {
         "type": "Project",
         "dependencies": {
+          "CRS.Installer.Core": "[1.0.0, )",
           "CRS.Plugin.Wpf": "[1.0.0, )",
           "Quartz": "[4.1.0, )"
         }
@@ -484,7 +489,7 @@
         "dependencies": {
           "CRS.Plugin.Wpf": "[1.0.0, )",
           "CRS.Plugins.NationalTeam.Core": "[2.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.1, )",
+          "CRS.Worker.Ipc": "[2.0.5, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "DataGridExtensions": "[2.9.1, )",
           "LiveChartsCore.SkiaSharpView.WPF": "[2.0.5, )",

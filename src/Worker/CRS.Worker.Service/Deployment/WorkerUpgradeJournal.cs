@@ -9,6 +9,7 @@ public sealed record WorkerUpgradeRecord(int Format, string Id, string PreviousR
     string Stage, bool NewFactsPossible, DateTimeOffset UpdatedUtc, string? BackupManifestHash = null)
 {
     public string? StorageMigrationReceiptHash {get;init;}
+    public int? ProgramLayout {get;init;}
 }
 
 /// <summary>在打开密钥/数据库前持久标记风险。调用方必须持有数据目录的owner.lock。</summary>
@@ -32,6 +33,7 @@ public sealed class WorkerUpgradeJournal(string dataDirectory)
             || !Version.TryParse(record.PreviousVersion, out _) || !Version.TryParse(record.CandidateVersion, out _)
             || record.BackupManifestHash is { } backup && !Hash(backup)
             || record.StorageMigrationReceiptHash is { } receipt && !Hash(receipt)
+            || record.ProgramLayout is not (null or 1)
             || record.Stage is "Switched" or "Starting" or "Healthy" or "Committed" && record.BackupManifestHash is null
             || record.Stage is "Starting" or "Healthy" or "Committed" && !record.NewFactsPossible
             || record.Stage == "RolledBack" && record.NewFactsPossible)

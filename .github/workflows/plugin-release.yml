@@ -158,7 +158,7 @@ jobs:
           }
           $lines | Set-Content -LiteralPath $checksums -Encoding ascii
           $assets += $checksums
-          $notes = "Independent $env:PLUGIN_ID $env:PLUGIN_VERSION packages. WPF updates are installed from Plugin Management. Windows Worker updates use Update-WorkerPlugin.ps1 against the exact release baseline. See SHA256SUMS.txt."
+          $notes = "$env:PLUGIN_ID $env:PLUGIN_VERSION 独立更新包。桌面插件在小财牛的插件管理中更新。Windows Worker 插件用 C# 安装管理器的 plugin-archive 命令，要求与包声明的基线发行一致。请核对 SHA256SUMS.txt。"
           if ($env:AFTER_NATIONAL_TEAM) {
             $notes += " To update both Worker plugins, install National Team $env:AFTER_NATIONAL_TEAM first. Choose the Xueqiu archive whose fingerprint prefix matches the installed release.json."
           }

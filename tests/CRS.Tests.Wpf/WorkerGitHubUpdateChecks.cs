@@ -64,7 +64,7 @@ internal static class WorkerGitHubUpdateChecks
         await CheckRateLimitFallbackAsync();
         await GitHubPublicUpdateChecks.CheckWorkerAsync();
         await CheckUpdateServiceAsync();
-        await CheckManualWindowsDeploymentAsync(digest, [WorkerGitHubReleases.DeployKit], "Deploy-Worker.cmd");
+        await CheckManualWindowsDeploymentAsync(digest, [WorkerGitHubReleases.DeployKit], "README.md");
         await CheckManualWindowsDeploymentAsync(digest, [WorkerGitHubReleases.WindowsSetup], "CRS-Worker-Setup-x64.exe");
         await CheckManualWindowsDeploymentAsync(digest, [WorkerGitHubReleases.DeployKit, WorkerGitHubReleases.WindowsSetup],
             "CRS-Worker-Setup-x64.exe");

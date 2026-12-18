@@ -125,7 +125,7 @@ internal static class WindowsWorkerMaintenance
             catch (OperationCanceledException)
             {
                 if (!probe.HasExited) probe.Kill(entireProcessTree: true);
-                throw new TimeoutException("Worker 未确认冷恢复模式。");
+                throw new System.TimeoutException("Worker 未确认冷恢复模式。");
             }
             if (probe.ExitCode == 0) return;
             await Task.Delay(TimeSpan.FromSeconds(1), deadline.Token);

@@ -11,7 +11,9 @@ param(
     [string]$CandidateManifestSha256,
     [string]$ManagerPath,
     [string]$CandidatePackage,
-    [string]$AcceptanceAssembly
+    [string]$AcceptanceAssembly,
+    [string]$ManagedDeployKit,
+    [string]$PluginArchive
 )
 
 $ErrorActionPreference = 'Stop'
@@ -145,3 +147,46 @@ $null = Invoke-TestSetup $SetupPath 'worker-repeat-install.log' 0
 Assert-InstalledWorker $Version
 if ((Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash) { throw '重复运行更换了服务密钥。' }
 'PASS 重复运行通过服务健康检查并保留密钥。'
+
+if ($ManagedDeployKit) {
+    $installedManager = Join-Path (Split-Path -Parent $program) 'WorkerInstaller/CRS.Installer.Windows.exe'
+    if ((Get-FileHash -LiteralPath $installedManager).Hash -ne (Get-FileHash -LiteralPath $ManagerPath).Hash) {
+        throw '向导安装的共享管理器与构建载荷不一致。'
+    }
+    $kit = Join-Path $env:RUNNER_TEMP 'managed-deploy-kit'
+    [IO.Compression.ZipFile]::ExtractToDirectory($ManagedDeployKit, $kit)
+    $kitManager = Join-Path $kit 'installer/CRS.Installer.Windows.exe'
+    $archive = Join-Path $kit 'worker/Worker.zip'
+    $scriptExtensions = @('.ps1','.psm1','.psd1','.cmd','.bat')
+    $entries = [IO.Compression.ZipFile]::OpenRead($archive)
+    try {
+        $scripts = @($entries.Entries | Where-Object { [IO.Path]::GetExtension($_.FullName) -in $scriptExtensions })
+        if ($scripts.Count -or @(Get-ChildItem -LiteralPath $kit -Recurse -File | Where-Object Extension -in $scriptExtensions).Count) {
+            throw '部署工具包或嵌套 Worker ZIP 仍包含维护脚本。'
+        }
+    } finally { $entries.Dispose() }
+    $digest = (Get-FileHash -LiteralPath $archive).Hash
+    & $kitManager deploy-archive $archive --archive-sha256 ('0' * 64) --verify-only true
+    if ($LASTEXITCODE -ne 2) { throw '管理器没有拒绝错误的 ZIP 摘要。' }
+    & $kitManager deploy-archive $archive --archive-sha256 $digest --register-manager true
+    if ($LASTEXITCODE -ne 0) { throw '离线部署工具包重复部署失败。' }
+    Assert-InstalledWorker $Version
+    'PASS 正式部署包只使用 C# 管理器完成文件核验和重复部署。'
+
+    if ($PluginArchive) {
+        $hash = (Get-FileHash -LiteralPath $PluginArchive).Hash
+        & $installedManager plugin-archive $PluginArchive --archive-sha256 $hash --plugin crs.xueqiu-watch --verify-only true
+        if ($LASTEXITCODE -ne 0) { throw '插件增量发行校验失败。' }
+        & $installedManager plugin-archive $PluginArchive --archive-sha256 $hash --plugin crs.xueqiu-watch
+        if ($LASTEXITCODE -ne 0 -or (Read-WorkerUpgrade $data).Stage -ne 'Committed') {
+            throw '插件增量升级未提交。'
+        }
+        $activePlugin = Get-WorkerPluginIndex $program 'crs.xueqiu-watch'
+        if ($activePlugin.Entry.version -ne '1.0.3' -or (Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash) {
+            throw '插件版本或保留密钥不符。'
+        }
+        & (Get-WorkerChild $program 'CRS.Worker.Service.exe') --health-probe
+        if ($LASTEXITCODE -ne 0) { throw '插件增量升级后 Worker 健康检查失败。' }
+        'PASS 共享管理器完成独立插件更新。'
+    }
+}
