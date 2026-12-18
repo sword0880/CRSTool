@@ -2,6 +2,7 @@
   <Import Project="../WorkerVersion.props" />
   <!-- 独立服务不引用 WindowsDesktop；保留发行包文件以支持受信插件加载。 -->
   <PropertyGroup>
+    <Version Condition="'$(WorkerBuildVersion)' != ''">$(WorkerBuildVersion)</Version>
     <TargetFramework>net10.0-windows</TargetFramework><OutputType>Exe</OutputType>
     <PublishSingleFile>false</PublishSingleFile><PublishTrimmed>false</PublishTrimmed><PublishAot>false</PublishAot>
   </PropertyGroup>

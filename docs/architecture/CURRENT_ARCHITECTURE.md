@@ -109,6 +109,9 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Documents | 无 | 公共PDF文字/坐标读取、Excel工作表读取及工作簿生成；文件/行列限额、原始值与显示值分离；依赖PdfPig、NPOI及其运行库，不含券商、税务或持仓规则 |
 | CRS.Plugin.Wpf | CRS.Plugin.Abstractions, CRS.Common | WPF页面贡献、通用分类菜单与宿主顶栏移交契约；时间转换器只适配绑定 |
 | CRS.PluginHost | CRS.Plugin.Wpf | 桌面可信包、页面及生命周期 |
+| CRS.Installer.Core | 无 | Worker 发行校验、安装升级事务和恢复策略 |
+| CRS.Installer.Windows | CRS.Installer.Core | Windows 安装管理器入口、SCM 操作和目录权限 |
+| CRS.Installer.Cli | CRS.Installer.Core | 跨平台只读诊断和发行包校验 |
 | CRS.Worker.Abstractions | CRS.Common | 后台会话、任务、查询及存储上下文契约 |
 | CRS.Worker.PluginHost | CRS.Worker.Abstractions | 后台包验证及会话加载 |
 | CRS.Worker.PluginRunner | CRS.Worker.PluginHost | 每插件监督进程、私有stdio双向协议、上下文能力代理；正式源码组合根已启动，部署另验 |
@@ -147,6 +150,7 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Tests.SectorResearch | 行业质量、估值研究与反方规则 |
 | CRS.Tests.SectorUi | 行业研究界面、分类导航与查询取消 |
 | CRS.Tests.Background | Worker、管道、权限和调度 |
+| CRS.Tests.Installer | 安装管理器的发行校验、事务和恢复回归 |
 | CRS.Tests.WorkerLinux | 无界面 Worker 平台验证，覆盖真实 Quartz 运行时、SQLCipher 仓储、Linux 宿主和本机健康通信、业务宿主离线启动与重启，以及国家队及雪球 Runner 离线持久化。 |
 | CRS.Tests.WorkerEtf | ETF 双入口及后台存储 |
 | CRS.Tests.AiQuery | AI 工具一致性、参数与权限、只读质量、共享审计、本机 Gateway 授权与撤销、MCP 握手/Responses 回传、附件解析与 MCP fileParams 会话集成 |

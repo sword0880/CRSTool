@@ -125,6 +125,11 @@ if(args is ["--lifecycle-only"]){await LifecycleBoundaryChecks.Run(Path.Combine(
 if(args is ["--lifecycle-exit-child",var lifecycleRoot,var lifecyclePhase]){await LifecycleBoundaryChecks.ExitChild(lifecycleRoot,lifecyclePhase);return;}
 
 // 验收工具只操作自己创建的隔离目录和进程；--probe 可只读检查实际安装的服务。
+if (args is ["--windows-installer-acceptance", .. var acceptanceArgs])
+{
+    await WindowsInstallerAcceptance.RunAsync(acceptanceArgs);
+    return;
+}
 if(args is ["--isolated-fact-create",var factPipe])
 {
     var client=new BackgroundPipeClient(factPipe);
