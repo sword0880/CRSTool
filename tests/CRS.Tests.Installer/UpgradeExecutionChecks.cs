@@ -2,6 +2,7 @@ using CRS.Installer.Core.Abstractions;
 using CRS.Installer.Core.Packages;
 using CRS.Installer.Core.Transactions;
 using System.Text.Json;
+using System.Diagnostics;
 
 internal static class UpgradeExecutionChecks
 {
@@ -88,7 +89,53 @@ internal static class UpgradeExecutionChecks
             catch (InvalidDataException) { }
             passed++;
         }
+        foreach (var boundary in new[] { "Prepared", "BackedUp", "Staged", "PreviousMoved", "CandidateMoved", "Switched", "CandidateHealthy" })
+        {
+            var dir = Path.Combine(root, "crash-" + Guid.NewGuid().ToString("N"));
+            var program = Path.Combine(dir, "Background");
+            var data = Path.Combine(dir, "data");
+            Directory.CreateDirectory(data);
+            File.WriteAllText(Path.Combine(data, "scheduler-config.db"), "db");
+            File.WriteAllText(Path.Combine(data, "service-key.dpapi"), "key");
+            Package(program, "2.0.4", "old");
+            Package(Path.Combine(dir, "candidate"), "2.0.5", "new");
+            var host = Environment.ProcessPath ?? throw new Exception("Missing test process path");
+            var start = new ProcessStartInfo(host) { UseShellExecute = false };
+            if (Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                start.ArgumentList.Add(typeof(UpgradeExecutionChecks).Assembly.Location);
+            start.ArgumentList.Add("--crash-child");
+            start.ArgumentList.Add(dir);
+            start.ArgumentList.Add(boundary);
+            using var process = Process.Start(start) ?? throw new Exception("Cannot start crash fixture.");
+            using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            try { await process.WaitForExitAsync(watchdog.Token); }
+            catch { if (!process.HasExited) process.Kill(entireProcessTree: true); throw; }
+            Check(process.ExitCode == 77, "Child did not reach crash checkpoint: " + boundary);
+            var journal = new WorkerUpgradeJournalStore(data);
+            var record = await journal.ReadAsync() ?? throw new Exception("Missing crash journal.");
+            Check(record.Stage != "NeedsManualRepair", "Abrupt exit must bypass exception recovery.");
+            var coordinator = new UpgradeCoordinator(new FakePlatform(journal), new WorkerPackageVerifier());
+            var action = boundary is "PreviousMoved" or "CandidateMoved" or "Switched" or "CandidateHealthy"
+                ? UpgradeRecoveryAction.RetryCandidate : UpgradeRecoveryAction.RestorePrevious;
+            var recovered = await coordinator.RecoverAsync(program, data, action, TimeSpan.FromMinutes(5));
+            Check(recovered.Stage == (action == UpgradeRecoveryAction.RetryCandidate ? "Committed" : "RolledBack"),
+                "Recovery failed after abrupt process exit: " + boundary);
+            Check(File.ReadAllText(Path.Combine(data, "scheduler-config.db")) == "db", "Crash recovery changed live DB.");
+            passed++;
+        }
         return passed;
+    }
+
+    internal static async Task RunCrashChildAsync(string dir, string boundary)
+    {
+        var program = Path.Combine(dir, "Background");
+        var data = Path.Combine(dir, "data");
+        var candidate = Path.Combine(dir, "candidate");
+        var coordinator = new UpgradeCoordinator(new FakePlatform(new WorkerUpgradeJournalStore(data)), new WorkerPackageVerifier(),
+            name => { if (name == boundary) Environment.Exit(77); });
+        await coordinator.UpgradeAsync(candidate, UpgradeFiles.Hash(Path.Combine(candidate, "release.json")), program, data,
+            TimeSpan.FromMinutes(5));
+        throw new Exception("Crash checkpoint not reached.");
     }
 
     private static async Task Reject(Func<Task<WorkerUpgradeRecord>> action)

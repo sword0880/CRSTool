@@ -5,6 +5,12 @@ using CRS.Installer.Core.Abstractions;
 using CRS.Installer.Core.Diagnostics;
 using CRS.Installer.Core.Transactions;
 
+if (args.Length == 3 && args[0] == "--crash-child")
+{
+    await UpgradeExecutionChecks.RunCrashChildAsync(args[1], args[2]);
+    return;
+}
+
 var root = Path.Combine(Path.GetTempPath(), "CRS-Installer-Tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 var passed = 0;
