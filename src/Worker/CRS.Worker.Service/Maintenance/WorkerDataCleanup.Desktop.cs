@@ -13,9 +13,7 @@ public sealed partial class WorkerDataCleanup
         CancellationToken token, Operation operation)
     {
         Phase(operation, "ScanningDesktopVersions", "正在扫描 Desktop 安装目录，保留最新版本和最近一个回滚版本。");
-        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        if (string.IsNullOrWhiteSpace(programFiles)) return;
-        var desktopRoot = Path.GetFullPath(Path.Combine(programFiles, "CRS", "Desktop"));
+        var desktopRoot = desktopInstallRoot;
         if (!Directory.Exists(desktopRoot)) return;
         StorageSecurity.RejectLinks(desktopRoot);
 
@@ -109,10 +107,9 @@ public sealed partial class WorkerDataCleanup
             version.Build >= 0 && version.Revision < 0 && name == version.ToString(3);
     }
 
-    private static void DeleteDesktopVersion(Target target)
+    private void DeleteDesktopVersion(Target target)
     {
-        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        var desktopRoot = Path.GetFullPath(Path.Combine(programFiles, "CRS", "Desktop"));
+        var desktopRoot = desktopInstallRoot;
         var candidate = Path.GetFullPath(target.FullPath);
         if (!string.Equals(Path.GetDirectoryName(candidate), desktopRoot, StringComparison.OrdinalIgnoreCase) ||
             !TryParseDesktopVersion(Path.GetFileName(candidate), out _) ||
