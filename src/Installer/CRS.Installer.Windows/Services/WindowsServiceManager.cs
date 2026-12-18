@@ -1,0 +1,251 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
+
+namespace CRS.Installer.Windows.Services;
+
+/// <summary>
+/// Narrow SCM adapter for the CRS Worker service. The class deliberately exposes
+/// explicit create/start/stop operations; callers must own the installation transaction.
+/// </summary>
+public sealed class WindowsServiceManager
+{
+    public const string DefaultServiceName = "CRSBackgroundService";
+    private const uint ScManagerConnect = 0x0001;
+    private const uint ScManagerCreateService = 0x0002;
+    private const uint ServiceQueryConfig = 0x0001;
+    private const uint ServiceChangeConfig = 0x0002;
+    private const uint ServiceQueryStatus = 0x0004;
+    private const uint ServiceStart = 0x0010;
+    private const uint ServiceStop = 0x0020;
+    private const uint ServiceWin32OwnProcess = 0x00000010;
+    private const uint ServiceAutoStart = 0x00000002;
+    private const uint ServiceErrorNormal = 0x00000001;
+    private const uint ServiceConfigFailureActions = 2;
+    private const uint ServiceConfigDelayedAutoStart = 3;
+    private const uint ServiceConfigSidInfo = 5;
+    private const uint ServiceSidTypeUnrestricted = 1;
+    private const uint ScActionRestart = 1;
+    private const uint ScActionNone = 0;
+    private const uint ServiceControlStop = 1;
+
+    public void Install(string executablePath, string serviceName = DefaultServiceName)
+    {
+        EnsureWindows();
+        var binary = Path.GetFullPath(executablePath);
+        if (!File.Exists(binary))
+            throw new FileNotFoundException("Worker service executable was not found.", binary);
+
+        using var manager = OpenSCManager(null, null, ScManagerConnect | ScManagerCreateService);
+        if (manager.IsInvalid)
+            ThrowLastError("OpenSCManager");
+
+        using var service = CreateService(
+            manager, serviceName, "小财牛后台服务",
+            ServiceQueryConfig | ServiceQueryStatus | ServiceStart | ServiceStop | ServiceChangeConfig,
+            ServiceWin32OwnProcess, ServiceAutoStart, ServiceErrorNormal,
+            $"\\"{binary}\\"", "NT AUTHORITY\\LocalService", null, null, null, null);
+
+        if (service.IsInvalid)
+        {
+            var error = Marshal.GetLastWin32Error();
+            if (error == 1073) // ERROR_SERVICE_EXISTS
+                throw new InvalidOperationException($"Windows service '{serviceName}' already exists; refusing to overwrite its registration.");
+            throw new Win32Exception(error, "CreateService failed.");
+        }
+
+        ConfigureDelayedAutomaticStart(service);
+        ConfigureServiceSid(service);
+        ConfigureFailureActions(service);
+    }
+
+    public void Start(string serviceName = DefaultServiceName)
+    {
+        using var service = OpenServiceHandle(serviceName, ServiceStart | ServiceQueryStatus);
+        if (!StartServiceNative(service, 0, IntPtr.Zero))
+        {
+            var error = Marshal.GetLastWin32Error();
+            if (error != 1056) // ERROR_SERVICE_ALREADY_RUNNING
+                throw new Win32Exception(error, "StartService failed.");
+        }
+    }
+
+    public void Stop(string serviceName = DefaultServiceName)
+    {
+        using var service = OpenServiceHandle(serviceName, ServiceStop | ServiceQueryStatus);
+        if (!ControlService(service, ServiceControlStop, out _))
+        {
+            var error = Marshal.GetLastWin32Error();
+            if (error != 1062) // ERROR_SERVICE_NOT_ACTIVE
+                throw new Win32Exception(error, "ControlService(STOP) failed.");
+        }
+    }
+
+    public bool Exists(string serviceName = DefaultServiceName)
+    {
+        EnsureWindows();
+        using var manager = OpenSCManager(null, null, ScManagerConnect);
+        if (manager.IsInvalid)
+            ThrowLastError("OpenSCManager");
+        using var service = OpenService(manager, serviceName, ServiceQueryStatus);
+        if (!service.IsInvalid)
+            return true;
+        var error = Marshal.GetLastWin32Error();
+        if (error == 1060) // ERROR_SERVICE_DOES_NOT_EXIST
+            return false;
+        throw new Win32Exception(error, "OpenService failed.");
+    }
+
+    private static SafeServiceHandle OpenServiceHandle(string serviceName, uint access)
+    {
+        EnsureWindows();
+        using var manager = OpenSCManager(null, null, ScManagerConnect);
+        if (manager.IsInvalid)
+            ThrowLastError("OpenSCManager");
+        var service = OpenService(manager, serviceName, access);
+        if (service.IsInvalid)
+        {
+            var error = Marshal.GetLastWin32Error();
+            service.Dispose();
+            throw new Win32Exception(error, "OpenService failed.");
+        }
+        return service;
+    }
+
+    private static void ConfigureDelayedAutomaticStart(SafeServiceHandle service)
+    {
+        var value = new ServiceDelayedAutoStartInfo { DelayedAutoStart = 1 };
+        SetConfig(service, ServiceConfigDelayedAutoStart, ref value, "ChangeServiceConfig2(delayed auto start)");
+    }
+
+    private static void ConfigureServiceSid(SafeServiceHandle service)
+    {
+        var value = new ServiceSidInfo { ServiceSidType = ServiceSidTypeUnrestricted };
+        SetConfig(service, ServiceConfigSidInfo, ref value, "ChangeServiceConfig2(service SID)");
+    }
+
+    private static void ConfigureFailureActions(SafeServiceHandle service)
+    {
+        var actions = new[]
+        {
+            new ScAction { Type = ScActionRestart, Delay = 60_000 },
+            new ScAction { Type = ScActionRestart, Delay = 300_000 },
+            new ScAction { Type = ScActionNone, Delay = 0 }
+        };
+        var actionSize = Marshal.SizeOf<ScAction>();
+        var actionPointer = Marshal.AllocHGlobal(actionSize * actions.Length);
+        var rebootMessage = IntPtr.Zero;
+        var command = IntPtr.Zero;
+        try
+        {
+            for (var index = 0; index < actions.Length; index++)
+                Marshal.StructureToPtr(actions[index], IntPtr.Add(actionPointer, index * actionSize), false);
+            var value = new ServiceFailureActions
+            {
+                ResetPeriod = 86_400,
+                RebootMessage = rebootMessage,
+                Command = command,
+                ActionCount = (uint)actions.Length,
+                Actions = actionPointer
+            };
+            SetConfig(service, ServiceConfigFailureActions, ref value, "ChangeServiceConfig2(failure actions)");
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(actionPointer);
+        }
+    }
+
+    private static void SetConfig<T>(SafeServiceHandle service, uint level, ref T value, string operation) where T : struct
+    {
+        var pointer = Marshal.AllocHGlobal(Marshal.SizeOf<T>());
+        try
+        {
+            Marshal.StructureToPtr(value, pointer, false);
+            if (!ChangeServiceConfig2(service, level, pointer))
+                ThrowLastError(operation);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(pointer);
+        }
+    }
+
+    private static void EnsureWindows()
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("Windows Service Control Manager is available only on Windows.");
+    }
+
+    private static void ThrowLastError(string operation) =>
+        throw new Win32Exception(Marshal.GetLastWin32Error(), operation + " failed.");
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceDelayedAutoStartInfo { public int DelayedAutoStart; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceSidInfo { public uint ServiceSidType; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScAction { public uint Type; public uint Delay; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceFailureActions
+    {
+        public uint ResetPeriod;
+        public IntPtr RebootMessage;
+        public IntPtr Command;
+        public uint ActionCount;
+        public IntPtr Actions;
+    }
+
+    private sealed class SafeServiceHandle : SafeHandleZeroOrMinusOneIsInvalid
+    {
+        private SafeServiceHandle() : base(true) { }
+        protected override bool ReleaseHandle() => CloseServiceHandle(handle);
+    }
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeServiceHandle OpenSCManager(string? machineName, string? databaseName, uint desiredAccess);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeServiceHandle CreateService(SafeServiceHandle manager, string serviceName,
+        string displayName, uint desiredAccess, uint serviceType, uint startType, uint errorControl,
+        string binaryPathName, string? loadOrderGroup, IntPtr? tagId, string? dependencies,
+        string? serviceStartName, string? password);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeServiceHandle OpenService(SafeServiceHandle manager, string serviceName, uint desiredAccess);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ChangeServiceConfig2(SafeServiceHandle service, uint infoLevel, IntPtr info);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool StartService(SafeServiceHandle service, uint argumentCount, IntPtr arguments);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ControlService(SafeServiceHandle service, uint control, out ServiceStatus status);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseServiceHandle(IntPtr handle);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceStatus
+    {
+        public uint ServiceType;
+        public uint CurrentState;
+        public uint ControlsAccepted;
+        public uint Win32ExitCode;
+        public uint ServiceSpecificExitCode;
+        public uint CheckPoint;
+        public uint WaitHint;
+    }
+
+    private static bool StartServiceNative(SafeServiceHandle service, uint count, IntPtr args) =>
+        StartService(service, count, args);
+}
