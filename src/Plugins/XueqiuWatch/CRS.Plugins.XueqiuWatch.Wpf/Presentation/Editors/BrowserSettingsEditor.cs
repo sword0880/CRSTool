@@ -25,6 +25,12 @@ internal sealed class BrowserSettingsEditor : WatchEditor
         };
         var hideLeftColumn = new CheckBox { Content = "隐藏左侧栏", IsChecked = settings.HideLeftColumn };
         var hideRightColumn = new CheckBox { Content = "隐藏右侧栏", IsChecked = settings.HideRightColumn };
+        var hideAiAssistant = new CheckBox
+        {
+            Content = "隐藏雪球 AI 助手",
+            IsChecked = settings.HideAiAssistant,
+            Margin = new(0, 10, 0, 0)
+        };
         var sideColumns = new UniformGrid { Columns = 2, Margin = new(0, 10, 0, 0) };
         sideColumns.Children.Add(hideLeftColumn);
         sideColumns.Children.Add(hideRightColumn);
@@ -33,6 +39,7 @@ internal sealed class BrowserSettingsEditor : WatchEditor
         displayOptions.Children.Add(hideNavigation);
         displayOptions.Children.Add(Hint("同时隐藏导航栏占位，保留原帖正文。", new Thickness(0, 5, 0, 0)));
         displayOptions.Children.Add(sideColumns);
+        displayOptions.Children.Add(hideAiAssistant);
         var displayCard = new Border { Child = displayOptions, Margin = new(0, 0, 0, 10) };
         displayCard.SetResourceReference(StyleProperty, "UiSurfaceCard");
         Fields.Children.Add(displayCard);
@@ -72,6 +79,7 @@ internal sealed class BrowserSettingsEditor : WatchEditor
             hideNavigation.IsChecked = defaults.HideNavigation;
             hideLeftColumn.IsChecked = defaults.HideLeftColumn;
             hideRightColumn.IsChecked = defaults.HideRightColumn;
+            hideAiAssistant.IsChecked = defaults.HideAiAssistant;
             selectors.Clear();
             advanced.IsExpanded = false;
             ErrorText.Text = "";
@@ -84,6 +92,7 @@ internal sealed class BrowserSettingsEditor : WatchEditor
                 HideNavigation: hideNavigation.IsChecked == true,
                 HideLeftColumn: hideLeftColumn.IsChecked == true,
                 HideRightColumn: hideRightColumn.IsChecked == true,
+                HideAiAssistant: hideAiAssistant.IsChecked == true,
                 CustomSelectors: PostBrowserSettings.ParseCustomSelectors(selectors.Text)).Save(settingsPath);
             CloseAfterSave();
             return Task.CompletedTask;
