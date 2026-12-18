@@ -96,10 +96,9 @@ public sealed class WorkerPackageVerifier
                 verified.Add(relative);
             }
 
-            foreach (var filePath in Directory.EnumerateFiles(fullRoot, "*", SearchOption.AllDirectories))
+            foreach (var filePath in EnumerateFilesWithoutFollowingLinks(fullRoot, cancellationToken))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                EnsureNoReparsePoints(filePath);
                 var relative = Path.GetRelativePath(fullRoot, filePath).Replace('\\', '/');
                 if (!relative.Equals(ManifestName, StringComparison.OrdinalIgnoreCase) &&
                     !relative.Equals("release.json.p7s", StringComparison.OrdinalIgnoreCase) &&
