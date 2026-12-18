@@ -11,7 +11,6 @@ $rsa=[Security.Cryptography.RSA]::Create(2048)
 try {
     Set-Content (Join-Path $source 'CRS.Worker.Service.exe') -Value 'synthetic worker binary'
     Set-Content (Join-Path $source 'trusted-background-plugins.json') -Value '[]'
-    Set-Content (Join-Path $source 'Upgrade-Service.ps1') -Value 'throw "test must never invoke the updater"'
     $files=@{}
     Get-ChildItem $source -File | ForEach-Object {$files[$_.Name]=(Get-FileHash $_.FullName).Hash}
     Write-WorkerJson (Join-Path $source 'release.json') @{
@@ -59,17 +58,13 @@ try {
         $arguments.Remove('Certificate')
         $unsigned=& (Join-Path $repository 'tools/background/New-WorkerGitHubRelease.ps1') @arguments
         if((Split-Path $unsigned -Leaf) -cne 'CRS.Worker.Service-win-x64-unsigned.zip'){throw '无签名包必须使用单独的资产名称。'}
-        $kit=& (Join-Path $repository 'tools/background/New-WorkerWindowsDeployment.ps1') -ArchivePath $unsigned `
-            -Version '2.0.1' -OutputDirectory $arguments.OutputDirectory
-        $kitFiles=Join-Path $root 'kit'
-        [IO.Compression.ZipFile]::ExtractToDirectory($kit,$kitFiles)
-        $launch=Get-Content -LiteralPath (Join-Path $kitFiles 'Deploy-Worker.cmd') -Raw
-        $payload=Join-Path $kitFiles 'worker/Worker.zip'
-        $expected=(Get-FileHash -LiteralPath $unsigned).Hash
-        if((Get-FileHash -LiteralPath $payload).Hash -ne $expected -or -not $launch.Contains("-ArchiveSha256 $expected")){
-            throw '一键部署入口与随包归档的 SHA-256 不一致。'
-        }
-        'PASS Worker 部署：无签名资产可生成一键部署包，启动命令绑定随包 ZIP 的 SHA-256。'
+        $legacyRejected=$false
+        try {
+            $null=& (Join-Path $repository 'tools/background/New-WorkerWindowsDeployment.ps1') -ArchivePath $unsigned `
+                -Version '2.0.1' -OutputDirectory $arguments.OutputDirectory
+        } catch { $legacyRejected=$_.Exception.Message -match '必须使用.*C# 安装管理器' }
+        if(-not $legacyRejected){throw '旧 PowerShell 部署 ZIP 入口未被关闭。'}
+        'PASS Worker 部署：不再生成依赖 PowerShell 的旧部署 ZIP；必须提供 C# 安装管理器。'
     } finally {$cert.Dispose()}
 } finally {
     $rsa.Dispose()
