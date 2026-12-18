@@ -16,12 +16,14 @@ public sealed class WindowsServiceManager
     private const uint ScManagerConnect = 0x0001;
     private const uint ScManagerCreateService = 0x0002;
     private const uint ServiceQueryConfig = 0x0001;
+    private const uint ServiceDisabled = 0x00000004;
+    private const uint ServiceNoChange = 0xFFFFFFFF;
+    private const uint ServiceAutoStart = 0x00000002;
     private const uint ServiceChangeConfig = 0x0002;
     private const uint ServiceQueryStatus = 0x0004;
     private const uint ServiceStart = 0x0010;
     private const uint ServiceStop = 0x0020;
     private const uint ServiceWin32OwnProcess = 0x00000010;
-    private const uint ServiceAutoStart = 0x00000002;
     private const uint ServiceErrorNormal = 0x00000001;
     private const uint ServiceConfigFailureActions = 2;
     private const uint ServiceConfigDelayedAutoStart = 3;
@@ -107,6 +109,37 @@ public sealed class WindowsServiceManager
         EnsureWindows();
         using var controller = new ServiceController(serviceName);
         controller.WaitForStatus(target, timeout);
+    }
+
+    public void Disable(string serviceName = DefaultServiceName)
+    {
+        using var service = OpenServiceHandle(serviceName, ServiceChangeConfig);
+        if (!ChangeServiceConfig(service, ServiceNoChange, ServiceDisabled, ServiceNoChange,
+            null, null, IntPtr.Zero, null, null, null, null))
+            ThrowLastError("ChangeServiceConfig(disabled)");
+    }
+
+    public void VerifyRegistration(string executablePath, string serviceName = DefaultServiceName)
+    {
+        var expectedBinary = "\\"" + Path.GetFullPath(executablePath) + "\\"";
+        using var service = OpenServiceHandle(serviceName, ServiceQueryConfig);
+        if (!QueryServiceConfig(service, IntPtr.Zero, 0, out var required) &&
+            Marshal.GetLastWin32Error() != 122) // ERROR_INSUFFICIENT_BUFFER
+            ThrowLastError("QueryServiceConfig(size)");
+        var buffer = Marshal.AllocHGlobal(checked((int)required));
+        try
+        {
+            if (!QueryServiceConfig(service, buffer, required, out _))
+                ThrowLastError("QueryServiceConfig");
+            var config = Marshal.PtrToStructure<QueryServiceConfigNative>(buffer);
+            var binary = Marshal.PtrToStringUni(config.BinaryPathName) ?? string.Empty;
+            var account = Marshal.PtrToStringUni(config.ServiceStartName) ?? string.Empty;
+            if (!string.Equals(binary, expectedBinary, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(account, "NT AUTHORITY\\LocalService", StringComparison.OrdinalIgnoreCase) ||
+                config.StartType != ServiceAutoStart)
+                throw new InvalidOperationException("Worker service registration does not match the expected executable, LocalService identity, or automatic start policy.");
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
     }
 
     public void Stop(string serviceName = DefaultServiceName)
@@ -252,6 +285,20 @@ public sealed class WindowsServiceManager
         throw new Win32Exception(Marshal.GetLastWin32Error(), operation + " failed.");
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct QueryServiceConfigNative
+    {
+        public uint ServiceType;
+        public uint StartType;
+        public uint ErrorControl;
+        public IntPtr BinaryPathName;
+        public IntPtr LoadOrderGroup;
+        public uint TagId;
+        public IntPtr Dependencies;
+        public IntPtr ServiceStartName;
+        public IntPtr DisplayName;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct ServiceDelayedAutoStartInfo { public int DelayedAutoStart; }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -290,6 +337,16 @@ public sealed class WindowsServiceManager
 
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeServiceHandle OpenService(SafeServiceHandle manager, string serviceName, uint desiredAccess);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ChangeServiceConfig(SafeServiceHandle service, uint serviceType, uint startType,
+        uint errorControl, string? binaryPathName, string? loadOrderGroup, IntPtr tagId,
+        string? dependencies, string? serviceStartName, string? password, string? displayName);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryServiceConfig(SafeServiceHandle service, IntPtr config, uint bufferSize, out uint bytesNeeded);
 
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
