@@ -25,6 +25,8 @@ public partial class BackgroundServiceViewModel
     internal async Task OpenServiceStatusAsync()
     {
         await ReadServiceHealthAsync();
+        if (RefreshInstallationDiagnosticsCommand.CanExecute(null))
+            await RefreshInstallationDiagnosticsCommand.ExecuteAsync(null);
         if ((lastGitHubCheck is null || DateTimeOffset.UtcNow - lastGitHubCheck >= TimeSpan.FromMinutes(15)) &&
             CheckWorkerUpdatesCommand.CanExecute(null))
             await CheckWorkerUpdatesCommand.ExecuteAsync(null);
