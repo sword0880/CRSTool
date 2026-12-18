@@ -168,3 +168,16 @@ dotnet run --project tests/CRS.Tests.Installer/CRS.Tests.Installer.csproj --conf
 - Fixed first-install SCM identity argument order and Unicode configuration queries; production paths are fixed. No PowerShell/Inno Setup production entry change.
 - The C# host intentionally supports independently trusted formal manifest digests, not legacy development or certificate-validation modes. Recovery uses protected recorded hashes. Old scripts remain available.
 - Failure-injection fixtures exercise the transaction coordinator with simulated Worker service; they do not replace real SCM/DPAPI/ACL, storage-migration and process-kill acceptance. CI and isolated VM acceptance are mandatory before switching Inno Setup.
+
+## Desktop installer convergence update (2026-12)
+
+The Desktop installation path is now separated from the Worker Windows service installer:
+
+- `CRS.Desktop.Installer` is a minimal self-contained Windows x64 executable and references only `CRS.Installer.Core`.
+- `CRS.Installer.Windows` remains the Worker service/SCM/ACL/DPAPI host. The Desktop setup no longer embeds it.
+- Desktop first-install transactions use the shared `JsonInstallationJournal`, `InstallationStage` and `InstallerLog` primitives already used by Worker first-install and upgrade logging.
+- Desktop plugin package activation uses the same shared journal and log; plugin database-generation migration retains its specialized journal because it tracks a different immutable database-generation pointer.
+- The installed WPF application no longer embeds or launches PowerShell for update verification, installation or shortcut handling.
+- `Test-DesktopPackage.ps1` audits the Desktop publish directory, archive entries, Inno Setup source declarations, focused installer payload and final Setup PE/hash provenance. The Inno source is restricted to the Desktop ZIP and `CRS.Desktop.Installer.exe`.
+
+This update is implemented in PR #69. It is not a release approval: Windows WPF, Installer and packaging CI must pass before Desktop 1.0.9 is published.
