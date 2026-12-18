@@ -59,6 +59,17 @@ A workspace `Closed` event requests process exit only when the lifecycle is `Act
 
 A verified update restart is a distinct `Active -> Updating` transition. The staged executable is launched only from `OnExit` while the state is `Updating`. Normal exit must never accidentally launch a staged update, and a lock event must never become an update restart.
 
+## Installed desktop version retention
+
+Desktop releases are installed into version-specific directories under either:
+
+- `%ProgramFiles%\\CRS\\Desktop\\x.y.z` for the machine-wide Inno Setup installation.
+- `%LOCALAPPDATA%\\CRSTool\\DesktopVersions\\x.y.z` for the per-user update path.
+
+At application startup, `DesktopVersionRetention` scans only direct child directories whose names are canonical three-part versions. It retains the two highest versions (the current/latest installation and one rollback version) and removes older version directories. Non-version directories such as setup backups, update staging folders and the download cache are outside this retention rule and are not touched.
+
+The directory containing the running process is always retained. If an older copy is still running or Windows locks any of its files, deletion is best-effort and is retried on a later launch. Cleanup errors must never block application startup. Regression coverage is included in `--desktop-release-checks`.
+
 ## Windows session and remote desktop events
 
 Session lock, logoff, console disconnect, remote disconnect, suspend and resume are lock signals, not process-exit signals. Repeated signals are idempotent. If a database restore dialog has already entered the lock transition, a subsequent session event closes that dialog and lets the existing transition complete; it must not start a second workspace teardown.
