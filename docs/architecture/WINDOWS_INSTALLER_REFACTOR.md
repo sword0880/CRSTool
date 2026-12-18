@@ -1,6 +1,6 @@
 # CRS Worker Windows Installer 重构方案
 
-状态：实施中（第一阶段：架构基线与项目骨架）
+状态：实施中（第二阶段只读能力已合并；第三阶段 Windows 原生适配开始实现）
 目标版本：Worker 2.0.6 起采用新安装器；2.0.5 及更早版本继续由旧维护入口管理，直到迁移验收完成。
 
 ## 1. 决策
@@ -79,9 +79,12 @@ Core 不引用 Windows 专属 API。Windows 项目负责 Windows Service Control
 - 尚待：接入实际发布签名验证；将真实 Worker 2.0.5 包及历史维护日志加入回归样本；与 PowerShell Status/VerifyOnly 做逐项差异测试。
 - 注意：当前包验证只有在传入独立可信的 release.json SHA-256 时才建立清单信任链；它不验证发布者签名，也不允许据此执行安装/升级。
 
-### Phase 3：首装
-- 实现目录/ACL、服务注册、密钥初始化和首次健康检查。
-- 在干净 Windows VM 验证离线安装与重复运行幂等性。
+### Phase 3：首装（Windows 原生适配开发中）
+- 已新增 `WindowsServiceManager`：通过 SCM 原生 API 创建/启动/停止/删除服务；首次注册拒绝覆盖已存在的服务。
+- 服务注册策略已编码：LocalService、自动启动、延迟启动、Unrestricted Service SID、失败恢复动作（60 秒/300 秒重启）及非崩溃失败标志。
+- 已新增 `WindowsDirectoryAcl`：SYSTEM/Administrators 完全控制；服务 SID 对程序目录只读执行、对数据目录 Modify；关闭 ACL 继承并拒绝重解析点路径。
+- 当前仍是独立适配器，不会被 status/verify 命令调用；尚未串接首装事务，也没有在真实 Windows VM 上改动服务或 ACL。
+- 下一步：加入 SCM 状态轮询/等待与删除回滚、安装目录允许根校验、首装事务协调器、失败现场保留；然后在 Windows CI/干净 VM 验证离线安装与重复运行幂等性。
 
 ### Phase 4：升级与恢复
 - 迁移完整事务状态机、快照、崩溃恢复及 NewFactsPossible 语义。
@@ -129,3 +132,12 @@ dotnet run --project tests/CRS.Tests.Installer/CRS.Tests.Installer.csproj --conf
 ```
 
 所有命令当前均为只读。状态读取不会自动执行 RetryCandidate、RestorePrevious 或 ResumeConfirmed。
+
+
+## 11. Phase 3 当前实现边界
+
+本轮增加的 Windows 原生类：
+- `src/Installer/CRS.Installer.Windows/Services/WindowsServiceManager.cs`
+- `src/Installer/CRS.Installer.Windows/Security/WindowsDirectoryAcl.cs`
+
+这些类尚未接入任何生产命令，也未更改现有 PowerShell/Inno Setup 安装入口。SCM 的创建、服务身份与 ACL 策略已编码，但在 Windows CI 构建和隔离 VM 验收前，不应视为可用于生产部署。
