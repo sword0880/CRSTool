@@ -101,7 +101,7 @@ try {
         $MinimumWorkerVersion = ([xml](Get-Content -LiteralPath (Join-Path $repository 'src/Worker/WorkerVersion.props') -Raw)).Project.PropertyGroup.Version
     }
     if ($MinimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+$') { throw '无法确定兼容的最低 Worker 版本。' }
-    @{minimumWorkerVersion=$MinimumWorkerVersion} | ConvertTo-Json -Compress |
+    @{minimumWorkerVersion=$MinimumWorkerVersion;packageBytes=(Get-Item -LiteralPath $archive).Length} | ConvertTo-Json -Compress |
         Set-Content -LiteralPath "$archive.json" -Encoding utf8
     Write-Output "GitHub Release tag: $($profile.Tag)$PluginVersion"
     Write-Output $archive

@@ -31,6 +31,77 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
         CancellationToken token)
     {
         var official = channels.ToArray();
+        try
+        {
+            var listings=await BrowsePublicAsync(official,token).ConfigureAwait(false);
+            if(listings.Count>0)return listings;
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException)
+        {
+            // 与插件更新共用公开 Git 标签和发行附件，失败时兼容 GitHub API。
+        }
+        return await BrowseApiAsync(official,token).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<DesktopPluginListing>> BrowsePublicAsync(DesktopPluginChannel[] channels,
+        CancellationToken token)
+    {
+        var desktopTag = $"desktop-v{hostVersion.ToString(3)}";
+        var bundled = await ReadPublicListingsAsync(desktopTag, channels, token).ConfigureAwait(false);
+        IReadOnlyList<string> tags;
+        try { tags = await GitHubPublicUpdates.ReadTagsAsync(http, token).ConfigureAwait(false); }
+        catch (Exception error) when (bundled.Count > 0 && (error is HttpRequestException or IOException))
+        { return ChooseListings(bundled); }
+
+        foreach (var channel in channels)
+        {
+            var versions = tags.Select(tag=>ReadVersion(tag,channel.TagPrefix)).OfType<Version>().Distinct().OrderDescending();
+            foreach (var version in versions.Take(3))
+            {
+                if (bundled.Any(item=>item.Channel.Id==channel.Id && item.DesktopVersion==hostVersion && item.Release.Version>=version)) break;
+                var listings = await ReadPublicListingsAsync(channel.TagPrefix+version.ToString(3), [channel], token).ConfigureAwait(false);
+                bundled.AddRange(listings);
+                if (listings.Any(item=>item.DesktopVersion==hostVersion)) break;
+            }
+        }
+        return ChooseListings(bundled);
+    }
+
+    private async Task<List<DesktopPluginListing>> ReadPublicListingsAsync(string tag, DesktopPluginChannel[] channels,
+        CancellationToken token)
+    {
+        var manifest = await GitHubPublicUpdates.ReadAssetAsync(http,tag,"SHA256SUMS.txt",8192,token).ConfigureAwait(false);
+        var listings = new List<DesktopPluginListing>();
+        if (manifest is null) return listings;
+        foreach (var line in System.Text.Encoding.UTF8.GetString(manifest).Split('\n',StringSplitOptions.TrimEntries))
+        {
+            var separator=line.IndexOf("  ",StringComparison.Ordinal);
+            if(separator!=64 || !ContentFingerprint.IsSha256Hex(line[..separator]))continue;
+            var name=line[(separator+2)..];
+            foreach (var channel in channels)
+            {
+                if (!ReadListingIdentity(tag,channel,name,out var plugin,out var desktop)) continue;
+                var metadataName=name+".json";
+                var metadataHash=GitHubPublicUpdates.FindChecksum(manifest,metadataName);
+                (Version Worker,long? PackageBytes)? compatibility=metadataHash is null ? null
+                    : await ReadCompatibilityAsync(tag,metadataName,token,metadataHash).ConfigureAwait(false);
+                var size=compatibility?.PackageBytes;
+                if (size is null)
+                {
+                    var asset=await GitHubPublicUpdates.InspectAssetAsync(http,tag,name,token).ConfigureAwait(false);
+                    if(!asset.Exists)continue;
+                    size=asset.Length;
+                }
+                if(size is >0 and <=MaxArchive)
+                    listings.Add(new(channel,new(plugin,tag,name,size.Value,line[..separator]),desktop,compatibility?.Worker??LegacyMinimumWorker));
+            }
+        }
+        return listings;
+    }
+
+    private async Task<IReadOnlyList<DesktopPluginListing>> BrowseApiAsync(DesktopPluginChannel[] official,
+        CancellationToken token)
+    {
         var found = new List<DesktopPluginListing>();
         var metadataAssets = new HashSet<(string Tag, string Name)>();
         for (var page = 1; page <= 10; page++)
@@ -47,38 +118,54 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
                 foreach (var channel in official)
                 foreach (var asset in publication.Assets ?? [])
                 {
-                    var prefix = $"CRS.{channel.AssetName}.Desktop-";
-                    const string suffix = "-win-x64.zip";
                     if (asset is not { Name: { } name, State: "uploaded", Size: > 0 and <= MaxArchive,
                         Digest: { Length: 71 } digest } || !digest.StartsWith("sha256:", StringComparison.Ordinal) ||
-                        !ContentFingerprint.IsSha256Hex(digest[7..]) || !name.StartsWith(prefix, StringComparison.Ordinal) ||
-                        !name.EndsWith(suffix, StringComparison.Ordinal)) continue;
-                    var versions = name[prefix.Length..^suffix.Length].Split("-wpf-", StringSplitOptions.None);
-                    if (versions is not [var pluginText, var desktopText] || ReadVersion(pluginText, "") is not { } plugin ||
-                        ReadVersion(desktopText, "") is not { } desktop ||
-                        (tag != channel.TagPrefix + pluginText && tag != "desktop-v" + desktopText)) continue;
+                        !ContentFingerprint.IsSha256Hex(digest[7..]) || !ReadListingIdentity(tag,channel,name,out var plugin,out var desktop)) continue;
                     found.Add(new(channel, new(plugin, tag, name, asset.Size, digest[7..]), desktop, LegacyMinimumWorker));
                 }
             }
             if (releases.Length < 50) break;
         }
-        var selected = found.GroupBy(item => item.Channel.Id).Select(group => group
-            .OrderByDescending(item => item.DesktopVersion == hostVersion).ThenByDescending(item => item.Release.Version)
-            .ThenByDescending(item => item.DesktopVersion).First()).ToArray();
+        var selected = ChooseListings(found);
         for (var i = 0; i < selected.Length; i++)
         {
             var item = selected[i];
             var metadataName = item.Release.Asset + ".json";
             if (!metadataAssets.Contains((item.Release.Tag, metadataName))) continue;
-            var metadata = await GitHubPublicUpdates.ReadAssetAsync(http, item.Release.Tag, metadataName, 2048, token)
-                .ConfigureAwait(false);
-            if (metadata is null) throw new InvalidDataException("GitHub 发行缺少已登记的插件兼容说明。");
-            var compatibility = System.Text.Json.JsonSerializer.Deserialize<Compatibility>(metadata);
-            if (compatibility?.MinimumWorkerVersion is not { } minimum || ReadVersion(minimum, "") is not { } worker)
-                throw new InvalidDataException("插件的 Worker 兼容版本无效。");
-            selected[i] = item with { MinimumWorkerVersion = worker };
+            var compatibility=await ReadCompatibilityAsync(item.Release.Tag,metadataName,token).ConfigureAwait(false);
+            selected[i] = item with { MinimumWorkerVersion = compatibility.Worker };
         }
-        return selected.OrderBy(item => item.Channel.Name).ToArray();
+        return selected;
+    }
+
+    private DesktopPluginListing[] ChooseListings(IEnumerable<DesktopPluginListing> found)=>found.GroupBy(item => item.Channel.Id)
+        .Select(group => group.OrderByDescending(item => item.DesktopVersion==hostVersion).ThenByDescending(item => item.Release.Version)
+            .ThenByDescending(item => item.DesktopVersion).First()).OrderBy(item=>item.Channel.Name).ToArray();
+
+    private static bool ReadListingIdentity(string tag,DesktopPluginChannel channel,string name,out Version plugin,out Version desktop)
+    {
+        plugin=desktop=null!;
+        var prefix=$"CRS.{channel.AssetName}.Desktop-";
+        const string suffix="-win-x64.zip";
+        if (name.Length<=prefix.Length+suffix.Length || !name.StartsWith(prefix,StringComparison.Ordinal) || !name.EndsWith(suffix,StringComparison.Ordinal) ||
+            name[prefix.Length..^suffix.Length].Split("-wpf-",StringSplitOptions.None) is not [var pluginText,var desktopText] ||
+            ReadVersion(pluginText,"") is not { } pluginVersion || ReadVersion(desktopText,"") is not { } desktopVersion ||
+            (tag!=channel.TagPrefix+pluginText && tag!="desktop-v"+desktopText))return false;
+        plugin=pluginVersion;
+        desktop=desktopVersion;
+        return true;
+    }
+
+    private async Task<(Version Worker,long? PackageBytes)> ReadCompatibilityAsync(string tag,string name,CancellationToken token,
+        string? hash=null)
+    {
+        var bytes=await GitHubPublicUpdates.ReadAssetAsync(http,tag,name,2048,token).ConfigureAwait(false);
+        if(bytes is null || hash is not null && !Convert.ToHexString(SHA256.HashData(bytes)).Equals(hash,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("GitHub 发行的插件兼容说明缺失或校验失败。");
+        var compatibility=System.Text.Json.JsonSerializer.Deserialize<Compatibility>(bytes);
+        if(compatibility?.MinimumWorkerVersion is not { } minimum || ReadVersion(minimum,"") is not { } worker)
+            throw new InvalidDataException("插件的 Worker 兼容版本无效。");
+        return (worker,compatibility.PackageBytes);
     }
 
     internal async Task<DesktopPluginRelease?> CheckAsync(Version current, DesktopPluginUpdateStore store, CancellationToken token)
@@ -189,5 +276,6 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
 
     private sealed record Publication([property: JsonPropertyName("tag_name")] string? Tag, bool Draft, bool Prerelease, Asset[]? Assets);
     private sealed record Asset(string? Name, string? State, long Size, string? Digest);
-    private sealed record Compatibility([property: JsonPropertyName("minimumWorkerVersion")] string? MinimumWorkerVersion);
+    private sealed record Compatibility([property: JsonPropertyName("minimumWorkerVersion")] string? MinimumWorkerVersion,
+        [property: JsonPropertyName("packageBytes")] long? PackageBytes);
 }

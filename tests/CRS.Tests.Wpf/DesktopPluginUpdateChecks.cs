@@ -72,7 +72,7 @@ internal static class DesktopPluginUpdateChecks
         using var http = new FakeGitHub(first, MakeArchive(Path.Combine(bundled,bundledDirectory), first));
         using var client = new HttpClient(http);
         var service = new DesktopPluginReleaseService(client, Host);
-        using var catalogHttp = new HttpClient(new FakeGitHub(first, http.Bytes) { DesktopRelease = true });
+        using var catalogHttp = new HttpClient(new FakeGitHub(first, http.Bytes) { DesktopRelease = true, RateLimited = true });
         var catalogService = new DesktopPluginReleaseService(catalogHttp, Host);
         var catalog = await catalogService.BrowseAsync([store.Channel], default);
         if (catalog is not [{ DesktopVersion: var desktop, MinimumWorkerVersion: var worker, Release.Version: var offered }] ||
@@ -208,6 +208,7 @@ internal static class DesktopPluginUpdateChecks
         internal bool Tamper { get; set; }
         internal bool PublicOnly { get; init; }
         internal bool DesktopRelease { get; init; }
+        internal bool RateLimited { get; init; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -215,13 +216,17 @@ internal static class DesktopPluginUpdateChecks
             var url = request.RequestUri?.AbsoluteUri;
             var tag = DesktopRelease ? $"desktop-v{Host}" : releaseChannel.TagPrefix + Version;
             if (url == GitHubPublicUpdates.RefsUrl)
-                return Task.FromResult(PublicOnly ? GitHubPublicUpdateChecks.Refs(tag) : new HttpResponseMessage(HttpStatusCode.NotFound));
+                return Task.FromResult(PublicOnly || DesktopRelease ? GitHubPublicUpdateChecks.Refs(tag) : new HttpResponseMessage(HttpStatusCode.NotFound));
             var name = $"CRS.{releaseChannel.AssetName}.Desktop-{Version}-wpf-{Host}-win-x64.zip";
             var digest = "sha256:" + Convert.ToHexString(SHA256.HashData(Bytes)).ToLowerInvariant();
+            var metadata = JsonSerializer.SerializeToUtf8Bytes(new { minimumWorkerVersion = "2.0.6", packageBytes = Bytes.Length });
+            var metadataHash = Convert.ToHexString(SHA256.HashData(metadata));
             object Asset(string asset) => new { name = asset, state = "uploaded", size = Bytes.Length, digest };
             HttpContent content;
-            if (PublicOnly && url == $"{WorkerGitHubReleases.ReleasesPage}/download/{tag}/SHA256SUMS.txt")
-                content = new StringContent($"{digest[7..]}  {name}\n");
+            if ((PublicOnly || DesktopRelease) && url == $"{WorkerGitHubReleases.ReleasesPage}/download/{tag}/SHA256SUMS.txt")
+                content = new StringContent($"{digest[7..]}  {name}\n"+(DesktopRelease?$"{metadataHash}  {name}.json\n":""));
+            else if (RateLimited && request.RequestUri?.Host == "api.github.com")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
             else if (!PublicOnly && request.RequestUri?.Host == "api.github.com")
                 content = JsonContent.Create(new[]
                 {
@@ -231,7 +236,7 @@ internal static class DesktopPluginUpdateChecks
                     new { tag_name = "worker-v99.0.0", draft = false, prerelease = false, assets = new[] { Asset(name) } }
                 });
             else if (url == $"{WorkerGitHubReleases.ReleasesPage}/download/{tag}/{name}.json")
-                content = new StringContent("""{"minimumWorkerVersion":"2.0.6"}""");
+                content = new ByteArrayContent(metadata);
             else if (url == $"{WorkerGitHubReleases.ReleasesPage}/download/{tag}/{name}")
             {
                 var body = Bytes.ToArray();
