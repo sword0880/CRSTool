@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using CRS.Installer.Core.Packages;
+using CRS.Installer.Core.Abstractions;
+using CRS.Installer.Core.Diagnostics;
 using CRS.Installer.Core.Transactions;
 
 var root = Path.Combine(Path.GetTempPath(), "CRS-Installer-Tests-" + Guid.NewGuid().ToString("N"));
@@ -12,6 +14,17 @@ try
     await RejectTamperedFileAsync();
     await RejectUnindexedFileAsync();
     await ReadLegacyJournalAsync();
+    await RejectUntrustedManifestDigestAsync();
+    await RejectTraversalPathAsync();
+    await RejectPackageSymlinkAsync();
+    await RejectUnsafeJournalStateAsync();
+    await TestFirstInstallCommitsAsync();
+    await TestFailedFirstInstallPreservesDataAsync();
+    await TestUpgradeJournalWorkerCompatibilityAsync();
+    TestRecoveryPolicyBlocksNewFactsRollback();
+    TestRecoveryPolicyRequiresMatchingSnapshot();
+    await TestUpgradeStateMachineMarksIrreversibleBoundaryAsync();
+    await TestUpgradeStateMachineAllowsOnlyPreFactRollbackAsync();
     Console.WriteLine($"PASS: {passed} installer verification checks.");
 }
 finally
@@ -73,6 +86,196 @@ async Task ReadLegacyJournalAsync()
     passed++;
 }
 
+
+async Task RejectUntrustedManifestDigestAsync()
+{
+    var package = await CreatePackageAsync();
+    var result = await new WorkerPackageVerifier().VerifyAsync(package, new string('0', 64));
+    Assert(!result.IsValid && result.Errors.Any(x => x.Contains("trusted digest", StringComparison.OrdinalIgnoreCase)),
+        "manifest with an untrusted digest should be rejected");
+    passed++;
+}
+
+async Task RejectTraversalPathAsync()
+{
+    var package = await CreatePackageAsync();
+    var manifestPath = Path.Combine(package, "release.json");
+    var json = await File.ReadAllTextAsync(manifestPath);
+    json = json.Replace("\"files\":{", "\"files\":{\"../outside.txt\":\"" + new string('A', 64) + "\",");
+    await File.WriteAllTextAsync(manifestPath, json);
+    var result = await new WorkerPackageVerifier().VerifyAsync(package, HashFile(manifestPath));
+    Assert(!result.IsValid && result.Errors.Any(x => x.Contains("path", StringComparison.OrdinalIgnoreCase)),
+        "path traversal in manifest should be rejected");
+    passed++;
+}
+
+async Task RejectPackageSymlinkAsync()
+{
+    var package = await CreatePackageAsync();
+    var outside = Path.Combine(root, "outside.txt");
+    await File.WriteAllTextAsync(outside, "outside package");
+    File.CreateSymbolicLink(Path.Combine(package, "linked.txt"), outside);
+    var result = await new WorkerPackageVerifier().VerifyAsync(package, HashFile(Path.Combine(package, "release.json")));
+    Assert(!result.IsValid && result.Errors.Any(x => x.Contains("symbolic links", StringComparison.OrdinalIgnoreCase)),
+        "symbolic links in package should be rejected");
+    passed++;
+}
+
+async Task RejectUnsafeJournalStateAsync()
+{
+    var data = Path.Combine(root, "unsafe-data");
+    var maintenance = Path.Combine(data, "maintenance");
+    Directory.CreateDirectory(maintenance);
+    var journal = new
+    {
+        Format = 1,
+        Id = Guid.NewGuid().ToString("N"),
+        PreviousReleaseHash = new string('A', 64),
+        CandidateReleaseHash = new string('B', 64),
+        PreviousVersion = "2.0.4",
+        CandidateVersion = "2.0.5",
+        Stage = "Committed",
+        NewFactsPossible = false,
+        UpdatedUtc = DateTimeOffset.UtcNow.ToString("O"),
+        BackupManifestHash = new string('C', 64)
+    };
+    await File.WriteAllTextAsync(Path.Combine(maintenance, "upgrade.json"), JsonSerializer.Serialize(journal));
+    var rejected = false;
+    try { _ = await new LegacyUpgradeJournalReader().ReadAsync(data); }
+    catch (InvalidDataException) { rejected = true; }
+    Assert(rejected, "Committed journal without NewFactsPossible must be rejected");
+    passed++;
+}
+
+
+async Task TestFirstInstallCommitsAsync()
+{
+    var package = await CreatePackageAsync();
+    var manifestHash = HashFile(Path.Combine(package, "release.json"));
+    var data = Path.Combine(root, "first-install-success-data");
+    var program = Path.Combine(root, "first-install-success-program");
+    var journal = new JsonInstallationJournal(data);
+    var platform = new FakeFirstInstallPlatform();
+    var coordinator = new FirstInstallCoordinator(new WorkerPackageVerifier(), journal, platform,
+        new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")));
+    var result = await coordinator.InstallAsync(package, manifestHash, program, data);
+    var persisted = await journal.ReadAsync(CancellationToken.None);
+    Assert(result.Stage == InstallationStage.Committed && persisted?.Stage == InstallationStage.Committed,
+        "successful first install should durably commit");
+    Assert(platform.Registered && platform.Started && platform.SecurityApplied && platform.HealthChecked,
+        "successful first install should register, secure, start and health-check service");
+    passed++;
+}
+
+async Task TestFailedFirstInstallPreservesDataAsync()
+{
+    var package = await CreatePackageAsync();
+    var manifestHash = HashFile(Path.Combine(package, "release.json"));
+    var data = Path.Combine(root, "first-install-failure-data");
+    var program = Path.Combine(root, "first-install-failure-program");
+    Directory.CreateDirectory(data);
+    var database = Path.Combine(data, "scheduler-config.db");
+    await File.WriteAllTextAsync(database, "existing-database-fixture");
+    var journal = new JsonInstallationJournal(data);
+    var platform = new FakeFirstInstallPlatform { FailHealth = true };
+    var coordinator = new FirstInstallCoordinator(new WorkerPackageVerifier(), journal, platform,
+        new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")));
+    var failed = false;
+    try { await coordinator.InstallAsync(package, manifestHash, program, data); }
+    catch (TimeoutException) { failed = true; }
+    var persisted = await journal.ReadAsync(CancellationToken.None);
+    Assert(failed && persisted?.Stage == InstallationStage.NeedsManualRepair,
+        "health failure should leave a durable manual-repair journal");
+    Assert(File.Exists(database) && await File.ReadAllTextAsync(database) == "existing-database-fixture",
+        "failed install must preserve existing data files");
+    Assert(platform.StoppedAndDisabled && Directory.Exists(program),
+        "failed install must quiesce service and preserve program evidence");
+    passed++;
+}
+
+
+async Task TestUpgradeJournalWorkerCompatibilityAsync()
+{
+    var data = Path.Combine(root, "upgrade-journal");
+    var store = new WorkerUpgradeJournalStore(data);
+    var record = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"),
+        new string('A', 64), new string('B', 64), "2.0.4", "2.0.5",
+        "BackedUp", false, DateTimeOffset.UtcNow, new string('C', 64));
+    await store.WriteAsync(record);
+    var read = await store.ReadAsync();
+    Assert(read == record, "C# upgrade journal should round-trip using Worker-compatible format 1");
+    passed++;
+}
+
+void TestRecoveryPolicyBlocksNewFactsRollback()
+{
+    var record = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"),
+        new string('A', 64), new string('B', 64), "2.0.4", "2.0.5",
+        "Starting", true, DateTimeOffset.UtcNow, new string('C', 64));
+    var evidence = new UpgradeRecoveryEvidence(new string('B', 64), true, true, true, true);
+    var decision = UpgradeRecoveryPolicy.Evaluate(record, UpgradeRecoveryAction.RestorePrevious, evidence);
+    Assert(!decision.Allowed && decision.Code == "NEW_FACTS_POSSIBLE",
+        "recovery policy must never roll back after NewFactsPossible becomes true");
+    passed++;
+}
+
+void TestRecoveryPolicyRequiresMatchingSnapshot()
+{
+    var record = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"),
+        new string('A', 64), new string('B', 64), "2.0.4", "2.0.5",
+        "Staged", false, DateTimeOffset.UtcNow, new string('C', 64));
+    var evidence = new UpgradeRecoveryEvidence(new string('B', 64), true, true, true, false);
+    var decision = UpgradeRecoveryPolicy.Evaluate(record, UpgradeRecoveryAction.RestorePrevious, evidence);
+    Assert(!decision.Allowed && decision.Code == "LIVE_DATA_DIFFERS_FROM_BACKUP",
+        "recovery policy must refuse rollback if live data differs from the verified snapshot");
+    passed++;
+}
+
+
+async Task TestUpgradeStateMachineMarksIrreversibleBoundaryAsync()
+{
+    var data = Path.Combine(root, "upgrade-state-starting");
+    var store = new WorkerUpgradeJournalStore(data);
+    var machine = new WorkerUpgradeStateMachine(store);
+    var record = NewUpgradeRecord("Prepared", false, new string('C', 64));
+    await store.WriteAsync(record);
+    record = await machine.AdvanceAsync(record, "BackedUp");
+    record = await machine.AdvanceAsync(record, "Staged");
+    record = await machine.AdvanceAsync(record, "Switched");
+    record = await machine.AdvanceAsync(record, "Starting");
+    Assert(record.NewFactsPossible && record.Stage == "Starting",
+        "Starting must persist NewFactsPossible before Worker storage is opened");
+    var rollbackBlocked = false;
+    try { await machine.AdvanceAsync(record, "RollingBack"); }
+    catch (InvalidOperationException) { rollbackBlocked = true; }
+    Assert(rollbackBlocked, "state machine must prohibit rollback after the irreversible boundary");
+    record = await machine.MarkHealthyAsync(record, new UpgradeHealthEvidence(true, true, false, false));
+    record = await machine.AdvanceAsync(record, "Committed");
+    Assert(record.Stage == "Committed" && (await store.ReadAsync())?.Stage == "Committed",
+        "candidate can commit only after explicit health evidence");
+    passed++;
+}
+
+async Task TestUpgradeStateMachineAllowsOnlyPreFactRollbackAsync()
+{
+    var data = Path.Combine(root, "upgrade-state-rollback");
+    var store = new WorkerUpgradeJournalStore(data);
+    var machine = new WorkerUpgradeStateMachine(store);
+    var record = NewUpgradeRecord("Prepared", false, new string('C', 64));
+    await store.WriteAsync(record);
+    record = await machine.AdvanceAsync(record, "BackedUp");
+    record = await machine.AdvanceAsync(record, "Staged");
+    record = await machine.AdvanceAsync(record, "RollingBack");
+    record = await machine.AdvanceAsync(record, "RolledBack");
+    Assert(record.Stage == "RolledBack" && !record.NewFactsPossible,
+        "rollback is permitted before NewFactsPossible and must end in RolledBack");
+    passed++;
+}
+
+WorkerUpgradeRecord NewUpgradeRecord(string stage, bool newFactsPossible, string? backupHash) =>
+    new(1, Guid.NewGuid().ToString("N"), new string('A', 64), new string('B', 64),
+        "2.0.4", "2.0.5", stage, newFactsPossible, DateTimeOffset.UtcNow, backupHash);
+
 async Task<string> CreatePackageAsync()
 {
     var package = Path.Combine(root, Guid.NewGuid().ToString("N"));
@@ -102,4 +305,81 @@ static string HashFile(string path) => Convert.ToHexString(SHA256.HashData(File.
 static void Assert(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException("Assertion failed: " + message);
+}
+
+
+sealed class FakeFirstInstallPlatform : IFirstInstallPlatform
+{
+    public bool Registered { get; private set; }
+    public bool Started { get; private set; }
+    public bool SecurityApplied { get; private set; }
+    public bool HealthChecked { get; private set; }
+    public bool StoppedAndDisabled { get; private set; }
+    public bool FailHealth { get; init; }
+
+    public Task<IAsyncDisposable> AcquireMaintenanceLockAsync(string dataDirectory, CancellationToken cancellationToken) =>
+        Task.FromResult<IAsyncDisposable>(new TestAsyncLock());
+
+    public Task<bool> ServiceExistsAsync(CancellationToken cancellationToken) => Task.FromResult(Registered);
+    public Task<bool> ProgramDirectoryExistsAsync(string programDirectory, CancellationToken cancellationToken) =>
+        Task.FromResult(Directory.Exists(programDirectory));
+
+    public Task PrepareDirectoriesAsync(string programDirectory, string dataDirectory, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(programDirectory);
+        Directory.CreateDirectory(dataDirectory);
+        return Task.CompletedTask;
+    }
+
+    public async Task CopyVerifiedPackageAsync(PackageVerificationResult package, string destinationDirectory,
+        CancellationToken cancellationToken)
+    {
+        foreach (var relative in package.VerifiedFiles)
+        {
+            var source = Path.Combine(package.PackageDirectory, relative);
+            var target = Path.Combine(destinationDirectory, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(source, target);
+        }
+        File.Copy(Path.Combine(package.PackageDirectory, "release.json"), Path.Combine(destinationDirectory, "release.json"));
+    }
+
+    public Task ApplyDirectorySecurityAsync(string programDirectory, string dataDirectory, CancellationToken cancellationToken)
+    {
+        SecurityApplied = true;
+        return Task.CompletedTask;
+    }
+
+    public Task RegisterServiceAsync(string executablePath, CancellationToken cancellationToken)
+    {
+        Registered = true;
+        return Task.CompletedTask;
+    }
+
+    public Task VerifyServiceRegistrationAsync(string executablePath, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
+
+    public Task StartServiceAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        Started = true;
+        return Task.CompletedTask;
+    }
+
+    public Task WaitForHealthAsync(string executablePath, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        HealthChecked = true;
+        if (FailHealth) throw new TimeoutException("fixture health failure");
+        return Task.CompletedTask;
+    }
+
+    public Task StopAndDisableServiceAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        StoppedAndDisabled = true;
+        return Task.CompletedTask;
+    }
+
+    private sealed class TestAsyncLock : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
 }

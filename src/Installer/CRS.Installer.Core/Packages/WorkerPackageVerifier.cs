@@ -114,7 +114,7 @@ public sealed class WorkerPackageVerifier
                 upgradeVersions.Select(x => x!).ToArray(), inventory);
             return new PackageVerificationResult(true, fullRoot, manifest, manifestHash, verified, errors);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or
                                    FormatException or ArgumentException or NotSupportedException)
         {
             errors.Add($"{ex.GetType().Name}: {ex.Message}");
