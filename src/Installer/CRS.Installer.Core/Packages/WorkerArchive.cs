@@ -1,5 +1,4 @@
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using CRS.Installer.Core.Transactions;
 
@@ -12,10 +11,9 @@ public static class WorkerArchive
         UpgradeFiles.RejectLinks(archive);
         UpgradeFiles.RejectLinks(destination);
         await using var input = new FileStream(archive, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (input.Length is <= 0 or > 256L * 1024 * 1024 || !UpgradeFiles.Equal(
-                Convert.ToHexString(await SHA256.HashDataAsync(input, token)), digest))
-            throw new InvalidDataException("Worker 压缩包大小或 SHA-256 不符。");
-
+        var integrity = new Sha256PackageIntegrityVerifier().Verify(input, digest, 256L * 1024 * 1024);
+        if (!integrity.IsValid)
+            throw new InvalidDataException("Worker 压缩包完整性校验失败：" + integrity.Error);
         input.Position = 0;
         using var zip = new ZipArchive(input, ZipArchiveMode.Read);
         if (zip.Entries.Count is < 1 or > 10000 || Directory.Exists(destination))
