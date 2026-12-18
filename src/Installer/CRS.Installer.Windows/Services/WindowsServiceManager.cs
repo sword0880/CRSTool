@@ -25,6 +25,7 @@ public sealed class WindowsServiceManager
     private const uint ServiceConfigFailureActions = 2;
     private const uint ServiceConfigDelayedAutoStart = 3;
     private const uint ServiceConfigSidInfo = 5;
+    private const uint ServiceConfigFailureActionsFlag = 4;
     private const uint ServiceSidTypeUnrestricted = 1;
     private const uint ScActionRestart = 1;
     private const uint ScActionNone = 0;
@@ -58,6 +59,7 @@ public sealed class WindowsServiceManager
         ConfigureDelayedAutomaticStart(service);
         ConfigureServiceSid(service);
         ConfigureFailureActions(service);
+        ConfigureFailureActionsFlag(service);
     }
 
     public void Start(string serviceName = DefaultServiceName)
@@ -79,6 +81,18 @@ public sealed class WindowsServiceManager
             var error = Marshal.GetLastWin32Error();
             if (error != 1062) // ERROR_SERVICE_NOT_ACTIVE
                 throw new Win32Exception(error, "ControlService(STOP) failed.");
+        }
+    }
+
+    /// <summary>Marks a service for deletion; SCM removes it after all handles close and it stops.</summary>
+    public void Delete(string serviceName = DefaultServiceName)
+    {
+        using var service = OpenServiceHandle(serviceName, 0x00010000); // DELETE
+        if (!DeleteService(service))
+        {
+            var error = Marshal.GetLastWin32Error();
+            if (error != 1072) // ERROR_SERVICE_MARKED_FOR_DELETE
+                throw new Win32Exception(error, "DeleteService failed.");
         }
     }
 
@@ -157,6 +171,12 @@ public sealed class WindowsServiceManager
         }
     }
 
+    private static void ConfigureFailureActionsFlag(SafeServiceHandle service)
+    {
+        var value = new ServiceFailureActionsFlag { FailureActionsOnNonCrashFailures = 1 };
+        SetConfig(service, ServiceConfigFailureActionsFlag, ref value, "ChangeServiceConfig2(failure actions flag)");
+    }
+
     private static void SetConfig<T>(SafeServiceHandle service, uint level, ref T value, string operation) where T : struct
     {
         var pointer = Marshal.AllocHGlobal(Marshal.SizeOf<T>());
@@ -188,6 +208,9 @@ public sealed class WindowsServiceManager
     private struct ServiceSidInfo { public uint ServiceSidType; }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceFailureActionsFlag { public int FailureActionsOnNonCrashFailures; }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct ScAction { public uint Type; public uint Delay; }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -212,7 +235,7 @@ public sealed class WindowsServiceManager
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeServiceHandle CreateService(SafeServiceHandle manager, string serviceName,
         string displayName, uint desiredAccess, uint serviceType, uint startType, uint errorControl,
-        string binaryPathName, string? loadOrderGroup, IntPtr? tagId, string? dependencies,
+        string binaryPathName, string? loadOrderGroup, IntPtr tagId, string? dependencies,
         string? serviceStartName, string? password);
 
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -221,6 +244,10 @@ public sealed class WindowsServiceManager
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ChangeServiceConfig2(SafeServiceHandle service, uint infoLevel, IntPtr info);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteService(SafeServiceHandle service);
 
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
