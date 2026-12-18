@@ -132,7 +132,7 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Plugins.NationalTeamWatch | CRS.Plugins.NationalTeam.Core, CRS.Worker.Ipc, CRS.Plugin.Wpf | ETF 桌面展示，经 IPC 读取及提交管理命令 |
 | CRS.Plugins.XueqiuWatch.Core | 无 | 雪球观点模型、验证、证券候选与数据契约 |
 | CRS.Plugins.XueqiuWatch.Jobs | CRS.Plugins.XueqiuWatch.Core, CRS.Worker.Abstractions | 通过 Worker 管理员管道访问插件 SQLCipher 观点库；直接调用雪球作者与原帖 API |
-| CRS.Plugins.XueqiuWatch.Wpf | CRS.Plugins.XueqiuWatch.Core, CRS.Worker.Ipc, CRS.Plugin.Wpf | 观察名单、观点录入、横向股票矩阵与个股明细 |
+| CRS.Plugins.XueqiuWatch.Wpf | CRS.Documents, CRS.Plugins.XueqiuWatch.Core, CRS.Worker.Ipc, CRS.Plugin.Wpf | 观察名单及 Excel 导入、观点录入、横向股票矩阵与个股明细 |
 | CRS.Tests.Domain | 领域和复杂度门禁 |
 | CRS.Tests.Application | 用例和历史复算 |
 | CRS.Tests.Infrastructure | 适配器和持久化 |
