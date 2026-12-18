@@ -27,7 +27,7 @@ internal sealed class AuthorEditor : WatchEditor
     };
     private readonly TextBlock empty = new()
     {
-        Text = "暂无作者，使用右上角的添加图标开始跟踪。",
+        Text = "暂无作者，可手动添加或从 Excel 导入。",
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         IsHitTestVisible = false
     };
@@ -54,8 +54,7 @@ internal sealed class AuthorEditor : WatchEditor
         scope.SelectedIndex = 0;
         AutomationProperties.SetName(scope, "作者名单范围");
 
-        var add = IconButton(AsyncAction("添加作者", () => EditAuthorAsync(null)), SymbolRegular.PersonAdd20);
-        add.SetResourceReference(StyleProperty, "UiPrimaryButton");
+        var add = CreateAddMenuButton();
         edit = IconButton(AsyncAction("编辑所选作者", () => EditAuthorAsync(SelectedAuthor)), SymbolRegular.Edit20);
         remove = MenuAction("移出观察名单", SymbolRegular.PersonDelete20, RemoveAuthorAsync);
         restore = MenuAction("恢复作者并继续跟踪", SymbolRegular.PersonAdd20, RestoreAuthorAsync);
@@ -71,10 +70,6 @@ internal sealed class AuthorEditor : WatchEditor
         more.ContextMenu = menu;
         menu.PlacementTarget = more;
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
-        var import=AsyncAction("导入 Excel",ImportAuthorsAsync);
-        import.Margin=new(0,0,6,0);
-        import.Height=36;
-        actions.Children.Add(import);
         actions.Children.Add(add);
         actions.Children.Add(edit);
         actions.Children.Add(more);
@@ -163,7 +158,7 @@ internal sealed class AuthorEditor : WatchEditor
         list.ItemsSource = rows;
         list.SelectedItem = rows.FirstOrDefault(row => row.Account == selection);
         if (list.SelectedItem is { } selected) list.ScrollIntoView(selected);
-        empty.Text = archivedView ? "暂无已移出作者。" : "暂无作者，使用右上角的添加图标开始跟踪。";
+        empty.Text = archivedView ? "暂无已移出作者。" : "暂无作者，可手动添加或从 Excel 导入。";
         empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         count.Text = archivedView ? $"已移出 {rows.Length} 位作者" : $"观察名单共 {rows.Length} 位作者";
         UpdateSelectionActions();
@@ -265,6 +260,28 @@ internal sealed class AuthorEditor : WatchEditor
     {
         status.Text = message;
         status.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private Button CreateAddMenuButton()
+    {
+        var menu = new ContextMenu { Placement = PlacementMode.Bottom };
+        menu.Items.Add(MenuAction("手动添加", SymbolRegular.PersonAdd20, () => EditAuthorAsync(null)));
+        menu.Items.Add(MenuAction("从 Excel 导入", SymbolRegular.Table20, ImportAuthorsAsync));
+
+        var button = Action("添加作者", () => menu.IsOpen = true);
+        button.Height = 36;
+        button.Padding = new(10, 0, 8, 0);
+        button.SetResourceReference(StyleProperty, "UiPrimaryButton");
+        AutomationProperties.SetName(button, "添加作者");
+        button.ToolTip = "手动添加或从 Excel 导入";
+        var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        content.Children.Add(new SymbolIcon { Symbol = SymbolRegular.PersonAdd20, FontSize = 18, VerticalAlignment = VerticalAlignment.Center });
+        content.Children.Add(new TextBlock { Text = "添加作者", Margin = new(6, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center });
+        content.Children.Add(new SymbolIcon { Symbol = SymbolRegular.ChevronDown16, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
+        button.Content = content;
+        button.ContextMenu = menu;
+        menu.PlacementTarget = button;
+        return button;
     }
 
     private static Button IconButton(Button button, SymbolRegular symbol)
