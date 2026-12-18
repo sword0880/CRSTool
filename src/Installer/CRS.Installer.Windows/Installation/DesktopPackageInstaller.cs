@@ -27,7 +27,7 @@ internal static class DesktopPackageInstaller
         var archiveInfo = new FileInfo(archivePath);
         if (archiveInfo.Length is <= 0 or > MaxArchiveBytes)
             throw new InvalidDataException("桌面安装压缩包大小无效。");
-        VerifyArchiveDigest(archivePath, expectedSha256);
+        using var verifiedArchive = OpenVerifiedArchive(archivePath, expectedSha256);
         EnsureDesktopRuntime();
 
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
@@ -38,7 +38,7 @@ internal static class DesktopPackageInstaller
         var root = Path.GetFullPath(Path.Combine(programFiles, "CRS", "Desktop"));
         EnsureNotWindowsDirectory(root);
         Directory.CreateDirectory(root);
-        EnsureNoReparsePoints(root);
+        EnsureDirectoryPathNotReparsePoint(root);
         var target = Path.Combine(root, version);
         if (Directory.Exists(target) || File.Exists(target))
             throw new IOException($"桌面版本 {version} 已存在。请从开始菜单打开已安装版本。");
@@ -48,7 +48,7 @@ internal static class DesktopPackageInstaller
         try
         {
             Directory.CreateDirectory(stage);
-            ExtractVerifiedArchive(archivePath, stage);
+            ExtractVerifiedArchive(verifiedArchive, stage);
             VerifyDesktopPayload(stage, version);
             EnsureNoReparsePoints(stage);
 
@@ -89,18 +89,27 @@ internal static class DesktopPackageInstaller
             throw new InvalidOperationException("请先安装 .NET 10 Desktop Runtime（Windows x64），再安装小财牛。");
     }
 
-    private static void VerifyArchiveDigest(string path, string expected)
+    private static FileStream OpenVerifiedArchive(string path, string expected)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var actual = Convert.ToHexString(SHA256.HashData(stream));
-        if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("桌面安装包 SHA-256 校验失败。");
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            var actual = Convert.ToHexString(SHA256.HashData(stream));
+            if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("桌面安装包 SHA-256 校验失败。");
+            stream.Position = 0;
+            return stream;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
     }
 
-    private static void ExtractVerifiedArchive(string archivePath, string stage)
+    private static void ExtractVerifiedArchive(Stream verifiedArchive, string stage)
     {
-        using var input = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        using var archive = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: false);
+        using var archive = new ZipArchive(verifiedArchive, ZipArchiveMode.Read, leaveOpen: true);
         if (archive.Entries.Count is 0 or > MaxEntries ||
             archive.Entries.Sum(entry => entry.Length) > MaxExpandedBytes)
             throw new InvalidDataException("桌面安装包条目数量或展开大小超出限制。");
@@ -155,6 +164,18 @@ internal static class DesktopPackageInstaller
     {
         var shortcutPath = Path.Combine(programs, "小财牛 (CRSTool).lnk");
         var temporaryPath = Path.Combine(programs, Guid.NewGuid().ToString("N") + ".lnk");
+        if (File.Exists(shortcutPath))
+        {
+            var currentTarget = ReadShortcutTarget(shortcutPath);
+            var currentAssembly = Path.ChangeExtension(currentTarget, ".dll");
+            var nextAssembly = Path.ChangeExtension(executable, ".dll");
+            if (File.Exists(currentAssembly) && File.Exists(nextAssembly) &&
+                Version.TryParse(FileVersionInfo.GetVersionInfo(currentAssembly).ProductVersion?.Split('+')[0], out var current) &&
+                Version.TryParse(FileVersionInfo.GetVersionInfo(nextAssembly).ProductVersion?.Split('+')[0], out var next) &&
+                current > next)
+                throw new InvalidOperationException("开始菜单已指向较新版本，已取消切换。");
+        }
+
         object? shell = null;
         object? shortcut = null;
         try
@@ -180,9 +201,40 @@ internal static class DesktopPackageInstaller
         }
     }
 
+    private static string ReadShortcutTarget(string path)
+    {
+        object? shell = null;
+        object? shortcut = null;
+        try
+        {
+            var shellType = Type.GetTypeFromProgID("WScript.Shell", true)!;
+            shell = Activator.CreateInstance(shellType) ?? throw new InvalidOperationException("无法读取开始菜单快捷方式。");
+            shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, [path]);
+            if (shortcut is null) throw new InvalidDataException("现有开始菜单快捷方式无法读取。");
+            return (string?)shortcut.GetType().InvokeMember("TargetPath",
+                System.Reflection.BindingFlags.GetProperty, null, shortcut, null) ?? string.Empty;
+        }
+        finally
+        {
+            ReleaseCom(shortcut);
+            ReleaseCom(shell);
+        }
+    }
+
     private static void ReleaseCom(object? value)
     {
         if (value is not null && Marshal.IsComObject(value)) Marshal.FinalReleaseComObject(value);
+    }
+
+    private static void EnsureDirectoryPathNotReparsePoint(string directory)
+    {
+        var current = new DirectoryInfo(Path.GetFullPath(directory));
+        while (current is not null)
+        {
+            if (!current.Exists || (current.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("桌面安装路径包含不存在的目录或链接。");
+            current = current.Parent;
+        }
     }
 
     private static void EnsureNoReparsePoints(string directory)
