@@ -99,11 +99,8 @@ public partial class BackgroundServiceViewModel
                 return;
             }
 
-            var start = new ProcessStartInfo(workerManager)
-            {
-                UseShellExecute = true,
-                Verb = action == "Status" ? "" : "runas"
-            };
+            var start = new ProcessStartInfo(workerManager) { UseShellExecute = true };
+            if (action != "Status") start.Verb = "runas";
             start.ArgumentList.Add("recover");
             start.ArgumentList.Add(action);
             Process.Start(start);
