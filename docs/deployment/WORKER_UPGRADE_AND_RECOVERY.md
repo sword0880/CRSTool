@@ -37,41 +37,36 @@ bash tools/background/linux/Expand-WorkerLinuxCandidate.sh \
 
 验签输出包括签名绑定的版本、源码提交、压缩包和内部清单指纹。核对预期版本和提交后，用输出的 `manifest_sha256` 作为同一候选目录的可信清单指纹，进入现有的 Linux 首装、事务升级或恢复式首装。生产上线还需满足 [发布验收](../validation/RELEASE_ACCEPTANCE.md)。 [Linux 操作入口](../../tests/README.md#linux-worker-迁移验证) · [OpenSSL CMS 校验](https://docs.openssl.org/3.0/man1/openssl-cms/)
 
-### Windows 安装与升级
+### Windows 安装、升级、插件与恢复
 
-采用 C# 安装器的发行在 Windows x64 上双击 `CRS-Worker-Setup-x64.exe` 并确认管理员提示。向导释放经过清单摘要绑定的载荷，由共享安装管理器执行首装、升级和健康检查。Worker、插件 Runner 及管理器均自带运行时。管理员可使用部署 ZIP 中的 `installer\CRS.Installer.Windows.exe` 离线操作，命令及可信摘要见包内中文说明。
+Windows Worker 的正式用户维护统一使用 C# 安装管理器和 Inno Setup 安装包，不再调用 PowerShell 执行首装、升级、恢复、插件更新或冷备维护。
 
-2.0.5 及更早的历史发行继续按对应版本的发行说明操作。历史部署包中的 `Deploy-Worker.cmd` 有系统级 PowerShell 7 和 .NET 10 前置条件。
+首次安装/升级优先运行发行资产 `CRS-Worker-Setup-x64.exe)。离线运维可使用部署 ZIP 中的 `installer\\CRS.Installer.Windows.exe`，按包内中文说明核验发行清单 SHA-256 后执行：
 
-本地构建新向导使用 `New-WorkerWindowsDeployment.ps1 -BuildInstaller -InstallerManagerDirectory <自包含管理器目录>`，并传入自包含的 Worker ZIP。构建机需要 Inno Setup 6.7 或更新版本。管理员可用 `-InnoCompilerPath` 指定 `ISCC.exe`。安装与维护命令见[安装工具手册](../../src/Installer/README.md)。
-
-一键包包含 Worker ZIP 和发行时写入的 SHA-256。2.0.3 的实际可升级来源以该发行包内 `release.json` 的 `upgradeFromVersions` 为准；部署前必须检查候选清单，不得沿用 2.0.2 的来源列表。管理员单独部署 Worker ZIP 时，从可信发行渠道取得 [SHA256SUMS.txt](https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.3/SHA256SUMS.txt)，将无签名 Worker ZIP 对应的哈希作为 `$trustedHash`，再执行以下命令。
-
-```powershell
-.\tools\background\Deploy-WorkerWindows.ps1 -Version 2.0.3 `
-    -ArchivePath 'C:\Deploy\CRS.Worker.Service-win-x64-unsigned.zip' -ArchiveSha256 $trustedHash
+```text
+CRS.Installer.Windows.exe status
+CRS.Installer.Windows.exe verify <发行包目录> --manifest-sha256 <可信摘要>
+CRS.Installer.Windows.exe install <发行包目录> --manifest-sha256 <可信摘要>
+CRS.Installer.Windows.exe deploy <发行包目录> --manifest-sha256 <可信摘要>
+CRS.Installer.Windows.exe upgrade <发行包目录> --manifest-sha256 <可信摘要>
+CRS.Installer.Windows.exe recover Status
+CRS.Installer.Windows.exe recover RetryCandidate
+CRS.Installer.Windows.exe recover RestorePrevious
+CRS.Installer.Windows.exe recover ResumeConfirmed
+CRS.Installer.Windows.exe deploy-archive <Worker ZIP> --archive-sha256 <可信摘要>
+CRS.Installer.Windows.exe plugin-archive <插件 ZIP> --archive-sha256 <可信摘要> --plugin crs.national-team
+CRS.Installer.Windows.exe cold-enter --manifest-sha256 <已安装发行的可信摘要>
+CRS.Installer.Windows.exe cold-resume --manifest-sha256 <已安装发行的可信摘要>
+CRS.Installer.Windows.exe uninstall
 ```
 
-脚本在受限暂存目录核验 ZIP 哈希、目标版本和逐文件清单，再根据服务状态调用首装或事务升级。可加 `-VerifyOnly` 先校验包。升级要求版本递增并匹配候选清单允许的来源版本。同一发行已安装时，脚本核对安装清单和健康状态。在一键包目录中用 `worker\Recover-Service.ps1 -Action Status` 查看未完成的升级，恢复无签名发行时加 `-UseRecordedManifestHashes`，由恢复事务核对已记录的发行指纹。
+发行包 SHA-256 必须从独立可信渠道取得。管理员操作需要提升权限；不得通过删除数据目录、重装服务或复制旧快照绕过未决事务。卸载保留 `ProgramData\\CRS\\Background` 中的数据与密钥，存在未决事务或冷恢复标记时拒绝执行。
 
-### Windows Worker 插件独立更新
+插件独立更新使用 `plugin-archive`，管理器核对完整 Worker 基线、插件索引、作用范围、版本及包哈希，再复用受保护的 Worker 维护事务。独立插件更新不执行数据库 Schema 迁移；涉及数据库迁移时必须发布完整 Worker。
 
-在管理员命令行运行 `CRS.Installer.Windows.exe plugin-archive <插件 ZIP> --archive-sha256 <可信摘要> --plugin <插件 ID>`。先加 `--verify-only true` 可以核对候选包及实际安装基线。管理器核对完整 Worker 指纹、插件索引、作用范围和版本，再复用 Worker 的升级及恢复事务。需要数据库迁移时使用完整 Worker 升级。
+冷备停写和恢复由 `cold-enter` / `cold-resume` 管理。冷恢复标记跨重启保留；只有在确认导出/恢复操作结束后，才由管理员显式恢复 Windows 调度。
 
-以下条目记录历史发行的构建与维护入口：
-
-- `New-WorkerPluginRelease.ps1` 固定支持 `crs.xueqiu-watch` 与 `crs.national-team`，从正式 Worker 基线构建独立插件差分包，并绑定完整 `release.json` SHA-256、可信插件索引和共享 Runner 程序集。
-- `Update-WorkerPlugin.ps1` 是通用管理员更新入口；雪球还保留 `Update-XueqiuWorkerPlugin.ps1` 兼容包装脚本。先执行 `-VerifyOnly`，确认候选包、安装基线和文件哈希无误，再在维护窗口执行实际升级。
-- 实际升级复用现有 Worker 维护事务：取得维护锁、停止服务、创建数据快照、切换候选包、启动并执行健康检查。独立插件升级不允许数据库/Schema/市场库迁移；需要迁移时必须发布完整 Worker。
-- **版本边界：** Worker 2.0.3 的部署 ZIP 在这些通用脚本合并前生成，不包含上述更新入口。当前 main 的 `New-WorkerWindowsDeployment.ps1` 已把 `Update-WorkerPlugin.ps1` 和 `Update-XueqiuWorkerPlugin.ps1` 加入后续部署包。下一次 Worker 发布必须提升为新版本（例如 2.0.4），重新构建并发布，不得复用 `worker-v2.0.3`。
-
-`Install-Service.ps1` 负责只在没有已有服务和程序目录时注册服务。部署入口从已验证的 ZIP 得到清单 SHA-256，再交给首装和升级脚本核对。开发模式必须显式指定 `-AllowDevelopmentPackage`。
-
-事务升级和恢复共用 `WorkerUpgradeTransaction.psm1` 和 `WorkerMaintenance.psm1`，使用固定 Windows 服务名、程序及数据目录和 LocalService 身份。正式升级要求候选声明 `maintenanceFormat=1` 及允许的 `upgradeFromVersions`。安装、升级与恢复均拒绝越界、链接、备用数据流、重复目标、未登记文件及哈希变化。
-
-实际顺序：独占maintenance.lock → 持久Prepared → 禁用SCM自动启动 → 停止服务 → 独占owner.lock → 整棵数据快照及逐文件SHA256核验 → 同级目录暂存并复核包 → 原程序改名保留、候选移入固定活动目录 → Switched → 恢复延迟自动启动并启动候选 → Worker先核验原件/库/密钥备份哈希，再持久Starting/NewFactsPossible=true → 打开密钥/数据库和插件 → Healthy → 管理脚本验证应用健康并显式Committed。
-
-Windows 程序维护目录位于 `%ProgramFiles%\CRS\Maintenance\Background\<事务 ID>`，按 `staged`、`previous`、`failed` 存放程序代次。旧事务由 C# 管理器按原同级目录恢复。维护日志位于`maintenance/upgrade.json`，快照及清单位于`maintenance/<事务ID>/snapshot`和`snapshot.json`。快照包含数据库、WAL/SHM、来源原件、审核及配置文件，排除运行租约、维护租约和维护目录。所有内容留在原有私有 ACL 树内。升级确认成功后只保留最近一份经核对的旧程序 `.previous-<事务ID>`，更早的 Worker 程序备份会清理。数据快照和 `.failed-<事务ID>` 失败候选保留。下一次维护归档已结束日志，禁止覆盖未解决事务。
+PowerShell 只保留构建、打包、验收及历史兼容辅助用途。旧的 `Upgrade-Service.ps1` 和 `Enter-WorkerColdRecovery.ps1` 已移除。仓库内的 `WorkerMaintenance.psm1`、`WorkerUpgradeTransaction.psm1` 暂时仅供历史事务格式兼容测试和构建辅助，不属于正式用户维护入口，也不会进入正式 Worker 安装包。
 
 **当前实现使用原数据目录执行候选迁移，不是候选数据代次副本。** 因此只要候选准备打开数据，就保守视为可能有新事实，不提供候选启动后的旧库自动恢复。任务/插件自身迁移仍须事务化；日志中的Healthy也不代表已经Commit。备份的逐文件验证证明复制完整，不代表备份已完成跨机解密或全部业务Schema独立验收。
 
