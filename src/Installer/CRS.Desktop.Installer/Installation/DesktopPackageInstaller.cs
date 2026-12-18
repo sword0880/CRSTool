@@ -49,6 +49,8 @@ internal static class DesktopPackageInstaller
         var existing = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
         if (existing is not null && existing.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
             existing = RecoverInterruptedInstall(existing, root, programs, journal, log);
+        if (existing is { Stage: InstallationStage.Committed } && Directory.Exists(Path.Combine(root, existing.CandidateVersion)))
+            _ = CleanupOldVersions(root, Path.Combine(root, existing.CandidateVersion));
 
         if (Directory.Exists(target) || File.Exists(target))
         {
