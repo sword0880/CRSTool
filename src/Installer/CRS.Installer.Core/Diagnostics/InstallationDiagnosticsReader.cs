@@ -50,6 +50,7 @@ public sealed class InstallationDiagnosticsReader
         List<InstallationTransactionDiagnostic> output,
         CancellationToken token)
     {
+        UpgradeFiles.RejectLinks(path);
         if (!File.Exists(path)) return;
         var info = new FileInfo(path);
         if (info.Length is <= 0 or > MaximumJournalBytes)
@@ -106,6 +107,7 @@ public sealed class InstallationDiagnosticsReader
         List<InstallationLogDiagnostic> output,
         CancellationToken token)
     {
+        UpgradeFiles.RejectLinks(path);
         if (!File.Exists(path)) return;
         var info = new FileInfo(path);
         if (info.Length <= 0) return;
