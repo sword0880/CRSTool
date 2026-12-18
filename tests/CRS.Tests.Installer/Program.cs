@@ -237,7 +237,7 @@ async Task TestUpgradeStateMachineMarksIrreversibleBoundaryAsync()
     var data = Path.Combine(root, "upgrade-state-starting");
     var store = new WorkerUpgradeJournalStore(data);
     var machine = new WorkerUpgradeStateMachine(store);
-    var record = NewUpgradeRecord("Prepared", false, null);
+    var record = NewUpgradeRecord("Prepared", false, new string('C', 64));
     await store.WriteAsync(record);
     record = await machine.AdvanceAsync(record, "BackedUp");
     record = await machine.AdvanceAsync(record, "Staged");
@@ -249,7 +249,7 @@ async Task TestUpgradeStateMachineMarksIrreversibleBoundaryAsync()
     try { await machine.AdvanceAsync(record, "RollingBack"); }
     catch (InvalidOperationException) { rollbackBlocked = true; }
     Assert(rollbackBlocked, "state machine must prohibit rollback after the irreversible boundary");
-    record = await machine.MarkHealthyAsync(record, new UpgradeHealthEvidence(true, true, true));
+    record = await machine.MarkHealthyAsync(record, new UpgradeHealthEvidence(true, true, false, false));
     record = await machine.AdvanceAsync(record, "Committed");
     Assert(record.Stage == "Committed" && (await store.ReadAsync())?.Stage == "Committed",
         "candidate can commit only after explicit health evidence");
