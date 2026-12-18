@@ -194,3 +194,20 @@ Assert-Boundary ($jobsEntry -match 'storage.OpenMarket' -and $jobsEntry -notmatc
 $officialGateway=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/Infrastructure/Sources/OfficialHttpGateway.cs')
 Assert-Boundary ($officialGateway -match 'readonly ISourceRequestPolicy policy' -and $officialGateway -notmatch 'new\s+SourceRequestPolicy|Microsoft\.Data|Sqlite') '插件网关耦合具体数据库策略。'
 Write-Output '保险库存储族与插件存储工厂边界检查通过。'
+
+# Desktop bootstrapper is a deliberately minimal, standalone consumer of shared installer primitives.
+[xml]$desktopInstaller = Get-Content -Raw (Join-Path $RepositoryRoot 'src/Installer/CRS.Desktop.Installer/CRS.Desktop.Installer.csproj')
+$desktopInstallerRefs = @($desktopInstaller.SelectNodes('//ProjectReference'))
+Assert-Boundary ($desktopInstallerRefs.Count -eq 1 -and $desktopInstallerRefs[0].Include -eq '../CRS.Installer.Core/CRS.Installer.Core.csproj') 'Desktop installer may only reference shared Installer.Core.'
+Assert-Boundary ($desktopInstaller.SelectNodes('//PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) 'Desktop bootstrapper must not pull Worker, UI or external package dependencies.'
+$desktopInstallerSource = Get-Content -Raw (Join-Path $RepositoryRoot 'src/Installer/CRS.Desktop.Installer/Installation/DesktopPackageInstaller.cs')
+Assert-Boundary ($desktopInstallerSource -match 'JsonInstallationJournal' -and $desktopInstallerSource -match 'InstallerLog') 'Desktop install must use the shared durable journal and structured installer log.'
+$pluginUpdateStore = Get-Content -Raw (Join-Path $RepositoryRoot 'src/PluginHost/CRS.PluginHost/DesktopPluginUpdateStore.cs')
+Assert-Boundary ($pluginUpdateStore -match 'JsonInstallationJournal' -and $pluginUpdateStore -match 'InstallerLog' -and
+    $pluginUpdateStore -match 'RecoverUnselectedTransaction') 'Desktop plugin updates must use shared transaction journal/log and recover interrupted staging.'
+$publishPlugins = Get-Content -Raw (Join-Path $RepositoryRoot 'tests/Publish-Plugins.ps1')
+Assert-Boundary ($publishPlugins -notmatch 'WorkerInstaller' -and $publishPlugins -match 'DebugType=None' -and $publishPlugins -match 'DebugSymbols=false') 'Desktop publish must exclude Worker installer and debug symbols.'
+$desktopSetup = Get-Content -Raw (Join-Path $RepositoryRoot 'tools/desktop/DesktopSetup.iss')
+$desktopSources = @([regex]::Matches($desktopSetup,'(?im)^\s*Source\s*:\s*.*$'))
+Assert-Boundary ($desktopSources.Count -eq 2 -and $desktopSetup -notmatch '(?i)\.ps1|powershell\.exe|WorkerInstaller') 'Inno Setup may embed only the Desktop archive and minimal C# bootstrapper.'
+Write-Output 'Shared Desktop/Worker installer transactions, plugin update recovery and minimal setup package boundaries passed.'
