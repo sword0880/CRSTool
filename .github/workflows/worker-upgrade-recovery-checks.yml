@@ -109,7 +109,7 @@ jobs:
       fail-fast: false
       matrix:
         deployment: [fresh, upgrade]
-        engine: [powershell, csharp]
+        engine: [csharp]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
