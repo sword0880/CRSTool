@@ -20,6 +20,9 @@ try
     await RejectUnsafeJournalStateAsync();
     await TestFirstInstallCommitsAsync();
     await TestFailedFirstInstallPreservesDataAsync();
+    await TestUpgradeJournalWorkerCompatibilityAsync();
+    TestRecoveryPolicyBlocksNewFactsRollback();
+    TestRecoveryPolicyRequiresMatchingSnapshot();
     Console.WriteLine($"PASS: {passed} installer verification checks.");
 }
 finally
@@ -185,6 +188,44 @@ async Task TestFailedFirstInstallPreservesDataAsync()
         "failed install must preserve existing data files");
     Assert(platform.StoppedAndDisabled && Directory.Exists(program),
         "failed install must quiesce service and preserve program evidence");
+    passed++;
+}
+
+
+async Task TestUpgradeJournalWorkerCompatibilityAsync()
+{
+    var data = Path.Combine(root, "upgrade-journal");
+    var store = new WorkerUpgradeJournalStore(data);
+    var record = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"),
+        new string('A', 64), new string('B', 64), "2.0.4", "2.0.5",
+        "BackedUp", false, DateTimeOffset.UtcNow, new string('C', 64));
+    await store.WriteAsync(record);
+    var read = await store.ReadAsync();
+    Assert(read == record, "C# upgrade journal should round-trip using Worker-compatible format 1");
+    passed++;
+}
+
+void TestRecoveryPolicyBlocksNewFactsRollback()
+{
+    var record = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"),
+        new string('A', 64), new string('B', 64), "2.0.4", "2.0.5",
+        "Starting", true, DateTimeOffset.UtcNow, new string('C', 64));
+    var evidence = new UpgradeRecoveryEvidence(new string('B', 64), true, true, true, true);
+    var decision = UpgradeRecoveryPolicy.Evaluate(record, UpgradeRecoveryAction.RestorePrevious, evidence);
+    Assert(!decision.Allowed && decision.Code == "NEW_FACTS_POSSIBLE",
+        "recovery policy must never roll back after NewFactsPossible becomes true");
+    passed++;
+}
+
+void TestRecoveryPolicyRequiresMatchingSnapshot()
+{
+    var record = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"),
+        new string('A', 64), new string('B', 64), "2.0.4", "2.0.5",
+        "Staged", false, DateTimeOffset.UtcNow, new string('C', 64));
+    var evidence = new UpgradeRecoveryEvidence(new string('B', 64), true, true, true, false);
+    var decision = UpgradeRecoveryPolicy.Evaluate(record, UpgradeRecoveryAction.RestorePrevious, evidence);
+    Assert(!decision.Allowed && decision.Code == "LIVE_DATA_DIFFERS_FROM_BACKUP",
+        "recovery policy must refuse rollback if live data differs from the verified snapshot");
     passed++;
 }
 
