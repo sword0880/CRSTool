@@ -72,7 +72,7 @@ public sealed partial class WorkerDataCleanup
             var journal=Child("maintenance/upgrade.json");var currentHash=File.Exists(journal)?Hash(journal,token,operation):null;
             if(currentHash!=operation.CurrentJournalHash)throw new InvalidDataException("扫描后维护状态发生变化，请重新扫描。");
             var current=new WorkerUpgradeJournal(root).Read();
-            if(operation.Targets.Any(x=>x.Entry.Category is not ("Logs" or CleanupAuditCategory or CleanupTaskCategory)))
+            if(operation.Targets.Any(x=>x.Entry.Category is not ("Logs" or DesktopVersionCategory or CleanupAuditCategory or CleanupTaskCategory)))
             {
                 if(current?.Stage is not ("Committed" or "RolledBack"))throw new InvalidDataException("当前升级尚未完成。");
                 foreach(var retained in operation.Retained)
@@ -93,6 +93,15 @@ public sealed partial class WorkerDataCleanup
                     using(var input=new FileStream(target.FullPath,FileMode.Open,FileAccess.Read,FileShare.Delete))
                     {if(input.Length!=target.Length||File.GetLastWriteTimeUtc(target.FullPath).Ticks!=target.ModifiedTicks)throw new InvalidDataException("日志在扫描后被更新。");File.Delete(target.FullPath);}
                     Deleted(operation,target.Length);WriteAudit(operation,previewId);continue;
+                }
+                if(target.Entry.Category==DesktopVersionCategory)
+                {
+                    Phase(operation,"DeletingDesktopVersions","正在清理已确认的 Desktop 旧版本；保留最新版本和最近一个回滚版本。");
+                    CurrentItem(operation,target.FullPath);
+                    DeleteDesktopVersion(target);
+                    Deleted(operation,target.Length);
+                    WriteAudit(operation,previewId);
+                    continue;
                 }
                 if(target.Entry.Category==IncompleteBackupCategory)
                 {
