@@ -23,6 +23,8 @@ try
     await TestUpgradeJournalWorkerCompatibilityAsync();
     TestRecoveryPolicyBlocksNewFactsRollback();
     TestRecoveryPolicyRequiresMatchingSnapshot();
+    await TestUpgradeStateMachineMarksIrreversibleBoundaryAsync();
+    await TestUpgradeStateMachineAllowsOnlyPreFactRollbackAsync();
     Console.WriteLine($"PASS: {passed} installer verification checks.");
 }
 finally
@@ -228,6 +230,51 @@ void TestRecoveryPolicyRequiresMatchingSnapshot()
         "recovery policy must refuse rollback if live data differs from the verified snapshot");
     passed++;
 }
+
+
+async Task TestUpgradeStateMachineMarksIrreversibleBoundaryAsync()
+{
+    var data = Path.Combine(root, "upgrade-state-starting");
+    var store = new WorkerUpgradeJournalStore(data);
+    var machine = new WorkerUpgradeStateMachine(store);
+    var record = NewUpgradeRecord("Prepared", false, null);
+    await store.WriteAsync(record);
+    record = await machine.AdvanceAsync(record, "BackedUp");
+    record = await machine.AdvanceAsync(record, "Staged");
+    record = await machine.AdvanceAsync(record, "Switched");
+    record = await machine.AdvanceAsync(record, "Starting");
+    Assert(record.NewFactsPossible && record.Stage == "Starting",
+        "Starting must persist NewFactsPossible before Worker storage is opened");
+    var rollbackBlocked = false;
+    try { await machine.AdvanceAsync(record, "RollingBack"); }
+    catch (InvalidOperationException) { rollbackBlocked = true; }
+    Assert(rollbackBlocked, "state machine must prohibit rollback after the irreversible boundary");
+    record = await machine.MarkHealthyAsync(record, new UpgradeHealthEvidence(true, true, true));
+    record = await machine.AdvanceAsync(record, "Committed");
+    Assert(record.Stage == "Committed" && (await store.ReadAsync())?.Stage == "Committed",
+        "candidate can commit only after explicit health evidence");
+    passed++;
+}
+
+async Task TestUpgradeStateMachineAllowsOnlyPreFactRollbackAsync()
+{
+    var data = Path.Combine(root, "upgrade-state-rollback");
+    var store = new WorkerUpgradeJournalStore(data);
+    var machine = new WorkerUpgradeStateMachine(store);
+    var record = NewUpgradeRecord("Prepared", false, null);
+    await store.WriteAsync(record);
+    record = await machine.AdvanceAsync(record, "BackedUp");
+    record = await machine.AdvanceAsync(record, "Staged");
+    record = await machine.AdvanceAsync(record, "RollingBack");
+    record = await machine.AdvanceAsync(record, "RolledBack");
+    Assert(record.Stage == "RolledBack" && !record.NewFactsPossible,
+        "rollback is permitted before NewFactsPossible and must end in RolledBack");
+    passed++;
+}
+
+WorkerUpgradeRecord NewUpgradeRecord(string stage, bool newFactsPossible, string? backupHash) =>
+    new(1, Guid.NewGuid().ToString("N"), new string('A', 64), new string('B', 64),
+        "2.0.4", "2.0.5", stage, newFactsPossible, DateTimeOffset.UtcNow, backupHash);
 
 async Task<string> CreatePackageAsync()
 {
