@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using CRS.Installer.Core.Transactions;
 
 namespace CRS.Installer.Core.Diagnostics;
@@ -9,6 +10,10 @@ public sealed class InstallationDiagnosticsReader
     private const int MaximumJournalBytes = 32 * 1024;
     private const int MaximumLogBytes = 1024 * 1024;
     private const int MaximumLogEvents = 30;
+    private static readonly JsonSerializerOptions JournalOptions = new()
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
 
     public async Task<InstallationDiagnosticsReport> ReadAsync(
         string workerDataDirectory,
@@ -51,7 +56,7 @@ public sealed class InstallationDiagnosticsReader
             throw new InvalidDataException($"安装事务日志大小异常：{source}。");
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
             4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        var record = await JsonSerializer.DeserializeAsync<InstallationJournalEntry>(stream,
+        var record = await JsonSerializer.DeserializeAsync<InstallationJournalEntry>(stream, JournalOptions,
             cancellationToken: token) ?? throw new InvalidDataException($"安装事务日志无法解析：{source}。");
         if (record.SchemaVersion != 1 || record.TransactionId == Guid.Empty ||
             string.IsNullOrWhiteSpace(record.Product) || !Enum.IsDefined(record.Stage) ||
