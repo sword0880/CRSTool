@@ -85,6 +85,7 @@ Core 不引用 Windows 专属 API。Windows 项目负责 Windows Service Control
 - 已新增 `JsonInstallationJournal`：使用临时文件 + flush-to-disk + 原子替换，记录 Prepared/Staged/Switched/Starting/Healthy/Committed/NeedsManualRepair。
 - 安装入口：`CRS.Installer.Windows.exe install <package-directory> --manifest-sha256 <trusted-sha256>`。生产路径固定为 Program Files/CRS/Background 与 ProgramData/CRS/Background。
 - 首装仅接受正式包和独立可信 manifest SHA-256；不覆盖既有程序目录/服务，不删除既有数据库；失败时停止并禁用服务，保留程序、数据和日志现场。
+- 最新 GitHub Actions：Installer Core 15/15 检查通过；跨平台 CLI 构建通过；Windows x64 Host 构建通过。安装命令在写入事务日志前执行管理员权限预检。
 - 当前仍未接入 Inno Setup，且尚未在干净 Windows VM 实际运行。不得用于生产部署，直到 Windows CI、管理员权限、ACL/SCM/健康检查和断电恢复测试通过。
 
 ### Phase 4：升级与恢复（C# 兼容基础已建立）
