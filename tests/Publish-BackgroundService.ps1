@@ -1,14 +1,20 @@
-param([Parameter(Mandatory)][string]$OutputDirectory,[ValidateSet('Debug','Release')][string]$Configuration='Release',[switch]$HeartbeatOnly,[switch]$MigrateNationalTeamStorage,[string]$MihomoArchive)
+param([Parameter(Mandatory)][string]$OutputDirectory,[ValidateSet('Debug','Release')][string]$Configuration='Release',[switch]$HeartbeatOnly,[switch]$MigrateNationalTeamStorage,[string]$MihomoArchive,[switch]$SelfContained,[ValidatePattern('^\d+\.\d+\.\d+$')][string]$WorkerBuildVersion)
 $ErrorActionPreference='Stop'
 if($HeartbeatOnly -and $MigrateNationalTeamStorage){throw '国家队存储迁移发行必须包含国家队插件。'}
 $repository=Split-Path $PSScriptRoot -Parent
 $output=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path -LiteralPath $output){throw '发布目录必须不存在，以保持发行包不可变。'}
 New-Item -ItemType Directory -Path $output | Out-Null
-# 框架依赖、非裁剪发行；后台包不能携带 WPF 运行时。
-& dotnet publish (Join-Path $repository 'src/Worker/CRS.Worker.Service') -c $Configuration --no-self-contained -o $output -p:NuGetAudit=false --no-restore -m:1
+# 后台包不能携带 WPF 运行时。
+$runtime = if ($SelfContained) { @('-r','win-x64','--self-contained') } else { @('--no-self-contained','--no-restore') }
+$versionArgument = if ($WorkerBuildVersion) { "-p:Version=$WorkerBuildVersion" }
+& dotnet publish (Join-Path $repository 'src/Worker/CRS.Worker.Service') -c $Configuration @runtime @versionArgument -o $output -p:NuGetAudit=false -m:1
 if($LASTEXITCODE -ne 0){throw '服务发布失败。'}
 if(-not(Test-Path -LiteralPath (Join-Path $output 'Runner/CRS.Worker.PluginRunner.exe'))){throw '发行包缺少插件监督进程。'}
+if ($SelfContained) {
+    & dotnet publish (Join-Path $repository 'src/Worker/CRS.Worker.PluginRunner') -c $Configuration @runtime -o (Join-Path $output 'Runner') -p:NuGetAudit=false -m:1
+    if ($LASTEXITCODE -ne 0) { throw '自包含插件监督进程发布失败。' }
+}
 if($MihomoArchive){
     $archive = Get-Item -LiteralPath $MihomoArchive
     if($archive.PSIsContainer -or (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash -ne 'CD6738D4648CC1A5F48049A1343B697AB510889D648F045C5C780FC1AB443A79'){

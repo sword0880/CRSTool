@@ -7,7 +7,8 @@ param(
     [string]$PreviousArchive,
     [string]$PreviousVersion,
     [string]$PreviousArchiveSha256,
-    [string]$PreviousSetupPath
+    [string]$PreviousSetupPath,
+    [string]$CandidateManifestSha256
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,13 +24,29 @@ if ((Get-Service -Name $name -ErrorAction SilentlyContinue) -or (Test-Path -Lite
 }
 $tools = Join-Path (Split-Path -Parent $PSScriptRoot) 'tools/background'
 Import-Module (Join-Path $tools 'WorkerMaintenance.psm1') -Force
+Import-Module (Join-Path $tools 'WorkerUpgradeTransaction.psm1') -Force
 $key = Join-Path $data 'service-key.dpapi'
 
 function Assert-InstalledWorker([string]$ExpectedVersion) {
     $manifest = Get-WorkerChild $program 'release.json'
-    $release = Test-WorkerPackage $program -ExpectedManifestSha256 (Get-FileHash -LiteralPath $manifest).Hash
+    $expectedHash = if ($ExpectedVersion -eq $Version -and $CandidateManifestSha256) {
+        $CandidateManifestSha256
+    } else { (Get-FileHash -LiteralPath $manifest).Hash }
+    $release = Test-WorkerPackage $program -ExpectedManifestSha256 $expectedHash
     if ($release.version -ne $ExpectedVersion -or (Get-Service -Name $name).Status -ne 'Running') {
         throw "预期 Worker $ExpectedVersion 已安装并正常运行。"
+    }
+    Assert-WorkerServiceRegistration $name $program -RequireAutomatic
+    $serviceSid = ([Security.Principal.NTAccount]::new('NT SERVICE', $name)).Translate([Security.Principal.SecurityIdentifier])
+    foreach ($directory in @($program, $data)) {
+        $acl = Get-Acl -LiteralPath $directory
+        $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+        $serviceRule = @($rules | Where-Object IdentityReference -eq $serviceSid)
+        $writeData = [Security.AccessControl.FileSystemRights]::WriteData
+        if (-not $acl.AreAccessRulesProtected -or $serviceRule.Count -ne 1 -or
+            [bool]($serviceRule[0].FileSystemRights -band $writeData) -ne ($directory -eq $data)) {
+            throw "Worker service SID permissions are incorrect for $directory."
+        }
     }
     & (Get-WorkerChild $program 'CRS.Worker.Service.exe') --health-probe
     if ($LASTEXITCODE -ne 0) { throw 'Worker 健康检查未通过。' }

@@ -3,6 +3,8 @@ name: Worker upgrade and recovery checks
 on:
   pull_request:
     paths:
+      - 'src/Installer/**'
+      - 'tests/Publish-BackgroundService.ps1'
       - 'src/Worker/CRS.Worker.Service/**'
       - 'src/Shared/CRS.Feed/**'
       - 'src/Plugins/XueqiuWatch/**'
@@ -107,6 +109,7 @@ jobs:
       fail-fast: false
       matrix:
         deployment: [fresh, upgrade]
+        engine: [powershell, csharp]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -118,33 +121,43 @@ jobs:
         shell: pwsh
         env:
           DEPLOYMENT_CASE: ${{ matrix.deployment }}
+          INSTALLER_ENGINE: ${{ matrix.engine }}
         run: |
           $ErrorActionPreference = 'Stop'
           $downloads = 'https://github.com/sword0880/CRSTool/releases/download'
           $testRoot = Join-Path $env:RUNNER_TEMP 'worker-setup-test'
           $null = New-Item -ItemType Directory -Path $testRoot
-          $workerVersion = ([xml](Get-Content -Raw src/Worker/WorkerVersion.props)).Project.PropertyGroup.Version
-          if ($workerVersion -cnotmatch '^\d+\.\d+\.\d+$') { throw 'WorkerVersion.props contains an invalid release version.' }
+          $workerVersion = '2.0.6'
+          $previousVersion = '2.0.5'
+          $managed = $env:INSTALLER_ENGINE -eq 'csharp'
 
           # Build the candidate from this exact PR head so the installer test covers the version being prepared.
           $engine = Join-Path $testRoot 'mihomo-windows-amd64-compatible-v1.19.34.zip'
           Invoke-WebRequest 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-windows-amd64-compatible-v1.19.34.zip' -OutFile $engine
           $workerPackage = Join-Path $testRoot 'worker-package'
-          ./tests/Publish-BackgroundService.ps1 -OutputDirectory $workerPackage -MihomoArchive $engine
+          $publish = @{ OutputDirectory = $workerPackage; MihomoArchive = $engine; WorkerBuildVersion = $workerVersion }
+          $setupOptions = @{}
+          if ($managed) {
+            $publish.SelfContained = $true
+            $manager = Join-Path $testRoot 'manager'
+            dotnet publish src/Installer/CRS.Installer.Windows -c Release -r win-x64 --self-contained -o $manager
+            if ($LASTEXITCODE -ne 0) { throw 'C# installer publish failed.' }
+            $setupOptions.InstallerManagerDirectory = $manager
+          }
+          ./tests/Publish-BackgroundService.ps1 @publish
           $releaseDirectory = Join-Path $testRoot 'release'
-          ./tools/background/New-WorkerGitHubRelease.ps1 -PackageDirectory $workerPackage -ExpectedVersion $workerVersion -UpgradeFromVersions @('2.0.4') -OutputDirectory $releaseDirectory
+          ./tools/background/New-WorkerGitHubRelease.ps1 -PackageDirectory $workerPackage -ExpectedVersion $workerVersion -UpgradeFromVersions @($previousVersion) -OutputDirectory $releaseDirectory
           $archive = Join-Path $releaseDirectory 'CRS.Worker.Service-win-x64-unsigned.zip'
           $license = Join-Path $testRoot 'Mihomo-LICENSE.txt'
           Invoke-WebRequest 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.34/LICENSE' -OutFile $license
           $candidate = Join-Path $testRoot 'candidate'
-          ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $archive -Version $workerVersion -MihomoLicensePath $license -OutputDirectory $candidate -BuildInstaller
+          ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $archive -Version $workerVersion -MihomoLicensePath $license -OutputDirectory $candidate -BuildInstaller @setupOptions
           $test = @{ SetupPath = Join-Path $candidate 'CRS-Worker-Setup-x64.exe'; Version = $workerVersion }
           if ($env:DEPLOYMENT_CASE -eq 'upgrade') {
-            $previousVersion = '2.0.4'
-            $previousHash = '0e82aeb153fface51086800e3ea03f8766f8e38092dd6d09952a3b0a619945ae'
+            $previousHash = '5752aa829f9ef6c0023b06bd02457eb5b95ca2c3352435e1d54ea53a44e45c72'
             $previousArchive = Join-Path $testRoot 'CRS.Worker.Service-win-x64-unsigned-previous.zip'
             Invoke-WebRequest "$downloads/worker-v$previousVersion/CRS.Worker.Service-win-x64-unsigned.zip" -OutFile $previousArchive
-            if ((Get-FileHash -LiteralPath $previousArchive).Hash -ne $previousHash) { throw 'Invalid Windows Worker 2.0.4 fixture.' }
+            if ((Get-FileHash -LiteralPath $previousArchive).Hash -ne $previousHash) { throw 'Invalid Windows Worker 2.0.5 fixture.' }
             $previous = Join-Path $testRoot 'previous'
             ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $previousArchive -Version $previousVersion -MihomoLicensePath $license -OutputDirectory $previous -BuildInstaller
             $test.PreviousArchive = $previousArchive
@@ -152,17 +165,22 @@ jobs:
             $test.PreviousVersion = $previousVersion
             $test.PreviousSetupPath = Join-Path $previous 'CRS-Worker-Setup-x64.exe'
           }
+          $verified = Join-Path $testRoot 'verified'
+          Import-Module ./tools/background/WorkerMaintenance.psm1 -Force
+          . ./tools/background/WorkerReleaseArchive.ps1
+          Expand-VerifiedArchive $archive $verified (Get-FileHash $archive).Hash
+          $test.CandidateManifestSha256 = (Get-FileHash (Join-Path $verified 'release.json')).Hash
           ./tests/Test-WorkerWindowsSetup.ps1 @test
       - uses: actions/upload-artifact@v4
         if: success() && matrix.deployment == 'fresh'
         with:
-          name: worker-windows-setup-tested
+          name: worker-windows-setup-${{ matrix.engine }}-tested
           path: ${{ runner.temp }}/worker-setup-test/candidate/CRS-Worker-Setup-x64.exe
           if-no-files-found: error
           compression-level: 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: worker-setup-${{ matrix.deployment }}-logs
+          name: worker-setup-${{ matrix.engine }}-${{ matrix.deployment }}-logs
           path: ${{ runner.temp }}/worker-*.log
           if-no-files-found: ignore

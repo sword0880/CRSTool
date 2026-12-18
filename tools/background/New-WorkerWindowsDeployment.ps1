@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$MihomoLicensePath,
     [switch]$BuildInstaller,
+    [string]$InstallerManagerDirectory,
     [string]$InnoCompilerPath
 )
 $ErrorActionPreference = 'Stop'
@@ -18,6 +19,7 @@ $null = [IO.Directory]::CreateDirectory($output)
 $result = Get-WorkerChild $output 'CRS-Worker-Windows-Deploy.zip'
 if (Test-Path -LiteralPath $result) { throw '部署工具包已存在。' }
 $setup = Get-WorkerChild $output 'CRS-Worker-Setup-x64.exe'
+if ($InstallerManagerDirectory -and -not $BuildInstaller) { throw 'C# 安装管理器载荷需要 -BuildInstaller。' }
 if ($BuildInstaller) {
     if (Test-Path -LiteralPath $setup) { throw 'Windows Worker 安装程序已存在。' }
     if (-not $InnoCompilerPath) {
@@ -81,9 +83,27 @@ if errorlevel 1 pause
 脚本自动判断首次安装或升级已有服务。`worker` 子目录内含发行包和维护脚本，部署时保留整个目录。
 '@ -f $Version | Set-Content -LiteralPath (Get-WorkerChild $kit 'README.md') -Encoding utf8
     if ($BuildInstaller) {
-        $definition = Join-Path $PSScriptRoot 'windows/WorkerSetup.iss'
-        & $InnoCompilerPath "/DWorkerVersion=$Version" "/DWorkerArchiveHash=$hash" `
-            "/DWorkerPayload=$files" "/DSetupOutput=$stage" $definition | Out-Host
+        $defines = @("/DWorkerVersion=$Version", "/DSetupOutput=$stage")
+        if ($InstallerManagerDirectory) {
+            $manager = (Resolve-Path -LiteralPath $InstallerManagerDirectory).Path
+            foreach ($relative in @('CRS.Installer.Windows.exe','coreclr.dll')) {
+                if (-not (Test-Path -LiteralPath (Get-WorkerChild $manager $relative) -PathType Leaf)) {
+                    throw "C# 安装管理器缺少自包含载荷文件 $relative。"
+                }
+            }
+            foreach ($relative in @('coreclr.dll','Runner/coreclr.dll')) {
+                if (-not (Test-Path -LiteralPath (Get-WorkerChild $expanded $relative) -PathType Leaf)) {
+                    throw "Worker 缺少自包含载荷文件 $relative。"
+                }
+            }
+            $definition = Join-Path $PSScriptRoot 'windows/WorkerSetup.Managed.iss'
+            $manifestHash = (Get-FileHash -LiteralPath $manifest).Hash
+            $defines += @("/DWorkerManifestHash=$manifestHash", "/DWorkerPayload=$expanded", "/DManagerPayload=$manager")
+        } else {
+            $definition = Join-Path $PSScriptRoot 'windows/WorkerSetup.iss'
+            $defines += @("/DWorkerArchiveHash=$hash", "/DWorkerPayload=$files")
+        }
+        & $InnoCompilerPath @defines $definition | Out-Host
         $stagedSetup = Get-WorkerChild $stage 'CRS-Worker-Setup-x64.exe'
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $stagedSetup -PathType Leaf)) {
             throw 'Inno Setup 未生成 Windows Worker 安装程序。'
