@@ -1,4 +1,4 @@
-# CRS Worker Windows 安装管理器
+# CRS C# 安装管理器
 
 Windows Worker 的安装和维护正在从 PowerShell 迁移到 C#。Inno Setup 提供安装向导、申请管理员权限、释放载荷并调用 C# 安装管理器。
 
@@ -7,6 +7,7 @@ Windows Worker 的安装和维护正在从 PowerShell 迁移到 C#。Inno Setup 
 - `CRS.Installer.Core` 负责发行包验证、事务日志、安装和升级状态机及恢复策略。
 - `CRS.Installer.Windows` 负责 Windows 服务管理器（SCM）、目录权限（ACL）、文件系统操作和管理员命令。Worker 通过 DPAPI 保护服务密钥。
 - `CRS.Installer.Cli` 提供跨平台的只读诊断和发行包核验命令。
+- `CRS.Desktop.Installer` 是独立、精简的 Windows x64 桌面安装入口，只引用共享事务核心；不包含 Worker SCM、DPAPI、插件 Runner 或服务升级依赖。
 
 ## 命令
 
@@ -49,7 +50,7 @@ CRS.Installer.Windows.exe recover ResumeConfirmed
 
 ## Visual Studio
 
-解决方案中的虚拟目录 `Installer` 包含三个安装管理器项目，源码位于 `src/Installer/`。
+解决方案中的虚拟目录 `Installer` 包含四个安装管理器项目，源码位于 `src/Installer/`。Desktop 安装包只嵌入自包含的 `CRS.Desktop.Installer.exe`，不把 Worker 安装管理器塞进 Desktop 发布目录。
 
 ## 安装包和验收
 
@@ -57,4 +58,4 @@ CRS.Installer.Windows.exe recover ResumeConfirmed
 
 [Windows 验收工作流](../../.github/workflows/worker-upgrade-recovery-checks.yml) 在独立托管实例上并行检查 PowerShell 和 C# 两个入口。升级基线使用已发布的 2.0.5，候选使用当前提交构建的 2.0.6。C# 升级用例覆盖安装进程中断、SCM 恢复、历史 SQLCipher 执行记录、DPAPI 密钥保留、国家队数据库迁移和旧入口读取 C# 事务。
 
-按 [Windows 安装器重构方案](../../docs/architecture/WINDOWS_INSTALLER_REFACTOR.md) 完成发布验收后，切换发行流程和旧脚本的调用方，再移除旧脚本。桌面签名更新、独立插件更新、卸载和冷恢复各有调用入口，需要先迁移相应功能。
+按 [Windows 安装器重构方案](../../docs/architecture/WINDOWS_INSTALLER_REFACTOR.md) 完成发布验收后，切换发行流程和旧脚本的调用方，再移除旧脚本。Desktop 首次安装和插件更新与 Worker 共用 `JsonInstallationJournal`、`InstallationStage` 和 `InstallerLog` 的持久化事务基础设施；插件数据库 Schema 迁移保留其专用数据代次日志，但统一输出到 InstallerLog。Desktop 安装包由 `Test-DesktopPackage.ps1` 审计发布目录、ZIP、Inno 输入和最终 Setup EXE 的来源与摘要。
