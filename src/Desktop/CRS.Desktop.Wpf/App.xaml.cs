@@ -41,6 +41,7 @@ public partial class App : System.Windows.Application
     private void StartVerified(StartupEventArgs e)
     {
         base.OnStartup(e);
+        _ = DesktopVersionRetention.CleanupForCurrentProcess();
         // WPF-UI 的主按钮、导航选中与焦点色均从品牌调色板取得，禁止跟随操作系统蓝色。
         if (Resources["BrandAccentBrush"] is System.Windows.Media.SolidColorBrush brandAccent)
             Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(brandAccent.Color, Wpf.Ui.Appearance.ApplicationTheme.Light);
