@@ -13,6 +13,7 @@ try
     switch (options.Command)
     {
         case "status": await ShowStatusAsync(options); break;
+        case "diagnostics": await ShowDiagnosticsAsync(); break;
         case "verify": await VerifyPackageAsync(options); break;
         case "install": await InstallAsync(options); break;
         case "deploy": Deploy(options); break;
@@ -46,6 +47,24 @@ static async Task ShowStatusAsync(Arguments options)
     WriteJson(new { Success = true, ReadOnly = true, ServiceName = "CRSBackgroundService",
         ServiceStatus = serviceStatus, ProgramDirectory = program, DataDirectory = data,
         InstalledManifestSha256 = manifestHash, UpgradeJournal = journal });
+}
+
+static async Task ShowDiagnosticsAsync()
+{
+    var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+    var workerData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
+    var desktopRoot = Path.Combine(programFiles, "CRS", "Desktop");
+    var report = await new InstallationDiagnosticsReader().ReadAsync(workerData, desktopRoot);
+    WriteJson(new
+    {
+        Success = true,
+        ReadOnly = true,
+        report.GeneratedAtUtc,
+        report.HasUnresolvedTransactions,
+        report.Transactions,
+        report.Errors,
+        RecoveryNote = "诊断命令只读，不会自动执行恢复。Worker 恢复必须根据事务阶段和 NewFactsPossible 选择；Desktop/插件请重新运行对应安装程序完成续作或恢复。"
+    });
 }
 
 static async Task InstallAsync(Arguments options)
