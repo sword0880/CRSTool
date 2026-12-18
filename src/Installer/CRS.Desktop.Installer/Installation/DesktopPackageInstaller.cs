@@ -48,6 +48,7 @@ internal static class DesktopPackageInstaller
         var maintenance = Path.Combine(root, "maintenance");
         Directory.CreateDirectory(maintenance);
         EnsureDirectoryPathNotReparsePoint(maintenance);
+        RegisterManager(maintenance);
         using var operation = new FileStream(UpgradeFiles.Child(maintenance, "installation.lock"),
             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var journal = new JsonInstallationJournal(root, "desktop-installation.json");
@@ -138,6 +139,56 @@ internal static class DesktopPackageInstaller
             WriteJournal(journal, log, failed,
                 cleanupSucceeded ? "DesktopInstallRolledBack" : "DesktopInstallNeedsManualRepair");
             throw;
+        }
+    }
+
+    internal static InstallationJournalEntry? Recover()
+    {
+        EnsureAdministrator();
+        if (!OperatingSystem.IsWindows() || !Environment.Is64BitOperatingSystem || !Environment.Is64BitProcess)
+            throw new PlatformNotSupportedException("小财牛桌面恢复仅支持 Windows x64。");
+
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var programs = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
+        var root = Path.GetFullPath(Path.Combine(programFiles, "CRS", "Desktop"));
+        if (!Directory.Exists(root)) return null;
+        EnsureDirectoryPathNotReparsePoint(root);
+        var maintenance = Path.Combine(root, "maintenance");
+        if (!Directory.Exists(maintenance)) return null;
+        EnsureDirectoryPathNotReparsePoint(maintenance);
+        using var operation = new FileStream(UpgradeFiles.Child(maintenance, "installation.lock"),
+            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var journal = new JsonInstallationJournal(root, "desktop-installation.json");
+        var record = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+        if (record is null || record.Stage is InstallationStage.Committed or InstallationStage.RolledBack)
+            return record;
+        var log = new InstallerLog(Path.Combine(maintenance, "installer.jsonl"));
+        var recovered = RecoverInterruptedInstall(record, root, programs, journal, log);
+        return recovered;
+    }
+
+    private static void RegisterManager(string maintenance)
+    {
+        var source = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(source) || !File.Exists(source))
+            throw new InvalidOperationException("无法定位当前桌面安装管理器，不能注册恢复入口。");
+        var destination = Path.Combine(maintenance, "CRS.Desktop.Installer.exe");
+        if (Path.GetFullPath(source).Equals(Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
+            return;
+        var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.Copy(source, temporary, overwrite: false);
+            using (var verify = File.OpenRead(temporary))
+            {
+                if (verify.Length <= 0)
+                    throw new InvalidDataException("桌面安装管理器副本为空。");
+            }
+            File.Move(temporary, destination, overwrite: true);
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); } catch (IOException) { }
         }
     }
 
