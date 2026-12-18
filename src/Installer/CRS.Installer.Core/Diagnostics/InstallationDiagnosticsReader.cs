@@ -97,7 +97,9 @@ public sealed class InstallationDiagnosticsReader
             return record.NewFactsPossible
                 ? ["Status", "WorkerRecoverStatus"]
                 : ["Status", "WorkerRecoverStatus", "WorkerRestorePrevious"];
-        // Desktop 和插件由各自的安装器在下次运行时依据事务日志续作/恢复。
+        if (record.Product == "CRS.Desktop.Wpf")
+            return ["DesktopRecover"];
+        // 其它产品仍由各自的安装器处理；不能把 Worker 回滚动作套用到插件。
         return ["Status", "RerunInstaller"];
     }
 
