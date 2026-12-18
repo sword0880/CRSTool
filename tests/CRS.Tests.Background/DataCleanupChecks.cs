@@ -29,6 +29,45 @@ internal static class DataCleanupChecks
         Put(Path.Combine(root,"MaintenanceBackups/unknown.db"),"unknown preserve");
         return new(root,ids[0],ids.Skip(1).ToArray(),clock);
     }
+    private static async Task DesktopVersionCleanupAsync(string parent)
+    {
+        Directory.CreateDirectory(parent);
+        var dataRoot=Path.Combine(parent,"worker-data");
+        var desktopRoot=Path.Combine(parent,"ProgramFiles","CRS","Desktop");
+        Directory.CreateDirectory(dataRoot);
+        foreach(var version in new[]{"1.0.5","1.0.6","1.0.7","1.0.8"})
+        {
+            var directory=Path.Combine(desktopRoot,version);
+            Put(Path.Combine(directory,"CRS.Desktop.Wpf.exe"),new string('x',1024));
+        }
+        await using(var cleanup=new WorkerDataCleanup(dataRoot,new Clock(),null,desktopRoot))
+        {
+            var preview=cleanup.Audit(new());
+            var desktop=preview.Entries.Where(x=>x.Category=="DesktopVersion").ToArray();
+            Check(desktop.Length==4&&desktop.Count(x=>x.Eligible&&x.Selected)==2,
+                "后台资料清理识别 Desktop 旧版本，只选中最新两版之外的版本");
+            Check(desktop.Single(x=>x.Id=="desktop:1.0.8").Eligible==false&&
+                desktop.Single(x=>x.Id=="desktop:1.0.7").Eligible==false,
+                "后台资料清理始终保护最新 Desktop 和最近一个回滚版本");
+            var submitted=cleanup.BeginPreview(Guid.NewGuid(),"admin",new());
+            var ready=await Wait(cleanup,submitted);
+            var result=await Wait(cleanup,cleanup.BeginExecute(Guid.NewGuid(),ready.OperationId,"admin"));
+            Check(result.State=="Completed"&&result.DeletedFiles==2,
+                "后台资料清理实际删除两份过旧 Desktop 版本");
+            Check(Directory.Exists(Path.Combine(desktopRoot,"1.0.7"))&&Directory.Exists(Path.Combine(desktopRoot,"1.0.8"))&&
+                !Directory.Exists(Path.Combine(desktopRoot,"1.0.5"))&&!Directory.Exists(Path.Combine(desktopRoot,"1.0.6")),
+                "后台清理完成后仅保留最新版本和最近一个回滚版本");
+        }
+
+        Directory.CreateDirectory(Path.Combine(desktopRoot,"1.0.9"));
+        await using(var cleanup=new WorkerDataCleanup(dataRoot,new Clock(),null,desktopRoot))
+        {
+            var preview=await Wait(cleanup,cleanup.BeginPreview(Guid.NewGuid(),"admin",new()));
+            var target=preview.Entries.Single(x=>x.Id=="desktop:1.0.7");
+            Check(!target.Eligible,"新增更高版本后重新预览，原回滚版已被保护");
+        }
+    }
+
     private static Dictionary<string,string> Fingerprints(string root)=>Directory.GetFiles(root,"*",SearchOption.AllDirectories).ToDictionary(x=>Path.GetRelativePath(root,x),Hash);
     private static async Task<DataCleanupStatus> Wait(WorkerDataCleanup service,DataCleanupStatus status,string sid="admin")
     {
@@ -41,6 +80,7 @@ internal static class DataCleanupChecks
     public static async Task RunAsync()
     {
         var parent=Path.Combine(Path.GetTempPath(),"CRS.DataCleanup",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(parent);
+        await DesktopVersionCleanupAsync(Path.Combine(parent,"desktop-retention"));
         VerifyServiceLog(Path.Combine(parent,"service-log"));
         await IncompleteRollback(parent);
         await RedactedBackupsAndReceipts(parent);
