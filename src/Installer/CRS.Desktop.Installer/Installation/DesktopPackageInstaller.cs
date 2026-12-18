@@ -42,16 +42,25 @@ internal static class DesktopPackageInstaller
         Directory.CreateDirectory(root);
         EnsureDirectoryPathNotReparsePoint(root);
         var target = Path.Combine(root, version);
-        if (Directory.Exists(target) || File.Exists(target))
-            throw new IOException($"桌面版本 {version} 已存在。请从开始菜单打开已安装版本。");
-
         var stage = Path.Combine(root, ".setup-" + Guid.NewGuid().ToString("N"));
         var transactionId = Guid.NewGuid();
         var journal = new JsonInstallationJournal(root, "desktop-installation.json");
         var log = new InstallerLog(Path.Combine(root, "maintenance", "installer.jsonl"));
         var existing = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
         if (existing is not null && existing.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
-            throw new InvalidOperationException("存在未完成的 Desktop 安装事务，拒绝覆盖现场。");
+            existing = RecoverInterruptedInstall(existing, root, programs, journal, log);
+
+        if (Directory.Exists(target) || File.Exists(target))
+        {
+            if (existing is { Stage: InstallationStage.Committed } && existing.CandidateVersion == version && Directory.Exists(target))
+            {
+                VerifyDesktopPayload(target, version);
+                EnsureNoReparsePoints(target);
+                UpdateStartMenuShortcut(Path.Combine(target, ExecutableName), programs);
+                return;
+            }
+            throw new IOException($"桌面版本 {version} 已存在。请从开始菜单打开已安装版本。");
+        }
 
         var now = DateTimeOffset.UtcNow;
         var record = new InstallationJournalEntry(1, transactionId, "CRS.Desktop.Wpf", string.Empty, version,
@@ -60,6 +69,7 @@ internal static class DesktopPackageInstaller
 
         var stageCreated = false;
         var targetCommitted = false;
+        var shortcutCommitted = false;
         try
         {
             Directory.CreateDirectory(stage);
@@ -76,22 +86,29 @@ internal static class DesktopPackageInstaller
             targetCommitted = true;
             record = Advance(journal, log, record, InstallationStage.Switched, "DesktopVersionActivated");
             UpdateStartMenuShortcut(Path.Combine(target, ExecutableName), programs);
+            shortcutCommitted = true;
             record = Advance(journal, log, record, InstallationStage.Healthy, "DesktopShortcutVerified");
             record = Advance(journal, log, record, InstallationStage.Committed, "DesktopInstallCommitted");
         }
         catch (Exception error)
         {
-            var cleanupSucceeded = true;
-            try
+            var shortcutPointsToCandidate = ShortcutPointsTo(Path.Combine(programs, "小财牛 (CRSTool).lnk"),
+                Path.Combine(target, ExecutableName));
+            var preserveTarget = shortcutCommitted || shortcutPointsToCandidate;
+            var cleanupSucceeded = !preserveTarget;
+            if (!preserveTarget)
             {
-                if (targetCommitted && Directory.Exists(target))
-                    SafeDeleteVersionDirectory(target, root);
-                if (stageCreated && Directory.Exists(stage))
-                    SafeDeleteVersionDirectory(stage, root, allowSetupDirectory: true);
-            }
-            catch
-            {
-                cleanupSucceeded = false;
+                try
+                {
+                    if (targetCommitted && Directory.Exists(target))
+                        SafeDeleteVersionDirectory(target, root);
+                    if (stageCreated && Directory.Exists(stage))
+                        SafeDeleteVersionDirectory(stage, root, allowSetupDirectory: true);
+                }
+                catch
+                {
+                    cleanupSucceeded = false;
+                }
             }
 
             var failed = record with
@@ -104,6 +121,49 @@ internal static class DesktopPackageInstaller
                 cleanupSucceeded ? "DesktopInstallRolledBack" : "DesktopInstallNeedsManualRepair");
             throw;
         }
+    }
+
+    private static InstallationJournalEntry RecoverInterruptedInstall(InstallationJournalEntry record,
+        string root, string programs, JsonInstallationJournal journal, InstallerLog log)
+    {
+        var candidate = Path.Combine(root, record.CandidateVersion);
+        var shortcut = Path.Combine(programs, "小财牛 (CRSTool).lnk");
+        var shortcutPointsToCandidate = ShortcutPointsTo(shortcut, Path.Combine(candidate, ExecutableName));
+        if (Directory.Exists(candidate) && shortcutPointsToCandidate)
+        {
+            VerifyDesktopPayload(candidate, record.CandidateVersion);
+            EnsureNoReparsePoints(candidate);
+            if (record.Stage is InstallationStage.Switched or InstallationStage.NeedsManualRepair)
+                record = Advance(journal, log, record, InstallationStage.Healthy, "DesktopInstallRecoveredHealthy");
+            if (record.Stage == InstallationStage.Healthy)
+                record = Advance(journal, log, record, InstallationStage.Committed, "DesktopInstallRecoveredCommitted");
+            if (record.Stage == InstallationStage.Committed) return record;
+            throw new InvalidOperationException("Desktop install journal cannot be reconciled with the active shortcut.");
+        }
+
+        if (Directory.Exists(candidate))
+            SafeDeleteVersionDirectory(candidate, root);
+        foreach (var temporary in Directory.EnumerateDirectories(root, ".setup-*", SearchOption.TopDirectoryOnly))
+            SafeDeleteVersionDirectory(temporary, root, allowSetupDirectory: true);
+        record = record with
+        {
+            Stage = InstallationStage.RolledBack,
+            FailureCode = "RecoveredBeforeShortcutCommit",
+            UpdatedAt = DateTimeOffset.UtcNow
+        };
+        WriteJournal(journal, log, record, "DesktopInstallRecoveredRolledBack");
+        return record;
+    }
+
+    private static bool ShortcutPointsTo(string shortcutPath, string executablePath)
+    {
+        if (!File.Exists(shortcutPath)) return false;
+        try
+        {
+            var target = ReadShortcutTarget(shortcutPath);
+            return Path.GetFullPath(target).Equals(Path.GetFullPath(executablePath), StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
     }
 
     private static InstallationJournalEntry Advance(JsonInstallationJournal journal, InstallerLog log,
