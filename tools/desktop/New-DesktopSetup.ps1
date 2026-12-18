@@ -17,13 +17,13 @@ if (Test-Path -LiteralPath $asset) { throw '桌面安装程序已存在。' }
 $stage = [IO.Directory]::CreateTempSubdirectory('crs-desktop-setup-').FullName
 try {
     $repository = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-    $installerProject = Join-Path $repository 'src/Installer/CRS.Installer.Windows/CRS.Installer.Windows.csproj'
+    $installerProject = Join-Path $repository 'src/Installer/CRS.Desktop.Installer/CRS.Desktop.Installer.csproj'
     $installerOutput = Join-Path $stage 'installer-publish'
     & dotnet publish $installerProject -c Release -r win-x64 --self-contained true --no-restore `
-        -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false `
         -o $installerOutput
     if ($LASTEXITCODE -ne 0) { throw 'C# 桌面安装管理器发布失败。' }
-    $installer = Join-Path $installerOutput 'CRS.Installer.Windows.exe'
+    $installer = Join-Path $installerOutput 'CRS.Desktop.Installer.exe'
     if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'C# 桌面安装管理器未生成。' }
     [IO.File]::Copy((Join-Path $PSScriptRoot 'DesktopSetup.iss'), (Join-Path $stage 'DesktopSetup.iss'))
     & $InnoCompilerPath "/DDesktopVersion=$Version" "/DDesktopArchive=$archive" "/DDesktopArchiveHash=$digest" `
