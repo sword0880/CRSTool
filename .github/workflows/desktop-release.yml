@@ -143,21 +143,25 @@ jobs:
             "$hash  $($asset.Name)" | Add-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt') -Encoding ascii
           }
           $archive = Get-Item -LiteralPath (Join-Path $release "CRS.Desktop.Wpf-$version-win-x64.zip")
+          $setup = Get-Item -LiteralPath (Join-Path $release 'CRS-Desktop-Setup-x64.exe')
           @{
             tag = "desktop-v$version"
             archive = $archive.Name
             size = $archive.Length
             sha256 = (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            setupSize = $setup.Length
+            setupSha256 = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $release 'CRS-Desktop-Update.json') -Encoding utf8
           $assets = (Get-ChildItem -LiteralPath $release -File).FullName
           $notes = @'
           小财牛 Windows x64 桌面无签名版。
 
-          需要 .NET 10 Desktop Runtime（x64）。首次安装或手动升级时，请下载 CRS-Desktop-Setup-x64.exe，核对 SHA256SUMS.txt 后运行，再从开始菜单打开「小财牛 (CRSTool)」。安装包默认安装在 C:\Program Files\CRS\Desktop 下。使用此安装方式时，客户端发现新版后会引导打开 GitHub 发行页面下载新版安装包。
+          需要 .NET 10 Desktop Runtime（x64）。首次安装请下载 CRS-Desktop-Setup-x64.exe，核对 SHA256SUMS.txt 后运行，再从开始菜单打开「小财牛 (CRSTool)」。安装包默认安装在 C:\Program Files\CRS\Desktop 下。支持应用内安装的客户端可直接下载并安装新版，系统安装会触发 Windows 管理员确认。
 
           桌面和后台的更新检查优先通过 GitHub 公开 Git 标签发现版本。身份验证页和「设置 → 关于」均显示桌面版本，「关于」也提供「检查更新」入口。
           解锁后会下载适用的后台更新和已启用的桌面插件更新。后台升级请在任务中心确认并通过 Windows 管理员提示，桌面插件在重启 WPF 后生效。
           「插件管理 → GitHub 插件」可浏览官方插件并查看 Desktop 和 Worker 兼容要求。本页提供与 Desktop {DESKTOP_VERSION} 匹配的国家队和雪球独立安装包，通过客户端安装后重启生效。
+          雪球观察名单支持导入 .xlsx 和 .xls。首个工作表可填写「雪球账号 ID」或「主页链接」，也可填写显示名称、分组和备注。确认导入前可查看重复账号和无效行。
           包含国家队和雪球桌面插件。雪球股票清单及显示设置每页加载 200 只，股票标签按市场和代码匹配证券目录简称。完整功能需安装配套的 [CRS Worker {WORKER_VERSION}](https://github.com/sword0880/CRSTool/releases/tag/worker-v{WORKER_VERSION})。
 
           桌面支持辅助核算和资料核对。独立业务金额签认、公开分发许可审核和目标电脑验收状态见[发布验收记录](https://github.com/sword0880/CRSTool/blob/main/docs/validation/RELEASE_ACCEPTANCE.md)。

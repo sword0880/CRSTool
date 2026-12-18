@@ -71,6 +71,10 @@ internal sealed class AuthorEditor : WatchEditor
         more.ContextMenu = menu;
         menu.PlacementTarget = more;
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        var import=AsyncAction("导入 Excel",ImportAuthorsAsync);
+        import.Margin=new(0,0,6,0);
+        import.Height=36;
+        actions.Children.Add(import);
         actions.Children.Add(add);
         actions.Children.Add(edit);
         actions.Children.Add(more);
@@ -212,6 +216,50 @@ internal sealed class AuthorEditor : WatchEditor
         var backfill = await client.StartBackfillAsync(author.Account, false, lifetime);
         ShowStatus(backfill == "作者已保存。" ? "已恢复作者并重新启用跟踪。" : $"已恢复作者。{backfill}");
     }, lifetime);
+
+    private Task ImportAuthorsAsync() => WithFeedbackAsync(async () =>
+    {
+        var picker=new Microsoft.Win32.OpenFileDialog
+        {
+            Title="导入雪球观察名单",
+            Filter="Excel 工作簿 (*.xlsx;*.xls)|*.xlsx;*.xls"
+        };
+        if(picker.ShowDialog(this)!=true)return;
+        var path=picker.FileName;
+        await RefreshAsync(SelectedAuthor?.Account);
+        var existing=allAuthors.Select(author=>author.Account).ToHashSet(StringComparer.Ordinal);
+        AuthorExcelPreview preview;
+        try {preview=await Task.Run(()=>AuthorExcelImport.Read(path,existing,lifetime),lifetime);}
+        catch(InvalidDataException error){throw new ArgumentException(error.Message,error);}
+        var summary=$"工作表「{preview.Sheet}」\n可导入 {preview.Authors.Length} 位，重复 {preview.Duplicates} 行，无效 {preview.InvalidRows} 行。";
+        if(preview.Issues.Length>0)summary+="\n\n"+string.Join("\n",preview.Issues);
+        if(preview.Authors.Length==0){MessageBox.Show(this,summary,"导入观察名单");return;}
+        var available=WatchProtocol.MaximumAuthors-existing.Count;
+        if(preview.Authors.Length>available)
+            throw new ArgumentException($"观察名单还可新增 {Math.Max(0,available)} 位作者，本次有 {preview.Authors.Length} 位。请缩减 Excel 后重试。");
+        if(MessageBox.Show(this,summary+"\n\n导入后启用跟踪，已有作者保留。是否继续？","导入观察名单",
+                MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+
+        var saved=0;
+        try
+        {
+            foreach(var author in preview.Authors)
+            {
+                await client.SaveAsync(new("author-save",Author:author),lifetime);
+                saved++;
+            }
+            scope.SelectedIndex=0;
+            await RefreshAsync(preview.Authors[0].Account);
+            ShowStatus($"已导入 {saved} 位作者，跳过重复 {preview.Duplicates} 行、无效 {preview.InvalidRows} 行。");
+        }
+        catch(Exception error) when(!lifetime.IsCancellationRequested &&
+            error is ArgumentException or CRS.Worker.Ipc.BackgroundServiceException or IOException)
+        {
+            ShowStatus($"已确认导入 {saved} 位作者，其余未确认。刷新名单后可重新导入同一文件。");
+            await RefreshAsync(null);
+            throw;
+        }
+    },lifetime);
 
     private void ShowStatus(string? message)
     {

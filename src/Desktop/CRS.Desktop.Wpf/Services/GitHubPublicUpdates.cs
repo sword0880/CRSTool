@@ -96,7 +96,7 @@ internal static class GitHubPublicUpdates
     private static string AssetUrl(string tag, string name) =>
         $"{WorkerGitHubReleases.ReleasesPage}/download/{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(name)}";
 
-    private static void VerifyAssetAddress(HttpResponseMessage response, string requestedUrl)
+    internal static void VerifyAssetAddress(HttpResponseMessage response, string requestedUrl)
     {
         var uri = response.RequestMessage?.RequestUri;
         if (uri is not { Scheme: "https", IsDefaultPort: true } ||

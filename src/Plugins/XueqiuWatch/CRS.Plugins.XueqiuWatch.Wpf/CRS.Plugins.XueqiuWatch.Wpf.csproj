@@ -11,11 +11,15 @@
     <ProjectReference Include="../CRS.Plugins.XueqiuWatch.Core/CRS.Plugins.XueqiuWatch.Core.csproj" />
     <ProjectReference Include="../../../PluginHost/CRS.Plugin.Wpf/CRS.Plugin.Wpf.csproj" Condition="'$(DesktopPluginHostDirectory)' == ''" />
     <ProjectReference Include="../../../Worker/CRS.Worker.Ipc/CRS.Worker.Ipc.csproj" Condition="'$(DesktopPluginHostDirectory)' == ''" />
+    <ProjectReference Include="../../../Shared/CRS.Documents/CRS.Documents.csproj" Condition="'$(DesktopPluginHostDirectory)' == ''" />
     <PackageReference Include="WPF-UI" />
     <PackageReference Include="Microsoft.Web.WebView2" />
+    <!-- CRS.Documents brings in older abstractions through PDFsharp. Match the desktop host binaries. -->
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" VersionOverride="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" VersionOverride="10.0.0" />
     <Content Include="../plugin.json" Link="plugin.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(DesktopPluginHostDirectory)' != ''">
-    <Reference Include="$(DesktopPluginHostDirectory)/CRS.Plugin.Wpf.dll;$(DesktopPluginHostDirectory)/CRS.Plugin.Abstractions.dll;$(DesktopPluginHostDirectory)/CRS.Worker.Ipc.dll;$(DesktopPluginHostDirectory)/CRS.Worker.Abstractions.dll;$(DesktopPluginHostDirectory)/CRS.Common.dll" />
+    <Reference Include="$(DesktopPluginHostDirectory)/CRS.Plugin.Wpf.dll;$(DesktopPluginHostDirectory)/CRS.Plugin.Abstractions.dll;$(DesktopPluginHostDirectory)/CRS.Worker.Ipc.dll;$(DesktopPluginHostDirectory)/CRS.Worker.Abstractions.dll;$(DesktopPluginHostDirectory)/CRS.Common.dll;$(DesktopPluginHostDirectory)/CRS.Documents.dll" />
   </ItemGroup>
 </Project>

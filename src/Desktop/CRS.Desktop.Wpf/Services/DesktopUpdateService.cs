@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.ComponentModel;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
@@ -13,15 +14,21 @@ using Microsoft.Win32;
 
 namespace CRS.DesktopClient.Services;
 
-internal sealed record DesktopRelease(Version Version, string Tag, long ArchiveBytes, bool HasSignature, string? Digest)
+internal sealed record DesktopRelease(Version Version, string Tag, long ArchiveBytes, bool HasSignature, string? Digest,
+    long SetupBytes=0,string? SetupDigest=null)
 {
     internal const string Executable = "CRS.Desktop.Wpf.exe";
+    internal const string Setup="CRS-Desktop-Setup-x64.exe";
     internal string Archive => $"CRS.Desktop.Wpf-{Version}-win-x64.zip";
     internal string Page => $"{WorkerGitHubReleases.ReleasesPage}/tag/{Tag}";
     internal Uri Asset(string name) => new($"{WorkerGitHubReleases.ReleasesPage}/download/{Tag}/{name}");
 }
 
-internal sealed record DownloadedDesktopUpdate(DesktopRelease Release, string Sha256, string? Publisher);
+internal sealed record DownloadedDesktopUpdate(DesktopRelease Release, string Sha256, string? Publisher,bool MachineInstaller=false)
+{
+    internal string Asset=>MachineInstaller?DesktopRelease.Setup:Release.Archive;
+    internal long Size=>MachineInstaller?Release.SetupBytes:Release.ArchiveBytes;
+}
 internal sealed record DesktopUpdateCheck(DesktopRelease? Release, string? ManualPage = null, Version? PublicVersion = null);
 
 internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot = null)
@@ -39,9 +46,10 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
     internal static string DescribeFailure(Exception error) => error switch
     {
         HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests }
-            => "GitHub 暂时拒绝或限制请求。请稍后重试，或从发行页手动下载。",
+            => "GitHub 暂时拒绝或限制请求。请稍后重试。",
         HttpRequestException => "无法连接 GitHub 或下载发行文件。请检查网络后重试。",
         OperationCanceledException => "检查或下载桌面更新超时，请重试。",
+        Win32Exception { NativeErrorCode: 1223 } => "已取消 Windows 管理员确认。可以再次点击安装。",
         InvalidDataException or InvalidOperationException => error.Message,
         _ => "桌面更新未能完成。请检查磁盘空间、目录权限或该版本是否已经安装。"
     };
@@ -110,7 +118,10 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
             !await GitHubPublicUpdates.HasAssetAsync(http, tag, Manifest, token).ConfigureAwait(false))
             return null;
         var hasSignature = await GitHubPublicUpdates.HasAssetAsync(http, tag, Signature, token).ConfigureAwait(false);
-        return new(candidate with { ArchiveBytes = info.Size, HasSignature = hasSignature, Digest = "sha256:" + sha });
+        if(info.SetupSize is <0 or >MaxArchive || info.SetupSha256 is { } setupHash &&
+            (setupHash.Length!=64 || !setupHash.All(Uri.IsHexDigit)))throw new InvalidDataException("桌面安装程序的发行清单无效。");
+        return new(candidate with { ArchiveBytes = info.Size, HasSignature = hasSignature, Digest = "sha256:" + sha,
+            SetupBytes=info.SetupSize, SetupDigest=info.SetupSha256 is { } digest ? "sha256:"+digest : null });
     }
 
     private async Task<DesktopRelease?> CheckApiAsync(CancellationToken token)
@@ -135,7 +146,9 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
                     continue;
                 var hasSignature = assets.Any(asset => asset.Name == Signature);
                 if (hasSignature && FindAsset(assets, Signature, 128 * 1024) is null) continue;
-                latest = candidate with { ArchiveBytes = archive.Size, HasSignature = hasSignature, Digest = archive.Digest };
+                var setup=FindAsset(assets,DesktopRelease.Setup,MaxArchive);
+                latest = candidate with { ArchiveBytes = archive.Size, HasSignature = hasSignature, Digest = archive.Digest,
+                    SetupBytes=setup?.Size??0,SetupDigest=setup?.Digest };
             }
             if (releases.Length < pageSize) return latest;
         }
@@ -154,6 +167,12 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
     }
 
     internal async Task<DownloadedDesktopUpdate> DownloadUpdateAsync(DesktopRelease release, CancellationToken token)
+        => await DownloadUpdateAsync(release,false,token).ConfigureAwait(false);
+
+    internal Task<DownloadedDesktopUpdate> DownloadInstallerAsync(DesktopRelease release,CancellationToken token)
+        => DownloadUpdateAsync(release,true,token);
+
+    private async Task<DownloadedDesktopUpdate> DownloadUpdateAsync(DesktopRelease release,bool machineInstaller,CancellationToken token)
     {
         if (release.Version <= CurrentVersion || release.Tag != Prefix + release.Version.ToString(3) ||
             release.ArchiveBytes <= 0 || release.ArchiveBytes > MaxArchive)
@@ -171,26 +190,39 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
                 await DownloadAsync(release.Asset(Signature), Path.Combine(stage, Signature), 128 * 1024, token).ConfigureAwait(false);
                 await RunVerifierAsync("manifest", stage, publisher, token).ConfigureAwait(false);
             }
-            var archiveSuffix = "  " + release.Archive;
+            var asset=machineInstaller?DesktopRelease.Setup:release.Archive;
+            var archiveSuffix = "  " + asset;
             var rows = await File.ReadAllLinesAsync(manifestPath, token).ConfigureAwait(false);
             var archiveRows = rows.Where(row => row.EndsWith(archiveSuffix, StringComparison.Ordinal)).Take(2).ToArray();
             if (archiveRows is not [var row] || row.Length != 64 + archiveSuffix.Length || !row[..64].All(Uri.IsHexDigit))
                 throw new InvalidDataException("校验清单未绑定此桌面更新包。");
 
-            var download = new DownloadedDesktopUpdate(release, row[..64], publisher);
-            if (release.Digest is { Length: > 0 } digest &&
+            if(machineInstaller && release.SetupBytes==0)
+            {
+                var inspected=await GitHubPublicUpdates.InspectAssetAsync(http,release.Tag,asset,token).ConfigureAwait(false);
+                if(!inspected.Exists)throw new InvalidDataException("此桌面版本缺少系统目录安装程序。");
+                release=release with {SetupBytes=inspected.Length??0};
+            }
+            var download = new DownloadedDesktopUpdate(release, row[..64], publisher,machineInstaller);
+            var expectedDigest=machineInstaller?release.SetupDigest:release.Digest;
+            if (expectedDigest is { Length: > 0 } digest &&
                 !digest.Equals($"sha256:{download.Sha256}", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("校验清单与 GitHub 的 SHA-256 不一致。");
 
-            var cached = CachedArchive(release);
+            var cached = CachedDownload(download);
             if (File.Exists(cached))
             {
                 using var existing = OpenArchive(cached);
                 if (await MatchesDownloadAsync(existing, download, token).ConfigureAwait(false)) return download;
             }
 
-            var archivePath = Path.Combine(stage, release.Archive);
-            await DownloadAsync(release.Asset(release.Archive), archivePath, release.ArchiveBytes, token).ConfigureAwait(false);
+            var archivePath = Path.Combine(stage, asset);
+            var limit=download.Size>0?download.Size:MaxArchive;
+            if(limit>MaxArchive)throw new InvalidDataException("更新文件超过大小限制。");
+            if(machineInstaller && download.Size>8*1024*1024)
+                await DownloadInstallerRangesAsync(release.Asset(asset),archivePath,download.Size,token).ConfigureAwait(false);
+            else
+                await DownloadAsync(release.Asset(asset), archivePath, limit, token).ConfigureAwait(false);
             using (var stream = File.OpenRead(archivePath))
             {
                 if (!await MatchesDownloadAsync(stream, download, token).ConfigureAwait(false))
@@ -206,7 +238,8 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
 
     internal async Task<string> InstallAsync(DownloadedDesktopUpdate download, CancellationToken token)
     {
-        if(UsesMachineInstaller)throw new InvalidOperationException("系统目录中的桌面版本须使用发行页的安装程序更新。");
+        if(download.MachineInstaller)return await InstallMachineUpdateAsync(download,token).ConfigureAwait(false);
+        if(UsesMachineInstaller)throw new InvalidOperationException("系统目录中的桌面版本需要系统安装程序。");
         var release = download.Release;
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
         if (string.IsNullOrEmpty(programs)) throw new InvalidOperationException("当前 Windows 用户的开始菜单目录不可用。");
@@ -215,7 +248,7 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
             throw new InvalidOperationException("此版本已在个人目录中。请从开始菜单打开“小财牛 (CRSTool)”。");
 
         var stage = CreateStage();
-        var cached = CachedArchive(release);
+        var cached = CachedDownload(download);
         try
         {
             var extracted = Path.Combine(stage, "files");
@@ -257,6 +290,68 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         finally { RemoveStage(stage); }
     }
 
+    private async Task<string> InstallMachineUpdateAsync(DownloadedDesktopUpdate download,CancellationToken token)
+    {
+        if(!UsesMachineInstaller)throw new InvalidOperationException("当前安装无需运行系统安装程序。");
+        var path=CachedDownload(download);
+        // Keep the verified installer locked against writes and replacement until it has exited.
+        await using var installer=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        if(!await MatchesDownloadAsync(installer,download,token).ConfigureAwait(false))
+            throw new InvalidDataException("缓存中的安装程序校验失败，请重新下载。");
+        token.ThrowIfCancellationRequested();
+        using var process=Process.Start(new ProcessStartInfo(path)
+        {
+            UseShellExecute=true,
+            Verb="runas",
+            Arguments="/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"
+        }) ?? throw new InvalidOperationException("无法启动桌面安装程序。");
+        await process.WaitForExitAsync().ConfigureAwait(false);
+        if(process.ExitCode!=0)throw new InvalidOperationException($"桌面安装未完成，安装程序退出代码 {process.ExitCode}。");
+        var version=download.Release.Version.ToString(3);
+        var executable=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"CRS","Desktop",version,DesktopRelease.Executable);
+        var assembly=Path.ChangeExtension(executable,".dll");
+        if(!File.Exists(executable) || !File.Exists(assembly) || FileVersionInfo.GetVersionInfo(assembly).ProductVersion?.Split('+')[0]!=version)
+            throw new InvalidDataException("安装程序退出后未找到匹配版本的桌面程序。");
+        return executable;
+    }
+
+    private async Task DownloadInstallerRangesAsync(Uri uri,string path,long size,CancellationToken token)
+    {
+        var buffer=new byte[8*1024*1024];
+        await using var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None,81920,useAsync:true);
+        for(long offset=0;offset<size;)
+        {
+            var length=(int)Math.Min(buffer.Length,size-offset);
+            for(var attempt=1;;attempt++)
+            {
+                using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(60));
+                try
+                {
+                    var address=new UriBuilder(uri){Query="chunk="+Guid.NewGuid().ToString("N")}.Uri;
+                    using var request=new HttpRequestMessage(HttpMethod.Get,address);
+                    request.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(offset,offset+length-1);
+                    using var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(false);
+                    response.EnsureSuccessStatusCode();
+                    GitHubPublicUpdates.VerifyAssetAddress(response,address.AbsoluteUri);
+                    var range=response.Content.Headers.ContentRange;
+                    if(response.StatusCode!=HttpStatusCode.PartialContent || range?.From!=offset || range.To!=offset+length-1 || range.Length!=size)
+                        throw new InvalidDataException("GitHub 安装程序分段响应与发行信息不符。");
+                    await using var input=await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+                    await input.ReadExactlyAsync(buffer.AsMemory(0,length),timeout.Token).ConfigureAwait(false);
+                    if(await input.ReadAsync(new byte[1],timeout.Token).ConfigureAwait(false)!=0)
+                        throw new InvalidDataException("GitHub 安装程序分段超出预期大小。");
+                    break;
+                }
+                catch(Exception error) when(attempt<3 && !token.IsCancellationRequested &&
+                    (error is IOException or OperationCanceledException || error is HttpRequestException { StatusCode: null or >=HttpStatusCode.InternalServerError }))
+                { }
+            }
+            await output.WriteAsync(buffer.AsMemory(0,length),token).ConfigureAwait(false);
+            offset+=length;
+        }
+    }
+
     internal bool UsesMachineInstaller
     {
         get
@@ -285,7 +380,9 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         return Path.Combine(local, "CRSTool", "DesktopVersions");
     }
 
-    private string CachedArchive(DesktopRelease release) => Path.Combine(UpdateRoot(), "Downloads", release.Archive);
+    private string CachedDownload(DownloadedDesktopUpdate download) => download.MachineInstaller
+        ? Path.Combine(UpdateRoot(),"Downloads",download.Release.Tag,download.Asset)
+        : Path.Combine(UpdateRoot(),"Downloads",download.Asset);
 
     private string CreateStage() => Directory.CreateDirectory(Path.Combine(UpdateRoot(), ".update-" + Guid.NewGuid().ToString("N"))).FullName;
 
@@ -299,7 +396,7 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
     private static FileStream OpenArchive(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
 
     private static async Task<bool> MatchesDownloadAsync(FileStream stream, DownloadedDesktopUpdate download, CancellationToken token)
-        => stream.Length == download.Release.ArchiveBytes &&
+        => stream.Length is >0 and <=MaxArchive && (download.Size==0 || stream.Length==download.Size) &&
            Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false))
                .Equals(download.Sha256, StringComparison.OrdinalIgnoreCase);
 
@@ -307,6 +404,7 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
     {
         using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
+        GitHubPublicUpdates.VerifyAssetAddress(response,uri.AbsoluteUri);
         if (response.Content.Headers.ContentLength > maxBytes) throw new InvalidDataException("更新文件超过大小限制。");
         await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
@@ -359,5 +457,5 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
 
     private sealed record Release([property: JsonPropertyName("tag_name")] string? Tag, bool Draft, bool Prerelease, Asset[]? Assets);
     private sealed record Asset(string? Name, long Size, string? Digest);
-    private sealed record PublicUpdateInfo(string? Tag, string? Archive, long Size, string? Sha256);
+    private sealed record PublicUpdateInfo(string? Tag,string? Archive,long Size,string? Sha256,long SetupSize=0,string? SetupSha256=null);
 }

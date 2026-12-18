@@ -48,6 +48,7 @@ internal static class DesktopUpdateChecks
         await VerifyRateLimitFallbackAsync(current, next, newer, newest);
         await GitHubPublicUpdateChecks.CheckDesktopAsync();
         await VerifyDownloadsAsync(selected);
+        await VerifyMachineDownloadAsync(selected);
         Console.WriteLine("桌面更新通过：正式版发现、限流降级、多资产校验清单、缓存复用和下载失败清理。");
     }
 
@@ -135,6 +136,49 @@ internal static class DesktopUpdateChecks
         throw new Exception("桌面更新接受了校验失败的下载。");
     }
 
+    private static async Task VerifyMachineDownloadAsync(DesktopRelease release)
+    {
+        var bytes=new byte[8*1024*1024+7];
+        bytes[^1]=0x7F;
+        var hash=Convert.ToHexString(SHA256.HashData(bytes));
+        release=release with {SetupBytes=bytes.Length,SetupDigest="sha256:"+hash};
+        var root=Directory.CreateTempSubdirectory("crs-system-installer-");
+        try
+        {
+            using var transport=new FakeInstallerDownload(release,bytes,hash);
+            using var http=new HttpClient(transport);
+            var service=new DesktopUpdateService(http,root.FullName);
+            var update=await service.DownloadInstallerAsync(release,default);
+            var cache=Path.Combine(root.FullName,"Downloads",release.Tag,DesktopRelease.Setup);
+            if(!update.MachineInstaller || transport.Ranges!=3 || !File.ReadAllBytes(cache).SequenceEqual(bytes))
+                throw new Exception("系统安装程序分段下载、断流重试或 SHA-256 校验失败。");
+            await service.DownloadInstallerAsync(release,default);
+            if(transport.Ranges!=3)throw new Exception("系统安装程序未复用已校验的缓存。");
+            try { await service.DownloadInstallerAsync(release with{SetupDigest="sha256:"+new string('0',64)},default); }
+            catch(InvalidDataException) { return; }
+            throw new Exception("系统更新接受了与发行信息不符的安装程序摘要。");
+        }
+        finally {root.Delete(recursive:true);}
+    }
+
+    private sealed class FakeInstallerDownload(DesktopRelease release,byte[] bytes,string hash):HttpMessageHandler
+    {
+        internal int Ranges{get;private set;}
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
+        {
+            if(request.RequestUri==release.Asset("SHA256SUMS.txt"))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){RequestMessage=request,
+                    Content=new StringContent($"{hash}  {DesktopRelease.Setup}\n")});
+            if(request.RequestUri?.GetLeftPart(UriPartial.Path)!=release.Asset(DesktopRelease.Setup).AbsoluteUri ||
+                request.Headers.Range?.Ranges.SingleOrDefault() is not {From:{ } from,To:{ } to})
+                throw new Exception("系统更新请求未绑定官方安装程序范围。");
+            Ranges++;
+            var content=new ByteArrayContent(bytes,(int)from,Ranges==1?1:(int)(to-from+1));
+            content.Headers.ContentRange=new System.Net.Http.Headers.ContentRangeHeaderValue(from,to,bytes.Length);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.PartialContent){RequestMessage=request,Content=content});
+        }
+    }
+
     private sealed class FakeDownload(DesktopRelease release, string hash, byte[] archive) : HttpMessageHandler
     {
         internal int ArchiveRequests { get; private set; }
@@ -153,7 +197,7 @@ internal static class DesktopUpdateChecks
                 content = new ByteArrayContent(Archive);
             }
             else throw new Exception("更新服务请求了意外的资产。");
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content, RequestMessage = request });
         }
     }
 
