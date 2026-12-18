@@ -135,6 +135,22 @@ CI 通过证明对应自动化测试和构建门禁通过；不等于所有生�
 
 进入服务状态页时自动读取一次；用户可手动刷新。诊断异常会显示明确错误，不把“未读取到记录”误报为“安装正常”。当前页面仅汇总诊断，不直接执行回滚；实际恢复仍由 Worker/Desktop/插件各自安装器执行，避免 UI 绕过事务状态机和管理员授权边界。
 
+
+
+### 统一完整性验证与临时包生命周期
+
+- 新增 `IPackageIntegrityVerifier` / `Sha256PackageIntegrityVerifier`，统一处理已打开包流的大小上限、SHA-256 格式、固定时间摘要比较及流位置恢复。
+- Worker ZIP、Worker 发行清单文件、Desktop ZIP、桌面插件文件都调用同一完整性校验契约；各产品仍保留自己的清单 schema、路径规则、文件清单、兼容性和发布者信任校验。
+- 该契约只证明内容与独立可信摘要一致，不等同于代码签名或发布者身份认证。
+- 新增 `TemporaryPackageLease`，统一拥有临时下载文件的唯一命名、所有权和幂等释放。Worker 自动更新下载使用该租约；下载失败、取消、安装完成和窗口生命周期结束均走释放路径。桌面更新缓存属于可复用缓存，不按临时包删除。
+
+### 可操作的恢复入口
+
+- Worker 事务从 WPF「安装与更新管理」进入已安装的 `CRS.Installer.Windows.exe recover <action>`；只读状态不提权，重试/恢复动作触发 UAC。
+- WPF 根据诊断记录中的 `AvailableActions` 生成允许的动作；当 `NewFactsPossible=true` 时不提供恢复上一版本，并在启动前再次拒绝回滚。
+- Desktop 首次安装时将自包含的 `CRS.Desktop.Installer.exe` 注册到 `%ProgramFiles%\\CRS\\Desktop\\maintenance`，WPF 可调用其 `recover` 命令续作或回滚未完成的桌面事务。
+- 恢复入口只启动对应产品的 C# 安装器，不在 WPF 中直接操作服务、文件目录或事务日志。插件若没有独立、受支持的恢复动作，不会错误调用 Worker/Desktop 回滚流程。
+
 ## 8. 主要实现位置
 
 - `src/Installer/CRS.Installer.Core/Transactions/FirstInstallCoordinator.cs`
