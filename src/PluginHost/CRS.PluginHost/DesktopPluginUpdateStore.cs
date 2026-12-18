@@ -211,6 +211,8 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         var candidateDirectory = $"{channel.Id}/{record.CandidateVersion}";
         if (state.Active?.Directory == candidateDirectory && state.Starting?.Directory != candidateDirectory)
         {
+            if (record.Stage == InstallationStage.Staged)
+                record = AdvanceTransaction(record, InstallationStage.Switched, "PluginUpdateRecoveredSwitched");
             if (record.Stage == InstallationStage.Switched)
                 record = AdvanceTransaction(record, InstallationStage.Healthy, "PluginUpdateRecoveredHealthy");
             if (record.Stage == InstallationStage.Healthy)
