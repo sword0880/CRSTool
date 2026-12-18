@@ -1,0 +1,109 @@
+using System.Text.Json;
+using CRS.Installer.Core.Packages;
+using CRS.Installer.Core.Transactions;
+
+internal static class ReleasePolicyChecks
+{
+    public static async Task<int> RunAsync(string root)
+    {
+        int passed = 0;
+        foreach (var id in new[] { "crs.xueqiu-watch", "crs.national-team" })
+        {
+            var old = Fixture(id, "1.0.0", null);
+            var before = await Verified(old);
+            var next = Fixture(id, "1.0.1", before.ManifestSha256);
+            var candidate = await Verified(next);
+            ReleaseUpgradePolicy.Check(before, candidate, id);
+            passed++;
+            Reject(() => ReleaseUpgradePolicy.Check(before, candidate, null));
+            passed++;
+            File.AppendAllText(Path.Combine(next, "CRS.Worker.Service.exe"), "-altered");
+            RefreshInventory(next);
+            var altered = await Verified(next);
+            Reject(() => ReleaseUpgradePolicy.Check(before, altered, id));
+            passed++;
+        }
+        var migration = Fixture("crs.national-team", "1.0.0", null);
+        var runner = Path.Combine(migration, "Runner");
+        Directory.CreateDirectory(runner);
+        File.WriteAllText(Path.Combine(runner, "CRS.Worker.PluginRunner.exe"), "runner");
+        SetProperty(migration, "storageMigrations", new[] { new { pluginId = "crs.national-team", migrationId = "test", timeoutSeconds = 16 } });
+        RefreshInventory(migration);
+        var release = await Verified(migration);
+        if (ReleaseUpgradePolicy.MigrationBudget(release) != TimeSpan.FromSeconds(16)) throw new Exception("Migration budget mismatch.");
+        var record = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"), new string('A',64), release.ManifestSha256,
+            "2.0.3", "2.0.4", "Healthy", true, DateTimeOffset.UtcNow, new string('B',64));
+        var data = Path.Combine(root, Guid.NewGuid().ToString("N"));
+        var receipt = Path.Combine(data, "maintenance", record.Id, "storage-migrations.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(receipt)!);
+        File.WriteAllText(receipt, "fixture-authenticated-by-worker");
+        record = record with { StorageMigrationReceiptHash = UpgradeFiles.Hash(receipt) };
+        ReleaseUpgradePolicy.VerifyReceipt(data, record, release);
+        passed++;
+        File.AppendAllText(receipt, "tamper");
+        Reject(() => ReleaseUpgradePolicy.VerifyReceipt(data, record, release));
+        passed++;
+        SetProperty(migration, "storageMigrations", new[] { new { pluginId = "crs.national-team", migrationId = "test", timeoutSeconds = 601 } });
+        release = await Verified(migration);
+        Reject(() => ReleaseUpgradePolicy.MigrationBudget(release));
+        passed++;
+        return passed;
+
+        string Fixture(string id, string version, string? baseline)
+        {
+            var dir = Path.Combine(root, Guid.NewGuid().ToString("N"));
+            bool etf = id == "crs.national-team";
+            var assembly = etf ? "CRS.Plugins.NationalTeam.Jobs.dll" : "CRS.Plugins.XueqiuWatch.Jobs.dll";
+            var entry = etf ? "CRS.Plugins.NationalTeam.Jobs.NationalTeamBackgroundEntry" : "CRS.Plugins.XueqiuWatch.Jobs.XueqiuBackgroundEntry";
+            var relative = id + "/" + version;
+            var plugin = Path.Combine(dir, "Plugins", id, version);
+            Directory.CreateDirectory(plugin);
+            File.WriteAllText(Path.Combine(dir, "CRS.Worker.Service.exe"), "worker");
+            File.WriteAllText(Path.Combine(plugin, assembly), version);
+            var manifest = new Dictionary<string,object>
+            {
+                ["id"] = id, ["version"] = version, ["hostContract"] = "2.0", ["schemaVersion"] = etf ? 2 : 1,
+                ["backgroundEntry"] = new { assembly, type = entry }
+            };
+            if (etf) manifest["storageMigrationEntry"] = new { assembly, type = "CRS.Plugins.NationalTeam.Jobs.NationalTeamStorageMigrationEntry" };
+            File.WriteAllText(Path.Combine(plugin, "plugin.json"), JsonSerializer.Serialize(manifest));
+            File.WriteAllText(Path.Combine(dir, "trusted-background-plugins.json"), JsonSerializer.Serialize(new[]
+            {
+                new { id, version, directory = relative, files = UpgradeFiles.Inventory(plugin, false) }
+            }));
+            var metadata = new Dictionary<string,object>
+            {
+                ["format"] = 1, ["product"] = "CRS.Worker.Service", ["version"] = "2.0.4", ["development"] = false,
+                ["maintenanceFormat"] = 1, ["upgradeFromVersions"] = new[] { "2.0.3" }, ["files"] = UpgradeFiles.Inventory(dir, false)
+            };
+            if (baseline is not null) metadata[etf ? "nationalTeamPluginUpgradeFromSha256" : "xueqiuPluginUpgradeFromSha256"] = baseline;
+            File.WriteAllText(Path.Combine(dir, "release.json"), JsonSerializer.Serialize(metadata));
+            return dir;
+        }
+    }
+    private static void SetProperty(string directory, string key, object value)
+    {
+        var path = Path.Combine(directory, "release.json");
+        var metadata = JsonSerializer.Deserialize<Dictionary<string,object>>(File.ReadAllText(path))!;
+        metadata[key] = value;
+        File.WriteAllText(path, JsonSerializer.Serialize(metadata));
+    }
+    private static void RefreshInventory(string directory)
+    {
+        var files = UpgradeFiles.Inventory(directory, false);
+        files.Remove("release.json");
+        SetProperty(directory, "files", files);
+    }
+    private static async Task<PackageVerificationResult> Verified(string directory)
+    {
+        var result = await new WorkerPackageVerifier().VerifyAsync(directory, UpgradeFiles.Hash(Path.Combine(directory, "release.json")));
+        if (!result.IsValid) throw new Exception(string.Join("; ", result.Errors));
+        return result;
+    }
+    private static void Reject(Action action)
+    {
+        try { action(); }
+        catch (InvalidDataException) { return; }
+        throw new Exception("Expected release policy rejection.");
+    }
+}
