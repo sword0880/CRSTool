@@ -20,7 +20,6 @@ public sealed class TemporaryPackageLease : IDisposable, IAsyncDisposable
             throw new ArgumentException("Temporary package extension is invalid.", nameof(extension));
         var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
             $"{prefix}-{Guid.NewGuid():N}{extension}");
-        using (new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
         return new TemporaryPackageLease(path);
     }
 
