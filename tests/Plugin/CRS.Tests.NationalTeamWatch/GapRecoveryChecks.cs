@@ -15,6 +15,7 @@ internal static class GapRecoveryChecks
             Check(days.Count(x=>x.Open)==243&&!days.Single(x=>x.Date==new DateOnly(2025,10,8)).Open&&days.Single(x=>x.Date==new DateOnly(2025,10,9)).Open,"2025官方安排含单日元旦、跨月春节和合并节日，调休周末不开市");
         }
         var data=Path.Combine(root,"gap-data");var raw=new RawEvidenceStore(Path.Combine(root,"gap-raw"));var key=new EtfKey("SSE","510300");
+        var missing=new[]{new DateOnly(2025,1,2),new DateOnly(2025,2,10),new DateOnly(2025,3,20)};
         using(var repository=TestMarketData.Open(data,raw))
         {
             foreach(var item in repository.Configuration().Where(x=>x.Market!=key.Market||x.Ticker!=key.Ticker))repository.SetMembership(new(item.Market,item.Ticker),item.Name,item.IndexGroup,false,"isolated-gap-fixture");
@@ -28,7 +29,6 @@ internal static class GapRecoveryChecks
             Check(repository.DueShareGaps(from,to,now.AddHours(7)).Any(x=>x.Date==from),"冷却到期旧缺口重新入队");
             repository.RecordCollection(repository.BeginCollection(key,from),"Interrupted","FixtureRestart");
             Check(repository.DueShareGaps(from,to,now.AddSeconds(2)).Any(x=>x.Date==from),"重启后中断缺口可重试，不依赖内存队列");
-            var missing=new[]{new DateOnly(2025,1,2),new DateOnly(2025,2,10),new DateOnly(2025,3,20)};
             var today=DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow,"China Standard Time").DateTime);
             var days=ReviewedExchangeCalendar.Parse("SSE",2025,Calendar2025).Concat(ReviewedExchangeCalendar.Parse("SSE",2026,DirectEquityChecks.CalendarHtml))
                 .Where(x=>x.Open&&x.Date<today.AddDays(-7)&&!missing.Contains(x.Date)).Select(x=>new ImportRow(key,x.Date,100,"万份")).ToArray();
