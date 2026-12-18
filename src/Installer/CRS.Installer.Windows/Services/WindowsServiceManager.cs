@@ -39,7 +39,7 @@ public sealed class WindowsServiceManager
         var allowedRoot = Path.GetFullPath(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background"));
         var relative = Path.GetRelativePath(allowedRoot, binary);
-        if (relative == "." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+        if (relative is "." or ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
             Path.IsPathRooted(relative))
             throw new InvalidOperationException("Worker service executable must be inside Program Files\\CRS\\Background.");
         EnsureNoReparsePoints(binary);
