@@ -46,10 +46,8 @@ function Assert-InstalledWorker([string]$ExpectedVersion) {
     foreach ($directory in @($program, $data)) {
         $acl = Get-Acl -LiteralPath $directory
         $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
-        # 旧安装器向 LocalService 授予程序读取权限，数据目录始终使用服务 SID。
-        $expectedSid = if ($directory -eq $program -and -not ($ManagerPath -and $ExpectedVersion -eq $Version)) {
-            [Security.Principal.SecurityIdentifier]::new('S-1-5-19')
-        } else { $serviceSid }
+        # C# 安装管理器统一使用专属 Worker 服务 SID 管理程序和数据目录权限。
+        $expectedSid = $serviceSid
         $serviceRule = @($rules | Where-Object IdentityReference -eq $expectedSid)
         $writeData = [Security.AccessControl.FileSystemRights]::WriteData
         if (-not $acl.AreAccessRulesProtected -or $serviceRule.Count -ne 1 -or
