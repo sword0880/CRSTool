@@ -66,14 +66,7 @@ if(-not $HeartbeatOnly){
     $index+=@{id='crs.xueqiu-watch';version='1.0.2';directory='crs.xueqiu-watch/1.0.2';files=$xueqiuHashes}
     ConvertTo-Json -InputObject $index -Depth 9 | Set-Content (Join-Path $output 'trusted-background-plugins.json') -Encoding utf8
 }
-# 旧入口仅供历史兼容验收使用，正式 Windows 发行由 C# 管理器维护。
-if (-not $ManagedDeployment) {
-    $legacyScripts = @('Install-Service.ps1','Uninstall-Service.ps1','Upgrade-Service.ps1','Recover-Service.ps1',
-        'Enter-WorkerColdRecovery.ps1','WorkerMaintenance.psm1','WorkerUpgradeTransaction.psm1')
-    foreach ($script in $legacyScripts) {
-        Copy-Item -LiteralPath (Join-Path $repository "tools/background/$script") -Destination $output
-    }
-}
+# 所有生成的 Worker 运行载荷均不包含 PowerShell 维护脚本；维护由独立 C# Installer 执行。
 $files=@{}
 foreach($file in Get-ChildItem -LiteralPath $output -Recurse -File){$relative=[IO.Path]::GetRelativePath($output,$file.FullName).Replace('\','/');$files[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
 $workerVersion=[Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $output 'CRS.Worker.Service.exe'))
