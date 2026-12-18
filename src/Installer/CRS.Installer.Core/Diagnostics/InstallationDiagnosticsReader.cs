@@ -153,7 +153,10 @@ public sealed record InstallationTransactionDiagnostic(
     bool NewFactsPossible,
     string? FailureCode,
     DateTimeOffset UpdatedAt,
-    IReadOnlyList<string> AvailableActions);
+    IReadOnlyList<string> AvailableActions)
+{
+    public string AvailableActionsText => string.Join("、", AvailableActions);
+}
 
 public sealed record InstallationLogDiagnostic(
     string Source,
