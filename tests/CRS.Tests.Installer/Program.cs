@@ -17,6 +17,8 @@ Directory.CreateDirectory(root);
 var passed = 0;
 try
 {
+    await TestSharedPackageIntegrityContractAsync();
+    TestTemporaryPackageLeaseLifecycle();
     await VerifyValidPackageAsync();
     await RejectTamperedFileAsync();
     await RejectUnindexedFileAsync();
@@ -132,6 +134,37 @@ async Task VerifyArchiveBoundariesAsync()
     }
 }
 
+
+
+void TestTemporaryPackageLeaseLifecycle()
+{
+    var lease = TemporaryPackageLease.Create("CRS-Test", ".zip");
+    var path = lease.Path;
+    File.WriteAllText(path, "temporary package");
+    Assert(File.Exists(path), "temporary lease path should be writable by the downloader");
+    lease.Dispose();
+    lease.Dispose();
+    Assert(!File.Exists(path), "temporary lease should delete its owned package exactly once");
+    passed++;
+}
+
+async Task TestSharedPackageIntegrityContractAsync()
+{
+    var verifier = new Sha256PackageIntegrityVerifier();
+    var bytes = "CRS package fixture"u8.ToArray();
+    var expected = Convert.ToHexString(SHA256.HashData(bytes));
+    await using var valid = new MemoryStream(bytes);
+    valid.Position = 3;
+    var result = verifier.Verify(valid, expected, 1024);
+    Assert(result.IsValid && result.Length == bytes.Length, "shared verifier should accept matching package bytes");
+    Assert(valid.Position == 3, "shared verifier should preserve the caller stream position");
+
+    await using var tampered = new MemoryStream("tampered"u8.ToArray());
+    Assert(!verifier.Verify(tampered, expected, 1024).IsValid, "shared verifier should reject mismatched bytes");
+    await using var oversized = new MemoryStream(new byte[32]);
+    Assert(!verifier.Verify(oversized, expected, 16).IsValid, "shared verifier should enforce the caller-specific size limit");
+    passed++;
+}
 
 async Task VerifyValidPackageAsync()
 {
