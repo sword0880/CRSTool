@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using CRS.Installer.Core.Packages;
+using CRS.Installer.Core.Abstractions;
+using CRS.Installer.Core.Diagnostics;
 using CRS.Installer.Core.Transactions;
 
 var root = Path.Combine(Path.GetTempPath(), "CRS-Installer-Tests-" + Guid.NewGuid().ToString("N"));
@@ -16,6 +18,8 @@ try
     await RejectTraversalPathAsync();
     await RejectPackageSymlinkAsync();
     await RejectUnsafeJournalStateAsync();
+    await TestFirstInstallCommitsAsync();
+    await TestFailedFirstInstallPreservesDataAsync();
     Console.WriteLine($"PASS: {passed} installer verification checks.");
 }
 finally
@@ -138,6 +142,52 @@ async Task RejectUnsafeJournalStateAsync()
     passed++;
 }
 
+
+async Task TestFirstInstallCommitsAsync()
+{
+    var package = await CreatePackageAsync();
+    var manifestHash = HashFile(Path.Combine(package, "release.json"));
+    var data = Path.Combine(root, "first-install-success-data");
+    var program = Path.Combine(root, "first-install-success-program");
+    var journal = new JsonInstallationJournal(data);
+    var platform = new FakeFirstInstallPlatform();
+    var coordinator = new FirstInstallCoordinator(new WorkerPackageVerifier(), journal, platform,
+        new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")));
+    var result = await coordinator.InstallAsync(package, manifestHash, program, data);
+    var persisted = await journal.ReadAsync(CancellationToken.None);
+    Assert(result.Stage == InstallationStage.Committed && persisted?.Stage == InstallationStage.Committed,
+        "successful first install should durably commit");
+    Assert(platform.Registered && platform.Started && platform.SecurityApplied && platform.HealthChecked,
+        "successful first install should register, secure, start and health-check service");
+    passed++;
+}
+
+async Task TestFailedFirstInstallPreservesDataAsync()
+{
+    var package = await CreatePackageAsync();
+    var manifestHash = HashFile(Path.Combine(package, "release.json"));
+    var data = Path.Combine(root, "first-install-failure-data");
+    var program = Path.Combine(root, "first-install-failure-program");
+    Directory.CreateDirectory(data);
+    var database = Path.Combine(data, "scheduler-config.db");
+    await File.WriteAllTextAsync(database, "existing-database-fixture");
+    var journal = new JsonInstallationJournal(data);
+    var platform = new FakeFirstInstallPlatform { FailHealth = true };
+    var coordinator = new FirstInstallCoordinator(new WorkerPackageVerifier(), journal, platform,
+        new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")));
+    var failed = false;
+    try { await coordinator.InstallAsync(package, manifestHash, program, data); }
+    catch (TimeoutException) { failed = true; }
+    var persisted = await journal.ReadAsync(CancellationToken.None);
+    Assert(failed && persisted?.Stage == InstallationStage.NeedsManualRepair,
+        "health failure should leave a durable manual-repair journal");
+    Assert(File.Exists(database) && await File.ReadAllTextAsync(database) == "existing-database-fixture",
+        "failed install must preserve existing data files");
+    Assert(platform.StoppedAndDisabled && Directory.Exists(program),
+        "failed install must quiesce service and preserve program evidence");
+    passed++;
+}
+
 async Task<string> CreatePackageAsync()
 {
     var package = Path.Combine(root, Guid.NewGuid().ToString("N"));
@@ -167,4 +217,81 @@ static string HashFile(string path) => Convert.ToHexString(SHA256.HashData(File.
 static void Assert(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException("Assertion failed: " + message);
+}
+
+
+sealed class FakeFirstInstallPlatform : IFirstInstallPlatform
+{
+    public bool Registered { get; private set; }
+    public bool Started { get; private set; }
+    public bool SecurityApplied { get; private set; }
+    public bool HealthChecked { get; private set; }
+    public bool StoppedAndDisabled { get; private set; }
+    public bool FailHealth { get; init; }
+
+    public Task<IAsyncDisposable> AcquireMaintenanceLockAsync(string dataDirectory, CancellationToken cancellationToken) =>
+        Task.FromResult<IAsyncDisposable>(new TestAsyncLock());
+
+    public Task<bool> ServiceExistsAsync(CancellationToken cancellationToken) => Task.FromResult(Registered);
+    public Task<bool> ProgramDirectoryExistsAsync(string programDirectory, CancellationToken cancellationToken) =>
+        Task.FromResult(Directory.Exists(programDirectory));
+
+    public Task PrepareDirectoriesAsync(string programDirectory, string dataDirectory, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(programDirectory);
+        Directory.CreateDirectory(dataDirectory);
+        return Task.CompletedTask;
+    }
+
+    public async Task CopyVerifiedPackageAsync(PackageVerificationResult package, string destinationDirectory,
+        CancellationToken cancellationToken)
+    {
+        foreach (var relative in package.VerifiedFiles)
+        {
+            var source = Path.Combine(package.PackageDirectory, relative);
+            var target = Path.Combine(destinationDirectory, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(source, target);
+        }
+        File.Copy(Path.Combine(package.PackageDirectory, "release.json"), Path.Combine(destinationDirectory, "release.json"));
+    }
+
+    public Task ApplyDirectorySecurityAsync(string programDirectory, string dataDirectory, CancellationToken cancellationToken)
+    {
+        SecurityApplied = true;
+        return Task.CompletedTask;
+    }
+
+    public Task RegisterServiceAsync(string executablePath, CancellationToken cancellationToken)
+    {
+        Registered = true;
+        return Task.CompletedTask;
+    }
+
+    public Task VerifyServiceRegistrationAsync(string executablePath, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
+
+    public Task StartServiceAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        Started = true;
+        return Task.CompletedTask;
+    }
+
+    public Task WaitForHealthAsync(string executablePath, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        HealthChecked = true;
+        if (FailHealth) throw new TimeoutException("fixture health failure");
+        return Task.CompletedTask;
+    }
+
+    public Task StopAndDisableServiceAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        StoppedAndDisabled = true;
+        return Task.CompletedTask;
+    }
+
+    private sealed class TestAsyncLock : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
 }
