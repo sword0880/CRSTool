@@ -43,9 +43,12 @@ internal static class DesktopPackageInstaller
         EnsureDirectoryPathNotReparsePoint(root);
         var target = Path.Combine(root, version);
         var stage = Path.Combine(root, ".setup-" + Guid.NewGuid().ToString("N"));
+        var maintenance = Path.Combine(root, "maintenance");
+        Directory.CreateDirectory(maintenance);
+        EnsureDirectoryPathNotReparsePoint(maintenance);
         var transactionId = Guid.NewGuid();
         var journal = new JsonInstallationJournal(root, "desktop-installation.json");
-        var log = new InstallerLog(Path.Combine(root, "maintenance", "installer.jsonl"));
+        var log = new InstallerLog(Path.Combine(maintenance, "installer.jsonl"));
         var existing = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
         if (existing is not null && existing.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
             existing = RecoverInterruptedInstall(existing, root, programs, journal, log);
