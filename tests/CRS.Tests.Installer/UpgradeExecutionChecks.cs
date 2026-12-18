@@ -8,7 +8,7 @@ internal static class UpgradeExecutionChecks
     public static async Task<int> RunAsync(string root)
     {
         int passed = 0;
-        foreach (var fault in new[] { "", "BackedUp", "Staged", "PreviousMoved", "CandidateMoved", "Switched", "CandidateHealthy", "HealthFailure" })
+        foreach (var fault in new[] { "", "BackedUp", "Staged", "PreviousMoved", "CandidateMoved", "Switched", "CandidateHealthy", "HealthFailure", "LiveChanged", "ColdHold" })
         {
             var dir = Path.Combine(root, "upgrade-" + Guid.NewGuid().ToString("N"));
             var program = Path.Combine(dir, "Background");
@@ -23,9 +23,18 @@ internal static class UpgradeExecutionChecks
             var platform = new FakePlatform(store) { FailHealth = fault == "HealthFailure" };
             var coordinator = new UpgradeCoordinator(platform, new WorkerPackageVerifier(), stage =>
             {
-                if (fault == stage) throw new IOException("Injected " + stage);
+                if (fault == stage || (fault == "LiveChanged" && stage == "Staged")) throw new IOException("Injected " + stage);
             });
             var timeout = TimeSpan.FromMinutes(5);
+            if (fault == "ColdHold")
+            {
+                Directory.CreateDirectory(Path.Combine(data, "maintenance"));
+                File.WriteAllText(Path.Combine(data, "maintenance", "cold-recovery.json"), "{}");
+                await Reject(() => coordinator.UpgradeAsync(candidate, newHash, program, data, timeout));
+                Check(await store.ReadAsync() is null && !platform.Disabled, "Cold recovery hold must reject before stopping service.");
+                passed++;
+                continue;
+            }
             if (fault == "")
             {
                 var finished = await coordinator.UpgradeAsync(candidate, newHash, program, data, timeout);
@@ -46,6 +55,16 @@ internal static class UpgradeExecutionChecks
                     await Reject(() => coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.RestorePrevious, timeout));
                     var finished = await coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.RetryCandidate, timeout);
                     Check(finished.Stage == "Committed", "Retry candidate must commit.");
+                }
+                else if (fault == "LiveChanged")
+                {
+                    var live = Path.Combine(data, "scheduler-config.db");
+                    File.AppendAllText(live, "-new-fact");
+                    await Reject(() => coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.RestorePrevious, timeout));
+                    Check(File.ReadAllText(live).EndsWith("-new-fact"), "Changed database must be preserved after denied rollback.");
+                    Check(UpgradeFiles.Hash(Path.Combine(program, "release.json")) == oldHash, "Denied rollback must not switch generations.");
+                    passed++;
+                    continue;
                 }
                 else if (fault == "PreviousMoved")
                 {
