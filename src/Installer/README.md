@@ -55,6 +55,24 @@ CRS.Installer.Cli diagnostics <worker-data-directory> <desktop-install-root>
 
 `verify` 仍以 Worker release manifest 为入口；Worker ZIP/插件 ZIP、Desktop ZIP 分别由其专用适配器完成压缩包、清单和发布者校验。所有产品必须以独立可信摘要建立完整性信任链；SHA-256 本身不代表发布者身份认证。
 
+
+### 统一包完整性接口
+
+`IPackageIntegrityVerifier` 是 Worker、Desktop 和插件共用的 SHA-256 内容校验接口。当前各产品适配如下：
+
+- Worker ZIP 与 Worker release manifest 文件：共享摘要/长度校验，Worker 专用验证器继续核对 release.json schema、路径、完整文件清单和运行要求。
+- Desktop ZIP：共享摘要/长度校验，Desktop 安装器继续核对 ZIP 路径、展开大小、入口 EXE 和版本信息。
+- 桌面插件：共享逐文件摘要校验，插件宿主继续核对宿主可信索引、plugin.json、权限能力、API/运行时和程序集冲突。
+
+摘要必须来自独立可信来源。共享接口只验证字节完整性，不代替发布者签名、证书链或插件信任索引。
+
+### 临时包与恢复工具
+
+- Worker WPF 更新下载使用 `TemporaryPackageLease`，覆盖下载失败、取消、安装成功/失败和 ViewModel 释放等路径；释放幂等，并拒绝删除符号链接目标。
+- Desktop 首次安装将自包含的 `CRS.Desktop.Installer.exe` 注册在 `%ProgramFiles%\\CRS\\Desktop\\maintenance`，提供 `recover` 子命令处理未完成的 Desktop 安装事务。
+- WPF「任务中心 → 服务状态 → 安装与更新管理」为 Worker 与 Desktop 提供对应的恢复工具入口。Worker 回滚动作按事务诊断白名单开放；`NewFactsPossible=true` 时禁止回滚并要求重试候选或人工核查。
+- 没有独立恢复契约的插件事务不会误用 Worker 或 Desktop 恢复命令。
+
 ## 安装包构建和验收
 
 使用 `New-WorkerWindowsDeployment.ps1 -BuildInstaller -InstallerManagerDirectory <发布目录>` 构建 C# 版向导。该脚本属于构建/打包工具，不在目标机执行安装事务。正式 Worker ZIP、离线部署 ZIP 和向导载荷均不包含 PowerShell 维护脚本。
