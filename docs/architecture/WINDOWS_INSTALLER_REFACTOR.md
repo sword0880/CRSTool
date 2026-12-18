@@ -1,6 +1,6 @@
 # CRS Worker Windows Installer 重构方案
 
-状态：实施中（第二阶段只读能力已合并；第三阶段 Windows 原生适配开始实现）
+状态：实施中（第三阶段首装事务协调器已实现；第四阶段升级/恢复兼容状态机开始迁移）
 目标版本：Worker 2.0.6 起采用新安装器；2.0.5 及更早版本继续由旧维护入口管理，直到迁移验收完成。
 
 ## 1. 决策
@@ -79,12 +79,20 @@ Core 不引用 Windows 专属 API。Windows 项目负责 Windows Service Control
 - 尚待：接入实际发布签名验证；将真实 Worker 2.0.5 包及历史维护日志加入回归样本；与 PowerShell Status/VerifyOnly 做逐项差异测试。
 - 注意：当前包验证只有在传入独立可信的 release.json SHA-256 时才建立清单信任链；它不验证发布者签名，也不允许据此执行安装/升级。
 
-### Phase 3：首装（Windows 原生适配开发中）
-- 已新增 `WindowsServiceManager`：通过 SCM 原生 API 创建/启动/停止/删除服务；首次注册拒绝覆盖已存在的服务。
-- 服务注册策略已编码：LocalService、自动启动、延迟启动、Unrestricted Service SID、失败恢复动作（60 秒/300 秒重启）及非崩溃失败标志。
-- 已新增 `WindowsDirectoryAcl`：SYSTEM/Administrators 完全控制；服务 SID 对程序目录只读执行、对数据目录 Modify；关闭 ACL 继承并拒绝重解析点路径。
-- 当前仍是独立适配器，不会被 status/verify 命令调用；Windows x64 CI 编译通过，但尚未串接首装事务，也没有在真实 Windows VM 上改动服务或 ACL。
-- 下一步：加入 SCM 状态轮询/等待与删除回滚、安装目录允许根校验、首装事务协调器、失败现场保留；然后在 Windows CI/干净 VM 验证离线安装与重复运行幂等性。
+### Phase 3：首装（事务协调器已实现，验收中）
+- 已新增 `FirstInstallCoordinator`：包校验、维护锁、拒绝覆盖已有服务/程序目录、复制后复验、服务注册、ACL、服务注册核验、启动、健康检查及持久化提交。
+- 已新增 `IFirstInstallPlatform` 与 Windows 实现：`WindowsFirstInstallPlatform` 负责维护锁、路径检查、发行文件复制、ACL、SCM 注册、服务状态等待及 Worker `--health-probe`。
+- 已新增 `JsonInstallationJournal`：使用临时文件 + flush-to-disk + 原子替换，记录 Prepared/Staged/Switched/Starting/Healthy/Committed/NeedsManualRepair。
+- 安装入口：`CRS.Installer.Windows.exe install <package-directory> --manifest-sha256 <trusted-sha256>`。生产路径固定为 Program Files/CRS/Background 与 ProgramData/CRS/Background。
+- 首装仅接受正式包和独立可信 manifest SHA-256；不覆盖既有程序目录/服务，不删除既有数据库；失败时停止并禁用服务，保留程序、数据和日志现场。
+- 当前仍未接入 Inno Setup，且尚未在干净 Windows VM 实际运行。不得用于生产部署，直到 Windows CI、管理员权限、ACL/SCM/健康检查和断电恢复测试通过。
+
+### Phase 4：升级与恢复（C# 兼容基础已建立）
+- 已新增 `WorkerUpgradeRecord` / `WorkerUpgradeJournalStore`，使用 Worker 当前 `maintenance/upgrade.json` format=1 字段名与枚举值，Worker 可识别其事务记录。
+- 已新增 `WorkerUpgradeStateMachine`，固定 Prepared → BackedUp → Staged → Switched → Starting → Healthy → Committed；Starting 持久化前先将 `NewFactsPossible=true`。
+- 已新增 `UpgradeRecoveryPolicy`：Status 只读；RetryCandidate 要求候选与快照均验证；RestorePrevious 要求没有新事实且旧程序/数据快照证据一致；ResumeConfirmed 只允许 Committed/RolledBack 且活动版本指纹匹配。
+- 当前仅完成兼容日志、状态迁移与恢复决策门禁；数据快照、目录原子切换、恢复动作执行、启动后的插件/存储迁移回执核验尚未迁移完成。
+- 下一步：实现逐文件快照/清单、活动数据与快照一致性证明、同级目录原子切换、冷启动恢复动作，并对每个持久化边界做进程终止注入测试。
 
 ### Phase 4：升级与恢复
 - 迁移完整事务状态机、快照、崩溃恢复及 NewFactsPossible 语义。
@@ -136,8 +144,23 @@ dotnet run --project tests/CRS.Tests.Installer/CRS.Tests.Installer.csproj --conf
 
 ## 11. Phase 3 当前实现边界
 
-本轮增加的 Windows 原生类：
+本轮增加的关键实现：
+- `src/Installer/CRS.Installer.Core/Transactions/FirstInstallCoordinator.cs`
+- `src/Installer/CRS.Installer.Windows/Installation/WindowsFirstInstallPlatform.cs`
 - `src/Installer/CRS.Installer.Windows/Services/WindowsServiceManager.cs`
 - `src/Installer/CRS.Installer.Windows/Security/WindowsDirectoryAcl.cs`
+- `src/Installer/CRS.Installer.Core/Transactions/WorkerUpgradeJournalStore.cs`
+- `src/Installer/CRS.Installer.Core/Transactions/WorkerUpgradeStateMachine.cs`
+- `src/Installer/CRS.Installer.Core/Transactions/UpgradeRecoveryPolicy.cs`
 
-这些类尚未接入任何生产命令，也未更改现有 PowerShell/Inno Setup 安装入口。SCM 的创建、服务身份与 ACL 策略已编码，但在 Windows CI 构建和隔离 VM 验收前，不应视为可用于生产部署。
+以上是可构建性与自动化测试验收中的实现，不代表已经完成 Windows VM 生产验收。PowerShell/Inno Setup 生产入口尚未切换，旧维护脚本不得删除。
+
+
+## 12. Visual Studio 解决方案视图
+
+`CRS.sln` 已定义名为 `Installer` 的 Solution Folder，并通过 `NestedProjects` 将以下项目归组：
+- `CRS.Installer.Cli`
+- `CRS.Installer.Core`
+- `CRS.Installer.Windows`
+
+如果 Visual Studio 当前显示的是 Folder View，请切换到 Solution View 才能看到虚拟解决方案文件夹；磁盘目录仍保持 `src/Installer/`。
