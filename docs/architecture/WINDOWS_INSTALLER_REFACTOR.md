@@ -44,12 +44,12 @@ Core 不引用 Windows 专属 API。Windows 项目负责 Windows Service Control
 
 | 现有文件/职责 | C# 目标 |
 |---|---|
-| Deploy-WorkerWindows.ps1 | Installer.Windows 命令入口 |
-| Install-Service.ps1 | WindowsServiceController + 首装用例 |
+| Deploy-WorkerWindows.ps1（已删除） | Installer.Windows deploy / deploy-archive |
+| Install-Service.ps1（已删除） | WindowsServiceManager + FirstInstallCoordinator |
 | Upgrade-Service.ps1（已删除） | UpgradeCoordinator |
 | WorkerMaintenance.psm1（暂留测试辅助） | 文件系统安全、锁、备份、清单等 Core 服务 |
 | WorkerUpgradeTransaction.psm1（暂留历史事务兼容测试） | 持久化升级状态机与恢复协调 |
-| Recover-Service.ps1（旧入口已移除） | RecoveryCoordinator |\n| Enter-WorkerColdRecovery.ps1（已删除） | Installer.Windows cold-enter / cold-resume |
+| Recover-Service.ps1（已删除） | UpgradeRecoveryPolicy / RecoveryCoordinator |\n| Enter-WorkerColdRecovery.ps1（已删除） | Installer.Windows cold-enter / cold-resume |
 | WorkerSetup.iss | 只保留 UI、提权、释放文件和启动 C# 安装器 |
 
 迁移必须逐项对照现有脚本行为和状态格式，不得凭新设计重新发明状态转换。现有维护日志格式需要读兼容；必要时采用显式 schema version 和一次性、可回滚的格式迁移。
@@ -149,7 +149,7 @@ dotnet run --project tests/CRS.Tests.Installer/CRS.Tests.Installer.csproj --conf
 - `src/Installer/CRS.Installer.Core/Transactions/WorkerUpgradeStateMachine.cs`
 - `src/Installer/CRS.Installer.Core/Transactions/UpgradeRecoveryPolicy.cs`
 
-以上阶段性记录不代表生产环境全部验收已关闭。当前正式用户维护入口已切换为 Inno Setup + C# 安装管理器；本次清理删除了已替代的 PowerShell 升级及冷备入口。Windows VM、断电/磁盘满及跨机恢复等剩余发布门槛仍按发布验收记录单独跟踪。
+以上阶段性记录不代表生产环境全部验收已关闭。当前正式用户维护入口已切换为 Inno Setup + C# 安装管理器；本次清理删除了旧 PowerShell 首装、部署、升级、恢复、卸载、插件更新和冷备入口。WorkerMaintenance.psm1 与 WorkerUpgradeTransaction.psm1 暂留在源码仓库，仅供历史兼容测试和构建辅助；正式 Worker 安装包不包含 PowerShell 文件。Windows VM、断电/磁盘满及跨机恢复等剩余发布门槛仍按发布验收记录单独跟踪。
 
 
 ## 12. Visual Studio 解决方案视图
