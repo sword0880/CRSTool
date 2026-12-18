@@ -112,15 +112,14 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         recovery = null;
         if (restartRequired) throw new InvalidOperationException("请重启 WPF 以恢复上一个可用的插件版本。");
         if (selectedThisProcess) return selected;
+        using var fileLock = AcquireSelectionLock();
+        var state = Read();
+        RecoverUnselectedTransaction(state);
         if (!File.Exists(Path.Combine(root, SelectionName + ".json")))
         {
             selectedThisProcess = true;
             return null;
         }
-
-        using var fileLock = AcquireSelectionLock();
-        var state = Read();
-        RecoverUnselectedTransaction(state);
         if (state.Rejected is { } rejected) recovery = $"插件 {rejected} 更新失败，当前使用上一个可用版本。";
         if (state.Starting is { } interrupted)
         {
