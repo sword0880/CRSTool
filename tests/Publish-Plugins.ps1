@@ -4,11 +4,8 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $destination = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force -Path $destination | Out-Null
-dotnet publish "$repo/src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj" -c $Configuration --no-restore -m:1 -p:SyncDevelopmentPlugins=false -o $destination
+dotnet publish "$repo/src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj" -c $Configuration --no-restore -m:1 -p:SyncDevelopmentPlugins=false -p:DebugType=None -p:DebugSymbols=false -o $destination
 if ($LASTEXITCODE -ne 0) { throw 'Host publish failed' }
-# 桌面签名更新通过随发行提供的管理员入口执行。桌面已要求安装系统 .NET 运行时。
-dotnet publish "$repo/src/Installer/CRS.Installer.Windows/CRS.Installer.Windows.csproj" -c $Configuration --no-restore -m:1 -o (Join-Path $destination 'WorkerInstaller')
-if ($LASTEXITCODE -ne 0) { throw 'Worker 安装管理器发布失败。' }
 $definitions = @(
     @{Id='crs.national-team';Version='2.0.3';PublishScript='Publish-NationalTeamPackage.ps1';DesktopProject='NationalTeam/CRS.Plugins.NationalTeamWatch'}
     @{Id='crs.xueqiu-watch';Version='1.0.2';PublishScript='Publish-XueqiuWatchPackage.ps1';DesktopProject='XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'}
@@ -24,7 +21,7 @@ foreach ($definition in $definitions) {
         & (Join-Path $PSScriptRoot $definition.PublishScript) -OutputDirectory $package -Configuration $Configuration
     }else{
         # 桌面运行目录只打包桌面入口，Jobs 及其依赖随 Worker 安装。
-        dotnet publish (Join-Path $repo "src/Plugins/$($definition.DesktopProject)") -c $Configuration --no-restore -m:1 -o $package
+        dotnet publish (Join-Path $repo "src/Plugins/$($definition.DesktopProject)") -c $Configuration --no-restore -m:1 -p:DebugType=None -p:DebugSymbols=false -o $package
     }
     if ($LASTEXITCODE -ne 0) { throw 'Plugin publish failed' }
     $entryName = if ($definition.Id -eq 'crs.national-team') { 'CRS.Plugins.NationalTeamWatch.dll' } else { 'CRS.Plugins.XueqiuWatch.Wpf.dll' }
