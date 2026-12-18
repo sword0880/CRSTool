@@ -80,8 +80,9 @@ function Invoke-Acceptance([string[]]$Arguments) {
 }
 
 if ($PreviousArchive) {
-    & (Join-Path $tools 'Deploy-WorkerWindows.ps1') -ArchivePath $PreviousArchive -Version $PreviousVersion `
-        -ArchiveSha256 $PreviousArchiveSha256 | Out-Host
+    if (-not $ManagerPath) { throw 'Windows setup acceptance requires the C# installer manager.' }
+    & $ManagerPath deploy-archive $PreviousArchive --archive-sha256 $PreviousArchiveSha256 --register-manager true
+    if ($LASTEXITCODE -ne 0) { throw 'C# manager failed to install the previous Worker baseline.' }
     Assert-InstalledWorker $PreviousVersion
     $previousKeyHash = (Get-FileHash -LiteralPath $key).Hash
     if ($ManagerPath) {
@@ -128,10 +129,12 @@ if ($PreviousArchive) {
         if ($journal.StorageMigrationReceiptHash -notmatch '^[a-f0-9]{64}$') {
             throw 'The committed journal has no Worker migration receipt.'
         }
-        & (Join-Path $tools 'Recover-Service.ps1') -Action ResumeConfirmed -UseRecordedManifestHashes | Out-Host
+        $installedManager = Join-Path (Split-Path -Parent $program) 'WorkerInstaller/CRS.Installer.Windows.exe'
+        & $installedManager recover ResumeConfirmed
+        if ($LASTEXITCODE -ne 0) { throw 'C# manager could not resume the confirmed Worker release.' }
         Assert-InstalledWorker $Version
         Invoke-Acceptance @('--isolated-fact-read', $pipe, $fact)
-        'PASS SQLCipher migration preserved the old data and the legacy recovery entry read the C# journal.'
+        'PASS SQLCipher migration preserved the old data and C# recovery resumed the confirmed journal.'
     }
 
     $downgradeLog = Invoke-TestSetup $PreviousSetupPath 'worker-downgrade.log' 7
