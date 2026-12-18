@@ -31,7 +31,9 @@ function Plain([string]$Path){$stream=[IO.FileStream]::new($Path,[IO.FileMode]::
 try{
     Protect-TestTree $root $false;Copy-WorkerPackage $source $program $root;Protect-TestTree $data $true
     # 只有测试自有旧版本装配具名合成入口；候选包完全不改动。
-    $plugin=Join-Path $program 'Plugins/crs.national-team/2.0.0';Copy-Item -LiteralPath $fixture -Destination $plugin
+    $selected=Get-WorkerPluginIndex $program 'crs.national-team'
+    $plugin=Get-WorkerChild $program $selected.Prefix.TrimEnd('/')
+    Copy-Item -LiteralPath $fixture -Destination $plugin
     $manifestPath=Join-Path $plugin 'plugin.json';$manifest=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
     $manifest.backgroundEntry=@{assembly='CRS.Worker.EtfFixture.dll';type='CRS.Worker.EtfFixture.LegacyStorageSeedEntry'};Write-WorkerJson $manifestPath $manifest
     $index=@(Get-Content -LiteralPath (Join-Path $program 'trusted-background-plugins.json') -Raw | ConvertFrom-Json -AsHashtable)
