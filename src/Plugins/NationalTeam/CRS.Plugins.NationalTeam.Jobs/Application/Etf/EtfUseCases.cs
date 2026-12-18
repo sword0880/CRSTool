@@ -26,18 +26,60 @@ public sealed partial class EtfUseCases : MarketUseCaseScope
     public async Task<SyncReport> SyncRecentAsync(CancellationToken token)
     {
         var today=AutomaticCollectionWindow.EtfShares(CRS.Timing.BeijingClock.Now);
-        // 最新数据先采；历史失败不能把所有后续日期挡在旧游标后面。
+        // 每轮先采最近数据，历史补采永远不能阻塞最新日期。
         var recent=await SyncAsync(today.AddDays(-7),today,token,true);
-        var gaps=await ReadPortAsync((IShareCollectionRepository repository)=>repository.DueHistoricalShareGaps(today.AddDays(-8),CRS.Timing.BeijingClock.Now),token);
-        if(gaps.Count==0)return recent;
-        var from=gaps[0].Date;var to=from.AddDays(29)<today.AddDays(-8)?from.AddDays(29):today.AddDays(-8);
-        var batch=gaps.Where(x=>x.Date>=from&&x.Date<=to).GroupBy(x=>x.Date).ToDictionary(x=>x.Key,x=>x.Select(g=>g.Key).ToHashSet());
-        var backlog=await SyncAsync(from,to,token,false,batch);
-        return new(recent.QueriedDays+backlog.QueriedDays,recent.SourceIssues+backlog.SourceIssues,recent.ReceivedRows+backlog.ReceivedRows,
-            gaps.Any(x=>x.Date<from||x.Date>to))
-        {HasSourceFailure=recent.HasSourceFailure||backlog.HasSourceFailure,ImportPreparationMilliseconds=recent.ImportPreparationMilliseconds+backlog.ImportPreparationMilliseconds,
-            ImportCommitHeldMilliseconds=recent.ImportCommitHeldMilliseconds+backlog.ImportCommitHeldMilliseconds,
-            ImportPreparationAttempts=recent.ImportPreparationAttempts+backlog.ImportPreparationAttempts};
+        var queriedDays=recent.QueriedDays;var sourceIssues=recent.SourceIssues;var receivedRows=recent.ReceivedRows;
+        var hasSourceFailure=recent.HasSourceFailure;
+        var preparation=recent.ImportPreparationMilliseconds;var held=recent.ImportCommitHeldMilliseconds;
+        var attempts=recent.ImportPreparationAttempts;
+        const int maximumBacklogBatches=3;
+        const int batchCalendarDays=30;
+        var more=false;
+
+        // 单次自动任务最多处理3个历史批次；每批最多30个自然日，避免长期停机后一次任务无限运行。
+        // 每批提交后重新扫描，已修复缺口自然退出队列，失败项按持久冷却策略等待下一轮。
+        for(var batchNumber=0;batchNumber<maximumBacklogBatches;batchNumber++)
+        {
+            token.ThrowIfCancellationRequested();
+            var gaps=await ReadPortAsync((IShareCollectionRepository repository)=>
+                repository.DueHistoricalShareGaps(today.AddDays(-8),CRS.Timing.BeijingClock.Now),token);
+            if(gaps.Count==0){more=false;break;}
+
+            var from=gaps[0].Date;
+            var through=today.AddDays(-8);
+            var to=from.AddDays(batchCalendarDays-1)<through?from.AddDays(batchCalendarDays-1):through;
+            var batch=gaps.Where(x=>x.Date>=from&&x.Date<=to)
+                .GroupBy(x=>x.Date).ToDictionary(x=>x.Key,x=>x.Select(g=>g.Key).ToHashSet());
+            if(batch.Count==0)break;
+
+            var backlog=await SyncAsync(from,to,token,false,batch);
+            queriedDays+=backlog.QueriedDays;sourceIssues+=backlog.SourceIssues;receivedRows+=backlog.ReceivedRows;
+            hasSourceFailure|=backlog.HasSourceFailure;
+            preparation+=backlog.ImportPreparationMilliseconds;held+=backlog.ImportCommitHeldMilliseconds;
+            attempts+=backlog.ImportPreparationAttempts;
+
+            var remaining=await ReadPortAsync((IShareCollectionRepository repository)=>
+                repository.DueHistoricalShareGaps(today.AddDays(-8),CRS.Timing.BeijingClock.Now),token);
+            more=remaining.Count>0;
+            if(!more)break;
+            // 若本批没有消除任何到期缺口，停止本轮，避免同一问题在单次任务中反复消耗请求预算。
+            if(remaining.Count>=gaps.Count)break;
+        }
+
+        // 最后再确认是否还有可立即补采的缺口；冷却中的来源故障不算本轮可执行积压。
+        if(!more)
+        {
+            var remaining=await ReadPortAsync((IShareCollectionRepository repository)=>
+                repository.DueHistoricalShareGaps(today.AddDays(-8),CRS.Timing.BeijingClock.Now),token);
+            more=remaining.Count>0;
+        }
+        return new(queriedDays,sourceIssues,receivedRows,more)
+        {
+            HasSourceFailure=hasSourceFailure,
+            ImportPreparationMilliseconds=preparation,
+            ImportCommitHeldMilliseconds=held,
+            ImportPreparationAttempts=attempts
+        };
     }
     public Task<SyncReport> SyncAsync(DateOnly from,DateOnly to,CancellationToken token)=>SyncAsync(from,to,token,false);
     /// <summary>自动补采逐日提交查询游标；来源故障日阻断游标前进，但保留其它已提交事实。</summary>

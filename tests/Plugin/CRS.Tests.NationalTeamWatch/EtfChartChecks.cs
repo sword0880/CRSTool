@@ -33,7 +33,10 @@ internal static class EtfChartChecks
         model.Selected=Row("510050");var gap=model.HistoryLoadTask;
         workspace.Requests[^1].Reply.SetResult([new(new(2026,10,11),100,null,2,2),new(new(2026,10,12),null,null,1,2),new(new(2026,10,13),200,null,2,2)]);await gap;
         shares=((LiveChartsCore.SkiaSharpView.LineSeries<LiveChartsCore.Defaults.ObservablePoint>)model.Series[0]).Values!.ToArray();
-        if(shares.Length!=2 || shares[0].X!=0 || shares[1].X!=2 || shares[1].Y!=200)throw new Exception("跨缺日连线丢失原日期索引。");
+        if(shares.Length!=3 || shares[0].X!=0 || shares[0].Y!=100 || shares[1].X!=1 || shares[1].Y is not null || shares[2].X!=2 || shares[2].Y!=200)
+            throw new Exception("缺失日期必须保留为null数据点，禁止跨缺口连线或填零。");
+        var line=(LiveChartsCore.SkiaSharpView.LineSeries<LiveChartsCore.Defaults.ObservablePoint>)model.Series[0];
+        if(!line.EnableNullSplitting)throw new Exception("图表未启用空值断线。");
         model.HoverComparisonAt(1);
         if(!model.ComparisonReadout.Contains("总份额 无有效数据") || !model.ComparisonReadout.Contains("净增减 不可计算") || !model.ComparisonReadout.Contains("2.00 亿元"))throw new Exception("跨缺日连线伪造同日读数或导致成交额错位。");
         model.Selected=Row("510300");var single=model.HistoryLoadTask;
@@ -76,9 +79,9 @@ internal static class EtfChartChecks
                     }
                     var directory=Path.Combine(Environment.CurrentDirectory,"artifacts","etf-gap-20261017");Directory.CreateDirectory(directory);
                     var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
-                    using(var file=File.Create(Path.Combine(directory,"gap-connected.png")))encoder.Save(file);
-                    if(!blue)throw new Exception("真实WPF渲染未跨过中间缺日连接有效观测点。");
-                    Console.WriteLine("PASS 真实WPF像素验证：缺日中点有连线；截图为合成数据。");
+                    using(var file=File.Create(Path.Combine(directory,"gap-broken.png")))encoder.Save(file);
+                    if(blue)throw new Exception("真实WPF渲染仍跨越中间缺失日期绘制连线。");
+                    Console.WriteLine("PASS 真实WPF像素验证：缺日中点没有折线；截图为合成数据。");
                 }
                 catch(Exception error){failure=error;}
                 finally{window.Close();}
