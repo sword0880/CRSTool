@@ -26,8 +26,7 @@ OutputBaseFilename=CRS-Desktop-Setup-x64
 
 [Files]
 Source: "{#DesktopArchive}"; DestName: "Desktop.zip"; Flags: dontcopy nocompression
-Source: "Install-DesktopPackage.ps1"; Flags: dontcopy
-Source: "Verify-DownloadedDesktopUpdate.ps1"; Flags: dontcopy
+Source: "{#DesktopInstallerExecutable}"; DestName: "CRS.Installer.Windows.exe"; Flags: dontcopy nocompression
 
 [Run]
 Filename: "{#DesktopInstallRoot}\{#DesktopVersion}\CRS.Desktop.Wpf.exe"; WorkingDir: "{#DesktopInstallRoot}\{#DesktopVersion}"; Description: "启动小财牛"; Flags: nowait postinstall skipifsilent runasoriginaluser
@@ -45,23 +44,20 @@ var
 begin
   InstallRoot := ExpandConstant('{#DesktopInstallRoot}');
   ExtractTemporaryFile('Desktop.zip');
-  ExtractTemporaryFile('Install-DesktopPackage.ps1');
-  ExtractTemporaryFile('Verify-DownloadedDesktopUpdate.ps1');
-  Args := '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
-    ExpandConstant('{tmp}\Install-DesktopPackage.ps1') + '" -Archive "' +
-    ExpandConstant('{tmp}\Desktop.zip') + '" -Sha256 {#DesktopArchiveHash} -Version {#DesktopVersion}' +
-    ' -VersionsDirectory "' + InstallRoot + '" -ProgramsDirectory "' + ExpandConstant('{commonprograms}') + '"';
-  if not ExecAndCaptureOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+  ExtractTemporaryFile('CRS.Installer.Windows.exe');
+  Args := 'desktop-install "' + ExpandConstant('{tmp}\\Desktop.zip') +
+    '" --archive-sha256 {#DesktopArchiveHash} --version {#DesktopVersion}';
+  if not ExecAndCaptureOutput(ExpandConstant('{tmp}\\CRS.Installer.Windows.exe'),
       Args, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ExitCode, Output) then
-    Result := '无法启动安装程序。'
+    Result := '无法启动 C# 桌面安装管理器。'
   else if (ExitCode <> 0) or Output.Error then
   begin
     Result := '小财牛安装失败。请检查 .NET 10 Desktop Runtime（x64）和当前账户的目录权限。';
     for I := 0 to GetArrayLength(Output.StdErr) - 1 do
       Log(Output.StdErr[I]);
   end
-  else if not FileExists(InstallRoot + '\{#DesktopVersion}\CRS.Desktop.Wpf.exe') then
+  else if not FileExists(InstallRoot + '\\{#DesktopVersion}\\CRS.Desktop.Wpf.exe') then
     Result := '未能在目标目录核实已安装的桌面程序。'
   else
-    Log('Desktop installed in ' + InstallRoot + '\{#DesktopVersion}');
+    Log('Desktop installed in ' + InstallRoot + '\\{#DesktopVersion}');
 end;
