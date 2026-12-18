@@ -32,8 +32,24 @@ public sealed class FirstInstallCoordinator(
         await using var maintenanceLock = await platform.AcquireMaintenanceLockAsync(data, cancellationToken);
 
         var previous = await journal.ReadAsync(cancellationToken);
-        if (previous is not null && previous.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
-            throw new InvalidOperationException($"An unresolved installer transaction exists: {previous.TransactionId:N}/{previous.Stage}.");
+        if (previous is not null)
+        {
+            if (previous.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
+                throw new InvalidOperationException($"An unresolved installer transaction exists: {previous.TransactionId:N}/{previous.Stage}.");
+            if (!string.Equals(previous.CandidateManifestSha256, verification.ManifestSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("A retained C# installation journal only permits reinstalling the same confirmed release.");
+        }
+
+        var legacy = await new LegacyUpgradeJournalReader().ReadAsync(data, cancellationToken);
+        if (legacy is not null)
+        {
+            if (legacy.Stage is not ("Committed" or "RolledBack"))
+                throw new InvalidOperationException($"An unresolved legacy Worker upgrade transaction exists: {legacy.Id}/{legacy.Stage}.");
+            var confirmedHash = legacy.Stage == "RolledBack" ? legacy.PreviousReleaseHash : legacy.CandidateReleaseHash;
+            if (!string.Equals(confirmedHash, verification.ManifestSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("A retained legacy Worker journal only permits reinstalling its confirmed release generation.");
+        }
+
         if (await platform.ServiceExistsAsync(cancellationToken))
             throw new InvalidOperationException("CRSBackgroundService already exists. First-install refuses to replace an existing service.");
         if (await platform.ProgramDirectoryExistsAsync(program, cancellationToken))
