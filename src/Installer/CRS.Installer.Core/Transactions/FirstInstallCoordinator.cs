@@ -44,13 +44,11 @@ public sealed class FirstInstallCoordinator(
             1, Guid.NewGuid(), "CRS.Worker.Service", string.Empty, verification.Manifest.Version,
             string.Empty, verification.ManifestSha256, InstallationStage.Prepared, false, now, now);
 
-        var serviceRegistered = false;
         await journal.WriteAsync(record, cancellationToken);
-        await log.WriteAsync("Information", "FirstInstallPrepared", record.TransactionId,
-            new Dictionary<string, object?> { ["version"] = record.CandidateVersion }, cancellationToken);
-
         try
         {
+            await log.WriteAsync("Information", "FirstInstallPrepared", record.TransactionId,
+                new Dictionary<string, object?> { ["version"] = record.CandidateVersion }, cancellationToken);
             await platform.PrepareDirectoriesAsync(program, data, cancellationToken);
             await platform.CopyVerifiedPackageAsync(verification, program, cancellationToken);
             var copied = await verifier.VerifyAsync(program, record.CandidateManifestSha256, cancellationToken);
@@ -60,7 +58,6 @@ public sealed class FirstInstallCoordinator(
 
             var executable = Path.Combine(program, "CRS.Worker.Service.exe");
             await platform.RegisterServiceAsync(executable, cancellationToken);
-            serviceRegistered = true;
             await platform.ApplyDirectorySecurityAsync(program, data, cancellationToken);
             await platform.VerifyServiceRegistrationAsync(executable, cancellationToken);
             record = await AdvanceAsync(record, InstallationStage.Switched, journal, log, cancellationToken);
@@ -76,14 +73,11 @@ public sealed class FirstInstallCoordinator(
         }
         catch (Exception error)
         {
-            if (serviceRegistered)
+            try { await platform.StopAndDisableServiceAsync(TimeSpan.FromSeconds(30), CancellationToken.None); }
+            catch (Exception stopError)
             {
-                try { await platform.StopAndDisableServiceAsync(TimeSpan.FromSeconds(30), CancellationToken.None); }
-                catch (Exception stopError)
-                {
-                    await log.WriteAsync("Error", "FirstInstallServiceQuiesceFailed", record.TransactionId,
-                        new Dictionary<string, object?> { ["errorType"] = stopError.GetType().Name }, CancellationToken.None);
-                }
+                await log.WriteAsync("Error", "FirstInstallServiceQuiesceFailed", record.TransactionId,
+                    new Dictionary<string, object?> { ["errorType"] = stopError.GetType().Name }, CancellationToken.None);
             }
 
             var failed = record with
