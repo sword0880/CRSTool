@@ -93,7 +93,13 @@ internal static class XueqiuTimelineChecks
         Check(appliedCookie == "xq_a_token=fixture-access; xq_is_login=1; u=25", "重启后重新读取加密保存的登录凭据");
 
         using (var store = new WatchStore(directory, context.OpenDataKey()))
-            store.SaveTimeline(Primary, new("Unavailable", WatchProtocol.BeijingNow, [], 0), token);
+        {
+            var probeTime = WatchProtocol.BeijingNow;
+            store.SaveTimeline(Primary, new("Unavailable", probeTime, [], 0), token);
+            // 独立动态退避到期时才执行单页恢复探测。全局限流本身不创建独立退避。
+            store.PauseEndpoint(XueqiuEndpoint.Timeline, probeTime.AddMinutes(-1),
+                new(XueqiuFailureKind.Restricted, 405));
+        }
         api.Round = 4;
         var detailCalls = api.DetailCalls;
         var restricted = await Run();
@@ -1045,7 +1051,8 @@ internal static class XueqiuTimelineChecks
                 (2, Primary, 1) => new("Read", [pinned, newest], 2, 10),
                 (2, Primary, 2) => new("Unavailable", []),
                 (3, Primary, 1) => new("RateLimited", [], RetryAfter: TimeSpan.FromMinutes(3), HttpStatus: 429),
-                (4, ApiOnly, 1) => new("AccessRestricted", [], RetryAfter: TimeSpan.FromMinutes(30), HttpStatus: 405),
+                (4, Primary or ApiOnly, 1) => new("AccessRestricted", [], HttpStatus: 405,
+                    Failure: new(XueqiuFailureKind.Restricted, 405)),
                 _ => throw new InvalidOperationException($"意外地读取作者 {account} 的第 {page} 页。")
             };
             return Task.FromResult(result);

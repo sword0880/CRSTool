@@ -49,7 +49,13 @@ internal static class LinuxWorkerHost
                 input.ReadExactly(key);
             }
 
+            var trust = Path.Combine(programDirectory, "trusted-background-plugins.json");
             var scheduled = mode == LinuxWorkerMode.ScheduledBusiness;
+            if (scheduled || mode == LinuxWorkerMode.OfflineBusiness)
+            {
+                // 业务包不完整时，在创建调度库和业务资料目录前退出。
+                await BackgroundPluginCatalog.RequireRegisteredPackagesAsync(trust, [Heartbeat, NationalTeam, Xueqiu], cancellationToken);
+            }
             var schedulingState = scheduled ? PrivateChild(state, ScheduledBusinessDirectory) : state;
             var database = GuardDatabasePath(schedulingState, Database);
             using var diagnostics = new ServiceEventLog(schedulingState);
@@ -59,7 +65,6 @@ internal static class LinuxWorkerHost
                 throw new InvalidOperationException("需使用 dotnet 启动具备独立 Runner 的 Worker 发行目录。");
             var containment = LinuxRunnerCgroup.OpenDelegation(FatalStop);
             var plugins = Path.Combine(programDirectory, "Plugins");
-            var trust = Path.Combine(programDirectory, "trusted-background-plugins.json");
             using var sources = scheduled ? OpenSourceBudgets(schedulingState, key) : null;
             var offlineState = mode == LinuxWorkerMode.OfflineBusiness ? PrivateChild(state, BusinessTrialDirectory) : null;
             // Runner 启动会把插件已有的来源退避登记到宿主。离线业务也需要本地预算库，目录独立于调度模式。
