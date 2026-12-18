@@ -242,7 +242,16 @@ static async Task UpgradeOrRecoverAsync(Arguments options)
     if (options.Values.Keys.Any(x => !allowed.Contains(x, StringComparer.OrdinalIgnoreCase)))
         throw new ArgumentException("Unknown option; production paths are fixed.");
     var timeout = TimeSpan.FromSeconds(int.Parse(options.Get("--startup-timeout-seconds") ?? "300"));
-    var coordinator = new UpgradeCoordinator(new WindowsUpgradePlatform(), new WorkerPackageVerifier());
+    var upgradeJournal = new WorkerUpgradeJournalStore(data);
+    var installerLog = new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl"));
+    var coordinator = new UpgradeCoordinator(new WindowsUpgradePlatform(), new WorkerPackageVerifier(), stage =>
+    {
+        var record = upgradeJournal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+        Guid? transactionId = Guid.TryParse(record?.Id, out var parsed) ? parsed : null;
+        installerLog.WriteAsync("Information", "WorkerUpgrade" + stage, transactionId,
+            new Dictionary<string, object?> { ["stage"] = stage, ["candidateVersion"] = record?.CandidateVersion },
+            CancellationToken.None).GetAwaiter().GetResult();
+    });
     var result = recovery
         ? await coordinator.RecoverAsync(program, data, action, timeout)
         : await coordinator.UpgradeAsync(options.Positionals.Single(), options.Get("--manifest-sha256") ??
