@@ -161,6 +161,7 @@ internal static class UpgradeExecutionChecks
         File.WriteAllText(Path.Combine(root, "release.json"), JsonSerializer.Serialize(new
         {
             format = 1, product = "CRS.Worker.Service", version, development = false, maintenanceFormat = 1,
+            programLayoutProtocol = 1,
             upgradeFromVersions = new[] { "2.0.4" }, files
         }));
         return UpgradeFiles.Hash(Path.Combine(root, "release.json"));

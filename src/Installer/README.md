@@ -91,6 +91,6 @@ CRS.Installer.Windows.exe uninstall
 | `Maintenance\Background\<事务 ID>\staged、previous、failed` | Worker 候选、上一代和失败程序 |
 | `Maintenance\WorkerInstaller\<事务 ID>` | 管理器自身替换时的暂存和上一代 |
 
-Worker 日志记录事务目录格式，已有日志继续识别原来的 `Background.stage-*`、`Background.previous-*` 和 `Background.failed-*`。快照仍在受保护的 `%ProgramData%\CRS\Background\maintenance`。Desktop 和 Worker 分别按快捷方式和健康探针确认提交。
+支持 `programLayoutProtocol=1` 的 Worker 发行会在日志中记录新布局。旧候选和已有日志继续识别原来的 `Background.stage-*`、`Background.previous-*` 和 `Background.failed-*`。快照仍在受保护的 `%ProgramData%\CRS\Background\maintenance`。Desktop 和 Worker 分别按快捷方式和健康探针确认提交。
 
 离线测试步骤和证据要求见 [Windows 11 离线验收](../../docs/validation/WINDOWS_11_OFFLINE_INSTALLER.md)。

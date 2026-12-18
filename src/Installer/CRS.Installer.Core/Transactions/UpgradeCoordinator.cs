@@ -51,6 +51,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         verifyPrevious?.Invoke(previous, existing);
         ReleaseUpgradePolicy.Check(previous, candidate, pluginId);
         var migrationTime = ReleaseUpgradePolicy.MigrationBudget(candidate);
+        var programLayout = ReleaseUpgradePolicy.ProgramLayout(candidate);
         await platform.PauseCleanupAsync(program, ct);
         Directory.CreateDirectory(UpgradeFiles.Child(data, "maintenance"));
         if (existing is not null)
@@ -66,7 +67,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         var record = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"), previous.ManifestSha256, candidate.ManifestSha256,
             previous.Manifest!.Version, candidate.Manifest!.Version, "Prepared", false, DateTimeOffset.UtcNow)
         {
-            ProgramLayout = 1
+            ProgramLayout = programLayout
         };
         var machine = new WorkerUpgradeStateMachine(journal);
         await journal.WriteAsync(record, ct);

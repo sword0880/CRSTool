@@ -15,7 +15,7 @@ internal static class DesktopVersionRetentionChecks
                 File.WriteAllText(Path.Combine(directory.FullName, "version.txt"), version);
             }
 
-            // Non-version housekeeping directories must never be mistaken for installed releases.
+            // 维护目录不能被当作桌面版本清理。
             Directory.CreateDirectory(Path.Combine(root.FullName, ".backup-1.0.5-before-plugin-repair"));
             Directory.CreateDirectory(Path.Combine(root.FullName, ".update-verification-1.0.7"));
 
@@ -32,7 +32,7 @@ internal static class DesktopVersionRetentionChecks
                 !remaining.Contains(".update-verification-1.0.7"))
                 throw new Exception("桌面版本清理必须只保留最新版本和一个回滚版本，并保留非版本目录。");
 
-            // If an old copy is still running, keep its directory until a later launch can safely remove it.
+            // 保留当前仍运行的旧版本。
             var activeOldCopy = Path.Combine(root.FullName, "1.0.5");
             Directory.CreateDirectory(activeOldCopy);
             removed = DesktopVersionRetention.Cleanup(root.FullName, activeOldCopy);

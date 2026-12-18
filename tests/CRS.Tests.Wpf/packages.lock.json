@@ -417,6 +417,7 @@
           "CRS.AI.Models": "[1.0.0, )",
           "CRS.Application": "[1.0.0, )",
           "CRS.Infrastructure": "[1.0.0, )",
+          "CRS.Installer.Core": "[1.0.0, )",
           "CRS.PluginHost": "[1.0.0, )",
           "CRS.Worker.Ipc": "[2.0.5, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",

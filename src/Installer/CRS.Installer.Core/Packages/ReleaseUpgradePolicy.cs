@@ -16,6 +16,16 @@ public static class ReleaseUpgradePolicy
     private static JsonElement Metadata(PackageVerificationResult p) => Read(p.PackageDirectory, "release.json");
     private static void Require(bool value, string message) { if (!value) throw new InvalidDataException(message); }
     private static readonly string[] Markers = ["xueqiuPluginUpgradeFromSha256", "nationalTeamPluginUpgradeFromSha256"];
+    public static int? ProgramLayout(PackageVerificationResult package)
+    {
+        var release = Metadata(package);
+        if (!release.TryGetProperty("programLayoutProtocol", out var protocol))
+            return null;
+        return protocol.ValueKind == JsonValueKind.Number && protocol.TryGetInt32(out var value) && value == 1
+            ? value
+            : throw new InvalidDataException("Worker 程序事务目录协议不受支持。");
+    }
+
     public static TimeSpan MigrationBudget(PackageVerificationResult p)
     {
         var release = Metadata(p);
