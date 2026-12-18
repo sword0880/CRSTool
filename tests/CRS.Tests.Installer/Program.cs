@@ -27,6 +27,7 @@ try
     await TestFirstInstallCommitsAsync();
     await TestFailedFirstInstallPreservesDataAsync();
     await TestUpgradeJournalWorkerCompatibilityAsync();
+    await TestSharedProductTransactionJournalsAsync();
     TestRecoveryPolicyBlocksNewFactsRollback();
     TestRecoveryPolicyRequiresMatchingSnapshot();
     await TestUpgradeStateMachineMarksIrreversibleBoundaryAsync();
@@ -201,6 +202,41 @@ async Task TestFailedFirstInstallPreservesDataAsync()
     passed++;
 }
 
+
+async Task TestSharedProductTransactionJournalsAsync()
+{
+    foreach (var (product, journalName) in new[]
+    {
+        ("CRS.Desktop.Wpf", "desktop-installation.json"),
+        ("CRS.Plugin.crs.xueqiu-watch", "plugin-crs.xueqiu-watch.json")
+    })
+    {
+        var data = Path.Combine(root, product.Replace('.', '-'));
+        var journal = new JsonInstallationJournal(data, journalName);
+        var logPath = Path.Combine(data, "maintenance", "installer.jsonl");
+        var log = new InstallerLog(logPath);
+        var now = DateTimeOffset.UtcNow;
+        var record = new InstallationJournalEntry(1, Guid.NewGuid(), product,
+            "1.0.0", "1.0.1", new string('A', 64), new string('B', 64),
+            InstallationStage.Prepared, false, now, now);
+        await journal.WriteAsync(record, default);
+        record = record with { Stage = InstallationStage.Staged, UpdatedAt = DateTimeOffset.UtcNow };
+        await journal.WriteAsync(record, default);
+        await log.WriteAsync("Information", "CandidateStaged", record.TransactionId,
+            new Dictionary<string, object?> { ["product"] = product, ["stage"] = record.Stage.ToString() });
+        record = record with { Stage = InstallationStage.Switched, UpdatedAt = DateTimeOffset.UtcNow };
+        await journal.WriteAsync(record, default);
+        record = record with { Stage = InstallationStage.Healthy, UpdatedAt = DateTimeOffset.UtcNow };
+        await journal.WriteAsync(record, default);
+        record = record with { Stage = InstallationStage.Committed, UpdatedAt = DateTimeOffset.UtcNow };
+        await journal.WriteAsync(record, default);
+        Assert(await journal.ReadAsync(default) == record,
+            $"{product} should use the shared durable transaction journal through commit.");
+        Assert((await File.ReadAllTextAsync(logPath)).Contains("CandidateStaged", StringComparison.Ordinal),
+            $"{product} should emit structured installer lifecycle logs.");
+        passed++;
+    }
+}
 
 async Task TestUpgradeJournalWorkerCompatibilityAsync()
 {
