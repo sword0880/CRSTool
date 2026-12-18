@@ -261,7 +261,7 @@ async Task TestUpgradeStateMachineAllowsOnlyPreFactRollbackAsync()
     var data = Path.Combine(root, "upgrade-state-rollback");
     var store = new WorkerUpgradeJournalStore(data);
     var machine = new WorkerUpgradeStateMachine(store);
-    var record = NewUpgradeRecord("Prepared", false, null);
+    var record = NewUpgradeRecord("Prepared", false, new string('C', 64));
     await store.WriteAsync(record);
     record = await machine.AdvanceAsync(record, "BackedUp");
     record = await machine.AdvanceAsync(record, "Staged");
