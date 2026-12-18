@@ -3,7 +3,7 @@ using CRS.Installer.Windows.Installation;
 
 try
 {
-    if (args.Length != 5 || args[0] != "desktop-install" ||
+    if (args.Length != 6 || args[0] != "desktop-install" ||
         args[2] != "--archive-sha256" || args[4] != "--version")
         throw new ArgumentException("desktop-install <archive> --archive-sha256 <trusted-sha256> --version <x.y.z>");
 
