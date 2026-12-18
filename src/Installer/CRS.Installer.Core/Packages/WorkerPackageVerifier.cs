@@ -150,6 +150,30 @@ public sealed class WorkerPackageVerifier
         return full;
     }
 
+    private static IEnumerable<string> EnumerateFilesWithoutFollowingLinks(string root, CancellationToken cancellationToken)
+    {
+        var pending = new Stack<string>();
+        pending.Push(root);
+        var count = 0;
+        while (pending.Count > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var entry in Directory.EnumerateFileSystemEntries(pending.Pop()))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("Package paths must not contain symbolic links or reparse points.");
+                if (++count > MaximumFiles * 4)
+                    throw new InvalidDataException("Package contains too many filesystem entries.");
+                if ((attributes & FileAttributes.Directory) != 0)
+                    pending.Push(entry);
+                else
+                    yield return entry;
+            }
+        }
+    }
+
     private static void EnsureNoReparsePoints(string path)
     {
         var current = Path.GetFullPath(path);
