@@ -41,7 +41,7 @@ bash tools/background/linux/Expand-WorkerLinuxCandidate.sh \
 
 Windows Worker 的正式用户维护统一使用 C# 安装管理器和 Inno Setup 安装包，不再调用 PowerShell 执行首装、升级、恢复、插件更新或冷备维护。
 
-首次安装/升级优先运行发行资产 `CRS-Worker-Setup-x64.exe)。离线运维可使用部署 ZIP 中的 `installer\\CRS.Installer.Windows.exe`，按包内中文说明核验发行清单 SHA-256 后执行：
+首次安装/升级优先运行发行资产 `CRS-Worker-Setup-x64.exe`。离线运维可使用部署 ZIP 中的 `installer\\CRS.Installer.Windows.exe`，按包内中文说明核验发行清单 SHA-256 后执行：
 
 ```text
 CRS.Installer.Windows.exe status
@@ -108,7 +108,7 @@ RestorePrevious在候选移往failed之后或旧程序移回活动目录之后�
 
 状态记录必须包含唯一升级ID、前后发行清单哈希、插件版本/契约、数据库代次/Schema、备份文件清单及哈希、阶段、阶段时间、NewFactsPossible和恢复结果。阶段写入须Flush并原子提交；若崩溃无法证明无新写入，按已有新事实处理。恢复入口必须持有与服务相同的数据租约，幂等重试不覆盖未解决日志。
 
-本次新增的隔离 Windows CI 与边界见[升级恢复自动验收记录](../validation/WORKER_UPGRADE_RECOVERY_CI_20261023.md)。工作流覆盖维护文件事务、各关键阶段中断、候选/恢复失败、C# 与 PowerShell 日志互操作，以及测试自有临时目录中的真实 Worker 进程启动。该工作流成功只证明对应自动化覆盖，不证明生产 CMS 签名、真实 SCM 安装生命周期、硬断电/磁盘满、全部插件 Schema 或跨机器恢复已关闭；这些仍是下文列出的发布门槛。
+本次 Windows C# 安装器与升级/恢复 CI 的边界见[升级恢复自动验收记录](../validation/WORKER_UPGRADE_RECOVERY_CI_20261023.md)。工作流覆盖 C# 安装器首装/升级矩阵、事务关键阶段中断、候选/恢复失败和测试自有临时目录中的真实 Worker 进程启动。PowerShell 旧事务模块只用于历史格式兼容测试，不再作为正式事务执行引擎。该工作流成功只证明对应自动化覆盖，不证明生产 CMS 签名、所有真实 SCM/DPAPI/ACL 环境、硬断电/磁盘满、全部插件 Schema 或跨机器恢复已关闭；这些仍是下文列出的发布门槛。
 
 ## 跨机器恢复包
 
