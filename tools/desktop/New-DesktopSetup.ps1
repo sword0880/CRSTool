@@ -16,12 +16,18 @@ $asset = Join-Path $output 'CRS-Desktop-Setup-x64.exe'
 if (Test-Path -LiteralPath $asset) { throw '桌面安装程序已存在。' }
 $stage = [IO.Directory]::CreateTempSubdirectory('crs-desktop-setup-').FullName
 try {
-    foreach ($name in 'DesktopSetup.iss','Install-DesktopPackage.ps1','Verify-DownloadedDesktopUpdate.ps1') {
-        # Windows PowerShell 5.1 needs a BOM to read the shared Chinese shortcut name.
-        [IO.File]::WriteAllText((Join-Path $stage $name),
-            [IO.File]::ReadAllText((Join-Path $PSScriptRoot $name)), [Text.UTF8Encoding]::new($true))
-    }
-    & $InnoCompilerPath "/DDesktopVersion=$Version" "/DDesktopArchive=$archive" "/DDesktopArchiveHash=$digest" "/DSetupOutput=$stage" (Join-Path $stage 'DesktopSetup.iss')
+    $repository = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+    $installerProject = Join-Path $repository 'src/Installer/CRS.Installer.Windows/CRS.Installer.Windows.csproj'
+    $installerOutput = Join-Path $stage 'installer-publish'
+    & dotnet publish $installerProject -c Release -r win-x64 --self-contained true --no-restore `
+        -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:IncludeNativeLibrariesForSelfExtract=true `
+        -o $installerOutput
+    if ($LASTEXITCODE -ne 0) { throw 'C# 桌面安装管理器发布失败。' }
+    $installer = Join-Path $installerOutput 'CRS.Installer.Windows.exe'
+    if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'C# 桌面安装管理器未生成。' }
+    [IO.File]::Copy((Join-Path $PSScriptRoot 'DesktopSetup.iss'), (Join-Path $stage 'DesktopSetup.iss'))
+    & $InnoCompilerPath "/DDesktopVersion=$Version" "/DDesktopArchive=$archive" "/DDesktopArchiveHash=$digest" `
+        "/DSetupOutput=$stage" "/DDesktopInstallerExecutable=$installer" (Join-Path $stage 'DesktopSetup.iss')
     $setup = Join-Path $stage 'CRS-Desktop-Setup-x64.exe'
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $setup -PathType Leaf)) { throw 'Inno Setup 未生成桌面安装程序。' }
     [IO.File]::Copy($setup, $asset)
