@@ -29,7 +29,7 @@ internal static class EtfChartChecks
         if(workspace.Requests[^1].Key is not null)throw new Exception("汇总仍限定单只ETF。");
         workspace.Requests[^1].Reply.SetResult([new(new(2026,10,13),null,null,1,2)]);await all;
         if(!model.ChartStatus.Contains("有效 1/2") || !model.ChartStatus.Contains("不可计算"))throw new Exception("汇总缺口提示错误。");
-        if(((LiveChartsCore.SkiaSharpView.LineSeries<LiveChartsCore.Defaults.ObservablePoint>)model.Series[0]).Values!.Any())throw new Exception("全缺失曲线生成了数值。");
+        if(model.Series.Length!=0)throw new Exception("全缺失历史不应生成ETF折线系列。");
         model.Selected=Row("510050");var gap=model.HistoryLoadTask;
         workspace.Requests[^1].Reply.SetResult([new(new(2026,10,11),100,null,2,2),new(new(2026,10,12),null,null,1,2),new(new(2026,10,13),200,null,2,2)]);await gap;
         shares=((LiveChartsCore.SkiaSharpView.LineSeries<LiveChartsCore.Defaults.ObservablePoint>)model.Series[0]).Values!.ToArray();
