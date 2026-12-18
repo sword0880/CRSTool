@@ -207,8 +207,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
     private void RecoverUnselectedTransaction(Selection state)
     {
         var record = ReadTransaction();
-        if (record is null || record.Stage is not (InstallationStage.Prepared or InstallationStage.Staged))
-            return;
+        if (record is null) return;
         var candidateDirectory = $"{channel.Id}/{record.CandidateVersion}";
         if (state.Active?.Directory == candidateDirectory && state.Starting?.Directory != candidateDirectory)
         {
