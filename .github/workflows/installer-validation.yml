@@ -1,0 +1,38 @@
+name: CRS Installer Validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/Installer/**'
+      - 'tests/CRS.Tests.Installer/**'
+      - '.github/workflows/installer-validation.yml'
+      - 'Directory.Build.props'
+      - 'Directory.Packages.props'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Run installer core verification tests
+        run: dotnet run --project tests/CRS.Tests.Installer/CRS.Tests.Installer.csproj --configuration Release
+      - name: Build portable installer CLI
+        run: dotnet build src/Installer/CRS.Installer.Cli/CRS.Installer.Cli.csproj --configuration Release
+
+  windows-host-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build Windows installer host
+        run: dotnet build src/Installer/CRS.Installer.Windows/CRS.Installer.Windows.csproj --configuration Release -r win-x64

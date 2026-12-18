@@ -1,0 +1,38 @@
+using System.Text.Json;
+using CRS.Installer.Core.Packages;
+using CRS.Installer.Core.Transactions;
+
+if (args.Length == 0 || args[0] is "help" or "--help")
+{
+    Console.WriteLine("CRS.Installer.Cli verify <package-directory> --manifest-sha256 <trusted-sha256>");
+    Console.WriteLine("CRS.Installer.Cli journal <data-directory>");
+    return;
+}
+
+try
+{
+    if (args[0] == "verify")
+    {
+        if (args.Length != 4 || args[2] != "--manifest-sha256")
+            throw new ArgumentException("Expected: verify <package-directory> --manifest-sha256 <trusted-sha256>");
+        var result = await new WorkerPackageVerifier().VerifyAsync(args[1], args[3]);
+        Console.WriteLine(JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }));
+        if (!result.IsValid) Environment.ExitCode = 1;
+    }
+    else if (args[0] == "journal")
+    {
+        if (args.Length != 2) throw new ArgumentException("Expected: journal <data-directory>");
+        var journal = await new LegacyUpgradeJournalReader().ReadAsync(args[1]);
+        Console.WriteLine(JsonSerializer.Serialize(new { ReadOnly = true, Journal = journal },
+            new JsonSerializerOptions { WriteIndented = true }));
+    }
+    else
+    {
+        throw new ArgumentException($"Unknown command: {args[0]}");
+    }
+}
+catch (Exception ex)
+{
+    Console.Error.WriteLine(JsonSerializer.Serialize(new { Success = false, Error = ex.Message, Type = ex.GetType().Name }));
+    Environment.ExitCode = 1;
+}

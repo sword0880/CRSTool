@@ -69,10 +69,15 @@ Core 不引用 Windows 专属 API。Windows 项目负责 Windows Service Control
 - 固化脚本行为映射、状态机、安全不变量和验收矩阵。
 - 不改变现有生产安装路径。
 
-### Phase 2：只读能力
-- C# 读取安装状态、发行清单、服务状态和未完成事务。
-- C# 校验包与文件清单，输出结构化诊断。
-- 与现有 PowerShell 的 Status/VerifyOnly 结果进行差异测试。
+### Phase 2：只读能力（实现中）
+- 已新增 Worker release.json 解析和逐文件 SHA-256 清单校验。
+- 已新增旧版 PowerShell upgrade.json（format=1）只读兼容读取器。
+- 已新增 Windows 只读 status/verify 命令，以及跨平台 CLI 的 verify/journal 命令。
+- 已新增 JSON Lines 结构化日志基础设施。
+- 已新增独立测试项目，覆盖有效包、文件篡改、未登记文件和旧版维护日志读取。
+- 已通过 GitHub Actions：4 项 Installer Core 回归检查全部通过；跨平台 CLI 构建通过；Windows x64 Host 构建通过。
+- 尚待：接入实际发布签名验证；将真实 Worker 2.0.5 包及历史维护日志加入回归样本；与 PowerShell Status/VerifyOnly 做逐项差异测试。
+- 注意：当前包验证只有在传入独立可信的 release.json SHA-256 时才建立清单信任链；它不验证发布者签名，也不允许据此执行安装/升级。
 
 ### Phase 3：首装
 - 实现目录/ACL、服务注册、密钥初始化和首次健康检查。
@@ -104,3 +109,23 @@ Core 不引用 Windows 专属 API。Windows 项目负责 Windows Service Control
 ## 9. 当前范围说明
 
 本阶段只建立架构契约与项目骨架，不切换 2.0.5 的现有安装流程，也不宣称已实现 C# 安装、升级或恢复。后续每个阶段必须通过对应测试后才能推进生产入口。
+
+
+## 10. 当前只读命令（开发验证）
+
+```powershell
+# Windows：读取 Worker 服务和维护事务状态（不修改系统）
+CRS.Installer.Windows.exe status
+
+# Windows/跨平台：核验发行包文件清单；摘要必须从独立可信渠道取得
+CRS.Installer.Windows.exe verify <package-directory> --manifest-sha256 <trusted-sha256>
+CRS.Installer.Cli.exe verify <package-directory> --manifest-sha256 <trusted-sha256>
+
+# 跨平台：读取旧版维护日志
+CRS.Installer.Cli.exe journal <data-directory>
+
+# 运行独立核心测试
+dotnet run --project tests/CRS.Tests.Installer/CRS.Tests.Installer.csproj --configuration Release
+```
+
+所有命令当前均为只读。状态读取不会自动执行 RetryCandidate、RestorePrevious 或 ResumeConfirmed。
