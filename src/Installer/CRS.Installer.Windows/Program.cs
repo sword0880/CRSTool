@@ -16,7 +16,6 @@ try
         case "verify": await VerifyPackageAsync(options); break;
         case "install": await InstallAsync(options); break;
         case "deploy": Deploy(options); break;
-        case "desktop-install": InstallDesktop(options); break;
         case "deploy-archive": case "upgrade-signed": case "plugin-archive": DeployArchive(options); break;
         case "uninstall": case "cold-enter": case "cold-resume": Maintain(options); break;
         case "upgrade": case "recover": await UpgradeOrRecoverAsync(options); break;
@@ -72,23 +71,6 @@ static async Task InstallAsync(Arguments options)
     WriteJson(new { Success = true, ReadOnly = false, Transaction = result });
 }
 
-static void InstallDesktop(Arguments options)
-{
-    if (options.Positionals.Count != 1 ||
-        options.Values.Count != 2 ||
-        options.Get("--archive-sha256") is not { } digest ||
-        options.Get("--version") is not { } version)
-        throw new ArgumentException("desktop-install requires an archive, --archive-sha256 and --version.");
-
-    using var mutex = new Mutex(false, @"Global\\CRS.DesktopWindowsDeployment");
-    bool acquired;
-    try { acquired = mutex.WaitOne(0); }
-    catch (AbandonedMutexException) { acquired = true; }
-    if (!acquired) throw new InvalidOperationException("Another CRS Desktop installation is in progress.");
-    try { DesktopPackageInstaller.Install(options.Positionals[0], digest, version); }
-    finally { mutex.ReleaseMutex(); }
-    WriteJson(new { Success = true, InstalledVersion = version });
-}
 
 static void Deploy(Arguments options)
 {
@@ -286,7 +268,6 @@ CRS Installer Windows
   CRS.Installer.Windows.exe verify <package-directory> --manifest-sha256 <trusted-sha256>
   CRS.Installer.Windows.exe install <package-directory> --manifest-sha256 <trusted-sha256>
   CRS.Installer.Windows.exe deploy <package-directory> --manifest-sha256 <trusted-sha256>
-  CRS.Installer.Windows.exe desktop-install <desktop-archive> --archive-sha256 <trusted-sha256> --version <x.y.z>
   CRS.Installer.Windows.exe deploy-archive <archive> --archive-sha256 <trusted-sha256> [--verify-only true]
   CRS.Installer.Windows.exe upgrade-signed <archive> --archive-sha256 <trusted-sha256> --version <version> --desktop-protocol <number>
   CRS.Installer.Windows.exe plugin-archive <archive> --archive-sha256 <trusted-sha256> --plugin <id> [--verify-only true]
