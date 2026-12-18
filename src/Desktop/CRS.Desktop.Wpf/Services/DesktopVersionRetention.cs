@@ -9,7 +9,7 @@ namespace CRS.DesktopClient.Services;
 /// </summary>
 internal static class DesktopVersionRetention
 {
-    private static readonly Regex VersionDirectory = new(@"^\\d+\\.\\d+\\.\\d+$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex VersionDirectory = new(@"^\d+\.\d+\.\d+$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     internal static int CleanupForCurrentProcess()
     {
