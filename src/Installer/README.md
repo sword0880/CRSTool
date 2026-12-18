@@ -15,6 +15,7 @@ Windows Worker 的正式安装、升级、恢复、插件包维护和冷备维�
 
 ```text
 CRS.Installer.Windows.exe status
+CRS.Installer.Windows.exe diagnostics
 CRS.Installer.Windows.exe verify <发行包目录> --manifest-sha256 <可信摘要>
 CRS.Installer.Windows.exe install <发行包目录> --manifest-sha256 <可信摘要>
 CRS.Installer.Windows.exe deploy <发行包目录> --manifest-sha256 <可信摘要>
@@ -41,6 +42,36 @@ CRS.Installer.Windows.exe uninstall
 ## Desktop 版本保留
 
 机器级 Desktop 安装目录为 `%ProgramFiles%\\CRS\\Desktop\\x.y.z`。桌面启动时的版本维护和 Worker 后台资料清理遵循相同保留目标：保留最新版本及最近一个回滚版本。Worker 后台清理将旧 Desktop 版本作为独立 `DesktopVersion` 项预览，并在执行前重新核对最新两个版本；不会强制终止正在运行或被锁定的目录。
+
+## 统一安装诊断
+
+`CRS.Installer.Windows.exe diagnostics` 是只读聚合入口，汇总 Worker 首装事务、Worker 升级事务、Desktop 安装事务，以及两端结构化安装日志中的 Error/Critical/Fatal 事件。它输出事务阶段、前后版本、失败代码、是否可能已产生新事实和可用恢复动作提示；不会自动执行恢复，也不会把“可尝试恢复”当作已验证恢复。
+
+跨平台诊断工具支持显式指定隔离目录：
+
+```text
+CRS.Installer.Cli diagnostics <worker-data-directory> <desktop-install-root>
+```
+
+`verify` 仍以 Worker release manifest 为入口；Worker ZIP/插件 ZIP、Desktop ZIP 分别由其专用适配器完成压缩包、清单和发布者校验。所有产品必须以独立可信摘要建立完整性信任链；SHA-256 本身不代表发布者身份认证。
+
+
+### 统一包完整性接口
+
+`IPackageIntegrityVerifier` 是 Worker、Desktop 和插件共用的 SHA-256 内容校验接口。当前各产品适配如下：
+
+- Worker ZIP 与 Worker release manifest 文件：共享摘要/长度校验，Worker 专用验证器继续核对 release.json schema、路径、完整文件清单和运行要求。
+- Desktop ZIP：共享摘要/长度校验，Desktop 安装器继续核对 ZIP 路径、展开大小、入口 EXE 和版本信息。
+- 桌面插件：共享逐文件摘要校验，插件宿主继续核对宿主可信索引、plugin.json、权限能力、API/运行时和程序集冲突。
+
+摘要必须来自独立可信来源。共享接口只验证字节完整性，不代替发布者签名、证书链或插件信任索引。
+
+### 临时包与恢复工具
+
+- Worker WPF 更新下载使用 `TemporaryPackageLease`，覆盖下载失败、取消、安装成功/失败和 ViewModel 释放等路径；释放幂等，并拒绝删除符号链接目标。
+- Desktop 首次安装将自包含的 `CRS.Desktop.Installer.exe` 注册在 `%ProgramFiles%\\CRS\\Desktop\\maintenance`，提供 `recover` 子命令处理未完成的 Desktop 安装事务。
+- WPF「任务中心 → 服务状态 → 安装与更新管理」为 Worker 与 Desktop 提供对应的恢复工具入口。Worker 回滚动作按事务诊断白名单开放；`NewFactsPossible=true` 时禁止回滚并要求重试候选或人工核查。
+- 没有独立恢复契约的插件事务不会误用 Worker 或 Desktop 恢复命令。
 
 ## 安装包构建和验收
 

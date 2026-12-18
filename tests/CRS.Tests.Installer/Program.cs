@@ -17,6 +17,8 @@ Directory.CreateDirectory(root);
 var passed = 0;
 try
 {
+    await TestSharedPackageIntegrityContractAsync();
+    TestTemporaryPackageLeaseLifecycle();
     await VerifyValidPackageAsync();
     await RejectTamperedFileAsync();
     await RejectUnindexedFileAsync();
@@ -30,6 +32,7 @@ try
     await TestFailedFirstInstallPreservesDataAsync();
     await TestUpgradeJournalWorkerCompatibilityAsync();
     await TestSharedProductTransactionJournalsAsync();
+    await TestUnifiedInstallationDiagnosticsAsync();
     TestRecoveryPolicyBlocksNewFactsRollback();
     TestRecoveryPolicyRequiresMatchingSnapshot();
     await TestUpgradeStateMachineMarksIrreversibleBoundaryAsync();
@@ -41,6 +44,63 @@ try
 finally
 {
     try { Directory.Delete(root, recursive: true); } catch { }
+}
+
+async Task TestUnifiedInstallationDiagnosticsAsync()
+{
+    var workerData = Path.Combine(root, "diagnostics-worker");
+    var desktopRoot = Path.Combine(root, "diagnostics-desktop");
+    var workerMaintenance = Path.Combine(workerData, "maintenance");
+    var desktopMaintenance = Path.Combine(desktopRoot, "maintenance");
+    Directory.CreateDirectory(workerMaintenance);
+    Directory.CreateDirectory(desktopMaintenance);
+
+    var now = DateTimeOffset.UtcNow;
+    var workerInstall = new InstallationJournalEntry(1, Guid.NewGuid(), "CRS.Worker.Service",
+        "2.0.4", "2.0.5", new string('A', 64), new string('B', 64),
+        InstallationStage.NeedsManualRepair, false, now, now, "HealthCheckFailed");
+    await File.WriteAllTextAsync(Path.Combine(workerMaintenance, "installation.json"),
+        JsonSerializer.Serialize(workerInstall, new JsonSerializerOptions
+        {
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+        }));
+
+    var workerUpgrade = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"),
+        new string('C', 64), new string('D', 64), "2.0.4", "2.0.5",
+        "Prepared", false, now);
+    await File.WriteAllTextAsync(Path.Combine(workerMaintenance, "upgrade.json"),
+        JsonSerializer.Serialize(workerUpgrade));
+
+    var desktopInstall = new InstallationJournalEntry(1, Guid.NewGuid(), "CRS.Desktop.Wpf",
+        "1.0.8", "1.0.9", new string('E', 64), new string('F', 64),
+        InstallationStage.Staged, false, now, now);
+    await File.WriteAllTextAsync(Path.Combine(desktopMaintenance, "desktop-installation.json"),
+        JsonSerializer.Serialize(desktopInstall, new JsonSerializerOptions
+        {
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+        }));
+
+    var log = new[]
+    {
+        JsonSerializer.Serialize(new { TimestampUtc = now, Level = "Error", Event = "DesktopInstallFailed",
+            TransactionId = desktopInstall.TransactionId }),
+        JsonSerializer.Serialize(new { TimestampUtc = now, Level = "Information", Event = "DownloadStarted",
+            TransactionId = desktopInstall.TransactionId })
+    };
+    await File.WriteAllLinesAsync(Path.Combine(workerMaintenance, "installer.jsonl"), log);
+
+    var report = await new InstallationDiagnosticsReader().ReadAsync(workerData, desktopRoot);
+    Assert(report.Transactions.Count == 3, "diagnostics should aggregate Worker installation, Worker upgrade and Desktop journals");
+    Assert(report.HasUnresolvedTransactions, "diagnostics should identify unresolved transactions");
+    Assert(report.Transactions.Any(x => x.Product == "CRS.Worker.Service" &&
+        x.Stage == "Prepared" && x.AvailableActions.Contains("RestorePrevious")),
+        "pre-fact Worker upgrade should expose safe recovery choices");
+    Assert(report.Transactions.Any(x => x.Product == "CRS.Desktop.Wpf" &&
+        x.AvailableActions.Contains("DesktopRecover")),
+        "Desktop recovery should direct users to the matching installer");
+    Assert(report.Errors.Count == 1 && report.Errors[0].Event == "DesktopInstallFailed",
+        "diagnostics should return error events but omit normal information events");
+    passed++;
 }
 
 async Task VerifyArchiveBoundariesAsync()
@@ -74,6 +134,37 @@ async Task VerifyArchiveBoundariesAsync()
     }
 }
 
+
+
+void TestTemporaryPackageLeaseLifecycle()
+{
+    var lease = TemporaryPackageLease.Create("CRS-Test", ".zip");
+    var path = lease.Path;
+    File.WriteAllText(path, "temporary package");
+    Assert(File.Exists(path), "temporary lease path should be writable by the downloader");
+    lease.Dispose();
+    lease.Dispose();
+    Assert(!File.Exists(path), "temporary lease should delete its owned package exactly once");
+    passed++;
+}
+
+async Task TestSharedPackageIntegrityContractAsync()
+{
+    var verifier = new Sha256PackageIntegrityVerifier();
+    var bytes = "CRS package fixture"u8.ToArray();
+    var expected = Convert.ToHexString(SHA256.HashData(bytes));
+    await using var valid = new MemoryStream(bytes);
+    valid.Position = 3;
+    var result = verifier.Verify(valid, expected, 1024);
+    Assert(result.IsValid && result.Length == bytes.Length, "shared verifier should accept matching package bytes");
+    Assert(valid.Position == 3, "shared verifier should preserve the caller stream position");
+
+    await using var tampered = new MemoryStream("tampered"u8.ToArray());
+    Assert(!verifier.Verify(tampered, expected, 1024).IsValid, "shared verifier should reject mismatched bytes");
+    await using var oversized = new MemoryStream(new byte[32]);
+    Assert(!verifier.Verify(oversized, expected, 16).IsValid, "shared verifier should enforce the caller-specific size limit");
+    passed++;
+}
 
 async Task VerifyValidPackageAsync()
 {

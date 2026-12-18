@@ -95,6 +95,61 @@
      </WrapPanel>
     </StackPanel>
    </Border>
+   <Border Style="{DynamicResource UiSurfaceCard}" Padding="18" Margin="0,12,0,0">
+    <StackPanel>
+     <DockPanel>
+      <Button DockPanel.Dock="Right" Content="刷新安装记录" Command="{Binding RefreshInstallationDiagnosticsCommand}"
+              Style="{DynamicResource UiSecondaryButton}" Margin="12,0,0,0"/>
+      <StackPanel>
+       <TextBlock Text="安装与更新管理" Style="{DynamicResource UiSectionTitle}"/>
+       <TextBlock Text="{Binding InstallationDiagnosticsSummary}" Style="{DynamicResource UiHintText}" Margin="0,6,0,0"
+                  AutomationProperties.LiveSetting="Polite"/>
+      </StackPanel>
+     </DockPanel>
+     <TextBlock Text="{Binding InstallationDiagnosticsStatus}" Style="{DynamicResource UiHintText}" Margin="0,8,0,8"
+                TextWrapping="Wrap"/>
+     <ProgressBar Height="3" IsIndeterminate="True" Margin="0,0,0,8"
+                  Visibility="{Binding IsLoadingInstallationDiagnostics, Converter={StaticResource WorkerBooleanVisibility}}"/>
+     <TextBlock Text="事务记录" FontWeight="SemiBold" Margin="0,4,0,6"/>
+     <DataGrid ItemsSource="{Binding InstallationTransactions}" AutoGenerateColumns="False" IsReadOnly="True"
+               CanUserAddRows="False" MaxHeight="220" MinHeight="55" HeadersVisibility="Column">
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="产品" Binding="{Binding Product}" Width="1.2*"/>
+       <DataGridTextColumn Header="来源" Binding="{Binding Source}" Width="0.9*"/>
+       <DataGridTextColumn Header="当前阶段" Binding="{Binding Stage}" Width="0.9*"/>
+       <DataGridTextColumn Header="原版本" Binding="{Binding PreviousVersion}" Width="0.8*"/>
+       <DataGridTextColumn Header="目标版本" Binding="{Binding CandidateVersion}" Width="0.8*"/>
+       <DataGridCheckBoxColumn Header="可能已产生新数据" Binding="{Binding NewFactsPossible}" Width="1.1*"/>
+       <DataGridTextColumn Header="失败代码" Binding="{Binding FailureCode}" Width="1*"/>
+       <DataGridTextColumn Header="建议处理入口" Binding="{Binding AvailableActionsText}" Width="2*"/>
+       <DataGridTemplateColumn Header="操作" Width="Auto">
+        <DataGridTemplateColumn.CellTemplate>
+         <DataTemplate>
+          <Button Content="打开恢复工具"
+                  Command="{Binding DataContext.OpenInstallationRecoveryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                  CommandParameter="{Binding}" Style="{DynamicResource UiSecondaryButton}"
+                  Padding="8,3" Margin="2"
+                  />
+         </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
+      </DataGrid.Columns>
+     </DataGrid>
+     <TextBlock Text="最近安装错误" FontWeight="SemiBold" Margin="0,12,0,6"/>
+     <DataGrid ItemsSource="{Binding InstallationErrors}" AutoGenerateColumns="False" IsReadOnly="True"
+               CanUserAddRows="False" MaxHeight="150" MinHeight="45" HeadersVisibility="Column">
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="来源" Binding="{Binding Source}" Width="*"/>
+       <DataGridTextColumn Header="级别" Binding="{Binding Level}" Width="*"/>
+       <DataGridTextColumn Header="事件" Binding="{Binding Event}" Width="2*"/>
+       <DataGridTextColumn Header="事务 ID" Binding="{Binding TransactionId}" Width="2*"/>
+       <DataGridTextColumn Header="时间（UTC）" Binding="{Binding TimestampUtc}" Width="2*"/>
+      </DataGrid.Columns>
+     </DataGrid>
+     <TextBlock Text="此处统一展示各安装器事务和错误；恢复动作仍由对应产品安装器执行。本页面不会自动回滚或修改安装状态。" 
+                Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+    </StackPanel>
+   </Border>
   </StackPanel>
  </ScrollViewer>
 </UserControl>

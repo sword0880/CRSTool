@@ -5,7 +5,8 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
+
+using CRS.Installer.Core.Packages;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Xml;
@@ -394,10 +395,14 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
 
     private static FileStream OpenArchive(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
 
-    private static async Task<bool> MatchesDownloadAsync(FileStream stream, DownloadedDesktopUpdate download, CancellationToken token)
-        => stream.Length is >0 and <=MaxArchive && (download.Size==0 || stream.Length==download.Size) &&
-           Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false))
-               .Equals(download.Sha256, StringComparison.OrdinalIgnoreCase);
+    private static Task<bool> MatchesDownloadAsync(FileStream stream, DownloadedDesktopUpdate download, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (download.Size != 0 && stream.Length != download.Size)
+            return Task.FromResult(false);
+        var integrity = new Sha256PackageIntegrityVerifier().Verify(stream, download.Sha256, MaxArchive);
+        return Task.FromResult(integrity.IsValid);
+    }
 
     private async Task DownloadAsync(Uri uri, string path, long maxBytes, CancellationToken token)
     {

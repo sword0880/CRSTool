@@ -1,11 +1,13 @@
 using System.Text.Json;
 using CRS.Installer.Core.Packages;
+using CRS.Installer.Core.Diagnostics;
 using CRS.Installer.Core.Transactions;
 
 if (args.Length == 0 || args[0] is "help" or "--help")
 {
     Console.WriteLine("CRS.Installer.Cli verify <package-directory> --manifest-sha256 <trusted-sha256>");
     Console.WriteLine("CRS.Installer.Cli journal <data-directory>");
+    Console.WriteLine("CRS.Installer.Cli diagnostics <worker-data-directory> <desktop-install-root>");
     return;
 }
 
@@ -18,6 +20,14 @@ try
         var result = await new WorkerPackageVerifier().VerifyAsync(args[1], args[3]);
         Console.WriteLine(JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }));
         if (!result.IsValid) Environment.ExitCode = 1;
+    }
+    else if (args[0] == "diagnostics")
+    {
+        if (args.Length != 3)
+            throw new ArgumentException("Expected: diagnostics <worker-data-directory> <desktop-install-root>");
+        var report = await new InstallationDiagnosticsReader().ReadAsync(args[1], args[2]);
+        Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        if (report.HasUnresolvedTransactions) Environment.ExitCode = 2;
     }
     else if (args[0] == "journal")
     {

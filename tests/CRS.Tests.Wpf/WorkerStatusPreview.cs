@@ -34,6 +34,8 @@ internal static class WorkerStatusPreview
                         HealthTone=sample.Tone, HealthLabel=sample.Label,ServiceStatus=sample.Message,
                         SnapshotTime="状态采样：2026-10-21 11:00:00 · 合成数据"
                     };
+                    model.InstallationTransactions.Add(new("Desktop", "CRS.Desktop.Wpf", "preview", "1.0.8", "1.0.9",
+                        "Staged", false, null, DateTimeOffset.UtcNow, ["DesktopRecover"]));
                     var page=new BackgroundServicePage(model);
                     page.ShowServiceStatus();
                     foreach(var width in new[]{760d,960d,1180d})
@@ -44,6 +46,10 @@ internal static class WorkerStatusPreview
                         if(page.ActualWidth<=0||page.ActualHeight<=0)
                             throw new InvalidOperationException("服务状态页布局失败。");
                         var labels=Descendants(page).OfType<TextBlock>().ToArray();
+                        if(!Descendants(page).OfType<Button>().Any(x=>Equals(x.Content,"打开恢复工具") && x.Visibility==Visibility.Visible))
+                            throw new InvalidOperationException($"安装事务恢复按钮未显示：{sample.Name}, {width}");
+                        if(!labels.Any(x=>x.Text=="安装与更新管理" && x.Visibility==Visibility.Visible))
+                            throw new InvalidOperationException($"统一安装诊断区域未显示：{sample.Name}, {width}");
                         if(!labels.Any(x=>x.Text==sample.Label && x.Visibility==Visibility.Visible) || !labels.Any(x=>x.Text==sample.Message && x.Visibility==Visibility.Visible))
                             throw new InvalidOperationException($"健康状态或反馈未呈现：{sample.Name}, {width}; labels={string.Join(" | ",labels.Select(x=>x.Text).Where(x=>!string.IsNullOrWhiteSpace(x)).Take(16))}");
                         var bitmap=new RenderTargetBitmap((int)width,780,96,96,PixelFormats.Pbgra32);
@@ -54,7 +60,7 @@ internal static class WorkerStatusPreview
                         encoder.Save(output);
                     }
                 }
-                Console.WriteLine("PASS 后台服务状态页：三种语义状态、760/960/1180宽度、无需连接Windows服务。");
+                Console.WriteLine("PASS 后台服务状态页：三种语义状态、统一安装诊断区域、恢复入口、760/960/1180宽度、无需连接Windows服务。");
             }
             catch(Exception error){failure=error;}
         });

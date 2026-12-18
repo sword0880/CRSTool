@@ -119,7 +119,39 @@ WPF 工作流包含 ETF 图表加载专项，最终日志通过缺口、快速�
 
 CI 通过证明对应自动化测试和构建门禁通过；不等于所有生产环境的物理断电、磁盘满、真实第三方插件 Schema、跨机器恢复及每种 Windows 安全策略都已在现场完成验收。此类边界仍以[发布验收](../validation/RELEASE_ACCEPTANCE.md)和[Worker 升级恢复指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)为准。
 
-## 7. 主要实现位置
+## 7. 统一运维诊断入口
+
+新增 `InstallationDiagnosticsReader`，从 Worker 的 `maintenance/installation.json`、`maintenance/upgrade.json`、Desktop 的 `maintenance/desktop-installation.json` 及两端 `installer.jsonl` 聚合安装状态。Windows 管理器提供只读 `diagnostics` 命令；跨平台 CLI 可传入 Worker 数据目录和 Desktop 安装根目录。
+
+诊断结果统一呈现产品、事务 ID、前后版本、阶段、NewFactsPossible、失败代码、最近错误事件和建议入口。它不代替各自的恢复协调器，不会自动执行 RetryCandidate/RestorePrevious，也不会在诊断过程中修改安装状态。插件事务若记录在 Worker 的共享安装日志中，也按产品标识一并展示。
+
+包完整性校验仍由各产品专用适配器执行：Worker manifest verifier、Worker ZIP extractor、Desktop ZIP verifier、插件增量包校验。它们遵循相同的独立可信摘要、路径安全和逐文件完整性原则，但不将不同包格式错误地套入同一个 manifest parser。
+
+
+
+### WPF 统一安装与更新管理
+
+「任务中心 → 服务状态」增加「安装与更新管理」区域，复用 Core 的 `InstallationDiagnosticsReader` 只读读取 Worker 首装/升级事务、Desktop 安装事务及安装错误日志。页面展示产品、事务阶段、前后版本、NewFactsPossible、失败代码和建议恢复入口，并单独列出最近安装错误。
+
+进入服务状态页时自动读取一次；用户可手动刷新。诊断异常会显示明确错误，不把“未读取到记录”误报为“安装正常”。当前页面仅汇总诊断，不直接执行回滚；实际恢复仍由 Worker/Desktop/插件各自安装器执行，避免 UI 绕过事务状态机和管理员授权边界。
+
+
+
+### 统一完整性验证与临时包生命周期
+
+- 新增 `IPackageIntegrityVerifier` / `Sha256PackageIntegrityVerifier`，统一处理已打开包流的大小上限、SHA-256 格式、固定时间摘要比较及流位置恢复。
+- Worker ZIP、Worker 发行清单文件、Desktop ZIP、桌面插件文件都调用同一完整性校验契约；各产品仍保留自己的清单 schema、路径规则、文件清单、兼容性和发布者信任校验。
+- 该契约只证明内容与独立可信摘要一致，不等同于代码签名或发布者身份认证。
+- 新增 `TemporaryPackageLease`，统一拥有临时下载文件的唯一命名、所有权和幂等释放。Worker 自动更新下载使用该租约；下载失败、取消、安装完成和窗口生命周期结束均走释放路径。桌面更新缓存属于可复用缓存，不按临时包删除。
+
+### 可操作的恢复入口
+
+- Worker 事务从 WPF「安装与更新管理」进入已安装的 `CRS.Installer.Windows.exe recover <action>`；只读状态不提权，重试/恢复动作触发 UAC。
+- WPF 根据诊断记录中的 `AvailableActions` 生成允许的动作；当 `NewFactsPossible=true` 时不提供恢复上一版本，并在启动前再次拒绝回滚。
+- Desktop 首次安装时将自包含的 `CRS.Desktop.Installer.exe` 注册到 `%ProgramFiles%\\CRS\\Desktop\\maintenance`，WPF 可调用其 `recover` 命令续作或回滚未完成的桌面事务。
+- 恢复入口只启动对应产品的 C# 安装器，不在 WPF 中直接操作服务、文件目录或事务日志。插件若没有独立、受支持的恢复动作，不会错误调用 Worker/Desktop 回滚流程。
+
+## 8. 主要实现位置
 
 - `src/Installer/CRS.Installer.Core/Transactions/FirstInstallCoordinator.cs`
 - `src/Installer/CRS.Installer.Core/Transactions/UpgradeCoordinator.cs`
