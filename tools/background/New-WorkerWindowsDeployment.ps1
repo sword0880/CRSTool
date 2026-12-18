@@ -10,6 +10,7 @@ param(
     [string]$InnoCompilerPath
 )
 $ErrorActionPreference = 'Stop'
+if (-not $BuildInstaller -or [string]::IsNullOrWhiteSpace($InstallerManagerDirectory)) { throw '正式部署工具包必须使用 -BuildInstaller 和自包含 C# 安装管理器；不再生成 PowerShell 部署包。' }
 Import-Module (Join-Path $PSScriptRoot 'WorkerMaintenance.psm1') -Force
 . (Join-Path $PSScriptRoot 'WorkerReleaseArchive.ps1')
 
