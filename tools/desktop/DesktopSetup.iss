@@ -45,9 +45,9 @@ begin
   InstallRoot := ExpandConstant('{#DesktopInstallRoot}');
   ExtractTemporaryFile('Desktop.zip');
   ExtractTemporaryFile('CRS.Desktop.Installer.exe');
-  Args := 'desktop-install "' + ExpandConstant('{tmp}\\Desktop.zip') +
+  Args := 'desktop-install "' + ExpandConstant('{tmp}\Desktop.zip') +
     '" --archive-sha256 {#DesktopArchiveHash} --version {#DesktopVersion}';
-  if not ExecAndCaptureOutput(ExpandConstant('{tmp}\\CRS.Desktop.Installer.exe'),
+  if not ExecAndCaptureOutput(ExpandConstant('{tmp}\CRS.Desktop.Installer.exe'),
       Args, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ExitCode, Output) then
     Result := '无法启动 C# 桌面安装管理器。'
   else if (ExitCode <> 0) or Output.Error then
@@ -56,8 +56,8 @@ begin
     for I := 0 to GetArrayLength(Output.StdErr) - 1 do
       Log(Output.StdErr[I]);
   end
-  else if not FileExists(InstallRoot + '\\{#DesktopVersion}\\CRS.Desktop.Wpf.exe') then
+  else if not FileExists(InstallRoot + '\{#DesktopVersion}\CRS.Desktop.Wpf.exe') then
     Result := '未能在目标目录核实已安装的桌面程序。'
   else
-    Log('Desktop installed in ' + InstallRoot + '\\{#DesktopVersion}');
+    Log('Desktop installed in ' + InstallRoot + '\{#DesktopVersion}');
 end;
