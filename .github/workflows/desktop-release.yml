@@ -162,6 +162,8 @@ jobs:
           解锁后会下载适用的后台更新和已启用的桌面插件更新。后台升级请在任务中心确认并通过 Windows 管理员提示，桌面插件在重启 WPF 后生效。
           「插件管理 → GitHub 插件」可浏览官方插件并查看 Desktop 和 Worker 兼容要求。本页提供与 Desktop {DESKTOP_VERSION} 匹配的国家队和雪球独立安装包，通过客户端安装后重启生效。
           雪球观察名单的「添加作者」菜单可手动添加或导入 .xlsx 和 .xls。首个工作表可填写「雪球账号 ID」或「主页链接」，也可填写显示名称、分组和备注。确认导入前可查看重复账号和无效行。
+          雪球原帖浏览器可分别隐藏网站导航、左侧栏和右侧栏，也可展开编辑自定义 CSS 规则。
+          任务中心精简了服务状态和计划提示。后台兼容性以通信修订和配套版本判断，独立发布产生的构建号差异在「构建详情」查看。
           包含国家队和雪球桌面插件。雪球股票清单及显示设置每页加载 200 只，股票标签按市场和代码匹配证券目录简称。完整功能需安装配套的 [CRS Worker {WORKER_VERSION}](https://github.com/sword0880/CRSTool/releases/tag/worker-v{WORKER_VERSION})。
 
           桌面支持辅助核算和资料核对。独立业务金额签认、公开分发许可审核和目标电脑验收状态见[发布验收记录](https://github.com/sword0880/CRSTool/blob/main/docs/validation/RELEASE_ACCEPTANCE.md)。
