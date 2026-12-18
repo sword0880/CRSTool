@@ -29,7 +29,16 @@ internal static class VaultInteractionChecks
         var dailyEntered=0; daily.Ready+=()=>dailyEntered++;
         daily.ShowDirectoryOptions=true; if(!daily.ShowDirectoryEntry) throw new Exception("主动恢复／切换位置时无法查看目录。");
         daily.ShowDirectoryOptions=false;
-        daily.Code="123456"; await daily.VerifyCodeCommand.ExecuteAsync(null); if(!vault.IsUnlocked || dailyEntered!=1 || daily.Code!="") throw new Exception("仅手机验证码日常登录未直接进入或未清理验证码。");
+        daily.Code="123456";
+        vault.Lock(); daily.CheckAuthenticationExpiry(); daily.CheckAuthenticationExpiry();
+        if(!daily.ShowTotp || daily.ShowHelloVerification || !daily.VerifyCodeCommand.CanExecute(null) || daily.Code!="123456" || vault.LocalUnlocks!=1)
+            throw new Exception("日常手机认证过期时未保留输入入口，或空闲期间续开了受限会话。");
+        daily.Directory="D:/other-vault";
+        if(daily.VerifyCodeCommand.CanExecute(null)) throw new Exception("切换目录后仍能直接续接旧认证。");
+        daily.Directory=initial;
+        await daily.VerifyCodeCommand.ExecuteAsync(null);
+        if(!vault.IsUnlocked || dailyEntered!=1 || daily.Code!="" || vault.LocalUnlocks!=2 || vault.PasswordUnlocks!=0)
+            throw new Exception("提交手机验证码时未直接重新验证或未清理验证码。");
         // 容量提示在达到 75% 时预警，超限明确拒绝，不暗示原库会自动清理。
         vault.BackupCapacity=new(1536L*1024*1024,2L*1024*1024*1024);
         if(!new VaultViewModel(vault,settings,new Interaction()).BackupCapacityHint.Contains("接近上限")) throw new Exception("接近备份上限没有预警。");
@@ -38,7 +47,7 @@ internal static class VaultInteractionChecks
         vault.BackupCapacity=null;
         vault.Lock(); vault.LocalAvailable=false;
         var recovery=new VaultViewModel(vault,settings,new Interaction()); await recovery.InitializeAsync();
-        if(!recovery.ShowPasswordEntry || recovery.IsNewVault || vault.LocalUnlocks!=1) throw new Exception("本机凭证丢失时未提供原主密码恢复或重新要求创建库。");
+        if(!recovery.ShowPasswordEntry || recovery.IsNewVault || vault.LocalUnlocks!=2) throw new Exception("本机凭证丢失时未提供原主密码恢复或重新要求创建库。");
         vault.LocalAvailable=true;
         await vault.VerifyTotpAsync("123456");
         var state=new WorkspaceState(new FakeUseCases(),new Interaction()); var securitySettings=new SettingsViewModel(state,settings,vault);
@@ -88,10 +97,28 @@ internal static class VaultInteractionChecks
         if(helloDaily.ShowMaintenance || !helloDaily.ShowHelloVerification || helloDaily.ShowHelloChoice || helloDaily.ShowTotp || helloDaily.ShowPasswordEntry || helloDaily.ShowDirectoryEntry || helloDaily.VerifyCodeCommand.CanExecute(null))
             throw new Exception("日常 Hello 显示了 TOTP 降级入口或首次密码/路径。");
         var helloEntered=0; helloDaily.Ready+=()=>helloEntered++;
+        var helloUnlocks=helloVault.LocalUnlocks;
+        helloVault.Lock();
+        if(!helloDaily.ShowHelloVerification || helloDaily.VerifyCodeCommand.CanExecute(null) || helloDaily.ShowTotp)
+            throw new Exception("日常 Hello 过期后出现了中间准备页或手机备用入口。");
+        helloVault.CancelHello=true;
+        await helloDaily.VerifyWindowsHelloCommand.ExecuteAsync(null);
+        if(helloVault.IsUnlocked || helloEntered!=0 || !helloDaily.ShowHelloVerification || helloVault.LocalUnlocks!=helloUnlocks+1)
+            throw new Exception("取消 Hello 后解锁了资料，或丢失了直接重试入口。");
+        helloVault.CancelHello=false;
         await helloDaily.VerifyWindowsHelloCommand.ExecuteAsync(null);
         if(helloEntered!=1 || !helloVault.IsUnlocked || helloDaily.ReplacePhoneCommand.CanExecute(null)) throw new Exception("Hello 成功未进入工作区或仍启用手机维护。");
         var helloSecurity=new SettingsViewModel(new WorkspaceState(new FakeUseCases(),new Interaction()),helloSettings,helloVault);
         if(!helloSecurity.SecuritySettingsAvailable || !helloSecurity.WindowsHelloEnabled || helloSecurity.PhoneVerificationEnabled) throw new Exception("Hello 与手机选项没有互斥。");
+        helloVault.Lock();
+        var recoveryInteraction=new Interaction { AllowErrors=true };
+        var expiredHello=new VaultViewModel(helloVault,helloSettings,recoveryInteraction);
+        await expiredHello.InitializeAsync();
+        helloVault.Lock(); helloVault.FailLocalUnlock=true;
+        await expiredHello.VerifyWindowsHelloCommand.ExecuteAsync(null);
+        if(helloVault.Authentication!=AuthenticationState.Locked || !expiredHello.ShowPasswordEntry || expiredHello.ShowHelloVerification ||
+           expiredHello.VerifyCodeCommand.CanExecute(null) || recoveryInteraction.Error?.Contains("主密码")!=true)
+            throw new Exception("本机凭证续接失败时未清除受限会话，或未进入主密码恢复。");
         Console.WriteLine("保险库界面验证通过：恢复确认、凭证清理、目录绑定、日常 TOTP/Hello、首次选择与手机开关隔离。");
     }
     internal sealed class FakeVault : IVaultService
@@ -102,10 +129,11 @@ internal static class VaultInteractionChecks
         public bool UsesWindowsHello {get;private set;}
         public Task<bool> IsWindowsHelloAvailableAsync()=>Task.FromResult(HelloSupported);
         public bool CancelLoginChange {get;set;}
+        public bool CancelHello {get;set;}
         public Task SetLoginMethodAsync(bool useHello,string password,string code) {if(CancelLoginChange) throw new OperationCanceledException();UsesWindowsHello=useHello;PhoneVerificationEnabled=!useHello;return Task.CompletedTask;}
         public bool CanChooseWindowsHello=>HelloSupported && Authentication==AuthenticationState.PendingEnrollment;
         public async Task EnrollWindowsHelloAsync(bool saved) {if(!saved) throw new CRS.Domain.CrsException("请保存恢复密钥。"); UsesWindowsHello=true; await CompleteEnrollmentAsync(true);}
-        public Task VerifyWindowsHelloAsync()=>CompleteEnrollmentAsync(true);
+        public Task VerifyWindowsHelloAsync()=>CancelHello ? Task.FromCanceled(new CancellationToken(true)) : CompleteEnrollmentAsync(true);
         public bool IsUnlocked {get;private set;}
         public List<string> BackupRequests{get;}=[];
         public List<(string Source,string Target,string Secret,bool Recovery,string Password)> RestoreRequests{get;}=[];
@@ -163,9 +191,11 @@ internal static class VaultInteractionChecks
     }
     private sealed class Interaction : IUserInteraction
     {
+        public bool AllowErrors {get;init;}
+        public string? Error {get;private set;}
         public string[] PickFiles(string filter,bool multiple)=>[];
         public string? SaveFile(string filter,string name)=>null;
-        public void ShowError(string message)=>throw new Exception(message);
+        public void ShowError(string message) {if(!AllowErrors) throw new Exception(message); Error=message;}
         public void OpenFolder(string path){}
     }
 }

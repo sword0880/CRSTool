@@ -40,6 +40,7 @@ public partial class VaultViewModel(IVaultService vault,IDesktopSettingsService 
     public string Code {get;set;}="";
     public string MfaRecoveryCode {get;set;}="";
     private string? unlockedDirectory=vault.IsUnlocked?settings.Load().DatabaseDirectory:null;
+    private AuthenticationState? localVerificationMethod;
     private bool readyAfterRun;
     public bool IsUnlocked=>vault.IsUnlocked;
     public string PageHeading=>"身份验证";
@@ -54,8 +55,17 @@ public partial class VaultViewModel(IVaultService vault,IDesktopSettingsService 
     // 首次选择与已登记 Hello 分开显示，验证码失败时永远不会出现替代入口。
     public bool ShowHelloChoice=>Directory==unlockedDirectory && vault.CanChooseWindowsHello && WindowsHelloAvailable;
     partial void OnWindowsHelloAvailableChanged(bool value) {OnPropertyChanged(nameof(ShowHelloChoice)); ChooseWindowsHelloCommand.NotifyCanExecuteChanged();}
-    public bool ShowHelloVerification=>Directory==unlockedDirectory && vault.Authentication==AuthenticationState.PendingWindowsHello;
-    public bool ShowTotp=>IsNewVault || (Directory==unlockedDirectory && !vault.UsesWindowsHello);
+    private bool CanRenewLocalVerification=>localVerificationMethod is not null && IsExistingVault && Directory==unlockedDirectory && LocalKeyAvailable && !UseMasterPassword;
+    private AuthenticationState VerificationState
+    {
+        get
+        {
+            var state=vault.Authentication;
+            return state==AuthenticationState.Locked && CanRenewLocalVerification ? localVerificationMethod!.Value : state;
+        }
+    }
+    public bool ShowHelloVerification=>Directory==unlockedDirectory && VerificationState==AuthenticationState.PendingWindowsHello;
+    public bool ShowTotp=>IsNewVault || (Directory==unlockedDirectory && VerificationState!=AuthenticationState.PendingWindowsHello && !vault.UsesWindowsHello);
     private bool CanChooseHello()=>!IsBusy && ShowHelloChoice && (RecoveryKey.Length==0 || RecoverySaved);
     private bool CanVerifyHello()=>!IsBusy && ShowHelloVerification;
     public bool IsIdle=>!IsBusy;
@@ -67,7 +77,7 @@ public partial class VaultViewModel(IVaultService vault,IDesktopSettingsService 
     public bool ShowDirectoryEntry=>IsNewVault || DirectoryState is VaultState.Invalid or VaultState.PlaintextRejected || ShowDirectoryOptions;
     public bool ShowPasswordEntry=>IsNewVault || (IsExistingVault && !vault.IsUnlocked && (UseMasterPassword || (!LocalKeyAvailable && vault.Authentication==AuthenticationState.Locked)));
     public string PasswordEntryLabel=>IsNewVault?"首次设置主密码（至少 12 个字符，用于保护数据库资料）":"本机凭证不可用：用原主密码重新启用本机登录";
-    public string UnlockLabel=>LocalKeyAvailable&&!UseMasterPassword?"准备身份验证":"用主密码启用本机登录";
+    public string UnlockLabel=>LocalKeyAvailable&&!UseMasterPassword?"重试身份验证":"用主密码启用本机登录";
     public event Action? Ready;
     public event Action? LockRequested;
     public event Action? SessionRestricted;
@@ -77,7 +87,7 @@ public partial class VaultViewModel(IVaultService vault,IDesktopSettingsService 
     private bool CanUnlock()=>!IsBusy && IsExistingVault && !vault.IsUnlocked;
     // 控件门槛对应服务端状态，不让未验证密码时的按钮误导用户。
     private bool CanEnroll()=>!IsBusy && Directory==unlockedDirectory && vault.Authentication==AuthenticationState.PendingEnrollment;
-    private bool CanVerify()=>!IsBusy && Directory==unlockedDirectory && vault.Authentication is AuthenticationState.PendingEnrollment or AuthenticationState.PendingMfa;
+    private bool CanVerify()=>!IsBusy && Directory==unlockedDirectory && VerificationState is AuthenticationState.PendingEnrollment or AuthenticationState.PendingMfa;
     private bool CanRecoverPhone()=>!IsBusy && Directory==unlockedDirectory && vault.Authentication==AuthenticationState.PendingMfa;
     private bool CanAuthorized()=>!IsBusy && Directory==unlockedDirectory && vault.IsUnlocked;
     // 手机维护仅属于 TOTP，Hello 会话不展示也不启用不适用的手机操作。
@@ -102,7 +112,7 @@ public partial class VaultViewModel(IVaultService vault,IDesktopSettingsService 
         _=>"当前没有保险库，请明确创建新库或从加密备份恢复。主密码至少 12 个字符。"
     };
     partial void OnRecoverySavedChanged(bool value) {ContinueCommand.NotifyCanExecuteChanged(); ChooseWindowsHelloCommand.NotifyCanExecuteChanged();}
-    partial void OnUseMasterPasswordChanged(bool value) {OnPropertyChanged(nameof(ShowPasswordEntry)); OnPropertyChanged(nameof(UnlockLabel));}
+    partial void OnUseMasterPasswordChanged(bool value) {OnPropertyChanged(nameof(UnlockLabel)); Refresh();}
     partial void OnShowDirectoryOptionsChanged(bool value)=>OnPropertyChanged(nameof(ShowDirectoryEntry));
     partial void OnMfaRecoverySavedChanged(bool value)=>ContinueCommand.NotifyCanExecuteChanged();
     partial void OnRecoveryKeyChanged(string value)=>OnPropertyChanged(nameof(HasDatabaseRecovery));
@@ -133,6 +143,7 @@ public partial class VaultViewModel(IVaultService vault,IDesktopSettingsService 
     private async Task CreateAsync()=>await Run(async()=>
     {
         RecoverySaved=false; var created=await vault.CreateAsync(Directory,Password); RecoveryKey=created.RecoveryKey;
+        localVerificationMethod=null;
         unlockedDirectory=Directory;
         Status="请离线保存恢复密钥并勾选确认。主密码与恢复密钥全部丢失后，无法在新电脑恢复数据。";
         await ShowEnrollment();
@@ -144,7 +155,9 @@ public partial class VaultViewModel(IVaultService vault,IDesktopSettingsService 
     private async Task UnlockAsync()=>await Run(async()=>
     {
         ClearMfaDisplay();
-        if(LocalKeyAvailable && !UseMasterPassword) await vault.BeginLocalUnlockAsync(Directory);
+        localVerificationMethod=null;
+        var useLocalKey=LocalKeyAvailable && !UseMasterPassword;
+        if(useLocalKey) await vault.BeginLocalUnlockAsync(Directory);
         else await vault.UnlockAsync(Directory,Password);
         unlockedDirectory=Directory;
         if(vault.IsUnlocked)
@@ -152,8 +165,17 @@ public partial class VaultViewModel(IVaultService vault,IDesktopSettingsService 
             await SaveLocation(unlockedDirectory); Status="手机验证已关闭，已通过本机受保护凭证进入。";
             ClearSensitiveDisplay(); readyAfterRun=true;
         }
-        else if(vault.Authentication==AuthenticationState.PendingEnrollment) await ShowEnrollment();
-        else {Status=vault.UsesWindowsHello?"请明确点击 Windows Hello 验证进入；如更换 Windows 用户，先用主密码恢复本机登录。":"输入 Microsoft Authenticator 上的六位验证码即可进入。"; AuthenticationHint=Status;}
+        else
+        {
+            var state=vault.Authentication;
+            if(state==AuthenticationState.PendingEnrollment) await ShowEnrollment();
+            else
+            {
+                if(useLocalKey && state is AuthenticationState.PendingMfa or AuthenticationState.PendingWindowsHello)
+                    localVerificationMethod=state;
+                Status=AuthenticationHint=VerificationHint(state);
+            }
+        }
     });
     /// <summary>本机自动准备受限手机验证，不自动进入业务界面。</summary>
     public async Task InitializeAsync()
@@ -163,7 +185,7 @@ public partial class VaultViewModel(IVaultService vault,IDesktopSettingsService 
         if(!vault.IsUnlocked && vault.Authentication==AuthenticationState.Locked && LocalKeyAvailable && !UseMasterPassword) await UnlockAsync();
     }
     [RelayCommand(CanExecute=nameof(CanOperate))]
-    private async Task ResetPasswordAsync()=>await Run(async()=> {await vault.ResetPasswordAsync(Directory,Secret,NewPassword); unlockedDirectory=Directory; ClearMfaDisplay(); if(!vault.UsesWindowsHello) await ShowEnrollment(); Status=vault.UsesWindowsHello?"主密码已重设，请明确验证 Windows Hello 重新启用本机登录。":"主密码已重设，必须绑定新手机并保存新的恢复码。"; AuthenticationHint=Status;});
+    private async Task ResetPasswordAsync()=>await Run(async()=> {await vault.ResetPasswordAsync(Directory,Secret,NewPassword); localVerificationMethod=null; unlockedDirectory=Directory; ClearMfaDisplay(); if(!vault.UsesWindowsHello) await ShowEnrollment(); Status=vault.UsesWindowsHello?"主密码已重设，请明确验证 Windows Hello 重新启用本机登录。":"主密码已重设，必须绑定新手机并保存新的恢复码。"; AuthenticationHint=Status;});
     [RelayCommand(CanExecute=nameof(CanChooseHello))]
     private async Task ChooseWindowsHelloAsync()=>await Run(async()=>
     {
@@ -173,6 +195,7 @@ public partial class VaultViewModel(IVaultService vault,IDesktopSettingsService 
     [RelayCommand(CanExecute=nameof(CanVerifyHello))]
     private async Task VerifyWindowsHelloAsync()=>await Run(async()=>
     {
+        await RenewLocalVerificationAsync(AuthenticationState.PendingWindowsHello);
         await vault.VerifyWindowsHelloAsync(); await SaveLocation(unlockedDirectory!);
         ClearSensitiveDisplay(); Status="Windows Hello 验证成功。"; readyAfterRun=true;
     });
@@ -181,7 +204,7 @@ public partial class VaultViewModel(IVaultService vault,IDesktopSettingsService 
     [RelayCommand(CanExecute=nameof(CanAuthorized))]
     private async Task BackupAsync()=>await Run(async()=> {await vault.BackupAsync(BackupPath); Status="加密备份已验证并保存，可使用备份时主密码或恢复密钥恢复。";});
     [RelayCommand(CanExecute=nameof(CanOperate))]
-    private async Task RestoreAsync()=>await Run(async()=> {await vault.RestoreAsync(BackupPath,TargetDirectory,Secret,UseRecovery,NewPassword); Directory=TargetDirectory; await SaveLocation(Directory); Status="备份已恢复，请用新密码及手机验证码解锁。旧备份会恢复当时的手机绑定、恢复码与使用记录；建议重新绑定。";});
+    private async Task RestoreAsync()=>await Run(async()=> {await vault.RestoreAsync(BackupPath,TargetDirectory,Secret,UseRecovery,NewPassword); localVerificationMethod=null; Directory=TargetDirectory; await SaveLocation(Directory); Status="备份已恢复，请用新密码及手机验证码解锁。旧备份会恢复当时的手机绑定、恢复码与使用记录；建议重新绑定。";});
     // 绑定素材只在安全窗口展示，验证完成或关闭窗口后主动清理。
     private async Task ShowEnrollment()
     {
@@ -207,24 +230,51 @@ public partial class VaultViewModel(IVaultService vault,IDesktopSettingsService 
         }
         else
         {
+            await RenewLocalVerificationAsync(AuthenticationState.PendingMfa);
             await vault.VerifyTotpAsync(Code); await SaveLocation(unlockedDirectory!);
             Status="手机验证成功。"; ClearSensitiveDisplay(); readyAfterRun=true;
         }
     });
     [RelayCommand(CanExecute=nameof(CanRecoverPhone))]
-    private async Task RecoverPhoneAsync()=>await Run(async()=> {await vault.RecoverMfaAsync(MfaRecoveryCode,Password); ClearMfaDisplay(); await ShowEnrollment(); Status="手机恢复码已消费，只能绑定新手机，当前不能访问业务资料。";});
+    private async Task RecoverPhoneAsync()=>await Run(async()=> {await vault.RecoverMfaAsync(MfaRecoveryCode,Password); localVerificationMethod=null; ClearMfaDisplay(); await ShowEnrollment(); Status="手机恢复码已消费，只能绑定新手机，当前不能访问业务资料。";});
     [RelayCommand(CanExecute=nameof(CanPhoneMaintenance))]
-    private async Task ReplacePhoneAsync()=>await Run(async()=> {await vault.BeginPhoneReplacementAsync(Password,Code); SessionRestricted?.Invoke(); unlockedDirectory=Directory; ClearMfaDisplay(); await ShowEnrollment(); Status="请扫描新手机；首码验证失败或取消时旧绑定仍可用。";});
+    private async Task ReplacePhoneAsync()=>await Run(async()=> {await vault.BeginPhoneReplacementAsync(Password,Code); localVerificationMethod=null; SessionRestricted?.Invoke(); unlockedDirectory=Directory; ClearMfaDisplay(); await ShowEnrollment(); Status="请扫描新手机；首码验证失败或取消时旧绑定仍可用。";});
     private void ClearMfaDisplay() {EnrollmentQr=null; MfaRecoveryCodes=""; MfaRecoverySaved=false;}
     public void ClearSensitiveDisplay() {ClearMfaDisplay(); RecoveryKey=""; Password=""; Secret=""; NewPassword=""; Code=""; MfaRecoveryCode=""; SensitiveCleared?.Invoke();}
-    /// <summary>受限认证到期后清空二维码和恢复素材，不让窗口继续显示过期绑定秘密。</summary>
+    private static string VerificationHint(AuthenticationState state)=>state==AuthenticationState.PendingWindowsHello
+        ? "使用 Windows Hello 验证身份。" : "输入手机验证器中的六位验证码。";
+
+    private async Task RenewLocalVerificationAsync(AuthenticationState expected)
+    {
+        if(vault.Authentication!=AuthenticationState.Locked || !CanRenewLocalVerification) return;
+        // 只在用户提交验证时建立受限会话，等待输入期间不延长数据库密钥的有效期。
+        try
+        {
+            await vault.BeginLocalUnlockAsync(Directory);
+            if(vault.Authentication==expected) return;
+        }
+        catch(Exception error) when(error is not OperationCanceledException)
+        {
+            // 本机凭证或加密资料可能已经改变。交给原有主密码恢复入口重新确认。
+        }
+        vault.Lock();
+        localVerificationMethod=null;
+        unlockedDirectory=null;
+        UseMasterPassword=true;
+        AuthenticationHint="请用原主密码重新启用本机登录。";
+        throw new CrsException("无法恢复原验证方式，请重新输入主密码。");
+    }
+
+    /// <summary>受限认证到期时清除旧绑定素材，日常验证保留用户正在使用的验证入口。</summary>
     public void CheckAuthenticationExpiry()
     {
         if(IsBusy || unlockedDirectory is null || vault.IsUnlocked) return;
-        if(vault.Authentication==AuthenticationState.Locked)
-        {
-            unlockedDirectory=null; ClearSensitiveDisplay(); Status="认证已过期，请重新准备手机验证。"; AuthenticationHint=Status; Refresh();
-        }
+        if(vault.Authentication!=AuthenticationState.Locked || CanRenewLocalVerification) return;
+        localVerificationMethod=null;
+        unlockedDirectory=null;
+        ClearSensitiveDisplay();
+        Status=AuthenticationHint="验证已过期，请重新验证身份。";
+        Refresh();
     }
     [RelayCommand(CanExecute=nameof(CanContinue))]
     private async Task ContinueAsync()
@@ -241,5 +291,5 @@ public partial class VaultViewModel(IVaultService vault,IDesktopSettingsService 
         catch(Exception ex) {IsBusy=false; Status=ex is CrsException?ex.Message:"无法保存保险库位置，请检查本机设置目录权限。"; interaction.ShowError(Status);}
     }
     [RelayCommand(CanExecute=nameof(CanOperate))]
-    private void Lock() {vault.Lock(); unlockedDirectory=null; ClearSensitiveDisplay(); Refresh(); LockRequested?.Invoke();}
+    private void Lock() {vault.Lock(); localVerificationMethod=null; unlockedDirectory=null; ClearSensitiveDisplay(); Refresh(); LockRequested?.Invoke();}
 }
