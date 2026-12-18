@@ -1,6 +1,6 @@
 # Worker 升级与恢复约束
 
-状态更新于 2026-12-15。Windows x64 当前发行是 [Worker 2.0.3 无签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.3)，包含安装程序、一键部署 ZIP、无签名 Worker ZIP 和 SHA-256 清单；Linux x64 当前发行仍是 [Worker 2.0.1 内部签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)。目标机的 SCM/systemd 生命周期、断电、磁盘满及跨机恢复按[发布验收](../validation/RELEASE_ACCEPTANCE.md)取证。
+状态更新于 2026-12-18。当前最新 Windows x64 正式发行是 [Worker 2.0.5](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.5)，资产包含 Inno Setup 安装程序、Windows 部署 ZIP、自包含无签名 Worker ZIP 和 SHA-256 清单。该发行没有 Linux x64 生产资产；此前 Linux 内部签名发行不代表 2.0.5 已完成 Linux 发布。请以具体发行页的资产清单为准。目标机的 SCM/systemd 生命周期、断电、磁盘满及跨机恢复按[发布验收](../validation/RELEASE_ACCEPTANCE.md)取证。
 
 ## 当前可执行边界
 
