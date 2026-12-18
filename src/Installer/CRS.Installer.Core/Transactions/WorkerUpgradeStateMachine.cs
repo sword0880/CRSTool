@@ -3,6 +3,7 @@ namespace CRS.Installer.Core.Transactions;
 public sealed record UpgradeHealthEvidence(
     bool WorkerRunning,
     bool ExpectedPluginsStarted,
+    bool StorageMigrationsRequired,
     bool StorageMigrationReceiptVerified);
 
 /// <summary>
@@ -30,7 +31,12 @@ public sealed class WorkerUpgradeStateMachine(WorkerUpgradeJournalStore journal)
             return starting;
         }
 
-        if (nextStage == "BackedUp") RequireStage(current, "Prepared");
+        if (nextStage == "BackedUp")
+        {
+            RequireStage(current, "Prepared");
+            if (current.BackupManifestHash is null)
+                throw new InvalidOperationException("A durable snapshot manifest hash is required before recording BackedUp.");
+        }
         else if (nextStage == "Staged") RequireStage(current, "BackedUp");
         else if (nextStage == "Switched")
         {
@@ -75,13 +81,11 @@ public sealed class WorkerUpgradeStateMachine(WorkerUpgradeJournalStore journal)
         RequireStage(current, "Starting");
         if (!current.NewFactsPossible || !evidence.WorkerRunning || !evidence.ExpectedPluginsStarted)
             throw new InvalidOperationException("Worker and all expected plugins must be healthy before confirming the candidate.");
-        if (current.StorageMigrationReceiptHash is not null && !evidence.StorageMigrationReceiptVerified)
-            throw new InvalidOperationException("The storage migration receipt must be verified before confirming the candidate.");
-        if (current.StorageMigrationReceiptHash is null && !evidence.StorageMigrationReceiptVerified)
-        {
-            // No receipt is valid only when the candidate declares no storage migrations.
-            // The caller supplies false only after independently confirming that no migration plan exists.
-        }
+        if (evidence.StorageMigrationsRequired &&
+            (current.StorageMigrationReceiptHash is null || !evidence.StorageMigrationReceiptVerified))
+            throw new InvalidOperationException("A verified storage migration receipt is required before confirming the candidate.");
+        if (!evidence.StorageMigrationsRequired && current.StorageMigrationReceiptHash is not null)
+            throw new InvalidOperationException("A storage migration receipt exists although the candidate declares no storage migrations.");
         var healthy = current with { Stage = "Healthy", UpdatedUtc = DateTimeOffset.UtcNow };
         await journal.WriteAsync(healthy, cancellationToken);
         return healthy;
