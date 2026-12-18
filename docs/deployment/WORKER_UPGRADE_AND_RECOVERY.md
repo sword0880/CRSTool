@@ -70,19 +70,16 @@ PowerShell 只保留构建、打包、验收及历史兼容辅助用途。旧的
 
 **当前实现使用原数据目录执行候选迁移，不是候选数据代次副本。** 因此只要候选准备打开数据，就保守视为可能有新事实，不提供候选启动后的旧库自动恢复。任务/插件自身迁移仍须事务化；日志中的Healthy也不代表已经Commit。备份的逐文件验证证明复制完整，不代表备份已完成跨机解密或全部业务Schema独立验收。
 
-恢复操作（先查看Status，按日志选择）：
+恢复操作先查看状态，再按持久事务日志选择动作：
 
-```powershell
-./Recover-Service.ps1 -Action Status
-# 继续同一个候选，保留现有全部数据及NewFactsPossible标记；必须先排除原故障。
-./Recover-Service.ps1 -Action RetryCandidate -TrustedPublisherThumbprint '<已核验发布者指纹>'
-# 仅NewFactsPossible=false时允许，核验原发行后只恢复程序，绝不覆盖现有数据库。
-./Recover-Service.ps1 -Action RestorePrevious -TrustedPublisherThumbprint '<已核验发布者指纹>'
-# 已Committed或RolledBack，但启动失败：重新校验已确认发行并恢复服务启动。
-./Recover-Service.ps1 -Action ResumeConfirmed -TrustedPublisherThumbprint '<已核验发布者指纹>'
+```text
+CRS.Installer.Windows.exe recover Status
+CRS.Installer.Windows.exe recover RetryCandidate
+CRS.Installer.Windows.exe recover RestorePrevious
+CRS.Installer.Windows.exe recover ResumeConfirmed
 ```
 
-开发验收可显式用`-AllowDevelopmentPackage`代替生产签名参数。任何失败保持禁用/维护状态并保留现场，不自动覆盖旧库。RetryCandidate能处理第一次目录改名后活动目录暂时不存在的情况；仍不能修复任意业务Schema或替换为另一份候选发行。需要兼容回迁、增量导出或修复包时保持NeedsManualRepair。
+开发包、正式发行摘要和发布者信任均由 C# 安装管理器按当前命令策略验证。任何失败保持禁用/维护状态并保留现场，不自动覆盖旧库。RetryCandidate可继续同一候选；RestorePrevious仅在确认没有新事实且原发行/快照证据一致时允许；ResumeConfirmed只恢复日志已确认的代次。不能修复任意业务Schema或替换为另一份候选发行。需要兼容回迁、增量导出或修复包时保持NeedsManualRepair。
 
 RestorePrevious在候选移往failed之后或旧程序移回活动目录之后中断，均可核验目录指纹后重试；模糊目录组合必须拒绝。ResumeConfirmed仅用于结束事务，完整包和发行指纹必须与日志一致，不能借此启动另一发行或覆盖数据库。SCM操作还核验实际服务程序路径、LocalService身份及需要时的自动启动方式。
 
