@@ -25,8 +25,8 @@ catch (Exception ex)
 
 static async Task ShowStatusAsync(Arguments options)
 {
-    var program = options.Get("--program") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
-    var data = options.Get("--data") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
+    var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
+    var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
     string serviceStatus;
     try { using var service = new ServiceController("CRSBackgroundService"); serviceStatus = service.Status.ToString(); }
     catch (InvalidOperationException) { serviceStatus = "NotInstalled"; }
@@ -67,8 +67,8 @@ static async Task VerifyPackageAsync(Arguments options)
 }
 
 static void PrintHelp() => Console.WriteLine("""
-CRS Installer Windows - read-only diagnostic commands
-  CRS.Installer.Windows.exe status [--program <path>] [--data <path>]
+CRS Installer Windows
+  CRS.Installer.Windows.exe status
   CRS.Installer.Windows.exe verify <package-directory> --manifest-sha256 <trusted-sha256>
   CRS.Installer.Windows.exe install <package-directory> --manifest-sha256 <trusted-sha256> [--program <path>] [--data <path>]
 status and verify are read-only. install performs a first-install transaction and refuses existing services or program directories.
