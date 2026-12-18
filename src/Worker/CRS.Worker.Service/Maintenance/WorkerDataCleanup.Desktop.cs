@@ -116,6 +116,15 @@ public sealed partial class WorkerDataCleanup
             !string.Equals(target.Entry.Id, "desktop:" + Path.GetFileName(candidate), StringComparison.Ordinal))
             throw new InvalidDataException("拒绝清理 Desktop 安装范围之外的目录。");
 
+        // Re-evaluate the latest two versions at execution time: a newer install may have
+        // completed after preview, in which case the selected directory is no longer eligible.
+        var latestTwo = new DirectoryInfo(desktopRoot).EnumerateDirectories()
+            .Where(x => TryParseDesktopVersion(x.Name, out _))
+            .Select(x => (Path: Path.GetFullPath(x.FullName), Version: Version.Parse(x.Name)))
+            .OrderByDescending(x => x.Version).Take(2)
+            .Select(x => x.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (latestTwo.Contains(candidate))
+            throw new InvalidDataException("Desktop 版本在预览后成为最新版本或回滚版本，拒绝删除。");
         // Re-scan immediately before deletion; never follow junctions or symbolic links.
         if (!IsSafeDesktopVersionDirectory(candidate, desktopRoot))
             throw new InvalidDataException("Desktop 旧版本目录包含链接或无法安全核验。");
