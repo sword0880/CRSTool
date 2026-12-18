@@ -49,6 +49,7 @@ internal static class DesktopUpdateChecks
         await GitHubPublicUpdateChecks.CheckDesktopAsync();
         await VerifyDownloadsAsync(selected);
         await VerifyMachineDownloadAsync(selected);
+        DesktopVersionRetentionChecks.Run();
         Console.WriteLine("桌面更新通过：正式版发现、限流降级、多资产校验清单、缓存复用和下载失败清理。");
     }
 
