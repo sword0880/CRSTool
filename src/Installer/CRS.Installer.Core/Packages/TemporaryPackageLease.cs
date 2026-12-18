@@ -33,6 +33,9 @@ public sealed class TemporaryPackageLease : IDisposable, IAsyncDisposable
         }
         catch (FileNotFoundException) { }
         catch (DirectoryNotFoundException) { }
+        catch (IOException error) when (error is not InvalidDataException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (System.Security.SecurityException) { }
     }
 
     public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
