@@ -136,8 +136,8 @@ public sealed class WindowsFirstInstallPlatform : IFirstInstallPlatform
                     ArgumentList = { "--health-probe" },
                     UseShellExecute = false,
                     CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
+                    RedirectStandardOutput = false,
+                    RedirectStandardError = false
                 }
             };
             try
@@ -151,9 +151,10 @@ public sealed class WindowsFirstInstallPlatform : IFirstInstallPlatform
                     return;
                 lastError = new InvalidOperationException("Worker health probe returned a non-zero exit code.");
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException)
             {
-                try { process.Kill(entireProcessTree: true); } catch { }
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+                cancellationToken.ThrowIfCancellationRequested();
                 lastError = new TimeoutException("Worker health probe exceeded its per-attempt timeout.");
             }
             catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)

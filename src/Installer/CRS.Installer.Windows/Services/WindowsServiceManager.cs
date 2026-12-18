@@ -57,7 +57,7 @@ public sealed class WindowsServiceManager
             manager, serviceName, "小财牛后台服务",
             ServiceQueryConfig | ServiceQueryStatus | ServiceStart | ServiceStop | ServiceChangeConfig | DeleteAccess,
             ServiceWin32OwnProcess, ServiceAutoStart, ServiceErrorNormal,
-            "\"" + binary + "\"", "NT AUTHORITY\\LocalService", out _, null, null, null);
+            "\"" + binary + "\"", null, out _, null, "NT AUTHORITY\\LocalService", null);
 
         if (service.IsInvalid)
         {
@@ -120,7 +120,15 @@ public sealed class WindowsServiceManager
             ThrowLastError("ChangeServiceConfig(disabled)");
     }
 
-    public void VerifyRegistration(string executablePath, string serviceName = DefaultServiceName)
+    public void Enable(string serviceName = DefaultServiceName)
+    {
+        using var service = OpenServiceHandle(serviceName, ServiceChangeConfig);
+        if (!ChangeServiceConfig(service, ServiceNoChange, ServiceAutoStart, ServiceNoChange,
+            null, null, IntPtr.Zero, null, null, null, null)) ThrowLastError("ChangeServiceConfig(auto)");
+        ConfigureDelayedAutomaticStart(service);
+    }
+
+    public void VerifyRegistration(string executablePath, string serviceName = DefaultServiceName, bool requireAutomatic = true)
     {
         var expectedBinary = string.Concat('"', Path.GetFullPath(executablePath), '"');
         using var service = OpenServiceHandle(serviceName, ServiceQueryConfig);
@@ -137,7 +145,7 @@ public sealed class WindowsServiceManager
             var account = Marshal.PtrToStringUni(config.ServiceStartName) ?? string.Empty;
             if (!string.Equals(binary, expectedBinary, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(account, "NT AUTHORITY\\LocalService", StringComparison.OrdinalIgnoreCase) ||
-                config.StartType != ServiceAutoStart)
+                (requireAutomatic ? config.StartType != ServiceAutoStart : config.StartType != ServiceAutoStart && config.StartType != ServiceDisabled))
                 throw new InvalidOperationException("Worker service registration does not match the expected executable, LocalService identity, or automatic start policy.");
         }
         finally { Marshal.FreeHGlobal(buffer); }
@@ -345,11 +353,11 @@ public sealed class WindowsServiceManager
         uint errorControl, string? binaryPathName, string? loadOrderGroup, IntPtr tagId,
         string? dependencies, string? serviceStartName, string? password, string? displayName);
 
-    [DllImport("advapi32.dll", SetLastError = true)]
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool QueryServiceConfig(SafeServiceHandle service, IntPtr config, uint bufferSize, out uint bytesNeeded);
 
-    [DllImport("advapi32.dll", SetLastError = true)]
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ChangeServiceConfig2(SafeServiceHandle service, uint infoLevel, IntPtr info);
 
@@ -357,7 +365,7 @@ public sealed class WindowsServiceManager
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DeleteService(SafeServiceHandle service);
 
-    [DllImport("advapi32.dll", SetLastError = true)]
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool StartService(SafeServiceHandle service, uint argumentCount, IntPtr arguments);
 

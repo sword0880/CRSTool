@@ -20,6 +20,7 @@ public sealed class WorkerUpgradeJournalStore(string dataDirectory)
 
     public async Task<WorkerUpgradeRecord?> ReadAsync(CancellationToken cancellationToken = default)
     {
+        UpgradeFiles.RejectLinks(_path);
         if (!File.Exists(_path))
             return null;
         var info = new FileInfo(_path);
@@ -36,6 +37,7 @@ public sealed class WorkerUpgradeJournalStore(string dataDirectory)
     public async Task WriteAsync(WorkerUpgradeRecord record, CancellationToken cancellationToken = default)
     {
         Validate(record);
+        UpgradeFiles.RejectLinks(_path);
         await _gate.WaitAsync(cancellationToken);
         try
         {

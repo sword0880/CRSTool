@@ -25,6 +25,7 @@ try
     TestRecoveryPolicyRequiresMatchingSnapshot();
     await TestUpgradeStateMachineMarksIrreversibleBoundaryAsync();
     await TestUpgradeStateMachineAllowsOnlyPreFactRollbackAsync();
+    passed += await UpgradeExecutionChecks.RunAsync(root);
     Console.WriteLine($"PASS: {passed} installer verification checks.");
 }
 finally
