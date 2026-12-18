@@ -212,15 +212,18 @@ internal sealed class AuthorEditor : WatchEditor
         ShowStatus(backfill == "作者已保存。" ? "已恢复作者并重新启用跟踪。" : $"已恢复作者。{backfill}");
     }, lifetime);
 
-    private Task ImportAuthorsAsync() => WithFeedbackAsync(async () =>
+    private Task ImportAuthorsAsync()
     {
         var picker=new Microsoft.Win32.OpenFileDialog
         {
             Title="导入雪球观察名单",
             Filter="Excel 工作簿 (*.xlsx;*.xls)|*.xlsx;*.xls"
         };
-        if(picker.ShowDialog(this)!=true)return;
-        var path=picker.FileName;
+        return picker.ShowDialog(this)==true?ImportWorkbookAsync(picker.FileName):Task.CompletedTask;
+    }
+
+    private Task ImportWorkbookAsync(string path) => WithFeedbackAsync(async () =>
+    {
         await RefreshAsync(SelectedAuthor?.Account);
         var existing=allAuthors.Select(author=>author.Account).ToHashSet(StringComparer.Ordinal);
         AuthorExcelPreview preview;
