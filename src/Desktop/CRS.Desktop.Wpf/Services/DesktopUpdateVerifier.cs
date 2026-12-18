@@ -1,0 +1,217 @@
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
+using System.Security.Cryptography.X509Certificates;
+
+namespace CRS.DesktopClient.Services;
+
+/// <summary>
+/// Native C# replacement for the former PowerShell desktop update verifier.
+/// It verifies detached release manifests, Authenticode trust and Start Menu shortcuts.
+/// </summary>
+internal static class DesktopUpdateVerifier
+{
+    internal static async Task VerifyManifestAsync(
+        string directory, string expectedPublisherSha256, CancellationToken cancellationToken)
+    {
+        if (!IsSha256(expectedPublisherSha256))
+            throw new InvalidDataException("未配置有效的桌面发布者 SHA-256 指纹。");
+
+        var manifestPath = Path.Combine(directory, "SHA256SUMS.txt");
+        var signaturePath = manifestPath + ".p7s";
+        var content = await File.ReadAllBytesAsync(manifestPath, cancellationToken).ConfigureAwait(false);
+        var signature = await File.ReadAllBytesAsync(signaturePath, cancellationToken).ConfigureAwait(false);
+        if (content.Length is 0 or > 4 * 1024)
+            throw new InvalidDataException("桌面发行校验清单长度无效。");
+
+        var cms = new SignedCms(new ContentInfo(content), detached: true);
+        cms.Decode(signature);
+        cms.CheckSignature(verifySignatureOnly: false);
+        if (cms.SignerInfos.Count != 1 || cms.SignerInfos[0].Certificate is not { } certificate ||
+            !MatchesPublisher(certificate, expectedPublisherSha256))
+            throw new InvalidDataException("桌面发行校验清单的签名者与受信发布者不匹配。");
+    }
+
+    internal static void VerifyExecutable(string executablePath, string expectedPublisherSha256)
+    {
+        if (!IsSha256(expectedPublisherSha256))
+            throw new InvalidDataException("未配置有效的桌面发布者 SHA-256 指纹。");
+        if (!File.Exists(executablePath))
+            throw new FileNotFoundException("桌面发行缺少可执行文件。", executablePath);
+
+        var fileInfo = new WinTrustFileInfo(executablePath);
+        var fileInfoPtr = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustFileInfo>());
+        try
+        {
+            Marshal.StructureToPtr(fileInfo, fileInfoPtr, false);
+            var data = new WinTrustData(fileInfoPtr);
+            var result = WinVerifyTrust(IntPtr.Zero, WinTrustActionGenericVerifyV2, ref data);
+            data.StateAction = WinTrustStateAction.Close;
+            _ = WinVerifyTrust(IntPtr.Zero, WinTrustActionGenericVerifyV2, ref data);
+            if (result != 0)
+                throw new InvalidDataException($"桌面程序 Authenticode 信任验证失败（0x{result:X8}）。");
+
+            using var certificate = new X509Certificate2(X509Certificate.CreateFromSignedFile(executablePath));
+            if (!MatchesPublisher(certificate, expectedPublisherSha256))
+                throw new InvalidDataException("桌面程序签名者与受信发布者不匹配。");
+        }
+        catch (CryptographicException error)
+        {
+            throw new InvalidDataException("桌面程序缺少有效的 Authenticode 签名。", error);
+        }
+        finally
+        {
+            Marshal.DestroyStructure<WinTrustFileInfo>(fileInfoPtr);
+            Marshal.FreeHGlobal(fileInfoPtr);
+        }
+    }
+
+    internal static void UpdateStartMenuShortcut(string executablePath, string programsDirectory)
+    {
+        var executable = Path.GetFullPath(executablePath);
+        var directory = Path.GetDirectoryName(executable)
+            ?? throw new InvalidDataException("桌面程序路径无效。");
+        if (!File.Exists(executable))
+            throw new FileNotFoundException("无法创建快捷方式：桌面程序不存在。", executable);
+
+        var programs = Path.GetFullPath(programsDirectory);
+        Directory.CreateDirectory(programs);
+        var shortcutPath = Path.Combine(programs, "小财牛 (CRSTool).lnk");
+        var temporaryPath = Path.Combine(programs, $"{Guid.NewGuid():N}.lnk");
+        object? shell = null;
+        object? shortcut = null;
+        try
+        {
+            if (File.Exists(shortcutPath))
+            {
+                var existingTarget = ReadShortcutTarget(shortcutPath, out shell, out shortcut);
+                ReleaseCom(shortcut);
+                shortcut = null;
+                ReleaseCom(shell);
+                shell = null;
+
+                var existingAssembly = Path.ChangeExtension(existingTarget, ".dll");
+                var nextAssembly = Path.ChangeExtension(executable, ".dll");
+                if (File.Exists(existingAssembly) && File.Exists(nextAssembly) &&
+                    Version.TryParse(FileVersionInfo.GetVersionInfo(existingAssembly).ProductVersion?.Split('+')[0], out var current) &&
+                    Version.TryParse(FileVersionInfo.GetVersionInfo(nextAssembly).ProductVersion?.Split('+')[0], out var next) &&
+                    current > next)
+                    throw new InvalidOperationException("开始菜单已指向较新版本，已取消切换。");
+            }
+
+            var shellType = Type.GetTypeFromProgID("WScript.Shell", throwOnError: true)
+                ?? throw new InvalidOperationException("Windows 快捷方式组件不可用。");
+            shell = Activator.CreateInstance(shellType)
+                ?? throw new InvalidOperationException("无法创建 Windows 快捷方式组件。");
+            shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod,
+                null, shell, [temporaryPath]);
+            if (shortcut is null) throw new InvalidOperationException("无法创建桌面快捷方式。");
+            var shortcutType = shortcut.GetType();
+            shortcutType.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, shortcut, [executable]);
+            shortcutType.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, shortcut, [directory]);
+            shortcutType.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, shortcut, null);
+            ReleaseCom(shortcut);
+            shortcut = null;
+            ReleaseCom(shell);
+            shell = null;
+
+            if (File.Exists(shortcutPath))
+                File.Replace(temporaryPath, shortcutPath, null, ignoreMetadataErrors: true);
+            else
+                File.Move(temporaryPath, shortcutPath);
+        }
+        finally
+        {
+            ReleaseCom(shortcut);
+            ReleaseCom(shell);
+            if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
+        }
+    }
+
+    private static string ReadShortcutTarget(string path, out object? shell, out object? shortcut)
+    {
+        var shellType = Type.GetTypeFromProgID("WScript.Shell", throwOnError: true)
+            ?? throw new InvalidOperationException("Windows 快捷方式组件不可用。");
+        shell = Activator.CreateInstance(shellType)
+            ?? throw new InvalidOperationException("无法读取 Windows 快捷方式。");
+        shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod,
+            null, shell, [path]);
+        if (shortcut is null) throw new InvalidDataException("现有开始菜单快捷方式无法读取。");
+        return (string?)shortcut.GetType().InvokeMember("TargetPath",
+            System.Reflection.BindingFlags.GetProperty, null, shortcut, null) ?? string.Empty;
+    }
+
+    private static bool MatchesPublisher(X509Certificate2 certificate, string expected) =>
+        Convert.ToHexString(SHA256.HashData(certificate.RawData))
+            .Equals(expected, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSha256(string value) =>
+        value.Length == 64 && value.All(Uri.IsHexDigit);
+
+    private static void ReleaseCom(object? value)
+    {
+        if (value is not null && Marshal.IsComObject(value))
+            Marshal.FinalReleaseComObject(value);
+    }
+
+    private static readonly Guid WinTrustActionGenericVerifyV2 = new("00AAC56B-CD44-11D0-8CC2-00C04FC295EE");
+    private const uint WinTrustStateActionVerify = 1;
+    private const uint WinTrustStateActionClose = 2;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WinTrustFileInfo
+    {
+        internal uint Size;
+        [MarshalAs(UnmanagedType.LPWStr)] internal string FilePath;
+        internal IntPtr FileHandle;
+        internal IntPtr KnownSubject;
+
+        internal WinTrustFileInfo(string filePath)
+        {
+            Size = (uint)Marshal.SizeOf<WinTrustFileInfo>();
+            FilePath = filePath;
+            FileHandle = IntPtr.Zero;
+            KnownSubject = IntPtr.Zero;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WinTrustData
+    {
+        internal uint Size;
+        internal IntPtr PolicyCallbackData;
+        internal IntPtr SipClientData;
+        internal uint UiChoice;
+        internal uint RevocationChecks;
+        internal uint UnionChoice;
+        internal IntPtr FileInfo;
+        internal uint StateAction;
+        internal IntPtr StateData;
+        internal string? UrlReference;
+        internal uint ProviderFlags;
+        internal uint UiContext;
+        internal IntPtr SignatureSettings;
+
+        internal WinTrustData(IntPtr fileInfo)
+        {
+            Size = (uint)Marshal.SizeOf<WinTrustData>();
+            PolicyCallbackData = IntPtr.Zero;
+            SipClientData = IntPtr.Zero;
+            UiChoice = 2; // WTD_UI_NONE
+            RevocationChecks = 0;
+            UnionChoice = 1; // WTD_CHOICE_FILE
+            FileInfo = fileInfo;
+            StateAction = WinTrustStateActionVerify;
+            StateData = IntPtr.Zero;
+            UrlReference = null;
+            ProviderFlags = 0x80; // WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT
+            UiContext = 0;
+            SignatureSettings = IntPtr.Zero;
+        }
+    }
+
+    [DllImport("wintrust.dll", ExactSpelling = true, PreserveSig = true, SetLastError = true)]
+    private static extern int WinVerifyTrust(IntPtr window, [In] Guid actionId, ref WinTrustData trustData);
+}
