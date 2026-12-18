@@ -127,6 +127,14 @@ CI 通过证明对应自动化测试和构建门禁通过；不等于所有生�
 
 包完整性校验仍由各产品专用适配器执行：Worker manifest verifier、Worker ZIP extractor、Desktop ZIP verifier、插件增量包校验。它们遵循相同的独立可信摘要、路径安全和逐文件完整性原则，但不将不同包格式错误地套入同一个 manifest parser。
 
+
+
+### WPF 统一安装与更新管理
+
+「任务中心 → 服务状态」增加「安装与更新管理」区域，复用 Core 的 `InstallationDiagnosticsReader` 只读读取 Worker 首装/升级事务、Desktop 安装事务及安装错误日志。页面展示产品、事务阶段、前后版本、NewFactsPossible、失败代码和建议恢复入口，并单独列出最近安装错误。
+
+进入服务状态页时自动读取一次；用户可手动刷新。诊断异常会显示明确错误，不把“未读取到记录”误报为“安装正常”。当前页面仅汇总诊断，不直接执行回滚；实际恢复仍由 Worker/Desktop/插件各自安装器执行，避免 UI 绕过事务状态机和管理员授权边界。
+
 ## 8. 主要实现位置
 
 - `src/Installer/CRS.Installer.Core/Transactions/FirstInstallCoordinator.cs`
