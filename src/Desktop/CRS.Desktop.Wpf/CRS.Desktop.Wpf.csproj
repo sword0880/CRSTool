@@ -17,11 +17,11 @@
   <ItemGroup>
     <Resource Include="Assets/Brand/XiaoCaiNiu.ico" />
     <Resource Include="Assets/Brand/XiaoCaiNiu_256.png" />
-    <EmbeddedResource Include="../../../tools/desktop/Verify-DownloadedDesktopUpdate.ps1" LogicalName="CRS.DesktopUpdate.Verify.ps1" />
     <PackageReference Include="WPF-UI" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="DataGridExtensions" />
     <PackageReference Include="LiveChartsCore.SkiaSharpView.WPF" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <ProjectReference Include="../../Core/CRS.Application/CRS.Application.csproj" />
     <ProjectReference Include="../../Core/CRS.Infrastructure/CRS.Infrastructure.csproj" />
     <ProjectReference Include="../../PluginHost/CRS.PluginHost/CRS.PluginHost.csproj" />
