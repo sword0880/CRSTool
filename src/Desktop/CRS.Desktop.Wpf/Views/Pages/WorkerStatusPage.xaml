@@ -129,7 +129,7 @@
                   Command="{Binding DataContext.OpenInstallationRecoveryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                   CommandParameter="{Binding}" Style="{DynamicResource UiSecondaryButton}"
                   Padding="8,3" Margin="2"
-                  IsEnabled="{Binding AvailableActions.Count}"/>
+                  />
          </DataTemplate>
         </DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
