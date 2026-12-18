@@ -120,6 +120,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
 
         using var fileLock = AcquireSelectionLock();
         var state = Read();
+        RecoverUnselectedTransaction(state);
         if (state.Rejected is { } rejected) recovery = $"插件 {rejected} 更新失败，当前使用上一个可用版本。";
         if (state.Starting is { } interrupted)
         {
@@ -202,6 +203,31 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
                 throw new InvalidDataException("插件与当前 WPF 的共享组件不匹配。");
         }
         return manifest;
+    }
+
+    private void RecoverUnselectedTransaction(Selection state)
+    {
+        var record = ReadTransaction();
+        if (record is null || record.Stage is not (InstallationStage.Prepared or InstallationStage.Staged))
+            return;
+        var candidateDirectory = $"{channel.Id}/{record.CandidateVersion}";
+        if (state.Pending?.Directory == candidateDirectory ||
+            state.Starting?.Directory == candidateDirectory ||
+            state.Active?.Directory == candidateDirectory)
+            return;
+
+        var candidatePath = PackageVerifier.Resolve(root, candidateDirectory);
+        if (Directory.Exists(candidatePath))
+        {
+            foreach (var entry in Directory.EnumerateFileSystemEntries(candidatePath, "*", SearchOption.AllDirectories))
+                if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("未完成的插件更新包含重解析点，拒绝自动清理。");
+            if ((File.GetAttributes(candidatePath) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("未完成的插件更新目录是重解析点，拒绝自动清理。");
+            Directory.Delete(candidatePath, recursive: true);
+        }
+
+        AdvanceTransaction(record, InstallationStage.RolledBack, "PluginUpdateRecoveredBeforeActivation");
     }
 
     private InstallationJournalEntry? ReadTransaction() =>
