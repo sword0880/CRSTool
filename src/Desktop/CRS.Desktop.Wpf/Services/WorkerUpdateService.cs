@@ -255,6 +255,7 @@ internal sealed class WorkerUpdateService
 
         string? packagePath = null;
         var installStarted = false;
+        var borrowedPreparedPackage = false;
         TemporaryPackageLease? ownedLease = null;
         try
         {
@@ -264,6 +265,7 @@ internal sealed class WorkerUpdateService
             if (prepared?.Release == release && File.Exists(prepared.Path))
             {
                 packagePath = prepared.Path;
+                borrowedPreparedPackage = true;
             }
             else
             {
@@ -338,7 +340,8 @@ internal sealed class WorkerUpdateService
         finally
         {
             ownedLease?.Dispose();
-            DeleteTemporaryPackage(ownedLease is null ? packagePath : null);
+            if (ownedLease is null && !borrowedPreparedPackage)
+                DeleteTemporaryPackage(packagePath);
         }
     }
 
