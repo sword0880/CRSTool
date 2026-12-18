@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Xml;
+using CRS.Installer.Core.Packages;
 
 namespace CRS.DesktopClient.Services;
 
@@ -48,9 +49,13 @@ internal sealed record WorkerUpdateResult(
 /// <summary>更新环境快照；单元测试可注入确定性环境，生产环境始终读取本机真实状态。</summary>
 internal sealed record WorkerUpdateEnvironment(bool SupportsPackage, bool HasInstaller, bool HasTrustedPublisher);
 
-internal sealed record PreparedWorkerUpdate(WorkerGitHubRelease Release, string Path) : IDisposable
+internal sealed record PreparedWorkerUpdate(WorkerGitHubRelease Release, string Path, TemporaryPackageLease? Lease = null) : IDisposable
 {
-    public void Dispose() => WorkerUpdateService.DeleteTemporaryPackage(Path);
+    public void Dispose()
+    {
+        if (Lease is not null) Lease.Dispose();
+        else WorkerUpdateService.DeleteTemporaryPackage(Path);
+    }
 }
 
 /// <summary>
@@ -67,6 +72,7 @@ internal sealed class WorkerUpdateService
     private readonly Func<WorkerGitHubRelease, string, Task<WorkerInstallResult>> installPackage;
     private readonly Func<string> createTemporaryPackagePath;
     private readonly TimeSpan downloadTimeout;
+    private readonly bool useManagedTemporaryLease;
 
     internal WorkerUpdateService()
         : this(WorkerGitHubReleases.Shared, ReadEnvironment)
@@ -83,6 +89,7 @@ internal sealed class WorkerUpdateService
         this.github = github;
         this.readEnvironment = readEnvironment ?? ReadEnvironment;
         this.installPackage = installPackage ?? WorkerReleaseInstaller.InstallAsync;
+        useManagedTemporaryLease = createTemporaryPackagePath is null;
         this.createTemporaryPackagePath = createTemporaryPackagePath ??
             (() => Path.Combine(Path.GetTempPath(), $"CRS-Worker-{Guid.NewGuid():N}.zip"));
         this.downloadTimeout = downloadTimeout ?? DownloadTimeout;
@@ -205,14 +212,18 @@ internal sealed class WorkerUpdateService
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(downloadTimeout);
-        var path = Path.Combine(Path.GetTempPath(), $"CRS-Worker-{Guid.NewGuid():N}.exe");
+        TemporaryPackageLease? lease = null;
+        var path = useManagedTemporaryLease
+            ? (lease = TemporaryPackageLease.Create("CRS-Worker", ".exe")).Path
+            : Path.Combine(Path.GetTempPath(), $"CRS-Worker-{Guid.NewGuid():N}.exe");
         try
         {
             await github.DownloadAsync(release, path, deadline.Token).ConfigureAwait(false);
-            return new(release, path);
+            return new(release, path, lease);
         }
         catch
         {
+            lease?.Dispose();
             DeleteTemporaryPackage(path);
             throw;
         }
@@ -244,6 +255,7 @@ internal sealed class WorkerUpdateService
 
         string? packagePath = null;
         var installStarted = false;
+        TemporaryPackageLease? ownedLease = null;
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -255,8 +267,16 @@ internal sealed class WorkerUpdateService
             }
             else
             {
-                packagePath = release.UsesSetup ? Path.Combine(Path.GetTempPath(), $"CRS-Worker-{Guid.NewGuid():N}.exe") :
-                    createTemporaryPackagePath();
+                if (useManagedTemporaryLease)
+                {
+                    ownedLease = TemporaryPackageLease.Create("CRS-Worker", release.UsesSetup ? ".exe" : ".zip");
+                    packagePath = ownedLease.Path;
+                }
+                else
+                {
+                    packagePath = release.UsesSetup ? Path.Combine(Path.GetTempPath(), $"CRS-Worker-{Guid.NewGuid():N}.exe") :
+                        createTemporaryPackagePath();
+                }
                 progress?.Report(new(WorkerUpdateState.Downloading, $"正在下载后台 {release.Version}……",
                     check, release, release.Page));
                 await github.DownloadAsync(release, packagePath, deadline.Token).ConfigureAwait(false);
@@ -317,7 +337,8 @@ internal sealed class WorkerUpdateService
         }
         finally
         {
-            DeleteTemporaryPackage(packagePath);
+            ownedLease?.Dispose();
+            DeleteTemporaryPackage(ownedLease is null ? packagePath : null);
         }
     }
 
