@@ -24,7 +24,7 @@ internal static class DesktopVersionRetention
 
             return Cleanup(root.FullName, activeDirectory);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception)
         {
             // Retention is housekeeping. A cleanup failure must never prevent the desktop from starting.
             return 0;
