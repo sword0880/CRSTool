@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.ServiceProcess;
 using Microsoft.Win32.SafeHandles;
 
 namespace CRS.Installer.Windows.Services;
@@ -71,6 +72,25 @@ public sealed class WindowsServiceManager
             if (error != 1056) // ERROR_SERVICE_ALREADY_RUNNING
                 throw new Win32Exception(error, "StartService failed.");
         }
+    }
+
+    public void StartAndWait(TimeSpan timeout, string serviceName = DefaultServiceName)
+    {
+        Start(serviceName);
+        WaitForStatus(ServiceControllerStatus.Running, timeout, serviceName);
+    }
+
+    public void StopAndWait(TimeSpan timeout, string serviceName = DefaultServiceName)
+    {
+        Stop(serviceName);
+        WaitForStatus(ServiceControllerStatus.Stopped, timeout, serviceName);
+    }
+
+    public void WaitForStatus(ServiceControllerStatus target, TimeSpan timeout, string serviceName = DefaultServiceName)
+    {
+        EnsureWindows();
+        using var controller = new ServiceController(serviceName);
+        controller.WaitForStatus(target, timeout);
     }
 
     public void Stop(string serviceName = DefaultServiceName)
