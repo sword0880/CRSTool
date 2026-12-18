@@ -246,6 +246,9 @@ internal sealed class WorkerUpdateService
         CancellationToken cancellationToken,
         IProgress<WorkerUpdateResult>? progress = null, PreparedWorkerUpdate? prepared = null)
     {
+        // Installation consumes the prepared download, including rejection/cancellation paths.
+        // The caller may also dispose its reference; managed leases are idempotent.
+        using var consumedPrepared = prepared;
         if (availability.Check is not { } check || availability.Release is not { } release)
             return new(WorkerUpdateState.NoRelease, "没有可安装的后台发行包。", availability.Check,
                 ReleasePage: availability.ReleasePage);
