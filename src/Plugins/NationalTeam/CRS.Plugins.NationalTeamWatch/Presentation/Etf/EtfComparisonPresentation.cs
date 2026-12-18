@@ -33,13 +33,11 @@ public partial class EtfViewModel
         historyByDate=historyPoints.ToDictionary(x=>x.Date);activityByDate=activityPoints.ToDictionary(x=>x.Date);
         comparisonDates=historyPoints.Select(x=>x.Date).Concat(activityPoints.Where(x=>x.State is not ("NoData" or "Closed")).Select(x=>x.Date)).Distinct().Order().ToArray();
         ObservableValue Value(decimal? value)=>new(value is {} number?(double)number:null);
-        // 每个日期都保留一个点；缺失日期显式写入 null，并由 LiveCharts 断开折线。
-        // 不填零、不前值填充，也不跨越缺口连接两侧观测值。
-        var shareValues=comparisonDates.Select((date,index)=>
-        {
-            var shares=historyByDate.GetValueOrDefault(date)?.Shares;
-            return new ObservablePoint(index,shares is {} value?(double?)value:null);
-        }).ToArray();
+        // 横轴包含两组数据的日期并集，但ETF折线只提交真实ETF历史行。
+        // 已登记但份额缺失的历史行仍以null保留，确保断线；仅存在于市场成交额数据中的日期不能伪造ETF点。
+        var dateIndexes=comparisonDates.Select((date,index)=>(date,index)).ToDictionary(x=>x.date,x=>x.index);
+        var shareValues=historyPoints.Select(point=>
+            new ObservablePoint(dateIndexes[point.Date],point.Shares is {} shares?(double?)shares:null)).ToArray();
         Series=hasHistory?[new LineSeries<ObservablePoint>{Name="监控ETF总份额（份）",Values=shareValues,
             EnableNullSplitting=true,GeometrySize=3,LineSmoothness=0,Stroke=new SolidColorPaint(SKColors.DodgerBlue,2),Fill=new SolidColorPaint(SKColors.DodgerBlue.WithAlpha(28))}]:[];
         MarketAmountSeries=activityPoints.Count>0?[new ColumnSeries<ObservableValue>{Name="沪深股票成交额（亿元）",Values=comparisonDates.Select(d=>Value(activityByDate.GetValueOrDefault(d)?.AmountYuan/100000000m)).ToArray(),
