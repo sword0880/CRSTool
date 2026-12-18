@@ -75,7 +75,8 @@ Core 不引用 Windows 专属 API。Windows 项目负责 Windows Service Control
 - 已新增 Windows 只读 status/verify 命令，以及跨平台 CLI 的 verify/journal 命令。
 - 已新增 JSON Lines 结构化日志基础设施。
 - 已新增独立测试项目，覆盖有效包、文件篡改、未登记文件和旧版维护日志读取。
-- 尚待：接入实际发布签名验证；将真实 Worker 2.0.5 包及历史维护日志加入回归样本；执行 CI 编译和测试；与 PowerShell Status/VerifyOnly 做逐项差异测试。
+- 已通过 GitHub Actions：4 项 Installer Core 回归检查全部通过；跨平台 CLI 构建通过；Windows x64 Host 构建通过。
+- 尚待：接入实际发布签名验证；将真实 Worker 2.0.5 包及历史维护日志加入回归样本；与 PowerShell Status/VerifyOnly 做逐项差异测试。
 - 注意：当前包验证只有在传入独立可信的 release.json SHA-256 时才建立清单信任链；它不验证发布者签名，也不允许据此执行安装/升级。
 
 ### Phase 3：首装
