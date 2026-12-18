@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Security.Principal;
 using CRS.Installer.Core.Diagnostics;
+using CRS.Installer.Core.Packages;
 using CRS.Installer.Core.Transactions;
 
 namespace CRS.Installer.Windows.Installation;
@@ -227,9 +227,9 @@ internal static class DesktopPackageInstaller
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
-            var actual = Convert.ToHexString(SHA256.HashData(stream));
-            if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("桌面安装包 SHA-256 校验失败。");
+            var integrity = new Sha256PackageIntegrityVerifier().Verify(stream, expected, MaxArchiveBytes);
+            if (!integrity.IsValid)
+                throw new InvalidDataException("桌面安装包完整性校验失败：" + integrity.Error);
             stream.Position = 0;
             return stream;
         }
