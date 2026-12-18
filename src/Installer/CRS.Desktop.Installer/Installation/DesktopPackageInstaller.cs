@@ -89,6 +89,14 @@ internal static class DesktopPackageInstaller
             shortcutCommitted = true;
             record = Advance(journal, log, record, InstallationStage.Healthy, "DesktopShortcutVerified");
             record = Advance(journal, log, record, InstallationStage.Committed, "DesktopInstallCommitted");
+            var removed = CleanupOldVersions(root, target);
+            try
+            {
+                log.WriteAsync("Information", "DesktopVersionRetentionCompleted", record.TransactionId,
+                    new Dictionary<string, object?> { ["removedDirectories"] = removed, ["retainedDirectories"] = 2 },
+                    CancellationToken.None).GetAwaiter().GetResult();
+            }
+            catch { /* Retention and its diagnostic log must never invalidate a committed installation. */ }
         }
         catch (Exception error)
         {
@@ -121,6 +129,34 @@ internal static class DesktopPackageInstaller
                 cleanupSucceeded ? "DesktopInstallRolledBack" : "DesktopInstallNeedsManualRepair");
             throw;
         }
+    }
+
+    private static int CleanupOldVersions(string root, string activeDirectory)
+    {
+        var versions = new List<(string Path, Version Version)>();
+        foreach (var directory in Directory.EnumerateDirectories(root, "*", SearchOption.TopDirectoryOnly))
+        {
+            var name = Path.GetFileName(directory);
+            if (IsVersion(name)) versions.Add((directory, Version.Parse(name)));
+        }
+
+        var retained = versions.OrderByDescending(item => item.Version).Take(2)
+            .Select(item => Path.GetFullPath(item.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        retained.Add(Path.GetFullPath(activeDirectory));
+        var removed = 0;
+        foreach (var item in versions)
+        {
+            var candidate = Path.GetFullPath(item.Path);
+            if (retained.Contains(candidate)) continue;
+            try
+            {
+                SafeDeleteVersionDirectory(candidate, root);
+                removed++;
+            }
+            catch (IOException) { /* Running older Desktop processes keep their files until a later install. */ }
+            catch (UnauthorizedAccessException) { /* Retention is best-effort after a committed install. */ }
+        }
+        return removed;
     }
 
     private static InstallationJournalEntry RecoverInterruptedInstall(InstallationJournalEntry record,
