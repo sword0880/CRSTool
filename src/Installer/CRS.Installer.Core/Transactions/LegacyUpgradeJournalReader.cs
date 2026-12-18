@@ -60,7 +60,7 @@ public sealed class LegacyUpgradeJournalReader
         string? backupHash = null;
         if (root.TryGetProperty("BackupManifestHash", out var backup) && backup.ValueKind == JsonValueKind.String)
             backupHash = backup.GetString();
-        if (stage is "Switched" or "Starting" or "Healthy" or "Committed" &&
+        if ((stage is "Switched" or "Starting" or "Healthy" or "Committed") &&
             (backupHash is null || !IsHash(backupHash)))
             throw new InvalidDataException("Worker journal is missing a valid backup manifest hash.");
 
