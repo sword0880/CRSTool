@@ -82,6 +82,8 @@ At application startup, `DesktopVersionRetention` scans only direct child direct
 
 The directory containing the running process is always retained. If an older copy is still running or Windows locks any of its files, deletion is best-effort and is retried on a later launch. Cleanup errors must never block application startup. Regression coverage is included in `--desktop-release-checks`.
 
+The Worker background data-cleanup task also inventories the machine-wide `%ProgramFiles%\\CRS\\Desktop` directory as a separate `DesktopVersion` category. It uses the same two-version retention target, but deletes only after an explicitly submitted cleanup task. The Worker re-evaluates the newest two versions immediately before deletion, so a version installed after preview cannot be removed. This Worker cleanup path does not scan the per-user `%LOCALAPPDATA%\\CRSTool\\DesktopVersions` directory.
+
 ## Windows session and remote desktop events
 
 Session lock, logoff, console disconnect, remote disconnect, suspend and resume are lock signals, not process-exit signals. Repeated signals are idempotent. If a database restore dialog has already entered the lock transition, a subsequent session event closes that dialog and lets the existing transition complete; it must not start a second workspace teardown.
