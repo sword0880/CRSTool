@@ -16,15 +16,18 @@ internal static class EtfChartChecks
         workspace.Requests[0].Reply.SetResult([new(new(2026,10,12),100,-10,1,1)]);await first;
         if(!model.ChartStatus.StartsWith("510050") || model.Series.Length!=1)throw new Exception("旧图表覆盖新选择。");
         model.Busy=false;await model.RefreshMarketActivityCommand.ExecuteAsync(null);
-        if(!model.XAxes[0].Labels!.SequenceEqual(model.MarketAmountAxes[0].Labels!) || model.XAxes[0].Labels!.Count!=3)throw new Exception("上下图日期未对齐。");
+        if(model.XAxes.Length!=1 || model.MarketAmountAxes.Length!=1)
+            throw new Exception($"图表坐标轴未初始化；XAxes={model.XAxes.Length}；MarketAmountAxes={model.MarketAmountAxes.Length}；ChartStatus={model.ChartStatus}。");
+        var xAxis=model.XAxes.Single();var amountAxis=model.MarketAmountAxes.Single();
+        if(!xAxis.Labels!.SequenceEqual(amountAxis.Labels!) || xAxis.Labels!.Count!=3)throw new Exception("上下图日期未对齐。");
         var shares=GetLineValues(model,"单只ETF图表加载完成后");
         if(shares.Length!=1 || shares[0].X!=2 || shares[0].Y!=200)throw new Exception("缺失ETF日期被错位或填零。");
-        model.XAxes[0].MinLimit=0.25;model.XAxes[0].MaxLimit=1.75;
-        if(model.MarketAmountAxes[0].MinLimit!=0.25 || model.MarketAmountAxes[0].MaxLimit!=1.75)throw new Exception("上图缩放没有同步下图。");
-        model.MarketAmountAxes[0].MinLimit=0.5;if(model.XAxes[0].MinLimit!=0.5)throw new Exception("下图缩放没有同步上图。");
+        xAxis.MinLimit=0.25;xAxis.MaxLimit=1.75;
+        if(amountAxis.MinLimit!=0.25 || amountAxis.MaxLimit!=1.75)throw new Exception("上图缩放没有同步下图。");
+        amountAxis.MinLimit=0.5;if(xAxis.MinLimit!=0.5)throw new Exception("下图缩放没有同步上图。");
         model.HoverComparisonAt(2);
         if(!model.ComparisonReadout.Contains("2026-10-13") || !model.ComparisonReadout.Contains("200 份") || !model.ComparisonReadout.Contains("市场成交额 无有效数据") || model.ShareSections.Length!=1 || model.AmountSections.Length!=1)throw new Exception("联动悬停没有显示同日缺口。");
-        model.ResetComparisonZoomCommand.Execute(null);if(model.ShareSections.Length!=0 || model.XAxes[0].MinLimit!=-0.5 || model.MarketAmountAxes[0].MaxLimit!=2.5)throw new Exception("重置缩放/参考线失败。");
+        model.ResetComparisonZoomCommand.Execute(null);if(model.ShareSections.Length!=0 || xAxis.MinLimit!=-0.5 || amountAxis.MaxLimit!=2.5)throw new Exception("重置缩放/参考线失败。");
         model.AllEtfs=true;var all=model.HistoryLoadTask;
         if(workspace.Requests[^1].Key is not null)throw new Exception("汇总仍限定单只ETF。");
         workspace.Requests[^1].Reply.SetResult([new(new(2026,10,13),null,null,1,2)]);await all;
