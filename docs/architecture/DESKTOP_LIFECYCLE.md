@@ -59,6 +59,17 @@ A workspace `Closed` event requests process exit only when the lifecycle is `Act
 
 A verified update restart is a distinct `Active -> Updating` transition. The staged executable is launched only from `OnExit` while the state is `Updating`. Normal exit must never accidentally launch a staged update, and a lock event must never become an update restart.
 
+## Desktop PowerShell removal boundary
+
+The installed WPF client must not launch PowerShell for update verification, installation, recovery, shortcut management or version cleanup.
+
+- Desktop update manifest CMS verification, Authenticode verification and Start Menu shortcut replacement are implemented in `DesktopUpdateVerifier.cs`.
+- First installation is coordinated by `CRS.Installer.Windows.exe desktop-install`, implemented in C# with archive SHA-256 verification, bounded ZIP extraction, path/reparse-point rejection, payload version verification and same-volume directory commit.
+- The Inno Setup package embeds the C# installer executable. Inno Setup is the user-facing bootstrapper; it does not invoke `powershell.exe` or extract/execute `.ps1` files.
+- PowerShell scripts may remain in repository build/CI tooling (for example, publishing and development-plugin synchronization), but they must not be embedded in the Desktop package or invoked by the installed WPF application.
+
+Any future Desktop maintenance feature must be added to the C# installer/update services and covered by Windows regression tests before release.
+
 ## Installed desktop version retention
 
 Desktop releases are installed into version-specific directories under either:
