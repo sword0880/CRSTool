@@ -1,0 +1,199 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace CRS.Installer.Core.Packages;
+
+/// <summary>
+/// Read-only verifier for the Worker release inventory. This verifies integrity against
+/// an independently trusted manifest digest; it does not claim publisher authenticity.
+/// </summary>
+public sealed class WorkerPackageVerifier
+{
+    private const long MaximumManifestBytes = 2 * 1024 * 1024;
+    private const int MaximumFiles = 10_000;
+    private const string ManifestName = "release.json";
+
+    public async Task<PackageVerificationResult> VerifyAsync(
+        string packageDirectory,
+        string? expectedManifestSha256,
+        CancellationToken cancellationToken = default)
+    {
+        var errors = new List<string>();
+        var verified = new List<string>();
+        WorkerReleaseManifest? manifest = null;
+        var fullRoot = Path.GetFullPath(packageDirectory);
+
+        if (!Directory.Exists(fullRoot))
+            return Invalid("Package directory does not exist.");
+
+        try
+        {
+            EnsureNoReparsePoints(fullRoot);
+            var manifestPath = SafeCombine(fullRoot, ManifestName);
+            var info = new FileInfo(manifestPath);
+            if (!info.Exists || info.Length is <= 0 or > MaximumManifestBytes)
+                return Invalid("Release manifest is missing, empty, or exceeds the size limit.");
+
+            var bytes = await File.ReadAllBytesAsync(manifestPath, cancellationToken);
+            var manifestHash = Convert.ToHexString(SHA256.HashData(bytes));
+            if (!string.IsNullOrWhiteSpace(expectedManifestSha256) &&
+                !CryptographicOperations.FixedTimeEquals(
+                    Convert.FromHexString(NormalizeHash(expectedManifestSha256)),
+                    Convert.FromHexString(manifestHash)))
+                return Invalid("Release manifest SHA-256 does not match the trusted digest.", manifestHash);
+
+            using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions
+            {
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow,
+                MaxDepth = 16
+            });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !TryGetInt32(root, "format", out var format) || format != 1 ||
+                !TryGetString(root, "product", out var product) || product != "CRS.Worker.Service" ||
+                !TryGetString(root, "version", out var version) || !Version.TryParse(version, out _) ||
+                !TryGetBoolean(root, "development", out var development) ||
+                !TryGetInt32(root, "maintenanceFormat", out var maintenanceFormat) || maintenanceFormat != 1 ||
+                !root.TryGetProperty("upgradeFromVersions", out var upgrades) || upgrades.ValueKind != JsonValueKind.Array ||
+                !root.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Object)
+                return Invalid("Release manifest schema or required fields are invalid.", manifestHash);
+
+            var upgradeVersions = upgrades.EnumerateArray()
+                .Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() : null)
+                .ToArray();
+            if (upgradeVersions.Any(x => string.IsNullOrWhiteSpace(x) || !Version.TryParse(x, out _)))
+                return Invalid("upgradeFromVersions contains an invalid version.", manifestHash);
+
+            if (files.EnumerateObject().Count() is < 1 or > MaximumFiles)
+                return Invalid("Release file inventory is empty or exceeds the entry limit.", manifestHash);
+
+            var inventory = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in files.EnumerateObject())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (file.Value.ValueKind != JsonValueKind.String)
+                    return Invalid("A release file hash is not a string.", manifestHash);
+
+                var relative = NormalizeRelativePath(file.Name);
+                var hash = NormalizeHash(file.Value.GetString() ?? string.Empty);
+                if (relative.Equals(ManifestName, StringComparison.OrdinalIgnoreCase) ||
+                    relative.Equals("release.json.p7s", StringComparison.OrdinalIgnoreCase) ||
+                    !inventory.TryAdd(relative, hash))
+                    return Invalid("The release inventory contains a reserved or duplicate path.", manifestHash);
+
+                var path = SafeCombine(fullRoot, relative);
+                EnsureNoReparsePoints(path);
+                if (!File.Exists(path))
+                    return Invalid($"A declared release file is missing: {relative}", manifestHash);
+
+                await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                var actualHash = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken));
+                if (!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(hash), Convert.FromHexString(actualHash)))
+                    return Invalid($"A release file hash does not match: {relative}", manifestHash);
+
+                verified.Add(relative);
+            }
+
+            foreach (var filePath in Directory.EnumerateFiles(fullRoot, "*", SearchOption.AllDirectories))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                EnsureNoReparsePoints(filePath);
+                var relative = Path.GetRelativePath(fullRoot, filePath).Replace('\\', '/');
+                if (!relative.Equals(ManifestName, StringComparison.OrdinalIgnoreCase) &&
+                    !relative.Equals("release.json.p7s", StringComparison.OrdinalIgnoreCase) &&
+                    !inventory.ContainsKey(relative))
+                    return Invalid($"The package contains an unindexed file: {relative}", manifestHash);
+            }
+
+            if (!inventory.ContainsKey("CRS.Worker.Service.exe") ||
+                !inventory.ContainsKey("trusted-background-plugins.json"))
+                return Invalid("The release is missing the Worker executable or trusted plugin index.", manifestHash);
+
+            manifest = new WorkerReleaseManifest(format, product, version, development, maintenanceFormat,
+                upgradeVersions.Select(x => x!).ToArray(), inventory);
+            return new PackageVerificationResult(true, fullRoot, manifest, manifestHash, verified, errors);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or
+                                   FormatException or ArgumentException or NotSupportedException)
+        {
+            errors.Add($"{ex.GetType().Name}: {ex.Message}");
+            return new PackageVerificationResult(false, fullRoot, manifest, string.Empty, verified, errors);
+        }
+
+        PackageVerificationResult Invalid(string message, string hash = "")
+        {
+            errors.Add(message);
+            return new PackageVerificationResult(false, fullRoot, manifest, hash, verified, errors);
+        }
+    }
+
+    private static string NormalizeRelativePath(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || Path.IsPathRooted(value) || value.Contains(':'))
+            throw new InvalidDataException("A release inventory path is rooted or empty.");
+
+        var normalized = value.Replace('\\', '/');
+        var segments = normalized.Split('/');
+        if (segments.Any(x => x.Length == 0 || x is "." or ".."))
+            throw new InvalidDataException("A release inventory path contains an invalid segment.");
+        return string.Join('/', segments);
+    }
+
+    private static string SafeCombine(string root, string relative)
+    {
+        var full = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
+        var prefix = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (!full.StartsWith(prefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new InvalidDataException("A release inventory path escapes the package root.");
+        return full;
+    }
+
+    private static void EnsureNoReparsePoints(string path)
+    {
+        var current = Path.GetFullPath(path);
+        while (!string.IsNullOrEmpty(current))
+        {
+            if (File.Exists(current) || Directory.Exists(current))
+            {
+                var attributes = File.GetAttributes(current);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("Package paths must not contain symbolic links or reparse points.");
+            }
+            current = Path.GetDirectoryName(current);
+        }
+    }
+
+    private static string NormalizeHash(string value)
+    {
+        var normalized = value.Trim().ToUpperInvariant();
+        if (normalized.Length != 64 || normalized.Any(c => !Uri.IsHexDigit(c)))
+            throw new InvalidDataException("A SHA-256 value is malformed.");
+        return normalized;
+    }
+
+    private static bool TryGetString(JsonElement root, string name, out string value)
+    {
+        value = string.Empty;
+        if (!root.TryGetProperty(name, out var item) || item.ValueKind != JsonValueKind.String)
+            return false;
+        value = item.GetString() ?? string.Empty;
+        return value.Length > 0;
+    }
+
+    private static bool TryGetInt32(JsonElement root, string name, out int value)
+    {
+        value = 0;
+        return root.TryGetProperty(name, out var item) && item.TryGetInt32(out value);
+    }
+
+    private static bool TryGetBoolean(JsonElement root, string name, out bool value)
+    {
+        value = false;
+        if (!root.TryGetProperty(name, out var item) || (item.ValueKind != JsonValueKind.True && item.ValueKind != JsonValueKind.False))
+            return false;
+        value = item.GetBoolean();
+        return true;
+    }
+}
