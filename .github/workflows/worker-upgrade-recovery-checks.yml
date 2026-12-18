@@ -143,6 +143,7 @@ jobs:
             dotnet publish src/Installer/CRS.Installer.Windows -c Release -r win-x64 --self-contained -o $manager
             if ($LASTEXITCODE -ne 0) { throw 'C# installer publish failed.' }
             $setupOptions.InstallerManagerDirectory = $manager
+            if ($env:DEPLOYMENT_CASE -eq 'upgrade') { $publish.MigrateNationalTeamStorage = $true }
           }
           ./tests/Publish-BackgroundService.ps1 @publish
           $releaseDirectory = Join-Path $testRoot 'release'
@@ -170,6 +171,15 @@ jobs:
           . ./tools/background/WorkerReleaseArchive.ps1
           Expand-VerifiedArchive $archive $verified (Get-FileHash $archive).Hash
           $test.CandidateManifestSha256 = (Get-FileHash (Join-Path $verified 'release.json')).Hash
+          if ($managed) {
+            $test.ManagerPath = Join-Path $manager 'CRS.Installer.Windows.exe'
+            if ($env:DEPLOYMENT_CASE -eq 'upgrade') {
+              dotnet build tests/CRS.Tests.Background -c Release --no-restore -m:1
+              if ($LASTEXITCODE -ne 0) { throw 'Windows acceptance helper build failed.' }
+              $test.AcceptanceAssembly = Join-Path $PWD 'tests/CRS.Tests.Background/bin/Release/net10.0-windows/CRS.Tests.Background.dll'
+              $test.CandidatePackage = $verified
+            }
+          }
           ./tests/Test-WorkerWindowsSetup.ps1 @test
       - uses: actions/upload-artifact@v4
         if: success() && matrix.deployment == 'fresh'

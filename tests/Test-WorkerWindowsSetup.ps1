@@ -8,7 +8,10 @@ param(
     [string]$PreviousVersion,
     [string]$PreviousArchiveSha256,
     [string]$PreviousSetupPath,
-    [string]$CandidateManifestSha256
+    [string]$CandidateManifestSha256,
+    [string]$ManagerPath,
+    [string]$CandidatePackage,
+    [string]$AcceptanceAssembly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,7 +44,11 @@ function Assert-InstalledWorker([string]$ExpectedVersion) {
     foreach ($directory in @($program, $data)) {
         $acl = Get-Acl -LiteralPath $directory
         $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
-        $serviceRule = @($rules | Where-Object IdentityReference -eq $serviceSid)
+        # Legacy setup grants program read access to LocalService. The data ACL always uses the service SID.
+        $expectedSid = if ($directory -eq $program -and -not ($ManagerPath -and $ExpectedVersion -eq $Version)) {
+            [Security.Principal.SecurityIdentifier]::new('S-1-5-19')
+        } else { $serviceSid }
+        $serviceRule = @($rules | Where-Object IdentityReference -eq $expectedSid)
         $writeData = [Security.AccessControl.FileSystemRights]::WriteData
         if (-not $acl.AreAccessRulesProtected -or $serviceRule.Count -ne 1 -or
             [bool]($serviceRule[0].FileSystemRights -band $writeData) -ne ($directory -eq $data)) {
@@ -65,11 +72,42 @@ function Invoke-TestSetup([string]$Path, [string]$LogName, [int]$ExpectedExitCod
     return $log
 }
 
+function Invoke-Acceptance([string[]]$Arguments) {
+    & dotnet $AcceptanceAssembly @Arguments
+    if ($LASTEXITCODE -ne 0) { throw 'Windows Installer acceptance helper failed.' }
+}
+
 if ($PreviousArchive) {
     & (Join-Path $tools 'Deploy-WorkerWindows.ps1') -ArchivePath $PreviousArchive -Version $PreviousVersion `
         -ArchiveSha256 $PreviousArchiveSha256 | Out-Host
     Assert-InstalledWorker $PreviousVersion
     $previousKeyHash = (Get-FileHash -LiteralPath $key).Hash
+    if ($ManagerPath) {
+        $pipe = 'CRS.Worker.Service.v2'
+        $fact = Invoke-Acceptance @('--isolated-fact-create', $pipe) | Select-Object -Last 1
+        if ($fact -notmatch '^[a-f0-9]{32}$') { throw 'Worker did not write the baseline execution.' }
+        & dotnet $AcceptanceAssembly --windows-installer-acceptance interrupt $CandidatePackage $CandidateManifestSha256
+        $interruptExit = $LASTEXITCODE
+        $interrupted = Read-WorkerUpgrade $data
+        $service = Get-Service -Name $name
+        if ($interruptExit -eq 0 -or $interrupted.Stage -ne 'Staged' -or $interrupted.NewFactsPossible -or
+            $service.Status -ne 'Stopped' -or $service.StartType -ne 'Disabled' -or (Test-Path -LiteralPath $program)) {
+            throw 'The real service was not safely stopped at the program-rename interruption.'
+        }
+        & $ManagerPath recover RestorePrevious
+        if ($LASTEXITCODE -ne 0 -or (Read-WorkerUpgrade $data).Stage -ne 'RolledBack') {
+            throw 'The C# manager did not restore and confirm the previous program.'
+        }
+        Assert-InstalledWorker $PreviousVersion
+        Invoke-Acceptance @('--isolated-fact-read', $pipe, $fact)
+        'PASS C# recovered from forced exit after the real SCM stop and program rename.'
+
+        Stop-Service -Name $name
+        (Get-Service -Name $name).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(35))
+        Invoke-Acceptance @('--windows-installer-acceptance', 'seed')
+        $policy = Join-Path $data 'plugins/crs.national-team/data/source-policy.db'
+        $originalPolicyHash = (Get-FileHash -LiteralPath $policy).Hash
+    }
 }
 
 $null = Invoke-TestSetup $SetupPath 'worker-install.log' 0
@@ -82,6 +120,17 @@ if ($PreviousArchive) {
         throw '升级事务或原服务密钥校验失败。'
     }
     'PASS 安装程序从上一发行升级，事务已提交，服务密钥保留。'
+    if ($ManagerPath) {
+        Invoke-Acceptance @('--isolated-fact-read', $pipe, $fact)
+        Invoke-Acceptance @('--windows-installer-acceptance', 'verify-migration', $journal.Id, $originalPolicyHash)
+        if ($journal.StorageMigrationReceiptHash -notmatch '^[a-f0-9]{64}$') {
+            throw 'The committed journal has no Worker migration receipt.'
+        }
+        & (Join-Path $tools 'Recover-Service.ps1') -Action ResumeConfirmed -UseRecordedManifestHashes | Out-Host
+        Assert-InstalledWorker $Version
+        Invoke-Acceptance @('--isolated-fact-read', $pipe, $fact)
+        'PASS SQLCipher migration preserved the old data and the legacy recovery entry read the C# journal.'
+    }
 
     $downgradeLog = Invoke-TestSetup $PreviousSetupPath 'worker-downgrade.log' 7
     if (-not (Select-String -LiteralPath $downgradeLog -SimpleMatch 'CRS Worker deployment exited with code 1.' -Quiet)) {

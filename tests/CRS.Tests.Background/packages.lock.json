@@ -314,6 +314,16 @@
           "CRS.Common": "[1.0.0, )"
         }
       },
+      "crs.installer.core": {
+        "type": "Project"
+      },
+      "crs.installer.windows": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.Installer.Core": "[1.0.0, )",
+          "System.ServiceProcess.ServiceController": "[8.0.0, )"
+        }
+      },
       "crs.notifications": {
         "type": "Project",
         "dependencies": {
@@ -328,7 +338,6 @@
       "crs.plugins.xueqiuwatch.jobs": {
         "type": "Project",
         "dependencies": {
-          "CRS.Feed": "[1.0.0, )",
           "CRS.Plugins.XueqiuWatch.Core": "[1.0.0, )",
           "CRS.Worker.Abstractions": "[2.0.0, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
@@ -363,7 +372,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.Notifications": "[1.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.1, )",
+          "CRS.Worker.Ipc": "[2.0.5, )",
           "CRS.Worker.PluginHost": "[2.0.0, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "Microsoft.Extensions.Hosting": "[8.0.0, )",

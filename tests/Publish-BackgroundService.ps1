@@ -7,7 +7,7 @@ if(Test-Path -LiteralPath $output){throw '发布目录必须不存在，以保�
 New-Item -ItemType Directory -Path $output | Out-Null
 # 后台包不能携带 WPF 运行时。
 $runtime = if ($SelfContained) { @('-r','win-x64','--self-contained') } else { @('--no-self-contained','--no-restore') }
-$versionArgument = if ($WorkerBuildVersion) { "-p:Version=$WorkerBuildVersion" }
+[string[]]$versionArgument = @(if ($WorkerBuildVersion) { "-p:WorkerBuildVersion=$WorkerBuildVersion" })
 & dotnet publish (Join-Path $repository 'src/Worker/CRS.Worker.Service') -c $Configuration @runtime @versionArgument -o $output -p:NuGetAudit=false -m:1
 if($LASTEXITCODE -ne 0){throw '服务发布失败。'}
 if(-not(Test-Path -LiteralPath (Join-Path $output 'Runner/CRS.Worker.PluginRunner.exe'))){throw '发行包缺少插件监督进程。'}
