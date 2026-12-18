@@ -16,6 +16,8 @@ try
         case "verify": await VerifyPackageAsync(options); break;
         case "install": await InstallAsync(options); break;
         case "deploy": Deploy(options); break;
+        case "deploy-archive": case "upgrade-signed": case "plugin-archive": DeployArchive(options); break;
+        case "uninstall": case "cold-enter": case "cold-resume": Maintain(options); break;
         case "upgrade": case "recover": await UpgradeOrRecoverAsync(options); break;
         case "help": case "--help": case "-h": PrintHelp(); break;
         default: PrintHelp(); Environment.ExitCode = 2; break;
@@ -25,7 +27,7 @@ catch (Exception ex)
 {
     WriteJson(new { Success = false, Error = ex.Message, ExceptionType = ex.GetType().Name,
         NativeErrorCode = (ex as System.ComponentModel.Win32Exception)?.NativeErrorCode });
-    Environment.ExitCode = 1;
+    if (Environment.ExitCode == 0) Environment.ExitCode = 1;
 }
 
 static async Task ShowStatusAsync(Arguments options)
@@ -76,7 +78,11 @@ static void Deploy(Arguments options)
         throw new UnauthorizedAccessException("Run from an elevated Administrator session.");
     if (options.Values.Count != 1 || options.Get("--manifest-sha256") is not { } digest)
         throw new ArgumentException("deploy requires --manifest-sha256 from a trusted source.");
-    var package = options.Positionals.Single();
+    RunWithDeploymentMutex(() => DeployAsync(options.Positionals.Single(), digest).GetAwaiter().GetResult());
+}
+
+static void RunWithDeploymentMutex(Action action)
+{
     // 与旧部署入口共用互斥锁。获取和释放必须由同一线程完成。
     using var mutex = new Mutex(false, @"Global\CRS.WorkerWindowsDeployment");
     bool acquired;
@@ -84,16 +90,96 @@ static void Deploy(Arguments options)
     catch (AbandonedMutexException) { acquired = true; }
     if (!acquired)
         throw new InvalidOperationException("Another Windows Worker deployment is in progress.");
-    try { DeployAsync(options, package, digest).GetAwaiter().GetResult(); }
+    try { action(); }
     finally { mutex.ReleaseMutex(); }
 }
 
-static async Task DeployAsync(Arguments options, string package, string digest)
+static void DeployArchive(Arguments options)
+{
+    using var identity = WindowsIdentity.GetCurrent();
+    if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+        throw new UnauthorizedAccessException("请以管理员身份运行安装管理器。");
+    RunWithDeploymentMutex(() => DeployArchiveAsync(options).GetAwaiter().GetResult());
+}
+
+static void Maintain(Arguments options)
+{
+    using var identity = WindowsIdentity.GetCurrent();
+    if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+        throw new UnauthorizedAccessException("请以管理员身份运行安装管理器。");
+    var uninstall = options.Command == "uninstall";
+    var digest = options.Get("--manifest-sha256");
+    if (options.Positionals.Count != 0 || options.Values.Count != (uninstall ? 0 : 1) ||
+        (!uninstall && (digest is not { Length: 64 } || !digest.All(char.IsAsciiHexDigit))))
+        throw new ArgumentException("维护命令参数无效，冷恢复需要已安装发行的可信清单摘要。");
+    RunWithDeploymentMutex(() => WindowsWorkerMaintenance.ExecuteAsync(options.Command, digest).GetAwaiter().GetResult());
+}
+
+static async Task DeployArchiveAsync(Arguments options)
+{
+    var archive = options.Positionals.Single();
+    var digest = options.Get("--archive-sha256") ?? throw new ArgumentException("缺少可信压缩包 SHA-256。");
+    var signed = options.Command == "upgrade-signed";
+    var plugin = options.Get("--plugin");
+    var verifyOnly = options.Get("--verify-only");
+    var allowed = options.Command switch
+    {
+        "upgrade-signed" => new[] { "--archive-sha256", "--version", "--desktop-protocol" },
+        "plugin-archive" => new[] { "--archive-sha256", "--plugin", "--verify-only" },
+        _ => new[] { "--archive-sha256", "--verify-only" }
+    };
+    if (options.Values.Keys.Any(key => !allowed.Contains(key, StringComparer.OrdinalIgnoreCase)) ||
+        (options.Command == "plugin-archive" && plugin is not ("crs.national-team" or "crs.xueqiu-watch")) ||
+        (verifyOnly is not null && verifyOnly != "true"))
+        throw new ArgumentException("压缩包命令参数无效。");
+
+    var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
+    var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
+    using var staged = new WindowsWorkerArchive();
+    Environment.ExitCode = 2;
+    var candidate = await staged.PrepareAsync(archive, digest, plugin, program);
+    Action<PackageVerificationResult, WorkerUpgradeRecord?>? verifyPrevious = null;
+    if (signed)
+    {
+        var publisher = WindowsWorkerArchive.ReadPublisher();
+        WindowsWorkerArchive.VerifyPublisher(candidate, publisher);
+        using var release = JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(staged.Package, "release.json")));
+        if (candidate.Manifest!.Version != options.Get("--version") ||
+            !int.TryParse(options.Get("--desktop-protocol"), out var protocol) || protocol <= 0 ||
+            release.RootElement.GetProperty("desktopProtocol").GetInt32() != protocol)
+            throw new InvalidDataException("签名发行的版本或桌面协议不符。");
+        verifyPrevious = (previous, journal) =>
+        {
+            if (previous.Manifest!.Development && journal is { Stage: "Committed" or "RolledBack" } &&
+                !File.Exists(UpgradeFiles.Child(program, "release.json.p7s")))
+                return;
+            if (previous.Manifest.Development)
+                throw new InvalidDataException("当前开发包缺少已确认维护记录。");
+            WindowsWorkerArchive.VerifyPublisher(previous, publisher);
+        };
+    }
+    Environment.ExitCode = 1;
+    if (verifyOnly is not null)
+        WriteJson(new { Success = true, ReadOnly = true, candidate.ManifestSha256, candidate.Manifest!.Version });
+    else if (plugin is not null || signed)
+    {
+        var coordinator = new UpgradeCoordinator(new WindowsUpgradePlatform(), new WorkerPackageVerifier(),
+            verifyPrevious: verifyPrevious);
+        var result = await coordinator.UpgradeAsync(staged.Package, candidate.ManifestSha256, program, data,
+            TimeSpan.FromSeconds(420), plugin);
+        WriteJson(new { Success = true, Transaction = result });
+    }
+    else
+        await DeployAsync(staged.Package, candidate.ManifestSha256);
+    Environment.ExitCode = 0;
+}
+
+static async Task DeployAsync(string package, string digest)
 {
     var services = new WindowsServiceManager();
     if (!services.Exists())
     {
-        await InstallAsync(options);
+        await InstallAsync(new Arguments("install", new Dictionary<string, string> { ["--manifest-sha256"] = digest }, [package]));
         return;
     }
 
@@ -181,6 +267,12 @@ CRS Installer Windows
   CRS.Installer.Windows.exe verify <package-directory> --manifest-sha256 <trusted-sha256>
   CRS.Installer.Windows.exe install <package-directory> --manifest-sha256 <trusted-sha256>
   CRS.Installer.Windows.exe deploy <package-directory> --manifest-sha256 <trusted-sha256>
+  CRS.Installer.Windows.exe deploy-archive <archive> --archive-sha256 <trusted-sha256> [--verify-only true]
+  CRS.Installer.Windows.exe upgrade-signed <archive> --archive-sha256 <trusted-sha256> --version <version> --desktop-protocol <number>
+  CRS.Installer.Windows.exe plugin-archive <archive> --archive-sha256 <trusted-sha256> --plugin <id> [--verify-only true]
+  CRS.Installer.Windows.exe uninstall
+  CRS.Installer.Windows.exe cold-enter --manifest-sha256 <trusted-sha256>
+  CRS.Installer.Windows.exe cold-resume --manifest-sha256 <trusted-sha256>
   CRS.Installer.Windows.exe upgrade <package-directory> --manifest-sha256 <trusted-sha256> [--plugin-update <id>]
   CRS.Installer.Windows.exe recover <Status|RetryCandidate|RestorePrevious|ResumeConfirmed>
 status and verify are read-only. install performs a first-install transaction and refuses existing services or program directories.

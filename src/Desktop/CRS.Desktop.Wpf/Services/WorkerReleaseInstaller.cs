@@ -3,14 +3,13 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text;
 using CRS.Common.Integrity;
 using CRS.Worker.Ipc;
 using Microsoft.Win32;
 
 namespace CRS.DesktopClient.Services;
 
-internal enum WorkerInstallResult { Completed, Cancelled, PowerShellUnavailable, PackageRejected, MaintenanceFailed }
+internal enum WorkerInstallResult { Completed, Cancelled, InstallerUnavailable, PackageRejected, MaintenanceFailed }
 
 internal static class WorkerReleaseInstaller
 {
@@ -31,13 +30,12 @@ internal static class WorkerReleaseInstaller
 
     internal static bool SupportsPackage => RuntimeInformation.OSArchitecture == Architecture.X64;
 
-    internal static string PowerShellPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-        "PowerShell", "7", "pwsh.exe");
+    private static string ManagerPath => Path.Combine(AppContext.BaseDirectory, "WorkerInstaller", "CRS.Installer.Windows.exe");
+    internal static bool HasInstaller => File.Exists(ManagerPath);
 
     internal static async Task<WorkerInstallResult> InstallAsync(WorkerGitHubRelease release, string path)
     {
         if (!ContentFingerprint.IsSha256Hex(release.Sha256)) return WorkerInstallResult.PackageRejected;
-        if (!File.Exists(PowerShellPath)) return WorkerInstallResult.PowerShellUnavailable;
         if (release.UsesSetup)
         {
             // 持有只读句柄直到安装向导退出，防止校验后、本机管理员确认前安装文件被替换。
@@ -50,24 +48,15 @@ internal static class WorkerReleaseInstaller
                 UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory
             }, usesSetup: true).ConfigureAwait(false);
         }
-        using var resource = typeof(WorkerReleaseInstaller).Assembly.GetManifestResourceStream("CRS.WorkerUpdate.Install.ps1")
-            ?? throw new InvalidOperationException("无法读取内置后台安装入口。");
-        using var archiveResource = typeof(WorkerReleaseInstaller).Assembly.GetManifestResourceStream("CRS.WorkerUpdate.Archive.ps1")
-            ?? throw new InvalidOperationException("无法读取内置后台安装包校验入口。");
-        using var script = new StreamReader(resource);
-        using var archiveScript = new StreamReader(archiveResource);
-        var pathBase64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(path));
-        var command = $"$archivePath=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{pathBase64}'))\n" +
-            $"$expectedVersion='{release.Version}'\n$expectedHash='{release.Sha256}'\n" +
-            $"$expectedProtocol={WorkerProtocol.Version}\n" +
-            await archiveScript.ReadToEndAsync().ConfigureAwait(false) + "\n" + await script.ReadToEndAsync().ConfigureAwait(false);
-        var start = new ProcessStartInfo(PowerShellPath)
+        if (!HasInstaller) return WorkerInstallResult.InstallerUnavailable;
+        var start = new ProcessStartInfo(ManagerPath)
         {
             UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
             WorkingDirectory = Environment.SystemDirectory
         };
-        foreach (var argument in new[] { "-NoProfile", "-NoLogo", "-NonInteractive", "-EncodedCommand",
-            Convert.ToBase64String(Encoding.Unicode.GetBytes(command)) })
+        foreach (var argument in new[] { "upgrade-signed", path, "--archive-sha256", release.Sha256,
+            "--version", release.Version.ToString(3), "--desktop-protocol",
+            WorkerProtocol.Version.ToString(System.Globalization.CultureInfo.InvariantCulture) })
             start.ArgumentList.Add(argument);
         return await RunInstallerAsync(start).ConfigureAwait(false);
     }

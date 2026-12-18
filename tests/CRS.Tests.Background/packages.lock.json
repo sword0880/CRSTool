@@ -321,6 +321,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.Installer.Core": "[1.0.0, )",
+          "System.Security.Cryptography.Pkcs": "[10.0.13, )",
           "System.ServiceProcess.ServiceController": "[8.0.0, )"
         }
       },

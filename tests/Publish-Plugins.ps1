@@ -6,6 +6,9 @@ $destination = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force -Path $destination | Out-Null
 dotnet publish "$repo/src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj" -c $Configuration --no-restore -m:1 -p:SyncDevelopmentPlugins=false -o $destination
 if ($LASTEXITCODE -ne 0) { throw 'Host publish failed' }
+# 桌面签名更新通过随发行提供的管理员入口执行。桌面已要求安装系统 .NET 运行时。
+dotnet publish "$repo/src/Installer/CRS.Installer.Windows/CRS.Installer.Windows.csproj" -c $Configuration --no-restore -m:1 -o (Join-Path $destination 'WorkerInstaller')
+if ($LASTEXITCODE -ne 0) { throw 'Worker 安装管理器发布失败。' }
 $definitions = @(
     @{Id='crs.national-team';Version='2.0.3';PublishScript='Publish-NationalTeamPackage.ps1';DesktopProject='NationalTeam/CRS.Plugins.NationalTeamWatch'}
     @{Id='crs.xueqiu-watch';Version='1.0.2';PublishScript='Publish-XueqiuWatchPackage.ps1';DesktopProject='XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'}

@@ -125,14 +125,14 @@ internal static class WorkerGitHubUpdateChecks
 
         var unsupported = new WorkerUpdateService(new WorkerGitHubReleases(unusedHttp),
             () => new WorkerUpdateEnvironment(false, true, true)).Evaluate(check, new Version(2, 0, 0));
-        var missingPowerShell = new WorkerUpdateService(new WorkerGitHubReleases(unusedHttp),
+        var missingInstaller = new WorkerUpdateService(new WorkerGitHubReleases(unusedHttp),
             () => new WorkerUpdateEnvironment(true, false, true)).Evaluate(check, new Version(2, 0, 0));
         var untrusted = new WorkerUpdateService(new WorkerGitHubReleases(unusedHttp),
             () => new WorkerUpdateEnvironment(true, true, false)).Evaluate(check, new Version(2, 0, 0));
         if (unsupported.State != WorkerUpdateState.UnsupportedEnvironment ||
-            missingPowerShell.State != WorkerUpdateState.PowerShellUnavailable ||
+            missingInstaller.State != WorkerUpdateState.InstallerUnavailable ||
             untrusted.State != WorkerUpdateState.PublisherNotTrusted ||
-            unsupported.CanInstall || missingPowerShell.CanInstall || untrusted.CanInstall)
+            unsupported.CanInstall || missingInstaller.CanInstall || untrusted.CanInstall)
             throw new InvalidOperationException("更新环境门禁未阻止不受支持的平台或不可信安装环境。");
 
         var environmentFailure = new WorkerUpdateService(new WorkerGitHubReleases(unusedHttp),

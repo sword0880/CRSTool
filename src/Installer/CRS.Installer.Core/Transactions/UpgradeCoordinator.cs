@@ -3,9 +3,9 @@ using CRS.Installer.Core.Packages;
 
 namespace CRS.Installer.Core.Transactions;
 
-/// <summary>Single maintenance owner. Worker owns Starting/Healthy; installer alone commits.
-/// Recovery never copies snapshot bytes over the live data tree.</summary>
-public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageVerifier verifier, Action<string>? checkpoint = null)
+/// <summary>安装管理器独占维护锁并提交事务。Worker 写入 Starting 和 Healthy，恢复时保留现有数据。</summary>
+public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageVerifier verifier, Action<string>? checkpoint = null,
+    Action<PackageVerificationResult, WorkerUpgradeRecord?>? verifyPrevious = null)
 {
     private static string Executable(string program) => UpgradeFiles.Child(program, "CRS.Worker.Service.exe");
     private static FileStream Lock(string data, string name) =>
@@ -21,11 +21,11 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
     private static void CheckTimeout(TimeSpan timeout) =>
         Require(timeout.TotalSeconds is >= 300 and <= 1800, "Startup timeout must be 300–1800 seconds.");
 
-    private async Task<PackageVerificationResult> Verify(string path, string hash, CancellationToken ct)
+    private async Task<PackageVerificationResult> Verify(string path, string hash, CancellationToken ct, bool allowDevelopment = false)
     {
         Require(hash.Length == 64 && hash.All(char.IsAsciiHexDigit), "Trusted digest is required.");
         var package = await verifier.VerifyAsync(path, hash, ct);
-        if (!package.IsValid || package.Manifest is null || package.Manifest.Development)
+        if (!package.IsValid || package.Manifest is null || (package.Manifest.Development && !allowDevelopment))
             throw new InvalidDataException("Formal Worker package verification failed: " + string.Join("; ", package.Errors));
         return package;
     }
@@ -47,7 +47,8 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         Require(existing is null || Terminal(existing), "An unresolved upgrade exists.");
         var candidate = await Verify(source, digest, ct);
         var previousHash = existing is null ? UpgradeFiles.Hash(UpgradeFiles.Child(program, "release.json")) : ActiveHash(existing);
-        var previous = await Verify(program, previousHash, ct);
+        var previous = await Verify(program, previousHash, ct, allowDevelopment: verifyPrevious is not null);
+        verifyPrevious?.Invoke(previous, existing);
         ReleaseUpgradePolicy.Check(previous, candidate, pluginId);
         var migrationTime = ReleaseUpgradePolicy.MigrationBudget(candidate);
         await platform.PauseCleanupAsync(program, ct);
@@ -84,7 +85,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                 record = await machine.AdvanceAsync(record, "Staged", ct);
                 checkpoint?.Invoke("Staged");
                 UpgradeFiles.VerifySnapshot(data, record, ct);
-                await Verify(paths.Active, record.PreviousReleaseHash, ct);
+                await Verify(paths.Active, record.PreviousReleaseHash, ct, allowDevelopment: previous.Manifest.Development);
                 Directory.Move(paths.Active, paths.Previous);
                 checkpoint?.Invoke("PreviousMoved");
                 Directory.Move(paths.Stage, paths.Active);
@@ -128,7 +129,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                 {
                     Require(!Terminal(record) && !record.NewFactsPossible, "Rollback no longer safe.");
                     var old = Directory.Exists(paths.Previous) ? paths.Previous : paths.Active;
-                    await Verify(old, record.PreviousReleaseHash, ct);
+                    await Verify(old, record.PreviousReleaseHash, ct, allowDevelopment: true);
                     var backup = record.BackupManifestHash is not null;
                     var same = backup && UpgradeFiles.Same(UpgradeFiles.VerifySnapshot(data, record, ct), UpgradeFiles.Inventory(data, true, ct));
                     var decision = UpgradeRecoveryPolicy.Evaluate(record, action, new("", false, true, backup, same));
@@ -149,7 +150,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                     }
                     else if (record.Stage != "RollingBack")
                         record = await machine.AdvanceAsync(record, "RollingBack", ct);
-                    await Verify(paths.Active, record.PreviousReleaseHash, ct);
+                    await Verify(paths.Active, record.PreviousReleaseHash, ct, allowDevelopment: true);
                     record = await machine.AdvanceAsync(record, "RolledBack", ct);
                 }
                 else if (action == UpgradeRecoveryAction.RetryCandidate)
@@ -159,31 +160,31 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                     if (!Directory.Exists(paths.Active) && Directory.Exists(paths.Stage))
                     {
                         await Verify(paths.Stage, record.CandidateReleaseHash, ct);
-                        await Verify(paths.Previous, record.PreviousReleaseHash, ct);
+                        await Verify(paths.Previous, record.PreviousReleaseHash, ct, allowDevelopment: true);
                         Directory.Move(paths.Stage, paths.Active);
                     }
                     else if (Directory.Exists(paths.Active) && Directory.Exists(paths.Stage) && !Directory.Exists(paths.Previous))
                     {
-                        // Staged checkpoint: candidate has never opened data. Preserve old program before promoting stage.
+                        // 候选程序尚未打开数据。激活前先保留旧程序。
                         Require(!record.NewFactsPossible, "Conflicting candidate locations.");
-                        await Verify(paths.Active, record.PreviousReleaseHash, ct);
+                        await Verify(paths.Active, record.PreviousReleaseHash, ct, allowDevelopment: true);
                         await Verify(paths.Stage, record.CandidateReleaseHash, ct);
                         Directory.Move(paths.Active, paths.Previous);
                         checkpoint?.Invoke("PreviousMoved");
                         Directory.Move(paths.Stage, paths.Active);
                     }
                     await Verify(paths.Active, record.CandidateReleaseHash, ct);
-                    // Preserve irreversible risk from previous attempts. Worker will reset its migration receipt on startup.
+                    // 保留已有的新事实风险，由 Worker 在启动时重置迁移回执。
                     record = record with { Stage = "Switched", UpdatedUtc = DateTimeOffset.UtcNow };
                     await journal.WriteAsync(record, ct);
                 }
                 else if (action == UpgradeRecoveryAction.ResumeConfirmed)
                 {
                     Require(Terminal(record), "Transaction no longer terminal.");
-                    await Verify(paths.Active, ActiveHash(record), ct);
+                    await Verify(paths.Active, ActiveHash(record), ct, allowDevelopment: record.Stage == "RolledBack");
                 }
                 else throw new ArgumentOutOfRangeException(nameof(action));
-                var active = await Verify(paths.Active, ActiveHash(record), ct);
+                var active = await Verify(paths.Active, ActiveHash(record), ct, allowDevelopment: record.Stage == "RolledBack");
                 migration = ReleaseUpgradePolicy.MigrationBudget(active);
             }
             return await StartAndConfirm(journal, record, program, data, timeout + migration,
@@ -219,7 +220,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         try
         {
             var paths = UpgradeFiles.Paths(program, current);
-            await Verify(paths.Previous, current.PreviousReleaseHash, CancellationToken.None);
+            await Verify(paths.Previous, current.PreviousReleaseHash, CancellationToken.None, allowDevelopment: true);
             var prefix = Path.GetFileName(program) + ".previous-";
             foreach (var folder in Directory.EnumerateDirectories(Path.GetDirectoryName(program)!))
             {
@@ -232,7 +233,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                     var archive = UpgradeFiles.Child(data, "maintenance/" + id.ToString("N") + ".json");
                     var past = System.Text.Json.JsonSerializer.Deserialize<WorkerUpgradeRecord>(File.ReadAllBytes(archive));
                     if (past is null || past.Id != id.ToString("N") || past.Stage != "Committed") continue;
-                    await Verify(folder, past.PreviousReleaseHash, CancellationToken.None);
+                    await Verify(folder, past.PreviousReleaseHash, CancellationToken.None, allowDevelopment: true);
                     _ = UpgradeFiles.Inventory(folder, false);
                     Directory.Delete(folder, recursive: true);
                 }

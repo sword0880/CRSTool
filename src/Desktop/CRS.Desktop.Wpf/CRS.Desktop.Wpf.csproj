@@ -17,8 +17,6 @@
   <ItemGroup>
     <Resource Include="Assets/Brand/XiaoCaiNiu.ico" />
     <Resource Include="Assets/Brand/XiaoCaiNiu_256.png" />
-    <EmbeddedResource Include="Services/WorkerSignedUpdate.ps1" LogicalName="CRS.WorkerUpdate.Install.ps1" />
-    <EmbeddedResource Include="../../../tools/background/WorkerReleaseArchive.ps1" LogicalName="CRS.WorkerUpdate.Archive.ps1" />
     <EmbeddedResource Include="../../../tools/desktop/Verify-DownloadedDesktopUpdate.ps1" LogicalName="CRS.DesktopUpdate.Verify.ps1" />
     <PackageReference Include="WPF-UI" />
     <PackageReference Include="CommunityToolkit.Mvvm" />

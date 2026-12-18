@@ -22,7 +22,7 @@ internal enum WorkerUpdateState
     TimedOut,
     Cancelled,
     UnsupportedEnvironment,
-    PowerShellUnavailable,
+    InstallerUnavailable,
     PublisherNotTrusted,
     Downloading,
     Installing,
@@ -46,7 +46,7 @@ internal sealed record WorkerUpdateResult(
     bool CanInstall = false);
 
 /// <summary>更新环境快照；单元测试可注入确定性环境，生产环境始终读取本机真实状态。</summary>
-internal sealed record WorkerUpdateEnvironment(bool SupportsPackage, bool HasPowerShell, bool HasTrustedPublisher);
+internal sealed record WorkerUpdateEnvironment(bool SupportsPackage, bool HasInstaller, bool HasTrustedPublisher);
 
 internal sealed record PreparedWorkerUpdate(WorkerGitHubRelease Release, string Path) : IDisposable
 {
@@ -187,9 +187,9 @@ internal sealed class WorkerUpdateService
             return new(WorkerUpdateState.UnsupportedEnvironment,
                 $"发现后台更新 {release.Version}。当前发行支持 Windows x64。",
                 check, release, releasePage);
-        if (!environment.HasPowerShell)
-            return new(WorkerUpdateState.PowerShellUnavailable,
-                "安装后台更新需要 PowerShell 7 x64。",
+        if (!release.UsesSetup && !environment.HasInstaller)
+            return new(WorkerUpdateState.InstallerUnavailable,
+                "桌面发行缺少 Worker 安装管理器，请使用完整桌面发行包。",
                 check, release, releasePage);
         if (!release.UsesSetup && !environment.HasTrustedPublisher)
             return new(WorkerUpdateState.PublisherNotTrusted,
@@ -275,8 +275,8 @@ internal sealed class WorkerUpdateService
                     "维护程序已结束，正在核对后台状态。", check, release, release.Page),
                 WorkerInstallResult.Cancelled => new(WorkerUpdateState.InstallCancelled,
                     "已取消安装，可重新尝试。", check, release, release.Page, CanInstall: true),
-                WorkerInstallResult.PowerShellUnavailable => new(WorkerUpdateState.PowerShellUnavailable,
-                    "安装后台更新需要 PowerShell 7 x64。", check, release, release.Page),
+                WorkerInstallResult.InstallerUnavailable => new(WorkerUpdateState.InstallerUnavailable,
+                    "桌面发行缺少 Worker 安装管理器，请使用完整桌面发行包。", check, release, release.Page),
                 WorkerInstallResult.PackageRejected => new(WorkerUpdateState.PackageRejected,
                     "安装包校验未通过。请核对发布者签名、版本和桌面兼容性。", check, release, release.Page),
                 _ => new(WorkerUpdateState.InstallFailed,
@@ -345,7 +345,7 @@ internal sealed class WorkerUpdateService
 
     private static WorkerUpdateEnvironment ReadEnvironment() => new(
         WorkerReleaseInstaller.SupportsPackage,
-        File.Exists(WorkerReleaseInstaller.PowerShellPath),
+        WorkerReleaseInstaller.HasInstaller,
         WorkerReleaseInstaller.HasTrustedPublisher());
 
     private static bool IsRateLimit(HttpRequestException error) =>

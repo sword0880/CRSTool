@@ -10,5 +10,6 @@
   <ItemGroup>
     <ProjectReference Include="../CRS.Installer.Core/CRS.Installer.Core.csproj" />
     <PackageReference Include="System.ServiceProcess.ServiceController" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
   </ItemGroup>
 </Project>
