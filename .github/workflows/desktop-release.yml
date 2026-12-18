@@ -53,6 +53,7 @@ jobs:
           }
           $notices = Join-Path $env:RUNNER_TEMP 'acceptance/licenses'
           Copy-Item -LiteralPath $notices -Destination (Join-Path $package 'ThirdPartyNotices') -Recurse
+          ./tools/desktop/Test-DesktopPackage.ps1 -DesktopDirectory $package
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-package
