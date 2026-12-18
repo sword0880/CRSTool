@@ -33,7 +33,7 @@ try {
     $setup = Join-Path $stage 'CRS-Desktop-Setup-x64.exe'
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $setup -PathType Leaf)) { throw 'Inno Setup 未生成桌面安装程序。' }
     [IO.File]::Copy($setup, $asset)
-    & (Join-Path $PSScriptRoot 'Test-DesktopPackage.ps1') -ArchivePath $archive -SetupScript $iss -SetupExecutable $asset -ReportPath (Join-Path $output 'DesktopSetupAudit.json')
+    & (Join-Path $PSScriptRoot 'Test-DesktopPackage.ps1') -ArchivePath $archive -InstallerDirectory $installerOutput -SetupScript $iss -SetupExecutable $asset -ReportPath (Join-Path $output 'DesktopSetupAudit.json')
     $setupDigest = (Get-FileHash -LiteralPath $asset).Hash.ToLowerInvariant()
     [IO.File]::AppendAllText($checksum, "$setupDigest  CRS-Desktop-Setup-x64.exe" + [Environment]::NewLine, [Text.Encoding]::ASCII)
     $auditPath = Join-Path $output 'DesktopSetupAudit.json'
