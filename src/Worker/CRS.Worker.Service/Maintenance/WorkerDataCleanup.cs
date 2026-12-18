@@ -11,6 +11,7 @@ public sealed partial class WorkerDataCleanup:IAsyncDisposable
     private readonly string root;
     private readonly TimeProvider clock;
     private readonly WorkerLogSettingsStore? logSettings;
+    private readonly string desktopInstallRoot;
     private readonly object stateGate=new();
     private readonly Dictionary<Guid,Operation> operations=[];
     private readonly CancellationTokenSource stopping=new();
@@ -30,12 +31,15 @@ public sealed partial class WorkerDataCleanup:IAsyncDisposable
         bool MissingOriginals=false);
     private sealed record SnapshotManifest(int Format,string ReleaseHash,Dictionary<string,string> Files);
     private static readonly JsonSerializerOptions Json=new(){RespectRequiredConstructorParameters=true,RespectNullableAnnotations=true};
-    public WorkerDataCleanup(string dataDirectory,TimeProvider? timeProvider=null) : this(dataDirectory,timeProvider,null) { }
+    public WorkerDataCleanup(string dataDirectory,TimeProvider? timeProvider=null) : this(dataDirectory,timeProvider,null,null) { }
 
-    internal WorkerDataCleanup(string dataDirectory,TimeProvider? timeProvider,WorkerLogSettingsStore? logSettings)
+    internal WorkerDataCleanup(string dataDirectory,TimeProvider? timeProvider,WorkerLogSettingsStore? logSettings, string? desktopInstallRoot = null)
     {
         root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataDirectory));clock=timeProvider??TimeProvider.System;StorageSecurity.RejectLinks(root);
         this.logSettings = logSettings;
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        this.desktopInstallRoot = Path.GetFullPath(desktopInstallRoot ??
+            Path.Combine(programFiles, "CRS", "Desktop"));
     }
     internal bool CanConfigureLogs => logSettings is not null;
     internal WorkerLogSettings ReadLogSettings() => logSettings?.Read() ?? new();
