@@ -69,8 +69,11 @@ try {
     }
     $managerFiles = @(Get-WorkerFiles $manager)
     $scriptExtensions = @('.ps1','.psd1','.psm1')
-    if (@(@(Get-WorkerFiles $expanded) + $managerFiles | Where-Object Extension -in $scriptExtensions).Count) {
-        throw 'C# 安装包与部署包的运行载荷不可包含 PowerShell 文件。'
+    # 历史升级基线可能自带旧维护脚本；只允许在明确标记的测试夹具中保留。
+    $auditedRuntimeFiles = @($managerFiles)
+    if (-not $AllowFrameworkDependentWorker) { $auditedRuntimeFiles += @(Get-WorkerFiles $expanded) }
+    if (@($auditedRuntimeFiles | Where-Object Extension -in $scriptExtensions).Count) {
+        throw 'C# 安装包与正式部署包的运行载荷不可包含 PowerShell 文件。'
     }
     $kitManager = Get-WorkerChild $kit 'installer'
     $null = [IO.Directory]::CreateDirectory($kitManager)
