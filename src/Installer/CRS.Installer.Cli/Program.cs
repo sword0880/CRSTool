@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CRS.Installer.Core.Packages;
+using CRS.Installer.Core.Diagnostics;
 using CRS.Installer.Core.Transactions;
 
 if (args.Length == 0 || args[0] is "help" or "--help")
