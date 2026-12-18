@@ -16,8 +16,13 @@ public sealed class JsonInstallationJournal : IInstallationJournal
     private readonly string _path;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public JsonInstallationJournal(string dataDirectory) =>
-        _path = Path.Combine(Path.GetFullPath(dataDirectory), "maintenance", "installation.json");
+    public JsonInstallationJournal(string dataDirectory, string journalName = "installation.json")
+    {
+        if (string.IsNullOrWhiteSpace(journalName) || Path.GetFileName(journalName) != journalName ||
+            !journalName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Journal name must be a simple JSON file name.", nameof(journalName));
+        _path = Path.Combine(Path.GetFullPath(dataDirectory), "maintenance", journalName);
+    }
 
     public async Task<InstallationJournalEntry?> ReadAsync(CancellationToken cancellationToken)
     {
@@ -71,7 +76,8 @@ public sealed class JsonInstallationJournal : IInstallationJournal
     private static void Validate(InstallationJournalEntry entry)
     {
         if (entry.SchemaVersion != 1 || entry.TransactionId == Guid.Empty ||
-            entry.Product != "CRS.Worker.Service" ||
+            !(entry.Product == "CRS.Worker.Service" || entry.Product == "CRS.Desktop.Wpf" ||
+              entry.Product.StartsWith("CRS.Plugin.", StringComparison.Ordinal)) ||
             string.IsNullOrWhiteSpace(entry.CandidateVersion) ||
             !Version.TryParse(entry.CandidateVersion, out _) ||
             entry.CandidateManifestSha256.Length != 64 ||
