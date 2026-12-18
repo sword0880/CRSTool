@@ -38,7 +38,7 @@ public partial class EtfViewModel
         var dateIndexes=comparisonDates.Select((date,index)=>(date,index)).ToDictionary(x=>x.date,x=>x.index);
         var shareValues=historyPoints.Select(point=>
             new ObservablePoint(dateIndexes[point.Date],point.Shares is {} shares?(double?)shares:null)).ToArray();
-        Series=hasHistory?[new LineSeries<ObservablePoint>{Name="监控ETF总份额（份）",Values=shareValues,
+        Series=hasHistory&&shareValues.Any(point=>point.Y is not null)?[new LineSeries<ObservablePoint>{Name="监控ETF总份额（份）",Values=shareValues,
             EnableNullSplitting=true,GeometrySize=3,LineSmoothness=0,Stroke=new SolidColorPaint(SKColors.DodgerBlue,2),Fill=new SolidColorPaint(SKColors.DodgerBlue.WithAlpha(28))}]:[];
         MarketAmountSeries=activityPoints.Count>0?[new ColumnSeries<ObservableValue>{Name="沪深股票成交额（亿元）",Values=comparisonDates.Select(d=>Value(activityByDate.GetValueOrDefault(d)?.AmountYuan/100000000m)).ToArray(),
             Fill=new SolidColorPaint(new SKColor(100,139,180)),Stroke=null}]:[];
