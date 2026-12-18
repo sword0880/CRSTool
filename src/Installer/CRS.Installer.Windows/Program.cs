@@ -1,4 +1,5 @@
 using System.ServiceProcess;
+using System.Security.Principal;
 using System.Text.Json;
 using CRS.Installer.Core.Packages;
 using CRS.Installer.Core.Transactions;
@@ -43,6 +44,14 @@ static async Task ShowStatusAsync(Arguments options)
 
 static async Task InstallAsync(Arguments options)
 {
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("Worker installation requires Windows.");
+    using (var identity = WindowsIdentity.GetCurrent())
+    {
+        if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+            throw new UnauthorizedAccessException("Run CRS.Installer.Windows.exe from an elevated Administrator session.");
+    }
+
     var package = options.Positionals.FirstOrDefault() ?? throw new ArgumentException("install requires a package directory.");
     var expectedHash = options.Get("--manifest-sha256") ?? throw new ArgumentException("install requires --manifest-sha256 from a trusted source.");
     var program = options.Get("--program") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
