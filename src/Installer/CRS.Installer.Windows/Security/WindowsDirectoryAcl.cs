@@ -28,6 +28,7 @@ public static class WindowsDirectoryAcl
         ArgumentNullException.ThrowIfNull(serviceSid);
 
         var fullPath = Path.GetFullPath(directory);
+        EnsureNoReparsePoint(fullPath);
         Directory.CreateDirectory(fullPath);
         EnsureNoReparsePoint(fullPath);
 
