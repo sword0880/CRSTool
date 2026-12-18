@@ -44,7 +44,7 @@ function Assert-InstalledWorker([string]$ExpectedVersion) {
     foreach ($directory in @($program, $data)) {
         $acl = Get-Acl -LiteralPath $directory
         $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
-        # Legacy setup grants program read access to LocalService. The data ACL always uses the service SID.
+        # 旧安装器向 LocalService 授予程序读取权限，数据目录始终使用服务 SID。
         $expectedSid = if ($directory -eq $program -and -not ($ManagerPath -and $ExpectedVersion -eq $Version)) {
             [Security.Principal.SecurityIdentifier]::new('S-1-5-19')
         } else { $serviceSid }

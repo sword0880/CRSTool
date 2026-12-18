@@ -6,7 +6,10 @@ $output=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path -LiteralPath $output){throw '发布目录必须不存在，以保持发行包不可变。'}
 New-Item -ItemType Directory -Path $output | Out-Null
 # 后台包不能携带 WPF 运行时。
-$runtime = if ($SelfContained) { @('-r','win-x64','--self-contained') } else { @('--no-self-contained','--no-restore') }
+# 单独保存自包含发行的还原清单，避免覆盖常规构建的 packages.lock.json。
+$runtime = if ($SelfContained) {
+    @('-r','win-x64','--self-contained','-p:NuGetLockFilePath=obj/worker-win-x64.publish.lock.json')
+} else { @('--no-self-contained','--no-restore') }
 [string[]]$versionArgument = @(if ($WorkerBuildVersion) { "-p:WorkerBuildVersion=$WorkerBuildVersion" })
 & dotnet publish (Join-Path $repository 'src/Worker/CRS.Worker.Service') -c $Configuration @runtime @versionArgument -o $output -p:NuGetAudit=false -m:1
 if($LASTEXITCODE -ne 0){throw '服务发布失败。'}

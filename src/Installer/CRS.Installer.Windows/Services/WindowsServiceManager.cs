@@ -53,11 +53,12 @@ public sealed class WindowsServiceManager
         if (manager.IsInvalid)
             ThrowLastError("OpenSCManager");
 
+        // LocalService 使用空密码。未配置加载顺序组时无需返回标签。
         using var service = CreateService(
             manager, serviceName, "小财牛后台服务",
             ServiceQueryConfig | ServiceQueryStatus | ServiceStart | ServiceStop | ServiceChangeConfig | DeleteAccess,
             ServiceWin32OwnProcess, ServiceAutoStart, ServiceErrorNormal,
-            "\"" + binary + "\"", null, out _, null, "NT AUTHORITY\\LocalService", null);
+            "\"" + binary + "\"", null, IntPtr.Zero, null, "NT AUTHORITY\\LocalService", string.Empty);
 
         if (service.IsInvalid)
         {
@@ -341,7 +342,7 @@ public sealed class WindowsServiceManager
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeServiceHandle CreateService(SafeServiceHandle manager, string serviceName,
         string displayName, uint desiredAccess, uint serviceType, uint startType, uint errorControl,
-        string binaryPathName, string? loadOrderGroup, out uint tagId, string? dependencies,
+        string binaryPathName, string? loadOrderGroup, IntPtr tagId, string? dependencies,
         string? serviceStartName, string? password);
 
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

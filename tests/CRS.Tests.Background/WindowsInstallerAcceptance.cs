@@ -29,8 +29,8 @@ internal static class WindowsInstallerAcceptance
         }
         else if (args is ["seed"])
         {
-            // The fixture is created after the isolated old Worker is stopped. Use its real DPAPI
-            // envelope and plugin key derivation so the actual migration Runner can open the database.
+            // 在隔离环境的旧 Worker 停止后创建夹具，使用其实际 DPAPI 密钥封装和插件派生密钥，
+            // 确保执行迁移的 Runner 可以打开测试数据库。
             using var envelope = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(data, "service-key.dpapi")));
             var master = ProtectedData.Unprotect(envelope.RootElement.GetProperty("ProtectedKey").GetBytesFromBase64(),
                 "CRS.Background.Service/key/v1"u8.ToArray(), DataProtectionScope.LocalMachine);

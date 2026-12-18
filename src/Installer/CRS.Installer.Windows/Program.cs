@@ -23,7 +23,8 @@ try
 }
 catch (Exception ex)
 {
-    WriteJson(new { Success = false, Error = ex.Message, ExceptionType = ex.GetType().Name });
+    WriteJson(new { Success = false, Error = ex.Message, ExceptionType = ex.GetType().Name,
+        NativeErrorCode = (ex as System.ComponentModel.Win32Exception)?.NativeErrorCode });
     Environment.ExitCode = 1;
 }
 
@@ -76,7 +77,7 @@ static void Deploy(Arguments options)
     if (options.Values.Count != 1 || options.Get("--manifest-sha256") is not { } digest)
         throw new ArgumentException("deploy requires --manifest-sha256 from a trusted source.");
     var package = options.Positionals.Single();
-    // The legacy deployment wrapper uses the same mutex. The owning thread must also release it.
+    // 与旧部署入口共用互斥锁。获取和释放必须由同一线程完成。
     using var mutex = new Mutex(false, @"Global\CRS.WorkerWindowsDeployment");
     bool acquired;
     try { acquired = mutex.WaitOne(0); }
