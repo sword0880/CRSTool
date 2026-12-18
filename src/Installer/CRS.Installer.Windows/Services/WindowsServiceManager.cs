@@ -122,7 +122,7 @@ public sealed class WindowsServiceManager
 
     public void VerifyRegistration(string executablePath, string serviceName = DefaultServiceName)
     {
-        var expectedBinary = "\\"" + Path.GetFullPath(executablePath) + "\\"";
+        var expectedBinary = string.Concat('"', Path.GetFullPath(executablePath), '"');
         using var service = OpenServiceHandle(serviceName, ServiceQueryConfig);
         if (!QueryServiceConfig(service, IntPtr.Zero, 0, out var required) &&
             Marshal.GetLastWin32Error() != 122) // ERROR_INSUFFICIENT_BUFFER
