@@ -36,6 +36,13 @@ public sealed class WindowsServiceManager
     {
         EnsureWindows();
         var binary = Path.GetFullPath(executablePath);
+        var allowedRoot = Path.GetFullPath(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background"));
+        var relative = Path.GetRelativePath(allowedRoot, binary);
+        if (relative == "." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+            Path.IsPathRooted(relative))
+            throw new InvalidOperationException("Worker service executable must be inside Program Files\\CRS\\Background.");
+        EnsureNoReparsePoints(binary);
         if (!File.Exists(binary))
             throw new FileNotFoundException("Worker service executable was not found.", binary);
 
@@ -57,10 +64,19 @@ public sealed class WindowsServiceManager
             throw new Win32Exception(error, "CreateService failed.");
         }
 
-        ConfigureDelayedAutomaticStart(service);
-        ConfigureServiceSid(service);
-        ConfigureFailureActions(service);
-        ConfigureFailureActionsFlag(service);
+        try
+        {
+            ConfigureDelayedAutomaticStart(service);
+            ConfigureServiceSid(service);
+            ConfigureFailureActions(service);
+            ConfigureFailureActionsFlag(service);
+        }
+        catch
+        {
+            // The service has not been started. Mark the incomplete registration for deletion.
+            _ = DeleteService(service);
+            throw;
+        }
     }
 
     public void Start(string serviceName = DefaultServiceName)
@@ -209,6 +225,20 @@ public sealed class WindowsServiceManager
         finally
         {
             Marshal.FreeHGlobal(pointer);
+        }
+    }
+
+    private static void EnsureNoReparsePoints(string path)
+    {
+        var current = Path.GetFullPath(path);
+        while (!string.IsNullOrEmpty(current))
+        {
+            if (File.Exists(current) || Directory.Exists(current))
+            {
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("Worker service executable path must not contain reparse points.");
+            }
+            current = Path.GetDirectoryName(current);
         }
     }
 
