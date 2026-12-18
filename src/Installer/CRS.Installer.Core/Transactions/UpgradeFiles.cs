@@ -35,9 +35,12 @@ public static class UpgradeFiles
     public static string Child(string root, string relative)
     {
         if (Path.IsPathRooted(relative) || relative.Contains(':') ||
-            relative.Replace('\\', '/').Split('/').Any(x => x is "" or "." or ".."))
+            relative.Replace('\\', '/').Split('/').Any(x => x is "" or "." or ".." || x.EndsWith('.') || x.EndsWith(' ')))
             throw new InvalidDataException("Invalid maintenance path.");
         var path = Path.GetFullPath(Path.Combine(root, relative.Replace('\\', '/')));
+        var prefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar;
+        if (!path.StartsWith(prefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new InvalidDataException("Maintenance path escapes its root.");
         RejectLinks(path);
         return path;
     }

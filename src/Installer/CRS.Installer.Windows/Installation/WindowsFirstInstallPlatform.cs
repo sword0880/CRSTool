@@ -136,14 +136,16 @@ public sealed class WindowsFirstInstallPlatform : IFirstInstallPlatform
                     ArgumentList = { "--health-probe" },
                     UseShellExecute = false,
                     CreateNoWindow = true,
-                    RedirectStandardOutput = false,
-                    RedirectStandardError = false
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
                 }
             };
             try
             {
                 if (!process.Start())
                     throw new InvalidOperationException("Worker health probe process could not be started.");
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
                 using var probeTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 probeTimeout.CancelAfter(TimeSpan.FromSeconds(8));
                 await process.WaitForExitAsync(probeTimeout.Token);
