@@ -50,6 +50,12 @@ public partial class BackgroundServiceViewModel
                 return;
             }
 
+            if (transaction.Source == "Worker/Plugin")
+            {
+                InstallationDiagnosticsStatus = "这是 Worker 首装事务，当前仅支持人工修复，不会调用升级回滚工具。";
+                return;
+            }
+
             var workerManager = Path.Combine(programFiles, "CRS", "WorkerInstaller", "CRS.Installer.Windows.exe");
             if (!File.Exists(workerManager))
             {
@@ -59,7 +65,7 @@ public partial class BackgroundServiceViewModel
 
             var actions = transaction.AvailableActions;
             var canRetry = actions.Contains("RetryCandidate");
-            var canRestore = actions.Contains("RestorePrevious") || actions.Contains("WorkerRestorePrevious");
+            var canRestore = actions.Contains("RestorePrevious");
             var canResume = actions.Contains("ResumeConfirmed");
             var statusOnly = actions.Contains("Status") || actions.Contains("WorkerRecoverStatus");
             string action;
@@ -91,7 +97,12 @@ public partial class BackgroundServiceViewModel
                     MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
                 action = "RestorePrevious";
             }
-            else if (canResume) action = "ResumeConfirmed";
+            else if (canResume)
+            {
+                if (MessageBox.Show("确认恢复已确认的 Worker 版本？", "Worker 恢复",
+                    MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+                action = "ResumeConfirmed";
+            }
             else if (statusOnly) action = "Status";
             else
             {

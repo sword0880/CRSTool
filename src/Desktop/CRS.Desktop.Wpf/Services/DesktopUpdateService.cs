@@ -395,13 +395,13 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
 
     private static FileStream OpenArchive(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
 
-    private static Task<bool> MatchesDownloadAsync(FileStream stream, DownloadedDesktopUpdate download, CancellationToken token)
+    private static async Task<bool> MatchesDownloadAsync(FileStream stream, DownloadedDesktopUpdate download, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (download.Size != 0 && stream.Length != download.Size)
-            return Task.FromResult(false);
-        var integrity = new Sha256PackageIntegrityVerifier().Verify(stream, download.Sha256, MaxArchive);
-        return Task.FromResult(integrity.IsValid);
+            return false;
+        var integrity = await new Sha256PackageIntegrityVerifier().VerifyAsync(stream, download.Sha256, MaxArchive, token).ConfigureAwait(false);
+        return integrity.IsValid;
     }
 
     private async Task DownloadAsync(Uri uri, string path, long maxBytes, CancellationToken token)

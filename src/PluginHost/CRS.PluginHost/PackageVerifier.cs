@@ -41,7 +41,7 @@ public static class PackageVerifier
             size += new FileInfo(path).Length;
             if (size > 200 * 1024 * 1024) throw new InvalidDataException("Package too large.");
             using var input = File.OpenRead(path);
-            var integrity = new Sha256PackageIntegrityVerifier().Verify(input, expected, 200 * 1024 * 1024);
+            var integrity = new Sha256PackageIntegrityVerifier().Verify(input, expected, 200 * 1024 * 1024, allowEmpty: true);
             if (!integrity.IsValid) throw new InvalidDataException("Release hash mismatch: " + relative + ". " + integrity.Error);
         }
         // 默认加载上下文可能自动解析依赖，因此执行前就必须拒绝未登记的原生或托管文件。

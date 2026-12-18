@@ -214,8 +214,8 @@ internal sealed class WorkerUpdateService
         deadline.CancelAfter(downloadTimeout);
         TemporaryPackageLease? lease = null;
         var path = useManagedTemporaryLease
-            ? (lease = TemporaryPackageLease.Create("CRS-Worker", ".exe")).Path
-            : Path.Combine(Path.GetTempPath(), $"CRS-Worker-{Guid.NewGuid():N}.exe");
+            ? (lease = TemporaryPackageLease.Create("CRS-Worker", release.UsesSetup ? ".exe" : ".zip")).Path
+            : createTemporaryPackagePath();
         try
         {
             await github.DownloadAsync(release, path, deadline.Token).ConfigureAwait(false);
@@ -223,8 +223,8 @@ internal sealed class WorkerUpdateService
         }
         catch
         {
-            lease?.Dispose();
-            DeleteTemporaryPackage(path);
+            if (lease is not null) lease.Dispose();
+            else DeleteTemporaryPackage(path);
             throw;
         }
     }

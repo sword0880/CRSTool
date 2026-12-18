@@ -95,6 +95,9 @@ async Task TestUnifiedInstallationDiagnosticsAsync()
     Assert(report.Transactions.Any(x => x.Product == "CRS.Worker.Service" &&
         x.Stage == "Prepared" && x.AvailableActions.Contains("RestorePrevious")),
         "pre-fact Worker upgrade should expose safe recovery choices");
+    Assert(report.Transactions.Any(x => x.Source == "Worker/Plugin" &&
+        x.AvailableActions.Contains("FirstInstallManualRepair") && !x.AvailableActions.Contains("RestorePrevious")),
+        "an unresolved first install must not direct users to upgrade rollback");
     Assert(report.Transactions.Any(x => x.Product == "CRS.Desktop.Wpf" &&
         x.AvailableActions.Contains("DesktopRecover")),
         "Desktop recovery should direct users to the matching installer");
@@ -144,6 +147,7 @@ void TestTemporaryPackageLeaseLifecycle()
     Assert(File.Exists(path), "temporary lease path should be writable by the downloader");
     lease.Dispose();
     lease.Dispose();
+    Assert(!Directory.Exists(Path.GetDirectoryName(path)), "temporary lease directory should also be removed");
     Assert(!File.Exists(path), "temporary lease should delete its owned package exactly once");
     passed++;
 }
@@ -163,6 +167,20 @@ async Task TestSharedPackageIntegrityContractAsync()
     Assert(!verifier.Verify(tampered, expected, 1024).IsValid, "shared verifier should reject mismatched bytes");
     await using var oversized = new MemoryStream(new byte[32]);
     Assert(!verifier.Verify(oversized, expected, 16).IsValid, "shared verifier should enforce the caller-specific size limit");
+    var emptyHash = Convert.ToHexString(SHA256.HashData(Array.Empty<byte>()));
+    await using var empty = new MemoryStream();
+    Assert(!verifier.Verify(empty, emptyHash, 1024).IsValid, "empty archives must be rejected");
+    Assert(verifier.Verify(empty, emptyHash, 1024, allowEmpty: true).IsValid, "indexed empty files must remain valid");
+    Assert((await verifier.VerifyAsync(valid, expected, 1024)).IsValid && valid.Position == 3,
+        "async verification must preserve stream position");
+    using var cancelled = new CancellationTokenSource();
+    cancelled.Cancel();
+    try
+    {
+        await verifier.VerifyAsync(valid, expected, 1024, cancelled.Token);
+        throw new InvalidOperationException("cancelled verification should throw");
+    }
+    catch (OperationCanceledException) { }
     passed++;
 }
 
