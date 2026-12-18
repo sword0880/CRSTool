@@ -15,6 +15,7 @@ Windows Worker 的正式安装、升级、恢复、插件包维护和冷备维�
 
 ```text
 CRS.Installer.Windows.exe status
+CRS.Installer.Windows.exe diagnostics
 CRS.Installer.Windows.exe verify <发行包目录> --manifest-sha256 <可信摘要>
 CRS.Installer.Windows.exe install <发行包目录> --manifest-sha256 <可信摘要>
 CRS.Installer.Windows.exe deploy <发行包目录> --manifest-sha256 <可信摘要>
@@ -41,6 +42,18 @@ CRS.Installer.Windows.exe uninstall
 ## Desktop 版本保留
 
 机器级 Desktop 安装目录为 `%ProgramFiles%\\CRS\\Desktop\\x.y.z`。桌面启动时的版本维护和 Worker 后台资料清理遵循相同保留目标：保留最新版本及最近一个回滚版本。Worker 后台清理将旧 Desktop 版本作为独立 `DesktopVersion` 项预览，并在执行前重新核对最新两个版本；不会强制终止正在运行或被锁定的目录。
+
+## 统一安装诊断
+
+`CRS.Installer.Windows.exe diagnostics` 是只读聚合入口，汇总 Worker 首装事务、Worker 升级事务、Desktop 安装事务，以及两端结构化安装日志中的 Error/Critical/Fatal 事件。它输出事务阶段、前后版本、失败代码、是否可能已产生新事实和可用恢复动作提示；不会自动执行恢复，也不会把“可尝试恢复”当作已验证恢复。
+
+跨平台诊断工具支持显式指定隔离目录：
+
+```text
+CRS.Installer.Cli diagnostics <worker-data-directory> <desktop-install-root>
+```
+
+`verify` 仍以 Worker release manifest 为入口；Worker ZIP/插件 ZIP、Desktop ZIP 分别由其专用适配器完成压缩包、清单和发布者校验。所有产品必须以独立可信摘要建立完整性信任链；SHA-256 本身不代表发布者身份认证。
 
 ## 安装包构建和验收
 
