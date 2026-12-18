@@ -1,0 +1,92 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using CRS.Installer.Core.Abstractions;
+
+namespace CRS.Installer.Core.Transactions;
+
+/// <summary>Atomic, durable JSON journal for C# install/upgrade transactions.</summary>
+public sealed class JsonInstallationJournal : IInstallationJournal
+{
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    private readonly string _path;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public JsonInstallationJournal(string dataDirectory) =>
+        _path = Path.Combine(Path.GetFullPath(dataDirectory), "maintenance", "installation.json");
+
+    public async Task<InstallationJournalEntry?> ReadAsync(CancellationToken cancellationToken)
+    {
+        if (!File.Exists(_path))
+            return null;
+
+        var info = new FileInfo(_path);
+        if (info.Length is <= 0 or > 32 * 1024)
+            throw new InvalidDataException("Installation journal is empty or exceeds 32 KB.");
+
+        await using var stream = new FileStream(_path, FileMode.Open, FileAccess.Read,
+            FileShare.Read, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var entry = await JsonSerializer.DeserializeAsync<InstallationJournalEntry>(stream, Options, cancellationToken)
+            ?? throw new InvalidDataException("Installation journal is invalid.");
+        Validate(entry);
+        return entry;
+    }
+
+    public async Task WriteAsync(InstallationJournalEntry entry, CancellationToken cancellationToken)
+    {
+        Validate(entry);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var directory = Path.GetDirectoryName(_path)!;
+            Directory.CreateDirectory(directory);
+            var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write,
+                    FileShare.None, 4096, FileOptions.Asynchronous | FileOptions.WriteThrough))
+                {
+                    await JsonSerializer.SerializeAsync(stream, entry, Options, cancellationToken);
+                    await stream.FlushAsync(cancellationToken);
+                    stream.Flush(flushToDisk: true);
+                }
+                File.Move(temporary, _path, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(temporary))
+                    File.Delete(temporary);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static void Validate(InstallationJournalEntry entry)
+    {
+        if (entry.SchemaVersion != 1 || entry.TransactionId == Guid.Empty ||
+            entry.Product != "CRS.Worker.Service" ||
+            string.IsNullOrWhiteSpace(entry.CandidateVersion) ||
+            !Version.TryParse(entry.CandidateVersion, out _) ||
+            entry.CandidateManifestSha256.Length != 64 ||
+            entry.CandidateManifestSha256.Any(c => !Uri.IsHexDigit(c)) ||
+            entry.UpdatedAt < entry.CreatedAt ||
+            (entry.Stage is InstallationStage.Starting or InstallationStage.Healthy or InstallationStage.Committed
+                && !entry.NewFactsPossible && entry.PreviousVersion.Length > 0))
+        {
+            // NewFactsPossible is reserved for upgrades. First install has no previous version and remains false.
+            throw new InvalidDataException("Installation journal violates its schema or transaction invariants.");
+        }
+        if (entry.PreviousVersion.Length > 0 && !Version.TryParse(entry.PreviousVersion, out _))
+            throw new InvalidDataException("Previous installation version is invalid.");
+        if (entry.PreviousManifestSha256.Length is not (0 or 64) ||
+            entry.PreviousManifestSha256.Any(c => !Uri.IsHexDigit(c)))
+            throw new InvalidDataException("Previous manifest digest is invalid.");
+    }
+}
