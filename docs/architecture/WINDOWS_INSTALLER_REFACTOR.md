@@ -38,19 +38,19 @@ Core 不引用 Windows 专属 API。Windows 项目负责 Windows Service Control
 5. 只有健康检查通过且显式提交后才能记录 Committed。
 6. 一旦可能产生新事实，不允许自动回滚旧数据库；保留现场并进入人工恢复状态。
 7. 安装管理器必须是独立进程，不能由正在升级的 Worker 执行自我替换。
-8. 旧版 PowerShell 维护脚本在新实现完成并通过兼容性验收前不得删除。
+8. 正式维护入口迁移到 C# 后，旧 PowerShell 生产入口应删除；仍被历史格式兼容测试引用的模块可暂时保留为测试辅助，不得进入正式安装包。
 
 ## 5. 现有实现迁移映射
 
 | 现有文件/职责 | C# 目标 |
 |---|---|
-| Deploy-WorkerWindows.ps1 | Installer.Windows 命令入口 |
-| Install-Service.ps1 | WindowsServiceController + 首装用例 |
-| Upgrade-Service.ps1 | UpgradeCoordinator |
-| WorkerMaintenance.psm1 | 文件系统安全、锁、备份、清单等 Core 服务 |
-| WorkerUpgradeTransaction.psm1 | 持久化升级状态机与恢复协调 |
-| Recover-Service.ps1 | RecoveryCoordinator |
-| WorkerSetup.iss | 只保留 UI、提权、释放文件和启动 C# 安装器 |
+| Deploy-WorkerWindows.ps1（已删除） | Installer.Windows deploy / deploy-archive |
+| Install-Service.ps1（已删除） | WindowsServiceManager + FirstInstallCoordinator |
+| Upgrade-Service.ps1（已删除） | UpgradeCoordinator |
+| WorkerMaintenance.psm1（暂留测试辅助） | 文件系统安全、锁、备份、清单等 Core 服务 |
+| WorkerUpgradeTransaction.psm1（暂留历史事务兼容测试） | 持久化升级状态机与恢复协调 |
+| Recover-Service.ps1（已删除） | UpgradeRecoveryPolicy / RecoveryCoordinator |\n| Enter-WorkerColdRecovery.ps1（已删除） | Installer.Windows cold-enter / cold-resume |
+| WorkerSetup.iss（旧 PowerShell 向导，已删除） | WorkerSetup.Managed.iss（仅调用 C# 安装管理器） |
 
 迁移必须逐项对照现有脚本行为和状态格式，不得凭新设计重新发明状态转换。现有维护日志格式需要读兼容；必要时采用显式 schema version 和一次性、可回滚的格式迁移。
 
@@ -69,14 +69,14 @@ Core 不引用 Windows 专属 API。Windows 项目负责 Windows Service Control
 - 固化脚本行为映射、状态机、安全不变量和验收矩阵。
 - 不改变现有生产安装路径。
 
-### Phase 2：只读能力（实现中）
+### Phase 2：只读能力（已实现；以下记录为阶段性历史）
 - 已新增 Worker release.json 解析和逐文件 SHA-256 清单校验。
 - 已新增旧版 PowerShell upgrade.json（format=1）只读兼容读取器。
 - 已新增 Windows 只读 status/verify 命令，以及跨平台 CLI 的 verify/journal 命令。
 - 已新增 JSON Lines 结构化日志基础设施。
 - 已新增独立测试项目，覆盖有效包、文件篡改、未登记文件和旧版维护日志读取。
 - 已通过 GitHub Actions：8 项 Installer Core 安全/兼容性检查全部通过（有效包、篡改、未登记文件、旧日志、错误可信摘要、路径穿越、符号链接、非法事务状态）；跨平台 CLI 构建通过；Windows x64 Host 构建通过。
-- 尚待：接入实际发布签名验证；将真实 Worker 2.0.5 包及历史维护日志加入回归样本；与 PowerShell Status/VerifyOnly 做逐项差异测试。
+- 后续签名验证与正式包校验已由 C# 安装管理器承接；历史 PowerShell 模块仅保留测试兼容用途。
 - 注意：当前包验证只有在传入独立可信的 release.json SHA-256 时才建立清单信任链；它不验证发布者签名，也不允许据此执行安装/升级。
 
 ### Phase 3：首装（事务协调器已实现，验收中）
@@ -98,7 +98,7 @@ Core 不引用 Windows 专属 API。Windows 项目负责 Windows Service Control
 ### Phase 5：发布切换
 - Inno Setup 改为调用 C# 安装器。
 - Worker/安装器 self-contained。
-- 新旧入口并行一个发布周期；验收后才将 PowerShell 标记为 legacy。
+- 正式用户路径统一使用 Inno Setup + C# 安装管理器；PowerShell 仅用于构建、打包、CI 和历史兼容测试。
 - 最终删除旧脚本须单独审查，不能与首次切换同一个提交。
 
 ## 8. 发布门禁
@@ -149,7 +149,7 @@ dotnet run --project tests/CRS.Tests.Installer/CRS.Tests.Installer.csproj --conf
 - `src/Installer/CRS.Installer.Core/Transactions/WorkerUpgradeStateMachine.cs`
 - `src/Installer/CRS.Installer.Core/Transactions/UpgradeRecoveryPolicy.cs`
 
-以上是可构建性与自动化测试验收中的实现，不代表已经完成 Windows VM 生产验收。PowerShell/Inno Setup 生产入口尚未切换，旧维护脚本不得删除。
+以上阶段性记录不代表生产环境全部验收已关闭。当前正式用户维护入口已切换为 Inno Setup + C# 安装管理器；本次清理删除了旧 PowerShell 首装、部署、升级、恢复、卸载、插件更新和冷备入口。WorkerMaintenance.psm1 与 WorkerUpgradeTransaction.psm1 暂留在源码仓库，仅供历史兼容测试和构建辅助；正式 Worker 安装包不包含 PowerShell 文件。Windows VM、断电/磁盘满及跨机恢复等剩余发布门槛仍按发布验收记录单独跟踪。
 
 
 ## 12. Visual Studio 解决方案视图

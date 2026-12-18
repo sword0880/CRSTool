@@ -16,26 +16,30 @@ internal static class EtfChartChecks
         workspace.Requests[0].Reply.SetResult([new(new(2026,10,12),100,-10,1,1)]);await first;
         if(!model.ChartStatus.StartsWith("510050") || model.Series.Length!=1)throw new Exception("旧图表覆盖新选择。");
         model.Busy=false;await model.RefreshMarketActivityCommand.ExecuteAsync(null);
-        if(!model.XAxes[0].Labels!.SequenceEqual(model.MarketAmountAxes[0].Labels!) || model.XAxes[0].Labels!.Count!=3)throw new Exception("上下图日期未对齐。");
-        var shares=((LiveChartsCore.SkiaSharpView.LineSeries<LiveChartsCore.Defaults.ObservablePoint>)model.Series[0]).Values!.ToArray();
+        if(model.XAxes.Length!=1 || model.MarketAmountAxes.Length!=1)
+            throw new Exception($"图表坐标轴未初始化；XAxes={model.XAxes.Length}；MarketAmountAxes={model.MarketAmountAxes.Length}；ChartStatus={model.ChartStatus}。");
+        var xAxis=model.XAxes.Single();var amountAxis=model.MarketAmountAxes.Single();
+        if(!xAxis.Labels!.SequenceEqual(amountAxis.Labels!) || xAxis.Labels!.Count!=3)throw new Exception("上下图日期未对齐。");
+        var shares=GetLineValues(model,"单只ETF图表加载完成后");
         if(shares.Length!=1 || shares[0].X!=2 || shares[0].Y!=200)throw new Exception("缺失ETF日期被错位或填零。");
-        model.XAxes[0].MinLimit=0.25;model.XAxes[0].MaxLimit=1.75;
-        if(model.MarketAmountAxes[0].MinLimit!=0.25 || model.MarketAmountAxes[0].MaxLimit!=1.75)throw new Exception("上图缩放没有同步下图。");
-        model.MarketAmountAxes[0].MinLimit=0.5;if(model.XAxes[0].MinLimit!=0.5)throw new Exception("下图缩放没有同步上图。");
+        xAxis.MinLimit=0.25;xAxis.MaxLimit=1.75;
+        if(amountAxis.MinLimit!=0.25 || amountAxis.MaxLimit!=1.75)throw new Exception("上图缩放没有同步下图。");
+        amountAxis.MinLimit=0.5;if(xAxis.MinLimit!=0.5)throw new Exception("下图缩放没有同步上图。");
         model.HoverComparisonAt(2);
         if(!model.ComparisonReadout.Contains("2026-10-13") || !model.ComparisonReadout.Contains("200 份") || !model.ComparisonReadout.Contains("市场成交额 无有效数据") || model.ShareSections.Length!=1 || model.AmountSections.Length!=1)throw new Exception("联动悬停没有显示同日缺口。");
-        model.ResetComparisonZoomCommand.Execute(null);if(model.ShareSections.Length!=0 || model.XAxes[0].MinLimit!=-0.5 || model.MarketAmountAxes[0].MaxLimit!=2.5)throw new Exception("重置缩放/参考线失败。");
+        model.ResetComparisonZoomCommand.Execute(null);if(model.ShareSections.Length!=0 || xAxis.MinLimit!=-0.5 || amountAxis.MaxLimit!=2.5)throw new Exception("重置缩放/参考线失败。");
         model.AllEtfs=true;var all=model.HistoryLoadTask;
         if(workspace.Requests[^1].Key is not null)throw new Exception("汇总仍限定单只ETF。");
         workspace.Requests[^1].Reply.SetResult([new(new(2026,10,13),null,null,1,2)]);await all;
         if(!model.ChartStatus.Contains("有效 1/2") || !model.ChartStatus.Contains("不可计算"))throw new Exception("汇总缺口提示错误。");
-        if(((LiveChartsCore.SkiaSharpView.LineSeries<LiveChartsCore.Defaults.ObservablePoint>)model.Series[0]).Values!.Any())throw new Exception("全缺失曲线生成了数值。");
+        if(model.Series.Length!=0)throw new Exception("全缺失历史不应生成ETF折线系列。");
         model.Selected=Row("510050");var gap=model.HistoryLoadTask;
         workspace.Requests[^1].Reply.SetResult([new(new(2026,10,11),100,null,2,2),new(new(2026,10,12),null,null,1,2),new(new(2026,10,13),200,null,2,2)]);await gap;
-        shares=((LiveChartsCore.SkiaSharpView.LineSeries<LiveChartsCore.Defaults.ObservablePoint>)model.Series[0]).Values!.ToArray();
+        shares=GetLineValues(model,"重新切回单只ETF并加载缺口历史后");
         if(shares.Length!=3 || shares[0].X!=0 || shares[0].Y!=100 || shares[1].X!=1 || shares[1].Y is not null || shares[2].X!=2 || shares[2].Y!=200)
             throw new Exception("缺失日期必须保留为null数据点，禁止跨缺口连线或填零。");
-        var line=(LiveChartsCore.SkiaSharpView.LineSeries<LiveChartsCore.Defaults.ObservablePoint>)model.Series[0];
+        var line=model.Series.OfType<LiveChartsCore.SkiaSharpView.LineSeries<LiveChartsCore.Defaults.ObservablePoint>>().SingleOrDefault()
+            ??throw new Exception($"缺口历史没有生成折线系列；Series={model.Series.Length}；ChartStatus={model.ChartStatus}。");
         if(!line.EnableNullSplitting)throw new Exception("图表未启用空值断线。");
         model.HoverComparisonAt(1);
         if(!model.ComparisonReadout.Contains("总份额 无有效数据") || !model.ComparisonReadout.Contains("净增减 不可计算") || !model.ComparisonReadout.Contains("2.00 亿元"))throw new Exception("跨缺日连线伪造同日读数或导致成交额错位。");
@@ -46,6 +50,12 @@ internal static class EtfChartChecks
         workspace.Requests[^1].Reply.SetResult([new(new(2026,10,13),300,20,2,2)]);await pending;
         if(model.Series.Length!=0)throw new Exception("会话取消后图表仍回写。");
         Console.WriteLine("PASS ETF自动图表：忙碌点击、快速切换、汇总、缺口、回到单只及会话取消。");
+    }
+    private static LiveChartsCore.Defaults.ObservablePoint[] GetLineValues(EtfViewModel model,string stage)
+    {
+        var line=model.Series.OfType<LiveChartsCore.SkiaSharpView.LineSeries<LiveChartsCore.Defaults.ObservablePoint>>().SingleOrDefault();
+        if(line?.Values is null)throw new Exception($"{stage}未生成唯一折线系列；Series={model.Series.Length}；ChartStatus={model.ChartStatus}。");
+        return line.Values.ToArray();
     }
     public static void RunGapUi()
     {
