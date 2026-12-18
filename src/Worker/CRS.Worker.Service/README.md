@@ -21,6 +21,19 @@ CRS.Worker.Service/
 
 架构说明见 ../../../docs/architecture/CURRENT_ARCHITECTURE.md，门禁入口为 ../../../tests/Verify-Architecture.ps1。
 
+## 后台资料清理
+
+Worker 的 `Maintenance/WorkerDataCleanup*` 负责后台资料清理，除日志和历史升级回退副本外，也会盘点机器级 Desktop 版本目录：
+
+- 默认位置：`%ProgramFiles%\\CRS\\Desktop`。
+- 只识别直接子目录中的规范 `x.y.z` 版本目录。
+- 保留最新版本和最近一个回滚版本，其余通过安全检查的旧版本进入清理预览。
+- 用户提交后台清理任务后才执行；删除前再次计算最新两个版本，避免预览后新安装版本被误删。
+- 链接、重解析点、无法核验的目录及被 Windows 占用而无法删除的版本均保留，清理任务如实报告未完成。
+
+清理范围和验证边界见 `docs/implementation/RUNTIME_DATA_CLEANUP.md`。
+
+
 ## VPN 订阅与节点
 
 开发发行包可通过 `tests/Publish-BackgroundService.ps1 -MihomoArchive <官方 Windows x64 归档>` 加入 Mihomo v1.19.34。打包脚本校验归档哈希，核心随 Worker 发行索引校验，其余部署流程与现有 Worker 一致。[Mihomo 官方发布](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.34)
