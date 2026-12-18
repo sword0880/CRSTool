@@ -144,6 +144,8 @@ public sealed class WindowsFirstInstallPlatform : IFirstInstallPlatform
             {
                 if (!process.Start())
                     throw new InvalidOperationException("Worker health probe process could not be started.");
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
                 using var probeTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 probeTimeout.CancelAfter(TimeSpan.FromSeconds(8));
                 await process.WaitForExitAsync(probeTimeout.Token);
@@ -151,9 +153,10 @@ public sealed class WindowsFirstInstallPlatform : IFirstInstallPlatform
                     return;
                 lastError = new InvalidOperationException("Worker health probe returned a non-zero exit code.");
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException)
             {
-                try { process.Kill(entireProcessTree: true); } catch { }
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+                cancellationToken.ThrowIfCancellationRequested();
                 lastError = new TimeoutException("Worker health probe exceeded its per-attempt timeout.");
             }
             catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)

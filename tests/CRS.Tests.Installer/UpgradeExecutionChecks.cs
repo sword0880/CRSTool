@@ -1,0 +1,194 @@
+using CRS.Installer.Core.Abstractions;
+using CRS.Installer.Core.Packages;
+using CRS.Installer.Core.Transactions;
+using System.Text.Json;
+using System.Diagnostics;
+
+internal static class UpgradeExecutionChecks
+{
+    public static async Task<int> RunAsync(string root)
+    {
+        int passed = 0;
+        foreach (var fault in new[] { "", "BackedUp", "Staged", "PreviousMoved", "CandidateMoved", "Switched", "CandidateHealthy", "HealthFailure", "LiveChanged", "ColdHold" })
+        {
+            var dir = Path.Combine(root, "upgrade-" + Guid.NewGuid().ToString("N"));
+            var program = Path.Combine(dir, "Background");
+            var candidate = Path.Combine(dir, "candidate");
+            var data = Path.Combine(dir, "data");
+            Directory.CreateDirectory(data);
+            foreach (var name in new[] { "service-key.dpapi", "scheduler-config.db", "scheduler-config.db-wal", "scheduler-config.db-shm" })
+                File.WriteAllText(Path.Combine(data, name), name);
+            var oldHash = Package(program, "2.0.4", "old");
+            var newHash = Package(candidate, "2.0.5", "new");
+            var store = new WorkerUpgradeJournalStore(data);
+            var platform = new FakePlatform(store) { FailHealth = fault == "HealthFailure" };
+            var coordinator = new UpgradeCoordinator(platform, new WorkerPackageVerifier(), stage =>
+            {
+                if (fault == stage || (fault == "LiveChanged" && stage == "Staged")) throw new IOException("Injected " + stage);
+            });
+            var timeout = TimeSpan.FromMinutes(5);
+            if (fault == "ColdHold")
+            {
+                Directory.CreateDirectory(Path.Combine(data, "maintenance"));
+                File.WriteAllText(Path.Combine(data, "maintenance", "cold-recovery.json"), "{}");
+                await Reject(() => coordinator.UpgradeAsync(candidate, newHash, program, data, timeout));
+                Check(await store.ReadAsync() is null && !platform.Disabled, "Cold recovery hold must reject before stopping service.");
+                passed++;
+                continue;
+            }
+            if (fault == "")
+            {
+                var finished = await coordinator.UpgradeAsync(candidate, newHash, program, data, timeout);
+                Check(finished.Stage == "Committed" && finished.NewFactsPossible, "Successful upgrade must confirm.");
+                var resumed = await coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.ResumeConfirmed, timeout);
+                Check(resumed.Stage == "Committed", "Confirmed generation resumes.");
+            }
+            else
+            {
+                await Reject(() => coordinator.UpgradeAsync(candidate, newHash, program, data, timeout));
+                var stopped = await store.ReadAsync() ?? throw new Exception("No journal");
+                Check(stopped.Stage == "NeedsManualRepair" && platform.Disabled, "Fault must leave a disabled service and repair journal.");
+                coordinator = new UpgradeCoordinator(platform, new WorkerPackageVerifier());
+                platform.FailHealth = false;
+                if (fault is "HealthFailure" or "CandidateHealthy")
+                {
+                    Check(stopped.NewFactsPossible, "Worker write boundary must survive failure.");
+                    await Reject(() => coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.RestorePrevious, timeout));
+                    var finished = await coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.RetryCandidate, timeout);
+                    Check(finished.Stage == "Committed", "Retry candidate must commit.");
+                }
+                else if (fault == "LiveChanged")
+                {
+                    var live = Path.Combine(data, "scheduler-config.db");
+                    File.AppendAllText(live, "-new-fact");
+                    await Reject(() => coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.RestorePrevious, timeout));
+                    Check(File.ReadAllText(live).EndsWith("-new-fact"), "Changed database must be preserved after denied rollback.");
+                    Check(UpgradeFiles.Hash(Path.Combine(program, "release.json")) == oldHash, "Denied rollback must not switch generations.");
+                    passed++;
+                    continue;
+                }
+                else if (fault == "PreviousMoved")
+                {
+                    var finished = await coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.RetryCandidate, timeout);
+                    Check(finished.Stage == "Committed", "Interrupted switch can retry.");
+                }
+                else
+                {
+                    var finished = await coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.RestorePrevious, timeout);
+                    Check(finished.Stage == "RolledBack", "Pre-fact program rollback must succeed.");
+                    Check(UpgradeFiles.Hash(Path.Combine(program, "release.json")) == oldHash, "Old release restored.");
+                }
+            }
+            Check(File.ReadAllText(Path.Combine(data, "scheduler-config.db")) == "scheduler-config.db", "Live database never overwritten.");
+            Check(File.ReadAllText(Path.Combine(data, "service-key.dpapi")) == "service-key.dpapi", "Key retained.");
+            var r = await store.ReadAsync() ?? throw new Exception("No record");
+            var snapshot = UpgradeFiles.VerifySnapshot(data, r, default);
+            Check(snapshot.ContainsKey("scheduler-config.db-wal") && snapshot.ContainsKey("scheduler-config.db-shm"), "WAL/SHM retained.");
+            File.AppendAllText(Path.Combine(data, "maintenance", r.Id, "snapshot", "scheduler-config.db"), "bad");
+            try { UpgradeFiles.VerifySnapshot(data, r, default); throw new Exception("Tampered snapshot accepted"); }
+            catch (InvalidDataException) { }
+            passed++;
+        }
+        foreach (var boundary in new[] { "Prepared", "BackedUp", "Staged", "PreviousMoved", "CandidateMoved", "Switched", "CandidateHealthy" })
+        {
+            var dir = Path.Combine(root, "crash-" + Guid.NewGuid().ToString("N"));
+            var program = Path.Combine(dir, "Background");
+            var data = Path.Combine(dir, "data");
+            Directory.CreateDirectory(data);
+            File.WriteAllText(Path.Combine(data, "scheduler-config.db"), "db");
+            File.WriteAllText(Path.Combine(data, "service-key.dpapi"), "key");
+            Package(program, "2.0.4", "old");
+            Package(Path.Combine(dir, "candidate"), "2.0.5", "new");
+            var host = Environment.ProcessPath ?? throw new Exception("Missing test process path");
+            var start = new ProcessStartInfo(host) { UseShellExecute = false };
+            if (Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                start.ArgumentList.Add(typeof(UpgradeExecutionChecks).Assembly.Location);
+            start.ArgumentList.Add("--crash-child");
+            start.ArgumentList.Add(dir);
+            start.ArgumentList.Add(boundary);
+            using var process = Process.Start(start) ?? throw new Exception("Cannot start crash fixture.");
+            using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            try { await process.WaitForExitAsync(watchdog.Token); }
+            catch { if (!process.HasExited) process.Kill(entireProcessTree: true); throw; }
+            Check(process.ExitCode == 77, "Child did not reach crash checkpoint: " + boundary);
+            var journal = new WorkerUpgradeJournalStore(data);
+            var record = await journal.ReadAsync() ?? throw new Exception("Missing crash journal.");
+            Check(record.Stage != "NeedsManualRepair", "Abrupt exit must bypass exception recovery.");
+            var coordinator = new UpgradeCoordinator(new FakePlatform(journal), new WorkerPackageVerifier());
+            var action = boundary is "PreviousMoved" or "CandidateMoved" or "Switched" or "CandidateHealthy"
+                ? UpgradeRecoveryAction.RetryCandidate : UpgradeRecoveryAction.RestorePrevious;
+            var recovered = await coordinator.RecoverAsync(program, data, action, TimeSpan.FromMinutes(5));
+            Check(recovered.Stage == (action == UpgradeRecoveryAction.RetryCandidate ? "Committed" : "RolledBack"),
+                "Recovery failed after abrupt process exit: " + boundary);
+            Check(File.ReadAllText(Path.Combine(data, "scheduler-config.db")) == "db", "Crash recovery changed live DB.");
+            passed++;
+        }
+        return passed;
+    }
+
+    internal static async Task RunCrashChildAsync(string dir, string boundary)
+    {
+        var program = Path.Combine(dir, "Background");
+        var data = Path.Combine(dir, "data");
+        var candidate = Path.Combine(dir, "candidate");
+        var coordinator = new UpgradeCoordinator(new FakePlatform(new WorkerUpgradeJournalStore(data)), new WorkerPackageVerifier(),
+            name => { if (name == boundary) Environment.Exit(77); });
+        await coordinator.UpgradeAsync(candidate, UpgradeFiles.Hash(Path.Combine(candidate, "release.json")), program, data,
+            TimeSpan.FromMinutes(5));
+        throw new Exception("Crash checkpoint not reached.");
+    }
+
+    private static async Task Reject(Func<Task<WorkerUpgradeRecord>> action)
+    {
+        try { await action(); }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or InvalidDataException) { return; }
+        throw new Exception("Expected operation to fail.");
+    }
+
+    private static string Package(string root, string version, string content)
+    {
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, "CRS.Worker.Service.exe"), content);
+        File.WriteAllText(Path.Combine(root, "trusted-background-plugins.json"), "[]");
+        var files = UpgradeFiles.Inventory(root, false);
+        File.WriteAllText(Path.Combine(root, "release.json"), JsonSerializer.Serialize(new
+        {
+            format = 1, product = "CRS.Worker.Service", version, development = false, maintenanceFormat = 1,
+            upgradeFromVersions = new[] { "2.0.4" }, files
+        }));
+        return UpgradeFiles.Hash(Path.Combine(root, "release.json"));
+    }
+    private static void Check(bool ok, string message)
+    {
+        if (!ok) throw new Exception(message);
+    }
+
+    private sealed class FakePlatform(WorkerUpgradeJournalStore journal) : IUpgradePlatform
+    {
+        public bool Disabled { get; private set; }
+        public bool FailHealth { get; set; }
+        public Task ValidateRegistrationAsync(string program, bool requireAutomatic, CancellationToken ct) => Task.CompletedTask;
+        public Task PauseCleanupAsync(string program, CancellationToken ct) => Task.CompletedTask;
+        public Task DisableAndStopAsync(CancellationToken ct) { Disabled = true; return Task.CompletedTask; }
+        public Task StageAsync(PackageVerificationResult package, string stage, string active, CancellationToken ct)
+        {
+            Directory.CreateDirectory(stage);
+            foreach (var file in package.VerifiedFiles.Append("release.json"))
+            {
+                var target = Path.Combine(stage, file);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(Path.Combine(package.PackageDirectory, file), target);
+            }
+            return Task.CompletedTask;
+        }
+        public async Task EnableStartAndWaitHealthyAsync(string program, TimeSpan timeout, CancellationToken ct)
+        {
+            Disabled = false;
+            var r = await journal.ReadAsync(ct) ?? throw new Exception("Missing record.");
+            if (r.Stage != "Switched") return;
+            await journal.WriteAsync(r with { Stage = "Starting", NewFactsPossible = true }, ct);
+            if (FailHealth) throw new IOException("Injected Worker health failure.");
+            await journal.WriteAsync(r with { Stage = "Healthy", NewFactsPossible = true }, ct);
+        }
+    }
+}

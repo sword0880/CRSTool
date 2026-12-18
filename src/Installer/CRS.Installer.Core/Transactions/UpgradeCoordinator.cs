@@ -1,0 +1,253 @@
+using CRS.Installer.Core.Abstractions;
+using CRS.Installer.Core.Packages;
+
+namespace CRS.Installer.Core.Transactions;
+
+/// <summary>Single maintenance owner. Worker owns Starting/Healthy; installer alone commits.
+/// Recovery never copies snapshot bytes over the live data tree.</summary>
+public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageVerifier verifier, Action<string>? checkpoint = null)
+{
+    private static string Executable(string program) => UpgradeFiles.Child(program, "CRS.Worker.Service.exe");
+    private static FileStream Lock(string data, string name) =>
+        new(UpgradeFiles.Child(data, name), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    private static void ColdGate(string data)
+    {
+        if (File.Exists(UpgradeFiles.Child(data, "maintenance/cold-recovery.json")))
+            throw new InvalidOperationException("Cold recovery hold is active.");
+    }
+    private static bool Terminal(WorkerUpgradeRecord r) => r.Stage is "Committed" or "RolledBack";
+    private static string ActiveHash(WorkerUpgradeRecord r) => r.Stage == "RolledBack" ? r.PreviousReleaseHash : r.CandidateReleaseHash;
+    private static void Require(bool condition, string reason) { if (!condition) throw new InvalidOperationException(reason); }
+    private static void CheckTimeout(TimeSpan timeout) =>
+        Require(timeout.TotalSeconds is >= 300 and <= 1800, "Startup timeout must be 300–1800 seconds.");
+
+    private async Task<PackageVerificationResult> Verify(string path, string hash, CancellationToken ct)
+    {
+        Require(hash.Length == 64 && hash.All(char.IsAsciiHexDigit), "Trusted digest is required.");
+        var package = await verifier.VerifyAsync(path, hash, ct);
+        if (!package.IsValid || package.Manifest is null || package.Manifest.Development)
+            throw new InvalidDataException("Formal Worker package verification failed: " + string.Join("; ", package.Errors));
+        return package;
+    }
+
+    public async Task<WorkerUpgradeRecord> UpgradeAsync(string source, string digest, string program, string data,
+        TimeSpan timeout, string? pluginId = null, CancellationToken ct = default)
+    {
+        CheckTimeout(timeout);
+        program = Path.GetFullPath(program); data = Path.GetFullPath(data); source = Path.GetFullPath(source);
+        UpgradeFiles.RejectLinks(program); UpgradeFiles.RejectLinks(data); UpgradeFiles.RejectLinks(source);
+        var relative = Path.GetRelativePath(program, source);
+        Require(relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+            Path.IsPathRooted(relative), "Candidate must be outside the active directory.");
+        await platform.ValidateRegistrationAsync(program, true, ct);
+        using var operation = Lock(data, "maintenance.lock");
+        ColdGate(data);
+        var journal = new WorkerUpgradeJournalStore(data);
+        var existing = await journal.ReadAsync(ct);
+        Require(existing is null || Terminal(existing), "An unresolved upgrade exists.");
+        var candidate = await Verify(source, digest, ct);
+        var previousHash = existing is null ? UpgradeFiles.Hash(UpgradeFiles.Child(program, "release.json")) : ActiveHash(existing);
+        var previous = await Verify(program, previousHash, ct);
+        ReleaseUpgradePolicy.Check(previous, candidate, pluginId);
+        var migrationTime = ReleaseUpgradePolicy.MigrationBudget(candidate);
+        await platform.PauseCleanupAsync(program, ct);
+        Directory.CreateDirectory(UpgradeFiles.Child(data, "maintenance"));
+        if (existing is not null)
+        {
+            var archive = UpgradeFiles.Child(data, "maintenance/" + existing.Id + ".json");
+            if (File.Exists(archive))
+            {
+                var archived = System.Text.Json.JsonSerializer.Deserialize<WorkerUpgradeRecord>(File.ReadAllBytes(archive));
+                Require(archived == existing, "Previous journal archive conflicts.");
+            }
+            else UpgradeFiles.WriteNewJson(archive, existing);
+        }
+        var record = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"), previous.ManifestSha256, candidate.ManifestSha256,
+            previous.Manifest!.Version, candidate.Manifest!.Version, "Prepared", false, DateTimeOffset.UtcNow);
+        var machine = new WorkerUpgradeStateMachine(journal);
+        await journal.WriteAsync(record, ct);
+        try
+        {
+            checkpoint?.Invoke("Prepared");
+            await platform.DisableAndStopAsync(ct);
+            using (Lock(data, "owner.lock"))
+            {
+                checkpoint?.Invoke("Stopped");
+                record = UpgradeFiles.Snapshot(data, record, ct);
+                checkpoint?.Invoke("BackupCopied");
+                record = await machine.AdvanceAsync(record, "BackedUp", ct);
+                checkpoint?.Invoke("BackedUp");
+                var paths = UpgradeFiles.Paths(program, record);
+                await platform.StageAsync(candidate, paths.Stage, paths.Active, ct);
+                var staged = await Verify(paths.Stage, record.CandidateReleaseHash, ct);
+                ReleaseUpgradePolicy.Check(previous, staged, pluginId);
+                record = await machine.AdvanceAsync(record, "Staged", ct);
+                checkpoint?.Invoke("Staged");
+                UpgradeFiles.VerifySnapshot(data, record, ct);
+                await Verify(paths.Active, record.PreviousReleaseHash, ct);
+                Directory.Move(paths.Active, paths.Previous);
+                checkpoint?.Invoke("PreviousMoved");
+                Directory.Move(paths.Stage, paths.Active);
+                checkpoint?.Invoke("CandidateMoved");
+                record = await machine.AdvanceAsync(record, "Switched", ct);
+                checkpoint?.Invoke("Switched");
+            }
+            return await StartAndConfirm(journal, record, program, data, timeout + migrationTime, "Healthy", ct);
+        }
+        catch { await PreserveForRepair(journal); throw; }
+    }
+
+    public async Task<WorkerUpgradeRecord> RecoverAsync(string program, string data, UpgradeRecoveryAction action,
+        TimeSpan timeout, CancellationToken ct = default)
+    {
+        CheckTimeout(timeout);
+        program = Path.GetFullPath(program); data = Path.GetFullPath(data);
+        var journal = new WorkerUpgradeJournalStore(data);
+        if (action == UpgradeRecoveryAction.Status)
+            return await journal.ReadAsync(ct) ?? throw new InvalidOperationException("No upgrade journal.");
+        UpgradeFiles.RejectLinks(program); UpgradeFiles.RejectLinks(data);
+        await platform.ValidateRegistrationAsync(program, false, ct);
+        using var operation = Lock(data, "maintenance.lock");
+        ColdGate(data);
+        var record = await journal.ReadAsync(ct) ?? throw new InvalidOperationException("No upgrade journal.");
+        Require((action == UpgradeRecoveryAction.ResumeConfirmed) == Terminal(record), "Incorrect recovery action for journal stage.");
+        Require(action != UpgradeRecoveryAction.RestorePrevious || !record.NewFactsPossible, "New facts may exist; rollback denied.");
+        await platform.PauseCleanupAsync(program, ct);
+        try
+        {
+            await platform.DisableAndStopAsync(ct);
+            TimeSpan migration;
+            using (Lock(data, "owner.lock"))
+            {
+                var current = await journal.ReadAsync(ct) ?? throw new InvalidDataException("Upgrade journal disappeared.");
+                Require(current.Id == record.Id, "Maintenance generation changed.");
+                record = current;
+                var paths = UpgradeFiles.Paths(program, record);
+                var machine = new WorkerUpgradeStateMachine(journal);
+                if (action == UpgradeRecoveryAction.RestorePrevious)
+                {
+                    Require(!Terminal(record) && !record.NewFactsPossible, "Rollback no longer safe.");
+                    var old = Directory.Exists(paths.Previous) ? paths.Previous : paths.Active;
+                    await Verify(old, record.PreviousReleaseHash, ct);
+                    var backup = record.BackupManifestHash is not null;
+                    var same = backup && UpgradeFiles.Same(UpgradeFiles.VerifySnapshot(data, record, ct), UpgradeFiles.Inventory(data, true, ct));
+                    var decision = UpgradeRecoveryPolicy.Evaluate(record, action, new("", false, true, backup, same));
+                    Require(decision.Allowed, decision.Reason);
+                    if (Directory.Exists(paths.Failed)) await Verify(paths.Failed, record.CandidateReleaseHash, ct);
+                    if (Directory.Exists(paths.Previous))
+                    {
+                        if (Directory.Exists(paths.Active))
+                        {
+                            await Verify(paths.Active, record.CandidateReleaseHash, ct);
+                            Require(!Directory.Exists(paths.Failed), "Conflicting failed candidate directory.");
+                        }
+                        record = await machine.AdvanceAsync(record, "RollingBack", ct);
+                        if (Directory.Exists(paths.Active))
+                        { Directory.Move(paths.Active, paths.Failed); checkpoint?.Invoke("RollbackCandidateMoved"); }
+                        Directory.Move(paths.Previous, paths.Active);
+                        checkpoint?.Invoke("RollbackPreviousMoved");
+                    }
+                    else if (record.Stage != "RollingBack")
+                        record = await machine.AdvanceAsync(record, "RollingBack", ct);
+                    await Verify(paths.Active, record.PreviousReleaseHash, ct);
+                    record = await machine.AdvanceAsync(record, "RolledBack", ct);
+                }
+                else if (action == UpgradeRecoveryAction.RetryCandidate)
+                {
+                    Require(!Terminal(record) && record.Stage != "RollingBack", "Cannot retry this generation.");
+                    UpgradeFiles.VerifySnapshot(data, record, ct);
+                    if (!Directory.Exists(paths.Active) && Directory.Exists(paths.Stage))
+                    {
+                        await Verify(paths.Stage, record.CandidateReleaseHash, ct);
+                        await Verify(paths.Previous, record.PreviousReleaseHash, ct);
+                        Directory.Move(paths.Stage, paths.Active);
+                    }
+                    else if (Directory.Exists(paths.Active) && Directory.Exists(paths.Stage) && !Directory.Exists(paths.Previous))
+                    {
+                        // Staged checkpoint: candidate has never opened data. Preserve old program before promoting stage.
+                        Require(!record.NewFactsPossible, "Conflicting candidate locations.");
+                        await Verify(paths.Active, record.PreviousReleaseHash, ct);
+                        await Verify(paths.Stage, record.CandidateReleaseHash, ct);
+                        Directory.Move(paths.Active, paths.Previous);
+                        checkpoint?.Invoke("PreviousMoved");
+                        Directory.Move(paths.Stage, paths.Active);
+                    }
+                    await Verify(paths.Active, record.CandidateReleaseHash, ct);
+                    // Preserve irreversible risk from previous attempts. Worker will reset its migration receipt on startup.
+                    record = record with { Stage = "Switched", UpdatedUtc = DateTimeOffset.UtcNow };
+                    await journal.WriteAsync(record, ct);
+                }
+                else if (action == UpgradeRecoveryAction.ResumeConfirmed)
+                {
+                    Require(Terminal(record), "Transaction no longer terminal.");
+                    await Verify(paths.Active, ActiveHash(record), ct);
+                }
+                else throw new ArgumentOutOfRangeException(nameof(action));
+                var active = await Verify(paths.Active, ActiveHash(record), ct);
+                migration = ReleaseUpgradePolicy.MigrationBudget(active);
+            }
+            return await StartAndConfirm(journal, record, program, data, timeout + migration,
+                action == UpgradeRecoveryAction.RetryCandidate ? "Healthy" : record.Stage, ct);
+        }
+        catch { await PreserveForRepair(journal); throw; }
+    }
+
+    private async Task<WorkerUpgradeRecord> StartAndConfirm(WorkerUpgradeJournalStore journal, WorkerUpgradeRecord record,
+        string program, string data, TimeSpan timeout, string expected, CancellationToken ct)
+    {
+        // Do not write Starting here: Worker verifies snapshot under owner.lock, then writes Starting before opening storage.
+        await platform.EnableStartAndWaitHealthyAsync(program, timeout, ct);
+        var current = await journal.ReadAsync(ct) ?? throw new InvalidDataException("Worker did not persist health.");
+        Require(current.Id == record.Id && current.Stage == expected && UpgradeFiles.Equal(ActiveHash(current), ActiveHash(record)),
+            "Worker health journal does not match the expected generation.");
+        var active = await Verify(program, ActiveHash(current), ct);
+        if (expected == "Healthy")
+        {
+            Require(current.NewFactsPossible, "Worker did not record the data-open boundary.");
+            ReleaseUpgradePolicy.VerifyReceipt(data, current, active);
+            checkpoint?.Invoke("CandidateHealthy");
+            current = await new WorkerUpgradeStateMachine(journal).AdvanceAsync(current, "Committed", ct);
+            checkpoint?.Invoke("Committed");
+            // Retain evidence on any cleanup error; never prune snapshots, failed or staging generations.
+            await PruneOldPrograms(program, data, current);
+        }
+        return current;
+    }
+
+    private async Task PruneOldPrograms(string program, string data, WorkerUpgradeRecord current)
+    {
+        try
+        {
+            var paths = UpgradeFiles.Paths(program, current);
+            await Verify(paths.Previous, current.PreviousReleaseHash, CancellationToken.None);
+            var prefix = Path.GetFileName(program) + ".previous-";
+            foreach (var folder in Directory.EnumerateDirectories(Path.GetDirectoryName(program)!))
+            {
+                var name = Path.GetFileName(folder);
+                if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                    !Guid.TryParseExact(name[prefix.Length..], "N", out var id) || id.ToString("N") == current.Id) continue;
+                try
+                {
+                    // Delete only a verified old program with its own already-confirmed archived journal.
+                    var archive = UpgradeFiles.Child(data, "maintenance/" + id.ToString("N") + ".json");
+                    var past = System.Text.Json.JsonSerializer.Deserialize<WorkerUpgradeRecord>(File.ReadAllBytes(archive));
+                    if (past is null || past.Id != id.ToString("N") || past.Stage != "Committed") continue;
+                    await Verify(folder, past.PreviousReleaseHash, CancellationToken.None);
+                    _ = UpgradeFiles.Inventory(folder, false);
+                    Directory.Delete(folder, recursive: true);
+                }
+                catch (Exception ex) { Console.Error.WriteLine("Old program retained: " + ex.GetType().Name); }
+            }
+        }
+        catch (Exception ex) { Console.Error.WriteLine("Old program cleanup skipped: " + ex.GetType().Name); }
+    }
+
+    private async Task PreserveForRepair(WorkerUpgradeJournalStore journal)
+    {
+        // Never use a stale cached record: Worker may have persisted NewFactsPossible while starting.
+        await platform.DisableAndStopAsync(CancellationToken.None);
+        var current = await journal.ReadAsync(CancellationToken.None);
+        if (current is not null && !Terminal(current))
+            await new WorkerUpgradeStateMachine(journal).AdvanceAsync(current, "NeedsManualRepair", CancellationToken.None);
+    }
+}

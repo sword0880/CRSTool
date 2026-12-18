@@ -160,3 +160,11 @@ dotnet run --project tests/CRS.Tests.Installer/CRS.Tests.Installer.csproj --conf
 - `CRS.Installer.Windows`
 
 如果 Visual Studio 当前显示的是 Folder View，请切换到 Solution View 才能看到虚拟解决方案文件夹；磁盘目录仍保持 `src/Installer/`。
+
+
+## 13. Phase 4 execution implementation (development branch)
+
+- C# `UpgradeCoordinator`, `UpgradeFiles`, `ReleaseUpgradePolicy`, and `WindowsUpgradePlatform` now implement the formal trusted-digest upgrade and recovery path, including plugin-channel compatibility, snapshot inventory and live-data equality, same-volume generation renames, SCM disable/enable, and receipt digest checks. The actual Worker, not the installer, writes Starting and Healthy. The installer checks that journal before committing.
+- Fixed first-install SCM identity argument order and Unicode configuration queries; production paths are fixed. No PowerShell/Inno Setup production entry change.
+- The C# host intentionally supports independently trusted formal manifest digests, not legacy development or certificate-validation modes. Recovery uses protected recorded hashes. Old scripts remain available.
+- Failure-injection fixtures exercise the transaction coordinator with simulated Worker service; they do not replace real SCM/DPAPI/ACL, storage-migration and process-kill acceptance. CI and isolated VM acceptance are mandatory before switching Inno Setup.

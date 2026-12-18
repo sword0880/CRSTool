@@ -14,6 +14,7 @@ try
         case "status": await ShowStatusAsync(options); break;
         case "verify": await VerifyPackageAsync(options); break;
         case "install": await InstallAsync(options); break;
+        case "upgrade": case "recover": await UpgradeOrRecoverAsync(options); break;
         case "help": case "--help": case "-h": PrintHelp(); break;
         default: PrintHelp(); Environment.ExitCode = 2; break;
     }
@@ -54,14 +55,44 @@ static async Task InstallAsync(Arguments options)
 
     var package = options.Positionals.FirstOrDefault() ?? throw new ArgumentException("install requires a package directory.");
     var expectedHash = options.Get("--manifest-sha256") ?? throw new ArgumentException("install requires --manifest-sha256 from a trusted source.");
-    var program = options.Get("--program") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
-    var data = options.Get("--data") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
+    if (options.Get("--program") is not null || options.Get("--data") is not null) throw new ArgumentException("Production paths are fixed.");
+    var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
+    var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
     var journal = new JsonInstallationJournal(data);
     var log = new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl"));
     var coordinator = new FirstInstallCoordinator(new WorkerPackageVerifier(), journal,
         new WindowsFirstInstallPlatform(), log);
     var result = await coordinator.InstallAsync(package, expectedHash, program, data);
     WriteJson(new { Success = true, ReadOnly = false, Transaction = result });
+}
+
+static async Task UpgradeOrRecoverAsync(Arguments options)
+{
+    var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
+    var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
+    var recovery = options.Command == "recover";
+    var action = UpgradeRecoveryAction.Status;
+    if (recovery && (!Enum.TryParse(options.Positionals.SingleOrDefault() ?? "Status", true, out action) || !Enum.IsDefined(action)))
+        throw new ArgumentException("Unknown recovery action.");
+    var readOnly = recovery && action == UpgradeRecoveryAction.Status;
+    if (!readOnly)
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+            throw new UnauthorizedAccessException("Run from an elevated Administrator session.");
+    }
+    var allowed = recovery ? new[] { "--startup-timeout-seconds" } :
+        new[] { "--startup-timeout-seconds", "--manifest-sha256", "--plugin-update" };
+    if (options.Values.Keys.Any(x => !allowed.Contains(x, StringComparer.OrdinalIgnoreCase)))
+        throw new ArgumentException("Unknown option; production paths are fixed.");
+    var timeout = TimeSpan.FromSeconds(int.Parse(options.Get("--startup-timeout-seconds") ?? "300"));
+    var coordinator = new UpgradeCoordinator(new WindowsUpgradePlatform(), new WorkerPackageVerifier());
+    var result = recovery
+        ? await coordinator.RecoverAsync(program, data, action, timeout)
+        : await coordinator.UpgradeAsync(options.Positionals.Single(), options.Get("--manifest-sha256") ??
+            throw new ArgumentException("upgrade requires an independently trusted manifest digest."), program, data, timeout,
+            options.Get("--plugin-update"));
+    WriteJson(new { Success = true, ReadOnly = readOnly, Transaction = result });
 }
 
 static async Task VerifyPackageAsync(Arguments options)
@@ -79,7 +110,9 @@ static void PrintHelp() => Console.WriteLine("""
 CRS Installer Windows
   CRS.Installer.Windows.exe status
   CRS.Installer.Windows.exe verify <package-directory> --manifest-sha256 <trusted-sha256>
-  CRS.Installer.Windows.exe install <package-directory> --manifest-sha256 <trusted-sha256> [--program <path>] [--data <path>]
+  CRS.Installer.Windows.exe install <package-directory> --manifest-sha256 <trusted-sha256>
+  CRS.Installer.Windows.exe upgrade <package-directory> --manifest-sha256 <trusted-sha256> [--plugin-update <id>]
+  CRS.Installer.Windows.exe recover <Status|RetryCandidate|RestorePrevious|ResumeConfirmed>
 status and verify are read-only. install performs a first-install transaction and refuses existing services or program directories.
 The verify command checks integrity against an independently trusted release.json digest;
 it does not verify publisher authenticity.
