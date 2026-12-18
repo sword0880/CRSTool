@@ -12,6 +12,10 @@ try
     await RejectTamperedFileAsync();
     await RejectUnindexedFileAsync();
     await ReadLegacyJournalAsync();
+    await RejectUntrustedManifestDigestAsync();
+    await RejectTraversalPathAsync();
+    await RejectPackageSymlinkAsync();
+    await RejectUnsafeJournalStateAsync();
     Console.WriteLine($"PASS: {passed} installer verification checks.");
 }
 finally
@@ -70,6 +74,67 @@ async Task ReadLegacyJournalAsync()
     await File.WriteAllTextAsync(Path.Combine(maintenance, "upgrade.json"), JsonSerializer.Serialize(journal));
     var result = await new LegacyUpgradeJournalReader().ReadAsync(data);
     Assert(result?.Stage == "Prepared" && !result.NewFactsPossible, "legacy PowerShell journal should be readable");
+    passed++;
+}
+
+
+async Task RejectUntrustedManifestDigestAsync()
+{
+    var package = await CreatePackageAsync();
+    var result = await new WorkerPackageVerifier().VerifyAsync(package, new string('0', 64));
+    Assert(!result.IsValid && result.Errors.Any(x => x.Contains("trusted digest", StringComparison.OrdinalIgnoreCase)),
+        "manifest with an untrusted digest should be rejected");
+    passed++;
+}
+
+async Task RejectTraversalPathAsync()
+{
+    var package = await CreatePackageAsync();
+    var manifestPath = Path.Combine(package, "release.json");
+    var json = await File.ReadAllTextAsync(manifestPath);
+    json = json.Replace("\"files\":{", "\"files\":{\"../outside.txt\":\"" + new string('A', 64) + "\",");
+    await File.WriteAllTextAsync(manifestPath, json);
+    var result = await new WorkerPackageVerifier().VerifyAsync(package, HashFile(manifestPath));
+    Assert(!result.IsValid && result.Errors.Any(x => x.Contains("path", StringComparison.OrdinalIgnoreCase)),
+        "path traversal in manifest should be rejected");
+    passed++;
+}
+
+async Task RejectPackageSymlinkAsync()
+{
+    var package = await CreatePackageAsync();
+    var outside = Path.Combine(root, "outside.txt");
+    await File.WriteAllTextAsync(outside, "outside package");
+    File.CreateSymbolicLink(Path.Combine(package, "linked.txt"), outside);
+    var result = await new WorkerPackageVerifier().VerifyAsync(package, HashFile(Path.Combine(package, "release.json")));
+    Assert(!result.IsValid && result.Errors.Any(x => x.Contains("symbolic links", StringComparison.OrdinalIgnoreCase)),
+        "symbolic links in package should be rejected");
+    passed++;
+}
+
+async Task RejectUnsafeJournalStateAsync()
+{
+    var data = Path.Combine(root, "unsafe-data");
+    var maintenance = Path.Combine(data, "maintenance");
+    Directory.CreateDirectory(maintenance);
+    var journal = new
+    {
+        Format = 1,
+        Id = Guid.NewGuid().ToString("N"),
+        PreviousReleaseHash = new string('A', 64),
+        CandidateReleaseHash = new string('B', 64),
+        PreviousVersion = "2.0.4",
+        CandidateVersion = "2.0.5",
+        Stage = "Committed",
+        NewFactsPossible = false,
+        UpdatedUtc = DateTimeOffset.UtcNow.ToString("O"),
+        BackupManifestHash = new string('C', 64)
+    };
+    await File.WriteAllTextAsync(Path.Combine(maintenance, "upgrade.json"), JsonSerializer.Serialize(journal));
+    var rejected = false;
+    try { _ = await new LegacyUpgradeJournalReader().ReadAsync(data); }
+    catch (InvalidDataException) { rejected = true; }
+    Assert(rejected, "Committed journal without NewFactsPossible must be rejected");
     passed++;
 }
 
