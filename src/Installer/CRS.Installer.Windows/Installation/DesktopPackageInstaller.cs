@@ -123,7 +123,9 @@ internal static class DesktopPackageInstaller
             var isDirectory = entry.FullName.EndsWith('/');
             var relative = isDirectory ? entry.FullName[..^1] : entry.FullName;
             var segments = relative.Split('/');
-            if (segments.Length == 0 || segments.Any(segment => segment.Length == 0 || segment is "." or ".."))
+            if (segments.Length == 0 || segments.Any(segment =>
+                segment.Length == 0 || segment is "." or ".." ||
+                segment.Contains(':') || segment.EndsWith('.') || segment.EndsWith(' ')))
                 throw new InvalidDataException("桌面安装包包含不安全的文件路径。");
             var destination = Path.GetFullPath(Path.Combine(stage, relative.Replace('/', Path.DirectorySeparatorChar)));
             if (!destination.StartsWith(stagePrefix, StringComparison.OrdinalIgnoreCase) || !seen.Add(destination))
