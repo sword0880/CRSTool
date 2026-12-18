@@ -50,7 +50,7 @@ Core 不引用 Windows 专属 API。Windows 项目负责 Windows Service Control
 | WorkerMaintenance.psm1（暂留测试辅助） | 文件系统安全、锁、备份、清单等 Core 服务 |
 | WorkerUpgradeTransaction.psm1（暂留历史事务兼容测试） | 持久化升级状态机与恢复协调 |
 | Recover-Service.ps1（已删除） | UpgradeRecoveryPolicy / RecoveryCoordinator |\n| Enter-WorkerColdRecovery.ps1（已删除） | Installer.Windows cold-enter / cold-resume |
-| WorkerSetup.iss | 只保留 UI、提权、释放文件和启动 C# 安装器 |
+| WorkerSetup.iss（旧 PowerShell 向导，已删除） | WorkerSetup.Managed.iss（仅调用 C# 安装管理器） |
 
 迁移必须逐项对照现有脚本行为和状态格式，不得凭新设计重新发明状态转换。现有维护日志格式需要读兼容；必要时采用显式 schema version 和一次性、可回滚的格式迁移。
 
