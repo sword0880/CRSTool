@@ -53,7 +53,8 @@ internal static class DesktopUpdateVerifier
             if (result != 0)
                 throw new InvalidDataException($"桌面程序 Authenticode 信任验证失败（0x{result:X8}）。");
 
-            using var certificate = new X509Certificate2(X509Certificate.CreateFromSignedFile(executablePath));
+            using var signedCertificate = X509Certificate.CreateFromSignedFile(executablePath);
+            using var certificate = X509CertificateLoader.LoadCertificate(signedCertificate.Export(X509ContentType.Cert));
             if (!MatchesPublisher(certificate, expectedPublisherSha256))
                 throw new InvalidDataException("桌面程序签名者与受信发布者不匹配。");
         }
