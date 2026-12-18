@@ -103,18 +103,23 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
     }
 
     public async Task<WorkerUpgradeRecord> RecoverAsync(string program, string data, UpgradeRecoveryAction action,
-        TimeSpan timeout, CancellationToken ct = default)
+        TimeSpan timeout, CancellationToken ct = default, string? expectedTransactionId = null, string? expectedStage = null)
     {
         CheckTimeout(timeout);
         program = Path.GetFullPath(program); data = Path.GetFullPath(data);
         var journal = new WorkerUpgradeJournalStore(data);
         if (action == UpgradeRecoveryAction.Status)
-            return await journal.ReadAsync(ct) ?? throw new InvalidOperationException("No upgrade journal.");
+        {
+            var status = await journal.ReadAsync(ct) ?? throw new InvalidOperationException("No upgrade journal.");
+            VerifyRecoverySelection(status);
+            return status;
+        }
         UpgradeFiles.RejectLinks(program); UpgradeFiles.RejectLinks(data);
         await platform.ValidateRegistrationAsync(program, false, ct);
         using var operation = Lock(data, "maintenance.lock");
         ColdGate(data);
         var record = await journal.ReadAsync(ct) ?? throw new InvalidOperationException("No upgrade journal.");
+        VerifyRecoverySelection(record);
         Require((action == UpgradeRecoveryAction.ResumeConfirmed) == Terminal(record), "Incorrect recovery action for journal stage.");
         Require(action != UpgradeRecoveryAction.RestorePrevious || !record.NewFactsPossible, "New facts may exist; rollback denied.");
         await platform.PauseCleanupAsync(program, ct);
@@ -195,6 +200,14 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                 action == UpgradeRecoveryAction.RetryCandidate ? "Healthy" : record.Stage, ct);
         }
         catch { await PreserveForRepair(journal); throw; }
+
+        void VerifyRecoverySelection(WorkerUpgradeRecord current)
+        {
+            Require(expectedTransactionId is null || current.Id == expectedTransactionId,
+                "Recovery selection is stale: transaction changed.");
+            Require(expectedStage is null || current.Stage == expectedStage,
+                "Recovery selection is stale: stage changed.");
+        }
     }
 
     private async Task<WorkerUpgradeRecord> StartAndConfirm(WorkerUpgradeJournalStore journal, WorkerUpgradeRecord record,

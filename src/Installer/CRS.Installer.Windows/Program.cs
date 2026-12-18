@@ -269,7 +269,7 @@ static async Task UpgradeOrRecoverAsync(Arguments options)
         if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
             throw new UnauthorizedAccessException("Run from an elevated Administrator session.");
     }
-    var allowed = recovery ? new[] { "--startup-timeout-seconds" } :
+    var allowed = recovery ? new[] { "--startup-timeout-seconds", "--transaction-id", "--expected-stage" } :
         new[] { "--startup-timeout-seconds", "--manifest-sha256", "--plugin-update" };
     if (options.Values.Keys.Any(x => !allowed.Contains(x, StringComparer.OrdinalIgnoreCase)))
         throw new ArgumentException("Unknown option; production paths are fixed.");
@@ -285,7 +285,8 @@ static async Task UpgradeOrRecoverAsync(Arguments options)
             CancellationToken.None).GetAwaiter().GetResult();
     });
     var result = recovery
-        ? await coordinator.RecoverAsync(program, data, action, timeout)
+        ? await coordinator.RecoverAsync(program, data, action, timeout,
+            expectedTransactionId: options.Get("--transaction-id"), expectedStage: options.Get("--expected-stage"))
         : await coordinator.UpgradeAsync(options.Positionals.Single(), options.Get("--manifest-sha256") ??
             throw new ArgumentException("upgrade requires an independently trusted manifest digest."), program, data, timeout,
             options.Get("--plugin-update"));

@@ -142,7 +142,7 @@ internal static class DesktopPackageInstaller
         }
     }
 
-    internal static InstallationJournalEntry? Recover()
+    internal static InstallationJournalEntry? Recover(Guid? expectedTransactionId = null, string? expectedStage = null)
     {
         EnsureAdministrator();
         if (!OperatingSystem.IsWindows() || !Environment.Is64BitOperatingSystem || !Environment.Is64BitProcess)
@@ -160,6 +160,9 @@ internal static class DesktopPackageInstaller
             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var journal = new JsonInstallationJournal(root, "desktop-installation.json");
         var record = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+        if (expectedTransactionId is not null && record?.TransactionId != expectedTransactionId ||
+            expectedStage is not null && record?.Stage.ToString() != expectedStage)
+            throw new InvalidOperationException("Desktop recovery selection is stale; refresh diagnostics.");
         if (record is null || record.Stage is InstallationStage.Committed or InstallationStage.RolledBack)
             return record;
         var log = new InstallerLog(Path.Combine(maintenance, "installer.jsonl"));

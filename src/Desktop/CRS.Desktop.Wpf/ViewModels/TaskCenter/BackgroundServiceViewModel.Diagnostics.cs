@@ -20,7 +20,7 @@ public partial class BackgroundServiceViewModel
 
 
     [RelayCommand]
-    private void OpenInstallationRecovery(InstallationTransactionDiagnostic? transaction)
+    private async Task OpenInstallationRecoveryAsync(InstallationTransactionDiagnostic? transaction)
     {
         if (transaction is null || lifetime.IsCancellationRequested) return;
         try
@@ -39,8 +39,10 @@ public partial class BackgroundServiceViewModel
                     InstallationDiagnosticsStatus = "未找到已注册的 Desktop C# 安装管理器。请先运行对应版本的 CRS-Desktop-Setup-x64.exe；当前不会尝试用 Worker 安装器替代。";
                     return;
                 }
-                Process.Start(new ProcessStartInfo(manager) { UseShellExecute = true, Verb = "runas", ArgumentList = { "recover" } });
-                InstallationDiagnosticsStatus = "已请求管理员启动 Desktop 恢复工具。请按工具输出完成核对。";
+                if (MessageBox.Show("确认恢复选中的 Desktop 安装事务？", "Desktop 恢复",
+                    MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+                var desktopStart = new ProcessStartInfo(manager) { UseShellExecute = true, Verb = "runas", ArgumentList = { "recover" } };
+                await RunRecoveryAsync(desktopStart, transaction);
                 return;
             }
 
@@ -114,10 +116,7 @@ public partial class BackgroundServiceViewModel
             if (action != "Status") start.Verb = "runas";
             start.ArgumentList.Add("recover");
             start.ArgumentList.Add(action);
-            Process.Start(start);
-            InstallationDiagnosticsStatus = action == "Status"
-                ? "已打开 Worker 事务状态查询。"
-                : $"已请求管理员执行 Worker 恢复动作：{action}。";
+            await RunRecoveryAsync(start, transaction);
         }
         catch (System.ComponentModel.Win32Exception error)
         {
@@ -129,6 +128,26 @@ public partial class BackgroundServiceViewModel
         {
             InstallationDiagnosticsStatus = "启动恢复工具失败：" + error.Message;
         }
+    }
+
+    private async Task RunRecoveryAsync(ProcessStartInfo start, InstallationTransactionDiagnostic transaction)
+    {
+        start.ArgumentList.Add("--transaction-id");
+        start.ArgumentList.Add(transaction.TransactionId);
+        start.ArgumentList.Add("--expected-stage");
+        start.ArgumentList.Add(transaction.Stage);
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("无法启动恢复管理器。");
+        InstallationDiagnosticsStatus = "恢复管理器正在执行，请等待完成。";
+        // Do not cancel or terminate an elevated installation transaction if the WPF session closes.
+        await process.WaitForExitAsync();
+        if (lifetime.IsCancellationRequested) return;
+        var exitCode = process.ExitCode;
+        if (transaction.Product == "CRS.Worker.Service")
+            await ReadServiceHealthAsync();
+        await RefreshInstallationDiagnosticsAsync();
+        InstallationDiagnosticsStatus = exitCode == 0
+            ? "恢复工具已结束，请核对刷新后的事务阶段和服务状态。"
+            : $"恢复工具未成功（退出码 {exitCode}）。请核对事务是否变化、管理器版本和安装维护日志。";
     }
 
     private bool CanRefreshInstallationDiagnostics() =>

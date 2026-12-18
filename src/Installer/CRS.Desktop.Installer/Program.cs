@@ -3,7 +3,10 @@ using CRS.Installer.Windows.Installation;
 
 try
 {
-    var recovery = args.Length == 1 && args[0] == "recover";
+    var recovery = (args.Length == 1 || (args.Length == 5 && args[1] == "--transaction-id" && args[3] == "--expected-stage"))
+        && args[0] == "recover";
+    Guid? expectedTransactionId = recovery && args.Length == 5 ? Guid.Parse(args[2]) : null;
+    var expectedStage = recovery && args.Length == 5 ? args[4] : null;
     if (!recovery && (args.Length != 6 || args[0] != "desktop-install" ||
         args[2] != "--archive-sha256" || args[4] != "--version"))
         throw new ArgumentException("desktop-install <archive> --archive-sha256 <trusted-sha256> --version <x.y.z> | recover");
@@ -17,7 +20,7 @@ try
     {
         if (recovery)
         {
-            var transaction = DesktopPackageInstaller.Recover();
+            var transaction = DesktopPackageInstaller.Recover(expectedTransactionId, expectedStage);
             Console.WriteLine(JsonSerializer.Serialize(new { Success = true, ReadOnly = false, Transaction = transaction }));
         }
         else

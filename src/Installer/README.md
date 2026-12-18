@@ -70,7 +70,7 @@ CRS.Installer.Cli diagnostics <worker-data-directory> <desktop-install-root>
 
 - Worker WPF 更新下载使用 `TemporaryPackageLease`，覆盖下载失败、取消、安装成功/失败和 ViewModel 释放等路径；使用独占临时目录，释放幂等，并拒绝删除符号链接目标；清理失败记录 Trace 警告，不覆盖安装结果。
 - Desktop 首次安装将自包含的 `CRS.Desktop.Installer.exe` 注册在 `%ProgramFiles%\\CRS\\Desktop\\maintenance`，提供 `recover` 子命令处理未完成的 Desktop 安装事务。
-- WPF「任务中心 → 服务状态 → 安装与更新管理」为 Worker 与 Desktop 提供对应的恢复工具入口。Worker 回滚动作按事务诊断白名单开放；`NewFactsPossible=true` 时禁止回滚并要求重试候选或人工核查。
+- WPF「任务中心 → 服务状态 → 安装与更新管理」为 Worker 与 Desktop 提供对应的恢复工具入口。恢复命令携带选中事务 ID 及阶段，在维护锁内核验；退出后刷新诊断和 Worker 服务状态。旧管理器不支持这些参数时应先升级相应管理器，不会回退到无绑定恢复。Worker 回滚动作按事务诊断白名单开放；`NewFactsPossible=true` 时禁止回滚并要求重试候选或人工核查。
 - Worker 首装中断仅提供人工修复提示，不调用升级回滚；没有独立恢复契约的插件事务不会误用 Worker 或 Desktop 恢复命令。
 
 ## 安装包构建和验收

@@ -47,7 +47,14 @@ internal static class UpgradeExecutionChecks
                     "程序事务应归入共享维护目录，并保留上一代。");
                 var legacy = UpgradeFiles.Paths(program, finished with { ProgramLayout = null });
                 Check(legacy.Previous == program + ".previous-" + finished.Id, "旧日志继续识别原备份目录。");
-                var resumed = await coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.ResumeConfirmed, timeout);
+                await Reject(() => coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.ResumeConfirmed, timeout,
+                    expectedTransactionId: Guid.NewGuid().ToString("N"), expectedStage: finished.Stage));
+                Check(!platform.Disabled, "A stale recovery generation must be rejected before stopping the service.");
+                await Reject(() => coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.ResumeConfirmed, timeout,
+                    expectedTransactionId: finished.Id, expectedStage: "Staged"));
+                Check(!platform.Disabled, "A stale recovery stage must be rejected before stopping the service.");
+                var resumed = await coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.ResumeConfirmed, timeout,
+                    expectedTransactionId: finished.Id, expectedStage: finished.Stage);
                 Check(resumed.Stage == "Committed", "Confirmed generation resumes.");
             }
             else
