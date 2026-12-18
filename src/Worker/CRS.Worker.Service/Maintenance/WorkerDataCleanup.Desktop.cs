@@ -6,7 +6,7 @@ namespace CRS.Worker.Service;
 public sealed partial class WorkerDataCleanup
 {
     private const string DesktopVersionCategory = "DesktopVersion";
-    private static readonly Regex DesktopVersionName = new(@"^\\d+\\.\\d+\\.\\d+$",
+    private static readonly Regex DesktopVersionName = new(@"^\d+\.\d+\.\d+$",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private void ScanDesktopVersions(List<DataCleanupEntry> entries, List<Target> targets,
