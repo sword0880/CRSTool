@@ -96,7 +96,7 @@ async Task TestUnifiedInstallationDiagnosticsAsync()
         x.Stage == "Prepared" && x.AvailableActions.Contains("RestorePrevious")),
         "pre-fact Worker upgrade should expose safe recovery choices");
     Assert(report.Transactions.Any(x => x.Product == "CRS.Desktop.Wpf" &&
-        x.AvailableActions.Contains("RerunInstaller")),
+        x.AvailableActions.Contains("DesktopRecover")),
         "Desktop recovery should direct users to the matching installer");
     Assert(report.Errors.Count == 1 && report.Errors[0].Event == "DesktopInstallFailed",
         "diagnostics should return error events but omit normal information events");
