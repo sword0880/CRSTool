@@ -1,4 +1,4 @@
-using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -28,7 +28,7 @@ internal static class DesktopUpdateVerifier
 
         var cms = new SignedCms(new ContentInfo(content), detached: true);
         cms.Decode(signature);
-        cms.CheckSignature(verifySignatureOnly: false);
+        cms.CheckSignature(verifySignatureOnly: true);
         if (cms.SignerInfos.Count != 1 || cms.SignerInfos[0].Certificate is not { } certificate ||
             !MatchesPublisher(certificate, expectedPublisherSha256))
             throw new InvalidDataException("桌面发行校验清单的签名者与受信发布者不匹配。");
