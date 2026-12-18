@@ -3,7 +3,7 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Style="{DynamicResource UiPageRoot}">
  <UserControl.Resources>
-  <BooleanToVisibilityConverter x:Key="CheckingServiceVisibility"/>
+  <BooleanToVisibilityConverter x:Key="WorkerBooleanVisibility"/>
   <!-- 状态色遵循共享语义令牌；未知/超时不可继续显示为在线绿色。 -->
   <Style x:Key="WorkerHealthBadge" TargetType="Border">
    <Setter Property="Background" Value="{DynamicResource BrandStatusWarningSurfaceBrush}"/>
@@ -24,53 +24,75 @@
     <DataTrigger Binding="{Binding HealthTone}" Value="Error"><Setter Property="Foreground" Value="{DynamicResource BrandStatusErrorBrush}"/></DataTrigger>
    </Style.Triggers>
   </Style>
+  <Style x:Key="OptionalWorkerMessage" TargetType="TextBlock">
+   <Setter Property="TextWrapping" Value="Wrap"/>
+   <Setter Property="Margin" Value="0,10,0,0"/>
+   <Setter Property="Foreground" Value="{DynamicResource BrandStatusWarningBrush}"/>
+   <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+  </Style>
+  <Style x:Key="WorkerVersionValue" TargetType="TextBlock">
+   <Setter Property="FontSize" Value="19"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Margin" Value="0,2,0,0"/>
+  </Style>
  </UserControl.Resources>
  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-  <StackPanel Margin="0,12,0,16">
-   <Grid Margin="0,0,0,20">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+  <StackPanel Margin="0,12,0,16" MaxWidth="840">
+   <Border Style="{DynamicResource UiSurfaceCard}" Padding="18" Margin="0,0,0,12">
     <StackPanel>
-     <TextBlock Text="后台服务连接与健康检查" Style="{DynamicResource UiSectionTitle}"/>
-     <TextBlock Text="查看独立后台服务是否可用，以及最新的健康采样。" Style="{DynamicResource UiHintText}" FontSize="14" TextWrapping="Wrap"/>
+     <DockPanel>
+      <Button DockPanel.Dock="Right" Content="刷新状态" Command="{Binding RefreshServiceStatusCommand}"
+              Style="{DynamicResource UiSecondaryButton}" VerticalAlignment="Top" Margin="12,0,0,0"
+              AutomationProperties.Name="刷新后台服务健康状态"/>
+      <StackPanel>
+       <WrapPanel>
+        <TextBlock Text="后台服务" Style="{DynamicResource UiSectionTitle}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <Border Style="{StaticResource WorkerHealthBadge}">
+         <TextBlock Text="{Binding HealthLabel}" Style="{StaticResource WorkerHealthText}" AutomationProperties.LiveSetting="Polite"/>
+        </Border>
+       </WrapPanel>
+       <TextBlock Text="{Binding SnapshotTime}" Style="{DynamicResource UiHintText}" Margin="0,6,0,0"/>
+      </StackPanel>
+     </DockPanel>
+     <TextBlock Text="{Binding ServiceStatus}" Style="{StaticResource OptionalWorkerMessage}"
+                AutomationProperties.LiveSetting="Polite"/>
+     <ProgressBar IsIndeterminate="True" Height="3" Margin="0,10,0,0"
+                  Visibility="{Binding IsCheckingService, Converter={StaticResource WorkerBooleanVisibility}}"/>
     </StackPanel>
-    <Button Grid.Column="1" Content="刷新服务状态" Command="{Binding RefreshServiceStatusCommand}"
-            Style="{DynamicResource UiPrimaryButton}" VerticalAlignment="Center" Margin="16,0,0,0"
-            AutomationProperties.Name="刷新后台服务健康状态"/>
-   </Grid>
-   <Border Style="{DynamicResource UiSurfaceCard}" Padding="20" Margin="0,0,0,16">
-     <StackPanel>
-      <TextBlock Text="服务健康" Style="{DynamicResource UiHintText}"/>
-      <Border Style="{StaticResource WorkerHealthBadge}" Margin="0,12,0,10">
-       <TextBlock Text="{Binding HealthLabel}" Style="{StaticResource WorkerHealthText}" AutomationProperties.LiveSetting="Polite"/>
-      </Border>
-      <TextBlock Text="{Binding SnapshotTime}" Style="{DynamicResource UiHintText}"/>
-     </StackPanel>
    </Border>
-   <Border Style="{DynamicResource UiSurfaceCard}" Padding="20" Margin="0,0,0,16">
+   <Border Style="{DynamicResource UiSurfaceCard}" Padding="18">
     <StackPanel>
-     <TextBlock Text="后台版本与更新" Style="{DynamicResource UiSectionTitle}" FontSize="15" Margin="0,0,0,8"/>
-     <TextBlock Text="{Binding VersionSummary}" Style="{DynamicResource UiBodyText}" TextWrapping="Wrap"/>
-     <TextBlock Text="{Binding UpdateSummary}" Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
-     <TextBlock Text="{Binding GitHubUpdateStatus}" Style="{DynamicResource UiBodyText}" TextWrapping="Wrap" Margin="0,12,0,0" AutomationProperties.LiveSetting="Polite"/>
+     <TextBlock Text="版本与更新" Style="{DynamicResource UiSectionTitle}" Margin="0,0,0,12"/>
+     <UniformGrid Columns="3">
+      <StackPanel Margin="0,0,8,0">
+       <TextBlock Text="桌面客户端" Style="{DynamicResource UiHintText}"/>
+       <TextBlock Text="{Binding DesktopVersionDisplay}" Style="{StaticResource WorkerVersionValue}"/>
+      </StackPanel>
+      <StackPanel Margin="0,0,8,0">
+       <TextBlock Text="已安装 Worker" Style="{DynamicResource UiHintText}"/>
+       <TextBlock Text="{Binding WorkerVersionDisplay}" Style="{StaticResource WorkerVersionValue}"/>
+      </StackPanel>
+      <StackPanel>
+       <TextBlock Text="桌面配套 Worker" Style="{DynamicResource UiHintText}"/>
+       <TextBlock Text="{Binding PairedWorkerVersionDisplay}" Style="{StaticResource WorkerVersionValue}"/>
+      </StackPanel>
+     </UniformGrid>
+     <TextBlock Text="{Binding CompatibilityWarning}" Style="{StaticResource OptionalWorkerMessage}"
+                AutomationProperties.LiveSetting="Polite"/>
+     <Expander Header="构建详情" Margin="0,10,0,0">
+      <Expander.Style><Style TargetType="Expander"><Style.Triggers>
+       <DataTrigger Binding="{Binding BuildDetails}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+      </Style.Triggers></Style></Expander.Style>
+      <TextBlock Text="{Binding BuildDetails}" Style="{DynamicResource UiHintText}" Margin="10,8"/>
+     </Expander>
+     <Border Height="1" Background="{DynamicResource BrandBorderSubtleBrush}" Margin="0,12"/>
+     <TextBlock Text="{Binding GitHubUpdateStatus}" Style="{DynamicResource UiBodyText}" AutomationProperties.LiveSetting="Polite"/>
      <WrapPanel Margin="0,10,0,0">
-      <Button Content="检查 GitHub 更新" Command="{Binding CheckWorkerUpdatesCommand}" Margin="0,0,8,4"/>
-      <Button Content="安装更新" Command="{Binding InstallWorkerUpdateCommand}" Margin="0,0,8,4"/>
-      <Button Content="查看发布页" Command="{Binding OpenGitHubReleasePageCommand}" Margin="0,0,0,4"/>
+      <Button Content="检查 Worker 更新" Command="{Binding CheckWorkerUpdatesCommand}" Style="{DynamicResource UiSecondaryButton}" Margin="0,0,8,4"/>
+      <Button Content="安装更新" Command="{Binding InstallWorkerUpdateCommand}" Style="{DynamicResource UiPrimaryButton}" Margin="0,0,8,4"
+              Visibility="{Binding IsEnabled, RelativeSource={RelativeSource Self}, Converter={StaticResource WorkerBooleanVisibility}}"/>
+      <Button Content="GitHub 发布页" Command="{Binding OpenGitHubReleasePageCommand}" Style="{DynamicResource UiGhostButton}" Margin="0,0,0,4"/>
      </WrapPanel>
-    </StackPanel>
-   </Border>
-   <Border Style="{DynamicResource UiStatusBanner}" Margin="0,0,0,16">
-    <StackPanel>
-     <TextBlock Text="服务反馈" Style="{DynamicResource UiSectionTitle}" FontSize="15" Margin="0,0,0,8"/>
-     <TextBlock Text="{Binding ServiceStatus}" Style="{DynamicResource UiBodyText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-     <ProgressBar IsIndeterminate="True" Height="3" Margin="0,12,0,0"
-                  Visibility="{Binding IsCheckingService, Converter={StaticResource CheckingServiceVisibility}}"/>
-    </StackPanel>
-   </Border>
-   <Border Style="{DynamicResource UiSurfaceCard}" Padding="20">
-    <StackPanel>
-     <TextBlock Text="后台运行方式" Style="{DynamicResource UiSectionTitle}" Margin="0,0,0,8"/>
-     <TextBlock Text="任务由独立的 Windows 服务执行。关闭或锁定小财牛后，后台任务仍可继续运行。" Style="{DynamicResource UiBodyText}" TextWrapping="Wrap"/>
     </StackPanel>
    </Border>
   </StackPanel>

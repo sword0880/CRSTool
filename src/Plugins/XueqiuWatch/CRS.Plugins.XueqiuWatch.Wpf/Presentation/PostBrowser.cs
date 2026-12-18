@@ -141,7 +141,7 @@ internal sealed class PostBrowser : Window
     {
         var url = WatchInput.SourceLink(source);
         if (url.Length == 0) throw new ArgumentException("该帖子没有可打开的原帖链接。");
-        new PostBrowser(owner, url, client, BrowserSettingsEditor.ReadSelectors(), lifetime).ShowDialog();
+        new PostBrowser(owner, url, client, PostBrowserSettings.Load().Selectors, lifetime).ShowDialog();
     }
 
     private static void ApplyCookies(CoreWebView2CookieManager cookies, string? header)

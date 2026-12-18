@@ -1,61 +1,101 @@
-using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
 
 internal sealed class BrowserSettingsEditor : WatchEditor
 {
-    private const string DefaultSelectors =
-        """:is(body > nav, header nav, nav.nav, .nav.stickyFixed, .nav__placeholder):not(:is(main, article, [role="main"]) *)""";
-    private static readonly string SettingsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CRS", "Xueqiu", "hidden-selectors.txt");
-
-    internal BrowserSettingsEditor(Window? owner, CancellationToken lifetime)
-        : base(owner, "原帖浏览器设置", 540)
+    internal BrowserSettingsEditor(Window? owner, CancellationToken lifetime, string? settingsPath = null)
+        : base(owner, "原帖浏览器设置", 520)
     {
+        var settings = PostBrowserSettings.Load(settingsPath);
+        var heading = new TextBlock { Text = "页面显示", Margin = new(0, 0, 0, 4) };
+        heading.SetResourceReference(StyleProperty, "UiSectionTitle");
+        Fields.Children.Add(heading);
+        Fields.Children.Add(Hint("设置将在下次打开原帖时生效。", new Thickness(0, 0, 0, 14)));
+
+        var hideNavigation = new CheckBox
+        {
+            Content = "隐藏雪球网站导航栏",
+            FontWeight = FontWeights.SemiBold,
+            IsChecked = settings.HideNavigation
+        };
+        var hideLeftColumn = new CheckBox { Content = "隐藏左侧栏", IsChecked = settings.HideLeftColumn };
+        var hideRightColumn = new CheckBox { Content = "隐藏右侧栏", IsChecked = settings.HideRightColumn };
+        var sideColumns = new UniformGrid { Columns = 2, Margin = new(0, 10, 0, 0) };
+        sideColumns.Children.Add(hideLeftColumn);
+        sideColumns.Children.Add(hideRightColumn);
+
+        var displayOptions = new StackPanel();
+        displayOptions.Children.Add(hideNavigation);
+        displayOptions.Children.Add(Hint("同时隐藏导航栏占位，保留原帖正文。", new Thickness(0, 5, 0, 0)));
+        displayOptions.Children.Add(sideColumns);
+        var displayCard = new Border { Child = displayOptions, Margin = new(0, 0, 0, 10) };
+        displayCard.SetResourceReference(StyleProperty, "UiSurfaceCard");
+        Fields.Children.Add(displayCard);
+
         var selectors = new TextBox
         {
-            Text = string.Join(Environment.NewLine, ReadSelectors()),
-            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 145,
-            MaxLength = 4000, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            Text = string.Join(Environment.NewLine, settings.CustomSelectors),
+            AcceptsReturn = true,
+            FontFamily = new FontFamily("Consolas"),
+            TextAlignment = TextAlignment.Left,
+            TextWrapping = TextWrapping.NoWrap,
+            VerticalContentAlignment = VerticalAlignment.Top,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Height = 122,
+            MaxLength = 4000
         };
-        Fields.Children.Add(new TextBlock
+        AutomationProperties.SetName(selectors, "自定义 CSS 选择器");
+        const string selectorHint = "每行一个 CSS 选择器，例如 .sidebar 或 header > nav。";
+        AutomationProperties.SetHelpText(selectors, selectorHint);
+        var advancedFields = new StackPanel { Margin = new(0, 8, 0, 0) };
+        advancedFields.Children.Add(Hint(selectorHint, new Thickness(0, 0, 0, 6)));
+        advancedFields.Children.Add(selectors);
+        var advanced = new Expander
         {
-            Text = "每行输入一个 HTML 标签或 CSS 选择器，例如 nav、body > header 或 .sidebar。留空会显示所有元素。设置在下次打开原帖时生效。",
-            TextWrapping = TextWrapping.Wrap
+            Header = "自定义隐藏规则（CSS）",
+            Content = advancedFields,
+            IsExpanded = settings.CustomSelectors.Length > 0
+        };
+        var advancedCard = new Border { Child = advanced };
+        advancedCard.SetResourceReference(StyleProperty, "UiSurfaceCard");
+        Fields.Children.Add(advancedCard);
+
+        var restore = Action("恢复默认", () =>
+        {
+            var defaults = PostBrowserSettings.Default;
+            hideNavigation.IsChecked = defaults.HideNavigation;
+            hideLeftColumn.IsChecked = defaults.HideLeftColumn;
+            hideRightColumn.IsChecked = defaults.HideRightColumn;
+            selectors.Clear();
+            advanced.IsExpanded = false;
+            ErrorText.Text = "";
         });
-        Field("隐藏页面元素", selectors);
-        Finish(Action("恢复默认", () => selectors.Text = DefaultSelectors),
-            AsyncAction("保存", () => WithFeedbackAsync(() =>
-            {
-                var entries = ParseSelectors(selectors.Text);
-                if (entries.Any(entry => entry.IndexOfAny(['{', '}', ';']) >= 0 ||
-                    entry.Contains("/*", StringComparison.Ordinal) || entry.Any(char.IsControl)))
-                    throw new ArgumentException("请输入 HTML 标签或 CSS 选择器。");
-
-                Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-                var staged = SettingsPath + "." + Guid.NewGuid().ToString("N");
-                try
-                {
-                    File.WriteAllLines(staged, entries);
-                    File.Move(staged, SettingsPath, overwrite: true);
-                }
-                finally { File.Delete(staged); }
-                CloseAfterSave();
-                return Task.CompletedTask;
-            }, lifetime)), Action("取消", Close));
-    }
-
-    internal static string[] ReadSelectors()
-    {
-        try { return ParseSelectors(File.ReadAllText(SettingsPath)); }
-        catch (IOException error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        restore.SetResourceReference(StyleProperty, "UiGhostButton");
+        var cancel = new Button { Content = "取消", IsCancel = true, Margin = new(0, 0, 8, 5), Padding = new(9, 5, 9, 5) };
+        var save = AsyncAction("保存", () => WithFeedbackAsync(() =>
         {
-            return [DefaultSelectors];
-        }
+            new PostBrowserSettings(
+                HideNavigation: hideNavigation.IsChecked == true,
+                HideLeftColumn: hideLeftColumn.IsChecked == true,
+                HideRightColumn: hideRightColumn.IsChecked == true,
+                CustomSelectors: PostBrowserSettings.ParseCustomSelectors(selectors.Text)).Save(settingsPath);
+            CloseAfterSave();
+            return Task.CompletedTask;
+        }, lifetime));
+        save.SetResourceReference(StyleProperty, "UiPrimaryButton");
+        Finish(restore, cancel, save);
     }
 
-    private static string[] ParseSelectors(string text) =>
-        text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    private static TextBlock Hint(string text, Thickness margin)
+    {
+        var hint = new TextBlock { Text = text, Margin = margin };
+        hint.SetResourceReference(StyleProperty, "UiHintText");
+        return hint;
+    }
 }

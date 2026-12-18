@@ -60,8 +60,10 @@ internal static class TaskCenterDeepLinkChecks
             !tabs.Items.OfType<TabItem>().Select(tab => tab.Header).SequenceEqual(new[] { "当前任务", "服务计划", "执行记录", "服务状态" }))
             throw new InvalidOperationException("任务中心页签顺序、底栏直达或导航高亮不符。");
         await WaitForAsync(() => model.HealthTone == "Success");
-        if (!model.VersionSummary.Contains($"后台服务 {WorkerProtocol.PairedWorkerVersion}") || !model.UpdateSummary.Contains("一致"))
-            throw new InvalidOperationException("服务状态未显示后台发行版本及配套更新状态。");
+        if (model.WorkerVersionDisplay != WorkerProtocol.PairedWorkerVersion.ToString() ||
+            model.PairedWorkerVersionDisplay != model.WorkerVersionDisplay || model.DesktopVersionDisplay.Length == 0 ||
+            !model.BuildDetails.Contains("fa0f925c") || model.CompatibilityWarning != "" || model.ServiceStatus != "")
+            throw new InvalidOperationException("服务状态未显示独立发行版本，或误报了兼容/服务问题。");
         if (control.ActivityReads != 0 || control.PlanReads != 0 || control.HistoryReads != 0)
             throw new InvalidOperationException("单独打开服务状态读取了任务数据。");
 
@@ -79,6 +81,10 @@ internal static class TaskCenterDeepLinkChecks
         control.ReleasePlans.TrySetResult();
         await WaitForAsync(() => !model.Busy);
         if (model.HealthTone != "Error") throw new InvalidOperationException("计划读取失败覆盖了已经确认的服务状态。");
+        if (!model.Status.Contains("列表保留上次快照")) throw new InvalidOperationException("计划读取失败缺少操作反馈。");
+        control.HealthState = "Running";
+        await model.RefreshCommand.ExecuteAsync(null);
+        if (model.Status != "") throw new InvalidOperationException("计划刷新成功后重复显示了服务健康提示。");
 
         control.HealthState = "Unavailable";
         Click(healthButton);
@@ -156,15 +162,16 @@ internal static class TaskCenterDeepLinkChecks
                 return state == "Unavailable" ? new(WorkerProtocol.Version, request.RequestId, "Unavailable")
                     : new(WorkerProtocol.Version, request.RequestId, "Ok", Health: new(state, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1)
                     {
-                        WorkerBuild = WorkerProtocol.BuildIdentity, WorkerVersion = WorkerProtocol.PairedWorkerVersion.ToString()
+                        WorkerBuild = WorkerProtocol.BuildIdentity.Split('+')[0] + "+fa0f925c",
+                        WorkerVersion = WorkerProtocol.PairedWorkerVersion.ToString()
                     });
             }
             if (request.Command == "GetJobs")
             {
-                Interlocked.Increment(ref PlanReads);
+                var read = Interlocked.Increment(ref PlanReads);
                 PlansRequested.TrySetResult();
                 await ReleasePlans.Task.WaitAsync(token);
-                return new(WorkerProtocol.Version, request.RequestId, "Unavailable");
+                return new(WorkerProtocol.Version, request.RequestId, read == 1 ? "Unavailable" : "Ok");
             }
             if (request.Command == "GetHistoryJobs")
             {

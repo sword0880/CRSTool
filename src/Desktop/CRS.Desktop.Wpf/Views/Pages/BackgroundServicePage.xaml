@@ -6,6 +6,11 @@
   <time:BeijingTimestampConverter x:Key="BeijingTimestamp"/>
   <BooleanToVisibilityConverter x:Key="TaskButtonVisibility"/>
   <Style x:Key="PlanCellText" TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="ToolTip" Value="{Binding Text,RelativeSource={RelativeSource Self}}"/></Style>
+  <Style x:Key="PlanFeedback" TargetType="TextBlock">
+   <Setter Property="TextWrapping" Value="Wrap"/>
+   <Setter Property="Margin" Value="0,4,0,0"/>
+   <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+  </Style>
  </UserControl.Resources>
  <Grid Margin="24">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -41,19 +46,13 @@
       <Button Content="暂停" Command="{Binding PauseCommand}" Margin="0,0,8,0"/>
       <Button Content="恢复" Command="{Binding ResumeCommand}" Margin="0,0,8,0"/>
       <Button Content="取消执行" Command="{Binding CancelRunCommand}"/>
-      <StackPanel Orientation="Horizontal" Visibility="{Binding HasUnconfirmedRequest,Converter={StaticResource TaskButtonVisibility}}" Margin="12,0,0,0">
-       <TextBlock Text="上次操作的受理结果未确认，请重新核对。" VerticalAlignment="Center" Margin="0,0,8,0"/>
-       <Button x:Name="ConfirmRequestButton" Content="重新确认请求" Command="{Binding ConfirmPendingCommand}" ToolTip="沿用上次操作编号核对结果，避免重复操作。"/>
-      </StackPanel>
+      <Button x:Name="ConfirmRequestButton" Content="重新确认请求" Command="{Binding ConfirmPendingCommand}"
+              Visibility="{Binding HasUnconfirmedRequest,Converter={StaticResource TaskButtonVisibility}}" Margin="12,0,0,0"
+              ToolTip="上次操作的受理结果未确认。沿用原请求编号核对，避免重复操作。"/>
      </WrapPanel>
-     <TextBlock Text="双击任务或按 Enter 查看详情。修改计划和手动执行需要管理员权限。" Foreground="{DynamicResource BrandTextSecondaryBrush}" TextWrapping="Wrap"/>
-     <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-     <TextBlock Text="{Binding ManualRunStatus}" TextWrapping="Wrap" Margin="0,4,0,0"
-                AutomationProperties.LiveSetting="Polite">
-      <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
-       <DataTrigger Binding="{Binding ManualRunStatus}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
-      </Style.Triggers></Style></TextBlock.Style>
-     </TextBlock>
+     <TextBlock Text="双击任务或按 Enter 查看详情。修改或执行计划需管理员权限。" Style="{DynamicResource UiHintText}"/>
+     <TextBlock Text="{Binding Status}" Style="{StaticResource PlanFeedback}" AutomationProperties.LiveSetting="Polite"/>
+     <TextBlock Text="{Binding ManualRunStatus}" Style="{StaticResource PlanFeedback}" AutomationProperties.LiveSetting="Polite"/>
     </StackPanel>
     <pages:TaskPlanDataGrid x:Name="PlansGrid" Style="{DynamicResource {x:Type DataGrid}}" Grid.Row="1" MouseDoubleClick="OnPlanDoubleClick" PreviewKeyDown="OnPlanKeyDown" SelectionMode="Single" ItemsSource="{Binding PlanRows}" SelectedItem="{Binding SelectedPlan}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
      <pages:TaskPlanDataGrid.Columns>

@@ -58,7 +58,7 @@ public partial class BackgroundServiceViewModel : ObservableObject
         await MutateAsync(command,new(WorkerProtocol.Version,Guid.NewGuid(),command,plan.PluginId,plan.JobId,ExpectedRevision:plan.Revision),response=>result=response);
         return (result?.Code is "Ok" or "AcceptedNeedsReconcile",Status);
     }
-    [ObservableProperty] private string status = "等待查询。";
+    [ObservableProperty] private string status = "";
     [ObservableProperty] private TaskDefinition? selected;
     [ObservableProperty] private string cron = "0 * * * * ?";
     [ObservableProperty] private string timeZoneId = "China Standard Time";
@@ -117,15 +117,19 @@ public partial class BackgroundServiceViewModel : ObservableObject
         NotifyPlanCommands();
     }
     [RelayCommand]
-    private Task RefreshAsync() => WithStatusAsync(async () => { await LoadAsync(); Status = ServiceStatus; });
-    private async Task LoadAsync()
+    private Task RefreshAsync() => WithStatusAsync(async () =>
+    {
+        Status = "正在刷新计划…";
+        Status = await LoadAsync() ? "" : "暂时无法刷新计划，请在「服务状态」查看原因。";
+    });
+    private async Task<bool> LoadAsync()
     {
         // 当前任务采样独立于历史查询。只有旧版计划需要额外补读最近启动时间。
         await RefreshTaskActivityAsync();
         var health = await ReadServiceHealthAsync();
         lifetime.ThrowIfCancellationRequested();
         if (health?.Code != "Ok") throw new InvalidOperationException("服务健康查询未完成。");
-        if (health.Health?.State is "StorageFault" or "UnresponsivePlugin" or "PluginUnresponsive") return;
+        if (health.Health?.State is "StorageFault" or "UnresponsivePlugin" or "PluginUnresponsive") return false;
         var plans = await client.QueryAsync("GetJobs", lifetime);
         lifetime.ThrowIfCancellationRequested();
         if (plans.Code != "Ok") throw new InvalidOperationException("服务协议不兼容。");
@@ -135,6 +139,7 @@ public partial class BackgroundServiceViewModel : ObservableObject
         if(keepMaintenance)SelectedPlan=maintenancePlan;
         else Selected = Jobs.FirstOrDefault(x => x.PluginId == key?.PluginId && x.JobId == key.JobId) ?? Jobs.FirstOrDefault();
         await ReadLegacyPlanStartsAsync(PlanRows);
+        return true;
     }
     [RelayCommand]
     private Task MoreJobsAsync() => WithStatusAsync(async () =>

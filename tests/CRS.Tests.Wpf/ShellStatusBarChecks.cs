@@ -20,7 +20,7 @@ internal static class ShellStatusBarChecks
             new("Running",now.AddDays(-1),now,1234,
                 new(4,2,1,12,0,0,3),
                 [new("SSE","Ready",0,0,now,DateTimeOffset.MinValue,0,0,0)])
-                { WorkerBuild = WorkerProtocol.BuildIdentity },
+                { WorkerBuild = WorkerProtocol.BuildIdentity, WorkerVersion = WorkerProtocol.PairedWorkerVersion.ToString() },
             Plugins:[new("crs.national-team","Started")]);
         var activity=new BackgroundTaskActivity(now,[],2,1,2);
         var snapshot=ShellStatusBarViewModel.Describe(normal,activity:activity);
@@ -29,23 +29,22 @@ internal static class ShellStatusBarChecks
         var legacy = ShellStatusBarViewModel.Describe(normal with { Health = normal.Health! with { WorkerBuild = null } });
         Check(legacy.HealthTone=="Warning" && legacy.HealthDetail.Contains("更新后台服务"),
             "旧后台未报告构建版本时显示更新提示");
-        var mismatched = ShellStatusBarViewModel.Describe(normal with { Health = normal.Health! with { WorkerBuild = "2.1+123456789" } });
-        Check(mismatched.HealthLabel=="后台版本需核对" && mismatched.HealthTone=="Warning" && mismatched.HealthDetail.Contains("12345678"),
-            "版本不一致时底栏显示提醒和构建标识");
+        var mismatched = ShellStatusBarViewModel.Describe(normal with { Health = normal.Health! with { WorkerBuild = "2.99+123456789" } });
+        Check(mismatched.HealthLabel=="后台版本需核对" && mismatched.HealthTone=="Warning" && mismatched.HealthDetail.Contains("兼容修订不同"),
+            "兼容修订不一致时保留底栏提醒");
+        var compatibleBuild = WorkerProtocol.BuildIdentity.Split('+')[0] + "+fa0f925c";
+        var independentRelease = normal with { Health = normal.Health! with { WorkerBuild = compatibleBuild } };
+        Check(ShellStatusBarViewModel.Describe(independentRelease).HealthTone=="Success" &&
+            WorkerVersionNotice.DescribeBuilds(independentRelease.Health!).Contains("fa0f925c"),
+            "同发行版本与兼容修订可使用独立构建，提交标识仅用于诊断");
         var protocolMismatch = ShellStatusBarViewModel.Describe(normal with { Code = "ProtocolMismatch", Health = null });
         Check(protocolMismatch.HealthDetail.Contains("通信版本不一致"),
             "协议不兼容时底栏提示显示具体原因");
-        var versioned = normal.Health! with { WorkerVersion = WorkerProtocol.PairedWorkerVersion.ToString() };
-        Check(WorkerVersionNotice.DescribeBuilds(versioned).Contains($"后台服务 {versioned.WorkerVersion}") &&
-            WorkerVersionNotice.DescribeUpdate(versioned).Contains("一致"), "显示已安装的发行版本和配套状态");
-        Check(WorkerVersionNotice.DescribeUpdate(versioned with { WorkerVersion = "0.1.0" }).Contains("配套版本高于"),
-            "后台发行版本落后时提示桌面有更新的配套版本");
-        Check(WorkerVersionNotice.DescribeUpdate(versioned with { WorkerVersion = "999.0.0" }).Contains("高于"),
-            "较新后台不会被标为版本落后");
-        Check(WorkerVersionNotice.DescribeUpdate(versioned with { WorkerBuild = "2.1+123456789" }).Contains("配套构建"),
-            "同一发行版本的不同构建提示配套构建可用");
+        Check(WorkerVersionNotice.GetWarning(independentRelease with
+            { Health = independentRelease.Health! with { WorkerVersion = "0.1.0" } })?.Contains("低于桌面配套版本") == true,
+            "兼容修订相同但版本落后的后台仍显示更新提示");
         Check(WorkerVersionNotice.GetWarning(normal with
-            { Health = versioned with { WorkerVersion = "999.0.0", WorkerBuild = WorkerProtocol.BuildIdentity.Split('+')[0] + "+release" } }) is null,
+            { Health = independentRelease.Health! with { WorkerVersion = "999.0.0" } }) is null,
             "兼容的新后台发行允许独立更新");
         Check(snapshot.TaskLabel=="运行 2 · 等待 3" && snapshot.TaskDetail.Contains("同一快照已去重"),
             "底栏仅显示运行和等待，健康采样中重叠的手动请求不重复累加");
