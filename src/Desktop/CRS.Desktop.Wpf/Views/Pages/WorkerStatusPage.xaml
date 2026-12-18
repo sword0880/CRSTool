@@ -122,6 +122,17 @@
        <DataGridCheckBoxColumn Header="可能已产生新数据" Binding="{Binding NewFactsPossible}" Width="1.1*"/>
        <DataGridTextColumn Header="失败代码" Binding="{Binding FailureCode}" Width="1*"/>
        <DataGridTextColumn Header="建议处理入口" Binding="{Binding AvailableActionsText}" Width="2*"/>
+       <DataGridTemplateColumn Header="操作" Width="Auto">
+        <DataGridTemplateColumn.CellTemplate>
+         <DataTemplate>
+          <Button Content="打开恢复工具"
+                  Command="{Binding DataContext.OpenInstallationRecoveryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                  CommandParameter="{Binding}" Style="{DynamicResource UiSecondaryButton}"
+                  Padding="8,3" Margin="2"
+                  IsEnabled="{Binding AvailableActions.Count}"/>
+         </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
       </DataGrid.Columns>
      </DataGrid>
      <TextBlock Text="最近安装错误" FontWeight="SemiBold" Margin="0,12,0,6"/>
