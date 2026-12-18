@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 using CRS.DesktopClient.Services;
 using CRS.PluginHost;
 using CRS.Worker.Ipc;
+using CRS.Installer.Core.Transactions;
 
 internal static class DesktopPluginUpdateChecks
 {
@@ -83,8 +84,12 @@ internal static class DesktopPluginUpdateChecks
         var emptyReleaseRoot = Path.Combine(firstInstallStorage, "no-bundled-plugins");
         await CheckEmptyAsync();
         await catalogService.DownloadAndStageAsync(catalog[0].Release, new Version(0, 0, 0), firstInstall, default);
+        if (ReadPluginJournal(firstInstallStorage)?.Stage != InstallationStage.Staged)
+            throw new Exception("First-install plugin package did not persist its shared Staged journal.");
         await CheckEmptyAsync();
         await CheckStartupAsync(emptyReleaseRoot, firstInstallStorage, Store(firstInstallStorage), first);
+        if (ReadPluginJournal(firstInstallStorage)?.Stage != InstallationStage.Committed)
+            throw new Exception("First-install plugin update did not commit its shared transaction journal.");
         await CheckStartupAsync(emptyReleaseRoot, firstInstallStorage, Store(firstInstallStorage), first);
         Console.WriteLine("PASS official catalog, initial installation without bundled plugins, and two successive starts.");
 
@@ -111,7 +116,11 @@ internal static class DesktopPluginUpdateChecks
         http.Bytes = MakeArchive(Path.Combine(bundled,bundledDirectory), first);
         await StageAsync(service, bundledVersion, store);
         if (store.PendingVersion != first.ToString(3)) throw new Exception("Verified plugin was not scheduled.");
+        if (ReadPluginJournal(storage)?.Stage != InstallationStage.Staged)
+            throw new Exception("Plugin update did not persist the shared Staged journal.");
         await CheckStartupAsync(bundled, storage, store, first, failPage: true);
+        if (ReadPluginJournal(storage)?.Stage != InstallationStage.RolledBack)
+            throw new Exception("Failed plugin activation did not record a shared rollback.");
         if (!store.RestartRequired || store.PendingVersion is not null ||
             await service.CheckAsync(bundledVersion, store, default) is not null)
             throw new Exception("Failed startup did not roll back and prevent a retry of the same release.");
@@ -121,6 +130,8 @@ internal static class DesktopPluginUpdateChecks
         http.Bytes = MakeArchive(Path.Combine(bundled,bundledDirectory), second);
         await StageAsync(service, bundledVersion, store = Store(storage));
         await CheckStartupAsync(bundled, storage, store, second);
+        if (ReadPluginJournal(storage)?.Stage != InstallationStage.Committed)
+            throw new Exception("Successful plugin update did not commit the shared transaction journal.");
 
         http.Version = third;
         http.Bytes = MakeArchive(Path.Combine(bundled,bundledDirectory), third);
@@ -133,6 +144,13 @@ internal static class DesktopPluginUpdateChecks
 
     private static DesktopPluginUpdateStore Store(string storage, DesktopPluginChannel? channel = null) =>
         new(storage, Host, HostBuild, WorkerProtocol.Version, channel ?? DesktopPluginChannel.Xueqiu);
+
+    private static InstallationJournalEntry? ReadPluginJournal(string storage, DesktopPluginChannel? channel = null)
+    {
+        var root = PackageVerifier.Resolve(storage, $"desktop-updates/{Host.ToString(3)}/{HostBuild:N}");
+        return new JsonInstallationJournal(root, $"plugin-{(channel ?? DesktopPluginChannel.Xueqiu).Id}.json")
+            .ReadAsync(default).GetAwaiter().GetResult();
+    }
 
     internal static async Task VerifyPublishedPackageAsync(string storage, string bundled, string archive, Version version)
     {
