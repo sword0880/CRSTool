@@ -10,7 +10,7 @@ Visual Studio 的 `tests → Plugin` 对应 `tests/Plugin`，包含插件宿主�
 
 国家队双库迁移：`CRS.Tests.NationalTeamWatch --national-team-migration <新隔离目录>`验证双库保全、认证日志、八处中断恢复、WAL强杀和自增高水位；默认国家队回归及CI也包含此检查。`Prepare-WorkerUpgradeFixture.ps1 -Destination <新目录>`创建不可发行的合成Worker夹具，`CRS.Tests.Background --upgrade-only <夹具目录>`验证升级启动；`--storage-migration-host <夹具目录> <新目录>`验证独立维护Runner、密钥绑定、超时回收及同代次恢复。
 
-维护事务：`tests/Test-WorkerUpgradeTransactions.ps1`仅使用唯一临时目录和合成包，不创建或控制Windows服务。149项覆盖中断、快照损坏、禁止有新事实后回退，以及升级/恢复启动等待参数越界时无停机副作用。正式`Upgrade-Service.ps1`及`Recover-Service.ps1`的`StartupTimeoutSeconds`默认300秒，管理员可显式设300至1800秒以容纳归档权限及快照核验，所有核验和失败停机规则仍保留；不改变业务查询或后台任务期限。
+维护事务：`tests/Test-WorkerUpgradeTransactions.ps1`仅使用唯一临时目录和合成包，不创建或控制Windows服务。149项覆盖中断、快照损坏、禁止有新事实后回退，以及升级/恢复启动等待参数越界时无停机副作用。正式维护由`CRS.Installer.Windows.exe upgrade/recover`执行；旧 PowerShell 事务模块仅用于历史兼容测试，不再作为管理员操作入口。
 
 完整迁移发行须显式使用`Publish-BackgroundService.ps1 -OutputDirectory <新目录> -MigrateNationalTeamStorage`。`CRS.Tests.WorkerEtf --storage-migration-pipe <完整迁移候选> <新目录>`使用未经修改的候选、生产国家队入口及真实客户端回读合成资料。管理员运行`Test-NationalTeamScmStorageMigration.ps1 -PackageDirectory <完整迁移候选>`仅创建并最终移除唯一命名的LocalService测试服务，验证真实身份、迁移后中断与禁止旧库覆盖；工作区隔离现场保留，不操作正式服务。新CI工作流登记了这些入口，远端执行不能凭配置修改宣称通过。源码、隔离LocalService与正式数据证据分别见[迁移边界](../docs/implementation/NATIONAL_TEAM_ARCHITECTURE.md#national-team-storage-migration)。
 
@@ -114,7 +114,7 @@ Ubuntu 工作流验证快照完整性、准备阶段恢复、候选切换后回�
 
 服务用例也从已安装的 `maintenance/Upgrade-WorkerTrial.sh` 启动升级，确保移动旧程序目录后仍能完成发行校验。执行维护前保留一份目录独立的已验签候选或受信仓库。若断电发生在旧程序目录已移走与新目录就位之间，按事务状态使用这份外部维护入口回查并续跑。
 
-Windows 源机从已安装 Worker 目录使用管理员 PowerShell 运行 `Enter-WorkerColdRecovery.ps1 -Action Enter -TrustedPublisherThumbprint <受信发布者指纹>`。本机开发发行显式使用 `-AllowDevelopmentPackage`。入口停止普通 Worker，登记只允许冷备请求的维护模式，并输出源发行指纹。只在明确决定继续使用 Windows 调度时运行同一脚本的 `-Action ResumeWindows`。
+Windows 源机使用管理员权限运行已安装的 `CRS.Installer.Windows.exe cold-enter --manifest-sha256 <已安装发行的可信摘要>`。操作完成并确认可恢复 Windows 调度后，运行 `CRS.Installer.Windows.exe cold-resume --manifest-sha256 <已安装发行的可信摘要>`。旧 `Enter-WorkerColdRecovery.ps1` 入口已删除。
 
 在已提升的 Windows 命令提示符运行如下命令。恢复秘密是单独保管的 32 字节随机二进制文件，包标识使用带连字符的 GUID。成功回执提供文件名，加密包位于安装脚本返回的 `EncryptedOutputDirectory`。
 
@@ -275,7 +275,7 @@ sudo bash tools/background/linux/Upgrade-WorkerTrial.sh set-network online-smtp 
 
 2026-10-16架构整改：`./tests/Verify-ProjectGraph.ps1`核对当前架构清单、直接依赖与循环；已接入`Verify-Architecture.ps1`。`./tests/Test-ProjectGraph.ps1`验证四种结构回退均被拒绝。后台`WorkerRemediationChecks`新增真实15秒插件查询、2秒控制面SLA、插件级限额、异常隔离、取消与维护排空；完整后台测试需真实Windows管道/ACL权限并使用独立TEMP目录，见[实施记录](../docs/implementation/ARCHITECTURE_IMPLEMENTATION.md#arch-remediation)。
 
-Worker升级专项：先构建当前Release并发布新的HeartbeatOnly测试包；`./tests/Test-WorkerMaintenance.ps1 -CheckStartupInterop`使用隔离合成文件验证包核验、快照/原件、程序切换、禁止有新事实回退和PowerShell/C#互操作，不操作SCM。`dotnet run --project tests/CRS.Tests.Background -c Release --no-build -- --upgrade-only <全新Worker测试包目录>`使用真实SQLCipher/DPAPI与测试自有进程验证升级阶段及强杀；已接入完整后台套件。需独立TEMP目录及Windows管道测试权限，不能替代真实安装服务升级或跨机恢复验收。
+Worker升级专项：先构建当前Release并发布新的HeartbeatOnly测试包；`./tests/Test-WorkerMaintenance.ps1 -CheckStartupInterop`使用隔离合成文件验证历史维护模块的包核验、快照/原件及状态兼容，不操作SCM；正式事务行为以 C# Installer 测试为准。`dotnet run --project tests/CRS.Tests.Background -c Release --no-build -- --upgrade-only <全新Worker测试包目录>`使用真实SQLCipher/DPAPI与测试自有进程验证升级阶段及强杀；已接入完整后台套件。需独立TEMP目录及Windows管道测试权限，不能替代真实安装服务升级或跨机恢复验收。
 
 插件/ETF开发预览：说明与未完成门槛见[实施记录](../docs/implementation/NATIONAL_TEAM_ARCHITECTURE.md#national-team-modular-refactor)。新增验证入口：`dotnet run --project tests/Plugin/CRS.Tests.NationalTeamWatch -c Release`；`dotnet run --project tests/Plugin/CRS.Tests.PluginHost -c Release -- artifacts/plugin-preview/Plugins`。双插件测试前用 `./tests/Publish-Plugins.ps1 -IncludeDemo` 生成全新发布目录。测试仅用合成研究数据和独立临时库，不把状态恢复测试称为断电验收。
 
