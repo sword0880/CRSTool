@@ -28,10 +28,12 @@ internal static class GapRecoveryChecks
             Check(repository.DueShareGaps(from,to,now.AddHours(7)).Any(x=>x.Date==from),"冷却到期旧缺口重新入队");
             repository.RecordCollection(repository.BeginCollection(key,from),"Interrupted","FixtureRestart");
             Check(repository.DueShareGaps(from,to,now.AddSeconds(2)).Any(x=>x.Date==from),"重启后中断缺口可重试，不依赖内存队列");
-            var missing=new DateOnly(2025,1,2);var today=DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow,"China Standard Time").DateTime);
-            var days=ReviewedExchangeCalendar.Parse("SSE",2025,Calendar2025).Concat(ReviewedExchangeCalendar.Parse("SSE",2026,DirectEquityChecks.CalendarHtml)).Where(x=>x.Open&&x.Date<today.AddDays(-7)&&x.Date!=missing).Select(x=>new ImportRow(key,x.Date,100,"万份")).ToArray();
+            var missing=new[]{new DateOnly(2025,1,2),new DateOnly(2025,2,10),new DateOnly(2025,3,20)};
+            var today=DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow,"China Standard Time").DateTime);
+            var days=ReviewedExchangeCalendar.Parse("SSE",2025,Calendar2025).Concat(ReviewedExchangeCalendar.Parse("SSE",2026,DirectEquityChecks.CalendarHtml))
+                .Where(x=>x.Open&&x.Date<today.AddDays(-7)&&!missing.Contains(x.Date)).Select(x=>new ImportRow(key,x.Date,100,"万份")).ToArray();
             var fetch=repository.RecordFetch(raw.Save("synthetic reviewed historical shares"u8.ToArray()),"https://www.sse.com.cn/",provider:"OfficialSseEtfJson");repository.ImportSharesDetailed(fetch,days,default,false);
-            Check(repository.DueHistoricalShareGaps(today.AddDays(-8),now.AddSeconds(2)).Single().Date==missing,"全部已登记历史分段扫描，可找回400天以前的旧缺口");
+            Check(repository.DueHistoricalShareGaps(today.AddDays(-8),now.AddSeconds(2)).Select(x=>x.Date).SequenceEqual(missing),"全部已登记历史分段扫描，可找回分散在不同月份的旧缺口");
             var acceptance=repository.Acceptance(today.AddDays(-1)).Single();
             Check(!acceptance.Continuous20Passed&&acceptance.ContinuousCollectionDays==0,"大量历史回填不能冒充20个真实交易日连续采集");
             var comparisonKey=new EtfKey("SSE","510050");repository.SetMembership(comparisonKey,"isolated","index",true,"isolated gap comparison");
@@ -58,8 +60,9 @@ internal static class GapRecoveryChecks
         {
             await workspace.InitializeAsync(default);workspace.Etf.SetOfficialSource(source);await workspace.Etf.SyncRecentAsync(default);
             var through=AutomaticCollectionWindow.EtfShares(DateTimeOffset.UtcNow);
-            Check(source.Calls.First()>=through.AddDays(-7)&&source.Calls.Contains(new(2025,1,2)),"最新数据先采，再补旧缺口，旧游标不阻塞最新日期");
-            Check((await workspace.Etf.PointsAsync(key,default)).Any(x=>x.Date==new DateOnly(2025,1,2)),"缺口经实际应用用例提交为有效事实");
+            Check(source.Calls.First()>=through.AddDays(-7)&&missing.All(source.Calls.Contains),"最新数据先采，再连续处理多个历史批次，旧游标不阻塞最新日期");
+            var recovered=(await workspace.Etf.PointsAsync(key,default)).Select(x=>x.Date).ToHashSet();
+            Check(missing.All(recovered.Contains),"跨月份缺口经多个自动补采批次提交为有效事实");
         }
     }
     private sealed class RecordingSource:IOfficialShareSource
