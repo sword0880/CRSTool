@@ -75,7 +75,7 @@ Core 不引用 Windows 专属 API。Windows 项目负责 Windows Service Control
 - 已新增 Windows 只读 status/verify 命令，以及跨平台 CLI 的 verify/journal 命令。
 - 已新增 JSON Lines 结构化日志基础设施。
 - 已新增独立测试项目，覆盖有效包、文件篡改、未登记文件和旧版维护日志读取。
-- 已通过 GitHub Actions：4 项 Installer Core 回归检查全部通过；跨平台 CLI 构建通过；Windows x64 Host 构建通过。
+- 已通过 GitHub Actions：8 项 Installer Core 安全/兼容性检查全部通过（有效包、篡改、未登记文件、旧日志、错误可信摘要、路径穿越、符号链接、非法事务状态）；跨平台 CLI 构建通过；Windows x64 Host 构建通过。
 - 尚待：接入实际发布签名验证；将真实 Worker 2.0.5 包及历史维护日志加入回归样本；与 PowerShell Status/VerifyOnly 做逐项差异测试。
 - 注意：当前包验证只有在传入独立可信的 release.json SHA-256 时才建立清单信任链；它不验证发布者签名，也不允许据此执行安装/升级。
 
@@ -83,7 +83,7 @@ Core 不引用 Windows 专属 API。Windows 项目负责 Windows Service Control
 - 已新增 `WindowsServiceManager`：通过 SCM 原生 API 创建/启动/停止/删除服务；首次注册拒绝覆盖已存在的服务。
 - 服务注册策略已编码：LocalService、自动启动、延迟启动、Unrestricted Service SID、失败恢复动作（60 秒/300 秒重启）及非崩溃失败标志。
 - 已新增 `WindowsDirectoryAcl`：SYSTEM/Administrators 完全控制；服务 SID 对程序目录只读执行、对数据目录 Modify；关闭 ACL 继承并拒绝重解析点路径。
-- 当前仍是独立适配器，不会被 status/verify 命令调用；尚未串接首装事务，也没有在真实 Windows VM 上改动服务或 ACL。
+- 当前仍是独立适配器，不会被 status/verify 命令调用；Windows x64 CI 编译通过，但尚未串接首装事务，也没有在真实 Windows VM 上改动服务或 ACL。
 - 下一步：加入 SCM 状态轮询/等待与删除回滚、安装目录允许根校验、首装事务协调器、失败现场保留；然后在 Windows CI/干净 VM 验证离线安装与重复运行幂等性。
 
 ### Phase 4：升级与恢复
