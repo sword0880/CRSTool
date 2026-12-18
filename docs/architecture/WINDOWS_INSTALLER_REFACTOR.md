@@ -119,7 +119,15 @@ WPF 工作流包含 ETF 图表加载专项，最终日志通过缺口、快速�
 
 CI 通过证明对应自动化测试和构建门禁通过；不等于所有生产环境的物理断电、磁盘满、真实第三方插件 Schema、跨机器恢复及每种 Windows 安全策略都已在现场完成验收。此类边界仍以[发布验收](../validation/RELEASE_ACCEPTANCE.md)和[Worker 升级恢复指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)为准。
 
-## 7. 主要实现位置
+## 7. 统一运维诊断入口
+
+新增 `InstallationDiagnosticsReader`，从 Worker 的 `maintenance/installation.json`、`maintenance/upgrade.json`、Desktop 的 `maintenance/desktop-installation.json` 及两端 `installer.jsonl` 聚合安装状态。Windows 管理器提供只读 `diagnostics` 命令；跨平台 CLI 可传入 Worker 数据目录和 Desktop 安装根目录。
+
+诊断结果统一呈现产品、事务 ID、前后版本、阶段、NewFactsPossible、失败代码、最近错误事件和建议入口。它不代替各自的恢复协调器，不会自动执行 RetryCandidate/RestorePrevious，也不会在诊断过程中修改安装状态。插件事务若记录在 Worker 的共享安装日志中，也按产品标识一并展示。
+
+包完整性校验仍由各产品专用适配器执行：Worker manifest verifier、Worker ZIP extractor、Desktop ZIP verifier、插件增量包校验。它们遵循相同的独立可信摘要、路径安全和逐文件完整性原则，但不将不同包格式错误地套入同一个 manifest parser。
+
+## 8. 主要实现位置
 
 - `src/Installer/CRS.Installer.Core/Transactions/FirstInstallCoordinator.cs`
 - `src/Installer/CRS.Installer.Core/Transactions/UpgradeCoordinator.cs`
