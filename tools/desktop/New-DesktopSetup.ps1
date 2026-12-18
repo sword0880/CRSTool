@@ -27,6 +27,7 @@ try {
     if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'C# 桌面安装管理器未生成。' }
     $iss = Join-Path $PSScriptRoot 'DesktopSetup.iss'
     & (Join-Path $PSScriptRoot 'Test-DesktopPackage.ps1') -InstallerDirectory $installerOutput -SetupScript $iss
+    [IO.File]::Copy($iss, (Join-Path $stage 'DesktopSetup.iss'))
     & $InnoCompilerPath "/DDesktopVersion=$Version" "/DDesktopArchive=$archive" "/DDesktopArchiveHash=$digest" `
         "/DSetupOutput=$stage" "/DDesktopInstallerExecutable=$installer" (Join-Path $stage 'DesktopSetup.iss')
     $setup = Join-Path $stage 'CRS-Desktop-Setup-x64.exe'
