@@ -83,8 +83,9 @@ public sealed class JsonInstallationJournal : IInstallationJournal
             entry.CandidateManifestSha256.Length != 64 ||
             entry.CandidateManifestSha256.Any(c => !Uri.IsHexDigit(c)) ||
             entry.UpdatedAt < entry.CreatedAt ||
-            (entry.Stage is InstallationStage.Starting or InstallationStage.Healthy or InstallationStage.Committed
-                && !entry.NewFactsPossible && entry.PreviousVersion.Length > 0))
+            (entry.Product == "CRS.Worker.Service" &&
+             entry.Stage is InstallationStage.Starting or InstallationStage.Healthy or InstallationStage.Committed &&
+             !entry.NewFactsPossible && entry.PreviousVersion.Length > 0))
         {
             // NewFactsPossible is reserved for upgrades. First install has no previous version and remains false.
             throw new InvalidDataException("Installation journal violates its schema or transaction invariants.");
