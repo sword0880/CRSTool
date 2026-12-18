@@ -6,27 +6,29 @@
 
 ## 下载与安装
 
-| 组件 | GitHub 发行 | 运行要求 |
-| --- | --- | --- |
-| 小财牛桌面（WPF）1.0.8，无签名 | [Windows x64 发行页](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.8)：`CRS-Desktop-Setup-x64.exe` | Windows 10 build 19041 或更新版本、.NET 10 Desktop Runtime x64 |
-| Windows Worker 2.0.5，无签名 | [Windows x64 发行页](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.5)：`CRS-Worker-Setup-x64.exe` 或 `CRS-Worker-Windows-Deploy.zip` | Windows x64、系统级 PowerShell 7.4 或更新版本、.NET 10 x64 运行时 |
-| Linux Worker 2.0.1，内部签名 | [Linux x64 发行页](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1) | 按[部署指南](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md)核对平台要求、证书链和发布者指纹 |
+从 [GitHub Releases](https://github.com/sword0880/CRSTool/releases) 选择对应组件的正式发行（不选标为 Pre-release 的版本）。桌面、Worker 和插件独立发版，请按标签和资产区分，不要仅凭页面上的「Latest」标记选择。
 
-Windows 首装优先使用各自的 EXE 安装向导。桌面默认安装到 `C:\Program Files\CRS\Desktop`；Worker 安装需要管理员权限。手动下载请核对同一发行页 `SHA256SUMS.txt` 中对应文件的哈希；对无签名包，这只能校验完整性，不能证明发布者身份。使用 Worker 一键部署 ZIP 时，请完整解压后运行 `Deploy-Worker.cmd`。 [全部发行](https://github.com/sword0880/CRSTool/releases) · [Worker 部署指南](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md)
+| 组件 | 发行标签与安装包 | 运行要求 |
+| --- | --- | --- |
+| 小财牛桌面（WPF） | `desktop-v*` → `CRS-Desktop-Setup-x64.exe` | Windows x64、.NET Desktop Runtime；所需版本见发行说明 |
+| Windows Worker | `worker-v*` → `CRS-Worker-Setup-x64.exe`；运维也可使用 `CRS-Worker-Windows-Deploy.zip` | Windows x64、.NET 运行时；安装需要管理员权限，其他依赖见发行说明 |
+| Linux Worker | 选择资产中含 Linux x64 包的 `worker-v*` 发行，并下载配套校验文件；并非每个 Worker 版本都发布 Linux 包 | 按[部署指南](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md)确认系统要求及验签步骤 |
+
+手动下载后，先按同一发行页的校验说明核对文件。SHA-256 校验只能确认文件完整性，不能替代发布者签名。使用 Windows Worker 一键部署 ZIP 时，完整解压后再运行 `Deploy-Worker.cmd`。
 
 ## 更新与插件
 
-- 桌面解锁后检查并下载适用更新，在左下角确认安装；也可在「设置 → 关于」手动检查。Windows Worker 在「任务中心」确认升级，并按提示完成管理员授权。
-- [桌面 1.0.8 发行页](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.8)附有与该桌面版本匹配的国家队和雪球独立插件包。也可在「插件管理 → GitHub 插件」查看兼容要求；安装桌面插件后重启生效。后台功能使用配套的 Windows Worker 2.0.5。
-- 独立插件发行：[国家队 2.0.3](https://github.com/sword0880/CRSTool/releases/tag/plugin-national-team-v2.0.3) · [雪球观察 1.0.2](https://github.com/sword0880/CRSTool/releases/tag/plugin-xueqiu-watch-v1.0.2)。单独更新后台插件须匹配已安装 Worker 的发行基线；涉及数据库结构迁移时应升级完整 Worker。
+- **桌面：** 解锁后检查并下载适用更新，下载完成后在左下角确认安装；也可在「设置 → 关于」手动检查。
+- **Worker：** Windows 在「任务中心」确认升级，并按提示完成管理员授权；Linux 按[部署指南](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md)手动升级。
+- **插件：** 在「插件管理 → GitHub 插件」查看可用插件和兼容要求；桌面插件安装后重启生效。手动下载时，可在桌面发行资产中找匹配包，或在 [GitHub Releases](https://github.com/sword0880/CRSTool/releases) 按 `plugin-national-team-v*`、`plugin-xueqiu-watch-v*` 查找独立发行。更新后台插件前须核对 Worker 兼容要求；涉及数据库结构迁移时使用完整 Worker 升级包。
 
-## 当前项目状态（2026-12-18）
+## 项目概览
 
-- **已发布与源码分开看：** 上方下载对应已发布版本。main 的桌面源码版本已到 1.0.9；[PR #70](https://github.com/sword0880/CRSTool/pull/70) 已将桌面版本清理纳入后台资料清理，保留最新版本和前一版。该改动不属于上方的 1.0.8 下载包；清理本地安装目录不等于删除 GitHub 发行。
-- **桌面与后台：** 采用 .NET 10。WPF 独立管理锁定、身份验证、进程退出和更新重启；后台分别运行于 Windows Service 和 Linux systemd。Linux Worker 按部署指南手动安装与升级。 [桌面生命周期](docs/architecture/DESKTOP_LIFECYCLE.md)
-- **雪球观点追踪：** 跟踪指定作者并按股票聚合；1.0.8 支持预览并批量导入 Excel 作者名单，内置原帖浏览器可隐藏导航和左右栏。数据采集直接使用雪球时间线和原帖详情，不依赖 Google Alerts、RSS 或浏览器自动化。
-- **历史复算与 AI：** 历史任务显式复算会生成新结果，不覆盖原记录。AI 支持本机 MCP / OpenAI 双入口和只读工具；附件支持 UTF-8 TXT、MD、CSV、JSON，不把原件或解析正文写入聊天历史。远程 MCP 与生产部署未完成验收。
-- **验收边界：** GitHub 上有可下载的发行包，不代表目标机升级恢复、独立业务金额签认或公开分发审核已通过。 [发布验收](docs/validation/RELEASE_ACCEPTANCE.md)
+- **桌面：** 导入券商数据，核对交易和 FIFO 成本，辅助计算税额及分析投资绩效。历史任务复算生成新结果，不覆盖原记录。
+- **后台：** Windows Service 和 Linux systemd Worker 执行定时采集与研究任务；国家队模块跟踪 ETF 与持股披露，雪球模块按股票整理指定作者的观点。
+- **数据与 AI：** 桌面数据存放在本地加密保险库；AI 提供本机 MCP 和 OpenAI 入口。模块边界与数据流见[当前架构](docs/architecture/CURRENT_ARCHITECTURE.md)。
+
+版本变更看[发行说明](https://github.com/sword0880/CRSTool/releases)，未发布改动看 [Pull Requests](https://github.com/sword0880/CRSTool/pulls)，部署与业务验收看[发布验收](docs/validation/RELEASE_ACCEPTANCE.md)。
 
 ## 从源码启动
 
