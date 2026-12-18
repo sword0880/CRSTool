@@ -46,7 +46,7 @@ public sealed class WindowsServiceManager
             manager, serviceName, "小财牛后台服务",
             ServiceQueryConfig | ServiceQueryStatus | ServiceStart | ServiceStop | ServiceChangeConfig,
             ServiceWin32OwnProcess, ServiceAutoStart, ServiceErrorNormal,
-            $"\\"{binary}\\"", "NT AUTHORITY\\LocalService", null, null, null, null);
+            $"\\"{binary}\\"", "NT AUTHORITY\\LocalService", out _, null, null, null);
 
         if (service.IsInvalid)
         {
