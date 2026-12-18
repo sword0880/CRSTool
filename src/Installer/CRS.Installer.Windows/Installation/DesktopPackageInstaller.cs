@@ -3,6 +3,8 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using CRS.Installer.Core.Diagnostics;
+using CRS.Installer.Core.Transactions;
 
 namespace CRS.Installer.Windows.Installation;
 
@@ -44,34 +46,85 @@ internal static class DesktopPackageInstaller
             throw new IOException($"桌面版本 {version} 已存在。请从开始菜单打开已安装版本。");
 
         var stage = Path.Combine(root, ".setup-" + Guid.NewGuid().ToString("N"));
-        var committed = false;
+        var transactionId = Guid.NewGuid();
+        var journal = new JsonInstallationJournal(root, "desktop-installation.json");
+        var log = new InstallerLog(Path.Combine(root, "maintenance", "installer.jsonl"));
+        var existing = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+        if (existing is not null && existing.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
+            throw new InvalidOperationException("存在未完成的 Desktop 安装事务，拒绝覆盖现场。");
+
+        var now = DateTimeOffset.UtcNow;
+        var record = new InstallationJournalEntry(1, transactionId, "CRS.Desktop.Wpf", string.Empty, version,
+            string.Empty, expectedSha256, InstallationStage.Prepared, false, now, now);
+        WriteJournal(journal, log, record, "DesktopInstallPrepared");
+
+        var stageCreated = false;
+        var targetCommitted = false;
         try
         {
             Directory.CreateDirectory(stage);
+            stageCreated = true;
             ExtractVerifiedArchive(verifiedArchive, stage);
             VerifyDesktopPayload(stage, version);
             EnsureNoReparsePoints(stage);
+            record = Advance(journal, log, record, InstallationStage.Staged, "DesktopPayloadVerified");
 
             // Directory.Move is an atomic same-volume commit. The final version folder
             // is never visible until every archive entry and the executable version pass.
             Directory.Move(stage, target);
-            committed = true;
+            stageCreated = false;
+            targetCommitted = true;
+            record = Advance(journal, log, record, InstallationStage.Switched, "DesktopVersionActivated");
+            UpdateStartMenuShortcut(Path.Combine(target, ExecutableName), programs);
+            record = Advance(journal, log, record, InstallationStage.Healthy, "DesktopShortcutVerified");
+            record = Advance(journal, log, record, InstallationStage.Committed, "DesktopInstallCommitted");
+        }
+        catch (Exception error)
+        {
+            var cleanupSucceeded = true;
             try
             {
-                UpdateStartMenuShortcut(Path.Combine(target, ExecutableName), programs);
+                if (targetCommitted && Directory.Exists(target))
+                    SafeDeleteVersionDirectory(target, root);
+                if (stageCreated && Directory.Exists(stage))
+                    SafeDeleteVersionDirectory(stage, root, allowSetupDirectory: true);
             }
             catch
             {
-                SafeDeleteVersionDirectory(target, root);
-                committed = false;
-                throw;
+                cleanupSucceeded = false;
             }
+
+            var failed = record with
+            {
+                Stage = cleanupSucceeded ? InstallationStage.RolledBack : InstallationStage.NeedsManualRepair,
+                FailureCode = error.GetType().Name,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            WriteJournal(journal, log, failed,
+                cleanupSucceeded ? "DesktopInstallRolledBack" : "DesktopInstallNeedsManualRepair");
+            throw;
         }
-        finally
-        {
-            if (!committed && Directory.Exists(stage))
-                SafeDeleteVersionDirectory(stage, root, allowSetupDirectory: true);
-        }
+    }
+
+    private static InstallationJournalEntry Advance(JsonInstallationJournal journal, InstallerLog log,
+        InstallationJournalEntry record, InstallationStage stage, string eventName)
+    {
+        var next = record with { Stage = stage, UpdatedAt = DateTimeOffset.UtcNow };
+        WriteJournal(journal, log, next, eventName);
+        return next;
+    }
+
+    private static void WriteJournal(JsonInstallationJournal journal, InstallerLog log,
+        InstallationJournalEntry record, string eventName)
+    {
+        journal.WriteAsync(record, CancellationToken.None).GetAwaiter().GetResult();
+        log.WriteAsync("Information", eventName, record.TransactionId,
+            new Dictionary<string, object?>
+            {
+                ["product"] = record.Product,
+                ["version"] = record.CandidateVersion,
+                ["stage"] = record.Stage.ToString()
+            }, CancellationToken.None).GetAwaiter().GetResult();
     }
 
     private static void EnsureAdministrator()
