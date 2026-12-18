@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$MihomoLicensePath,
     [switch]$BuildInstaller,
+    [switch]$AllowFrameworkDependentWorker,
     [string]$InstallerManagerDirectory,
     [string]$InnoCompilerPath
 )
@@ -59,9 +60,11 @@ try {
             throw "C# 安装管理器缺少自包含载荷文件 $entry。"
         }
     }
-    foreach ($entry in @('coreclr.dll','Runner/coreclr.dll')) {
-        if (-not (Test-Path -LiteralPath (Get-WorkerChild $expanded $entry) -PathType Leaf)) {
-            throw "Worker 缺少自包含载荷文件 $entry。"
+    if (-not $AllowFrameworkDependentWorker) {
+        foreach ($entry in @('coreclr.dll','Runner/coreclr.dll')) {
+            if (-not (Test-Path -LiteralPath (Get-WorkerChild $expanded $entry) -PathType Leaf)) {
+                throw "Worker 缺少自包含载荷文件 $entry。"
+            }
         }
     }
     $managerFiles = @(Get-WorkerFiles $manager)
