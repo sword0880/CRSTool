@@ -18,6 +18,7 @@ public sealed class WindowsServiceManager
     private const uint ServiceQueryConfig = 0x0001;
     private const uint ServiceDisabled = 0x00000004;
     private const uint ServiceNoChange = 0xFFFFFFFF;
+    private const uint DeleteAccess = 0x00010000;
     private const uint ServiceAutoStart = 0x00000002;
     private const uint ServiceChangeConfig = 0x0002;
     private const uint ServiceQueryStatus = 0x0004;
@@ -54,7 +55,7 @@ public sealed class WindowsServiceManager
 
         using var service = CreateService(
             manager, serviceName, "小财牛后台服务",
-            ServiceQueryConfig | ServiceQueryStatus | ServiceStart | ServiceStop | ServiceChangeConfig,
+            ServiceQueryConfig | ServiceQueryStatus | ServiceStart | ServiceStop | ServiceChangeConfig | DeleteAccess,
             ServiceWin32OwnProcess, ServiceAutoStart, ServiceErrorNormal,
             "\"" + binary + "\"", "NT AUTHORITY\\LocalService", out _, null, null, null);
 
@@ -156,7 +157,7 @@ public sealed class WindowsServiceManager
     /// <summary>Marks a service for deletion; SCM removes it after all handles close and it stops.</summary>
     public void Delete(string serviceName = DefaultServiceName)
     {
-        using var service = OpenServiceHandle(serviceName, 0x00010000); // DELETE
+        using var service = OpenServiceHandle(serviceName, DeleteAccess); // DELETE
         if (!DeleteService(service))
         {
             var error = Marshal.GetLastWin32Error();
