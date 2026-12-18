@@ -48,4 +48,21 @@ CRS.Installer.Windows.exe uninstall
 
 [Windows 验收工作流](../../.github/workflows/worker-upgrade-recovery-checks.yml)只验证 C# 安装器正式路径。PowerShell 兼容模块及其测试脚本暂时保留在源码仓库，用于旧维护日志/历史发行兼容性回归和构建辅助；它们不是正式部署入口，不会进入正式安装包。独立 C# 测试覆盖事务阶段中断、SCM 恢复、DPAPI 密钥保留、数据迁移和插件更新。
 
-Desktop、Worker 和插件复用 `CRS.Installer.Core` 的清单、事务或日志组件；桌面系统安装程序和 Worker 管理器分别处理各自的访问权限、启动与恢复。
+Desktop、Worker 和插件复用 `CRS.Installer.Core` 的清单、事务日志、安装阶段和版本保留基础组件；桌面系统安装程序和 Worker 管理器分别处理各自的访问权限、启动与恢复。两者不是同一个升级状态机：Worker 需要管理 SCM、服务停启、数据快照、插件/存储迁移回执及显式恢复命令；Desktop 是按版本目录部署，通过开始菜单快捷方式切换，并在安装中断后根据安装日志恢复。共享的是底层事务能力，不代表两个产品具有完全相同的运维动作。
+
+## Desktop 安装、升级与恢复
+
+- Inno Setup 仅负责提权、释放 Desktop ZIP 和自包含 `CRS.Desktop.Installer.exe`，再调用 `desktop-install <archive> --archive-sha256 <trusted-sha256> --version <x.y.z>`。
+- C# 安装器核验 ZIP 摘要、版本和载荷，使用安装日志记录 Prepared → Staged → Switched → Healthy → Committed；异常中断时根据候选目录与开始菜单快捷方式核验并恢复/完成事务。
+- 安装目录为 `%ProgramFiles%\\CRS\\Desktop\\<version>`，开始菜单快捷方式指向当前激活版本。安装成功后保留最新版本及最近一个旧版本；旧目录被占用、含链接或校验异常时跳过清理。
+- Desktop 更新由 WPF 更新流程下载并校验发布资产，再调用本机安装程序；安装程序不会自行联网查找版本。
+
+## PowerShell 源码边界
+
+仓库中仍有 PowerShell 文件，但它们不再是正式用户安装/维护入口：
+
+- `tools/background/New-WorkerWindowsDeployment.ps1`、`tools/desktop/New-DesktopSetup.ps1`：发布构建与 Inno Setup 打包工具。
+- `tests/*.ps1`：CI、隔离验收、发布与兼容性测试。
+- `WorkerMaintenance.psm1`、`WorkerUpgradeTransaction.psm1`：暂留历史事务日志/行为兼容测试及构建辅助，不作为管理员维护入口，也不进入正式 Worker ZIP、部署 ZIP或安装器载荷。
+
+正式 Worker 生产维护入口仅为 `CRS.Installer.Windows.exe`；Desktop 正式安装入口为 `CRS-Desktop-Setup-x64.exe` 内的 C# Desktop Installer。
