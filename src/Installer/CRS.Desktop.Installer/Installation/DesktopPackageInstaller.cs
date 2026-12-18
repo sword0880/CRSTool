@@ -1,0 +1,330 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using CRS.Installer.Core.Diagnostics;
+using CRS.Installer.Core.Transactions;
+
+namespace CRS.Installer.Windows.Installation;
+
+/// <summary>Transactional first install for the versioned WPF desktop layout.</summary>
+internal static class DesktopPackageInstaller
+{
+    private const long MaxArchiveBytes = 512L * 1024 * 1024;
+    private const long MaxExpandedBytes = 2L * 1024 * 1024 * 1024;
+    private const int MaxEntries = 10_000;
+    private const string ExecutableName = "CRS.Desktop.Wpf.exe";
+
+    internal static void Install(string archivePath, string expectedSha256, string version)
+    {
+        EnsureAdministrator();
+        if (!OperatingSystem.IsWindows() || !Environment.Is64BitOperatingSystem || !Environment.Is64BitProcess)
+            throw new PlatformNotSupportedException("小财牛桌面安装仅支持 Windows x64。");
+        if (!IsVersion(version) || !IsSha256(expectedSha256))
+            throw new ArgumentException("桌面安装版本或 SHA-256 参数无效。");
+
+        archivePath = Path.GetFullPath(archivePath);
+        if (!File.Exists(archivePath)) throw new FileNotFoundException("找不到桌面安装压缩包。", archivePath);
+        var archiveInfo = new FileInfo(archivePath);
+        if (archiveInfo.Length is <= 0 or > MaxArchiveBytes)
+            throw new InvalidDataException("桌面安装压缩包大小无效。");
+        using var verifiedArchive = OpenVerifiedArchive(archivePath, expectedSha256);
+        EnsureDesktopRuntime();
+
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var programs = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
+        if (string.IsNullOrWhiteSpace(programFiles) || string.IsNullOrWhiteSpace(programs))
+            throw new InvalidOperationException("Windows 程序目录或公共开始菜单目录不可用。");
+
+        var root = Path.GetFullPath(Path.Combine(programFiles, "CRS", "Desktop"));
+        EnsureNotWindowsDirectory(root);
+        Directory.CreateDirectory(root);
+        EnsureDirectoryPathNotReparsePoint(root);
+        var target = Path.Combine(root, version);
+        if (Directory.Exists(target) || File.Exists(target))
+            throw new IOException($"桌面版本 {version} 已存在。请从开始菜单打开已安装版本。");
+
+        var stage = Path.Combine(root, ".setup-" + Guid.NewGuid().ToString("N"));
+        var transactionId = Guid.NewGuid();
+        var journal = new JsonInstallationJournal(root, "desktop-installation.json");
+        var log = new InstallerLog(Path.Combine(root, "maintenance", "installer.jsonl"));
+        var existing = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+        if (existing is not null && existing.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
+            throw new InvalidOperationException("存在未完成的 Desktop 安装事务，拒绝覆盖现场。");
+
+        var now = DateTimeOffset.UtcNow;
+        var record = new InstallationJournalEntry(1, transactionId, "CRS.Desktop.Wpf", string.Empty, version,
+            string.Empty, expectedSha256, InstallationStage.Prepared, false, now, now);
+        WriteJournal(journal, log, record, "DesktopInstallPrepared");
+
+        var stageCreated = false;
+        var targetCommitted = false;
+        try
+        {
+            Directory.CreateDirectory(stage);
+            stageCreated = true;
+            ExtractVerifiedArchive(verifiedArchive, stage);
+            VerifyDesktopPayload(stage, version);
+            EnsureNoReparsePoints(stage);
+            record = Advance(journal, log, record, InstallationStage.Staged, "DesktopPayloadVerified");
+
+            // Directory.Move is an atomic same-volume commit. The final version folder
+            // is never visible until every archive entry and the executable version pass.
+            Directory.Move(stage, target);
+            stageCreated = false;
+            targetCommitted = true;
+            record = Advance(journal, log, record, InstallationStage.Switched, "DesktopVersionActivated");
+            UpdateStartMenuShortcut(Path.Combine(target, ExecutableName), programs);
+            record = Advance(journal, log, record, InstallationStage.Healthy, "DesktopShortcutVerified");
+            record = Advance(journal, log, record, InstallationStage.Committed, "DesktopInstallCommitted");
+        }
+        catch (Exception error)
+        {
+            var cleanupSucceeded = true;
+            try
+            {
+                if (targetCommitted && Directory.Exists(target))
+                    SafeDeleteVersionDirectory(target, root);
+                if (stageCreated && Directory.Exists(stage))
+                    SafeDeleteVersionDirectory(stage, root, allowSetupDirectory: true);
+            }
+            catch
+            {
+                cleanupSucceeded = false;
+            }
+
+            var failed = record with
+            {
+                Stage = cleanupSucceeded ? InstallationStage.RolledBack : InstallationStage.NeedsManualRepair,
+                FailureCode = error.GetType().Name,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            WriteJournal(journal, log, failed,
+                cleanupSucceeded ? "DesktopInstallRolledBack" : "DesktopInstallNeedsManualRepair");
+            throw;
+        }
+    }
+
+    private static InstallationJournalEntry Advance(JsonInstallationJournal journal, InstallerLog log,
+        InstallationJournalEntry record, InstallationStage stage, string eventName)
+    {
+        var next = record with { Stage = stage, UpdatedAt = DateTimeOffset.UtcNow };
+        WriteJournal(journal, log, next, eventName);
+        return next;
+    }
+
+    private static void WriteJournal(JsonInstallationJournal journal, InstallerLog log,
+        InstallationJournalEntry record, string eventName)
+    {
+        journal.WriteAsync(record, CancellationToken.None).GetAwaiter().GetResult();
+        log.WriteAsync("Information", eventName, record.TransactionId,
+            new Dictionary<string, object?>
+            {
+                ["product"] = record.Product,
+                ["version"] = record.CandidateVersion,
+                ["stage"] = record.Stage.ToString()
+            }, CancellationToken.None).GetAwaiter().GetResult();
+    }
+
+    private static void EnsureAdministrator()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+            throw new UnauthorizedAccessException("请在 Windows 管理员确认后运行桌面安装程序。");
+    }
+
+    private static void EnsureDesktopRuntime()
+    {
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var shared = Path.Combine(programFiles, "dotnet", "shared", "Microsoft.WindowsDesktop.App");
+        if (!Directory.Exists(shared) || !Directory.EnumerateDirectories(shared, "10.*").Any())
+            throw new InvalidOperationException("请先安装 .NET 10 Desktop Runtime（Windows x64），再安装小财牛。");
+    }
+
+    private static FileStream OpenVerifiedArchive(string path, string expected)
+    {
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            var actual = Convert.ToHexString(SHA256.HashData(stream));
+            if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("桌面安装包 SHA-256 校验失败。");
+            stream.Position = 0;
+            return stream;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    private static void ExtractVerifiedArchive(Stream verifiedArchive, string stage)
+    {
+        using var archive = new ZipArchive(verifiedArchive, ZipArchiveMode.Read, leaveOpen: true);
+        if (archive.Entries.Count is 0 or > MaxEntries ||
+            archive.Entries.Sum(entry => entry.Length) > MaxExpandedBytes)
+            throw new InvalidDataException("桌面安装包条目数量或展开大小超出限制。");
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var stagePrefix = Path.GetFullPath(stage).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        foreach (var entry in archive.Entries)
+        {
+            if (entry.FullName.Contains('\\') || Path.IsPathRooted(entry.FullName))
+                throw new InvalidDataException("桌面安装包包含不安全的文件路径。");
+            var isDirectory = entry.FullName.EndsWith('/');
+            var relative = isDirectory ? entry.FullName[..^1] : entry.FullName;
+            var segments = relative.Split('/');
+            if (segments.Length == 0 || segments.Any(segment =>
+                segment.Length == 0 || segment is "." or ".." ||
+                segment.Contains(':') || segment.EndsWith('.') || segment.EndsWith(' ')))
+                throw new InvalidDataException("桌面安装包包含不安全的文件路径。");
+            var destination = Path.GetFullPath(Path.Combine(stage, relative.Replace('/', Path.DirectorySeparatorChar)));
+            if (!destination.StartsWith(stagePrefix, StringComparison.OrdinalIgnoreCase) || !seen.Add(destination))
+                throw new InvalidDataException("桌面安装包包含重复或越界文件。");
+
+            var unixMode = (entry.ExternalAttributes >> 16) & 0xF000;
+            var windowsAttributes = entry.ExternalAttributes & 0xFFFF;
+            if (unixMode == 0xA000 || (windowsAttributes & (int)FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("桌面安装包不允许包含符号链接或重解析点。");
+
+            if (isDirectory)
+            {
+                Directory.CreateDirectory(destination);
+                continue;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            using var source = entry.Open();
+            using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            source.CopyTo(output);
+            if (output.Length != entry.Length)
+                throw new InvalidDataException("桌面安装包文件展开长度不一致。");
+        }
+    }
+
+    private static void VerifyDesktopPayload(string directory, string expectedVersion)
+    {
+        var executable = Path.Combine(directory, ExecutableName);
+        var assembly = Path.ChangeExtension(executable, ".dll");
+        if (!File.Exists(executable) || !File.Exists(assembly))
+            throw new InvalidDataException("桌面安装包缺少应用入口。");
+        var actualVersion = FileVersionInfo.GetVersionInfo(assembly).ProductVersion?.Split('+')[0];
+        if (!string.Equals(actualVersion, expectedVersion, StringComparison.Ordinal))
+            throw new InvalidDataException("桌面安装包实际版本与发行版本不一致。");
+    }
+
+    private static void UpdateStartMenuShortcut(string executable, string programs)
+    {
+        var shortcutPath = Path.Combine(programs, "小财牛 (CRSTool).lnk");
+        var temporaryPath = Path.Combine(programs, Guid.NewGuid().ToString("N") + ".lnk");
+        if (File.Exists(shortcutPath))
+        {
+            var currentTarget = ReadShortcutTarget(shortcutPath);
+            var currentAssembly = Path.ChangeExtension(currentTarget, ".dll");
+            var nextAssembly = Path.ChangeExtension(executable, ".dll");
+            if (File.Exists(currentAssembly) && File.Exists(nextAssembly) &&
+                Version.TryParse(FileVersionInfo.GetVersionInfo(currentAssembly).ProductVersion?.Split('+')[0], out var current) &&
+                Version.TryParse(FileVersionInfo.GetVersionInfo(nextAssembly).ProductVersion?.Split('+')[0], out var next) &&
+                current > next)
+                throw new InvalidOperationException("开始菜单已指向较新版本，已取消切换。");
+        }
+
+        object? shell = null;
+        object? shortcut = null;
+        try
+        {
+            var shellType = Type.GetTypeFromProgID("WScript.Shell", true)!;
+            shell = Activator.CreateInstance(shellType) ?? throw new InvalidOperationException("无法创建开始菜单快捷方式。");
+            shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, [temporaryPath]);
+            if (shortcut is null) throw new InvalidOperationException("无法创建开始菜单快捷方式。");
+            var type = shortcut.GetType();
+            type.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, shortcut, [executable]);
+            type.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, shortcut, [Path.GetDirectoryName(executable)]);
+            type.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, shortcut, null);
+            ReleaseCom(shortcut); shortcut = null;
+            ReleaseCom(shell); shell = null;
+            if (File.Exists(shortcutPath)) File.Replace(temporaryPath, shortcutPath, null, ignoreMetadataErrors: true);
+            else File.Move(temporaryPath, shortcutPath);
+        }
+        finally
+        {
+            ReleaseCom(shortcut);
+            ReleaseCom(shell);
+            if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
+        }
+    }
+
+    private static string ReadShortcutTarget(string path)
+    {
+        object? shell = null;
+        object? shortcut = null;
+        try
+        {
+            var shellType = Type.GetTypeFromProgID("WScript.Shell", true)!;
+            shell = Activator.CreateInstance(shellType) ?? throw new InvalidOperationException("无法读取开始菜单快捷方式。");
+            shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, [path]);
+            if (shortcut is null) throw new InvalidDataException("现有开始菜单快捷方式无法读取。");
+            return (string?)shortcut.GetType().InvokeMember("TargetPath",
+                System.Reflection.BindingFlags.GetProperty, null, shortcut, null) ?? string.Empty;
+        }
+        finally
+        {
+            ReleaseCom(shortcut);
+            ReleaseCom(shell);
+        }
+    }
+
+    private static void ReleaseCom(object? value)
+    {
+        if (value is not null && Marshal.IsComObject(value)) Marshal.FinalReleaseComObject(value);
+    }
+
+    private static void EnsureDirectoryPathNotReparsePoint(string directory)
+    {
+        var current = new DirectoryInfo(Path.GetFullPath(directory));
+        while (current is not null)
+        {
+            if (!current.Exists || (current.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("桌面安装路径包含不存在的目录或链接。");
+            current = current.Parent;
+        }
+    }
+
+    private static void EnsureNoReparsePoints(string directory)
+    {
+        var root = new DirectoryInfo(directory);
+        if ((root.Attributes & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("桌面安装目录不能是链接或重解析点。");
+        foreach (var path in Directory.EnumerateFileSystemEntries(directory, "*", SearchOption.AllDirectories))
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("桌面安装目录中发现链接或重解析点。");
+    }
+
+    private static void SafeDeleteVersionDirectory(string directory, string root, bool allowSetupDirectory = false)
+    {
+        var full = Path.GetFullPath(directory);
+        var parent = Path.GetDirectoryName(full);
+        var name = Path.GetFileName(full);
+        if (!string.Equals(parent, root, StringComparison.OrdinalIgnoreCase) ||
+            !(IsVersion(name) || (allowSetupDirectory && name.StartsWith(".setup-", StringComparison.Ordinal))))
+            throw new IOException("拒绝清理安装范围之外的目录。");
+        EnsureNoReparsePoints(full);
+        Directory.Delete(full, recursive: true);
+    }
+
+    private static void EnsureNotWindowsDirectory(string path)
+    {
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd(Path.DirectorySeparatorChar);
+        if (string.Equals(path, windows, StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith(windows + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("桌面程序不能安装在 Windows 系统目录内。");
+    }
+
+    private static bool IsVersion(string value) =>
+        Version.TryParse(value, out var version) && version.Build >= 0 && version.Revision < 0 &&
+        value == version.ToString(3);
+
+    private static bool IsSha256(string value) => value.Length == 64 && value.All(Uri.IsHexDigit);
+}
