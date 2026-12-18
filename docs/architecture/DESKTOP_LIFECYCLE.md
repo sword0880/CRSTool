@@ -64,7 +64,8 @@ A verified update restart is a distinct `Active -> Updating` transition. The sta
 The installed WPF client must not launch PowerShell for update verification, installation, recovery, shortcut management or version cleanup.
 
 - Desktop update manifest CMS verification, Authenticode verification and Start Menu shortcut replacement are implemented in `DesktopUpdateVerifier.cs`.
-- First installation is coordinated by `CRS.Installer.Windows.exe desktop-install`, implemented in C# with archive SHA-256 verification, bounded ZIP extraction, path/reparse-point rejection, payload version verification and same-volume directory commit.
+- First installation is coordinated by the minimal `CRS.Desktop.Installer.exe`, implemented in C# with archive SHA-256 verification, bounded ZIP extraction, path/reparse-point rejection, payload version verification and same-volume directory commit.
+- Desktop first install and independent plugin activation share `JsonInstallationJournal`, `InstallationStage` and `InstallerLog` with Worker installation. Plugin database-schema migration retains its domain-specific generation journal, while its lifecycle events also flow through `InstallerLog`.
 - The Inno Setup package embeds the C# installer executable. Inno Setup is the user-facing bootstrapper; it does not invoke `powershell.exe` or extract/execute `.ps1` files.
 - PowerShell scripts may remain in repository build/CI tooling (for example, publishing and development-plugin synchronization), but they must not be embedded in the Desktop package or invoked by the installed WPF application.
 
