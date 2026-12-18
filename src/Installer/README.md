@@ -48,7 +48,13 @@ CRS.Installer.Windows.exe recover ResumeConfirmed
 
 `RestorePrevious` 在已有快照时核对停机数据与快照是否一致。一旦 `NewFactsPossible` 为真，该命令拒绝回退。恢复操作保留现有数据库。Worker 启动时写入 `Starting` 和 `Healthy`，安装管理器核对当前程序版本及 Worker 写入的迁移回执后才提交。旧程序清理保留本次上一代程序，只清理已核验且日志已归档的更早代次。
 
-## Visual Studio
+## Visual Studio## Desktop 版本保留
+
+机器级 Desktop 安装目录为 `%ProgramFiles%\\CRS\\Desktop\\x.y.z`。桌面启动时的版本维护和 Worker 后台资料清理遵循相同保留目标：保留最新版本及最近一个回滚版本，清理更早且可安全核验的版本。
+
+Worker 的后台资料清理会把旧 Desktop 版本作为独立的 `DesktopVersion` 项展示文件数和容量；只有提交清理任务后才删除，并在执行前重新核对最新两个版本。正在运行或被 Windows 锁定的目录不会被强制终止或绕过锁定。
+
+
 
 解决方案中的虚拟目录 `Installer` 包含四个安装管理器项目，源码位于 `src/Installer/`。Desktop 安装包只嵌入自包含的 `CRS.Desktop.Installer.exe`，不把 Worker 安装管理器塞进 Desktop 发布目录。
 
