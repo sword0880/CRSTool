@@ -210,9 +210,17 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         if (record is null || record.Stage is not (InstallationStage.Prepared or InstallationStage.Staged))
             return;
         var candidateDirectory = $"{channel.Id}/{record.CandidateVersion}";
-        if (state.Pending?.Directory == candidateDirectory ||
-            state.Starting?.Directory == candidateDirectory ||
-            state.Active?.Directory == candidateDirectory)
+        if (state.Active?.Directory == candidateDirectory && state.Starting?.Directory != candidateDirectory)
+        {
+            if (record.Stage == InstallationStage.Switched)
+                record = AdvanceTransaction(record, InstallationStage.Healthy, "PluginUpdateRecoveredHealthy");
+            if (record.Stage == InstallationStage.Healthy)
+                AdvanceTransaction(record, InstallationStage.Committed, "PluginUpdateRecoveredCommitted");
+            return;
+        }
+        if (state.Pending?.Directory == candidateDirectory || state.Starting?.Directory == candidateDirectory)
+            return;
+        if (record.Stage is not (InstallationStage.Prepared or InstallationStage.Staged))
             return;
 
         var candidatePath = PackageVerifier.Resolve(root, candidateDirectory);
