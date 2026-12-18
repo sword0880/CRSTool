@@ -11,10 +11,10 @@
 | 组件 | 发行标签与安装包 | 运行要求 |
 | --- | --- | --- |
 | 小财牛桌面（WPF） | `desktop-v*` → `CRS-Desktop-Setup-x64.exe` | Windows x64、.NET Desktop Runtime；所需版本见发行说明 |
-| Windows Worker | `worker-v*` → `CRS-Worker-Setup-x64.exe`；运维也可使用 `CRS-Worker-Windows-Deploy.zip` | Windows x64、.NET 运行时；安装需要管理员权限，其他依赖见发行说明 |
-| Linux Worker | 选择资产中含 Linux x64 包的 `worker-v*` 发行，并下载配套校验文件；并非每个 Worker 版本都发布 Linux 包 | 按[部署指南](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md)确认系统要求及验签步骤 |
+| Windows Worker | `worker-v*` → `CRS-Worker-Setup-x64.exe`；离线/运维部署可用 `CRS-Worker-Windows-Deploy.zip` | Windows x64；安装包内含自包含 C# 安装管理器和 Worker 运行载荷，安装需要管理员权限 |
+| Linux Worker | 仅选择明确包含 Linux x64 资产及配套签名/校验文件的发行；不是每个 Worker 版本都发布 Linux 包 | 按[部署指南](docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md)确认系统要求及验签步骤 |
 
-手动下载后，先按同一发行页的校验说明核对文件。SHA-256 校验只能确认文件完整性，不能替代发布者签名。使用 Windows Worker 一键部署 ZIP 时，完整解压后再运行 `Deploy-Worker.cmd`。
+手动下载后，先按同一发行页的校验说明核对文件。SHA-256 校验只能确认文件完整性，不能替代发布者签名。使用 Windows Worker 部署 ZIP 时，完整解压后，在管理员终端按 ZIP 内 README 的命令调用 `installer\\CRS.Installer.Windows.exe deploy-archive`；不再使用旧的 `Deploy-Worker.cmd` 或 PowerShell 安装脚本。
 
 ## 更新与插件
 
