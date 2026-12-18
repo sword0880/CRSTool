@@ -161,7 +161,7 @@ jobs:
             Invoke-WebRequest "$downloads/worker-v$previousVersion/CRS.Worker.Service-win-x64-unsigned.zip" -OutFile $previousArchive
             if ((Get-FileHash -LiteralPath $previousArchive).Hash -ne $previousHash) { throw 'Invalid Windows Worker 2.0.5 fixture.' }
             $previous = Join-Path $testRoot 'previous'
-            ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $previousArchive -Version $previousVersion -MihomoLicensePath $license -OutputDirectory $previous -BuildInstaller -InstallerManagerDirectory $manager
+            ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $previousArchive -Version $previousVersion -MihomoLicensePath $license -OutputDirectory $previous -BuildInstaller -InstallerManagerDirectory $manager -AllowFrameworkDependentWorker
             $test.PreviousArchive = $previousArchive
             $test.PreviousArchiveSha256 = $previousHash
             $test.PreviousVersion = $previousVersion
