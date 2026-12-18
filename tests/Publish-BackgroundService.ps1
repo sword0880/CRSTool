@@ -1,5 +1,6 @@
-param([Parameter(Mandatory)][string]$OutputDirectory,[ValidateSet('Debug','Release')][string]$Configuration='Release',[switch]$HeartbeatOnly,[switch]$MigrateNationalTeamStorage,[string]$MihomoArchive,[switch]$SelfContained,[ValidatePattern('^\d+\.\d+\.\d+$')][string]$WorkerBuildVersion)
+param([Parameter(Mandatory)][string]$OutputDirectory,[ValidateSet('Debug','Release')][string]$Configuration='Release',[switch]$HeartbeatOnly,[switch]$MigrateNationalTeamStorage,[string]$MihomoArchive,[switch]$SelfContained,[switch]$ManagedDeployment,[ValidatePattern('^\d+\.\d+\.\d+$')][string]$WorkerBuildVersion)
 $ErrorActionPreference='Stop'
+if($ManagedDeployment -and -not $SelfContained){throw 'C# 部署发行必须自包含。'}
 if($HeartbeatOnly -and $MigrateNationalTeamStorage){throw '国家队存储迁移发行必须包含国家队插件。'}
 $repository=Split-Path $PSScriptRoot -Parent
 $output=[IO.Path]::GetFullPath($OutputDirectory)
@@ -65,8 +66,14 @@ if(-not $HeartbeatOnly){
     $index+=@{id='crs.xueqiu-watch';version='1.0.2';directory='crs.xueqiu-watch/1.0.2';files=$xueqiuHashes}
     ConvertTo-Json -InputObject $index -Depth 9 | Set-Content (Join-Path $output 'trusted-background-plugins.json') -Encoding utf8
 }
-# 安装脚本随发行提供；完整索引需在正式发行时由组织证书生成 release.json.p7s。
-Copy-Item -LiteralPath (Join-Path $repository 'tools/background/Install-Service.ps1'),(Join-Path $repository 'tools/background/Uninstall-Service.ps1'),(Join-Path $repository 'tools/background/Upgrade-Service.ps1'),(Join-Path $repository 'tools/background/Recover-Service.ps1'),(Join-Path $repository 'tools/background/Enter-WorkerColdRecovery.ps1'),(Join-Path $repository 'tools/background/WorkerMaintenance.psm1'),(Join-Path $repository 'tools/background/WorkerUpgradeTransaction.psm1') -Destination $output
+# 旧入口仅供历史兼容验收使用，正式 Windows 发行由 C# 管理器维护。
+if (-not $ManagedDeployment) {
+    $legacyScripts = @('Install-Service.ps1','Uninstall-Service.ps1','Upgrade-Service.ps1','Recover-Service.ps1',
+        'Enter-WorkerColdRecovery.ps1','WorkerMaintenance.psm1','WorkerUpgradeTransaction.psm1')
+    foreach ($script in $legacyScripts) {
+        Copy-Item -LiteralPath (Join-Path $repository "tools/background/$script") -Destination $output
+    }
+}
 $files=@{}
 foreach($file in Get-ChildItem -LiteralPath $output -Recurse -File){$relative=[IO.Path]::GetRelativePath($output,$file.FullName).Replace('\','/');$files[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
 $workerVersion=[Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $output 'CRS.Worker.Service.exe'))

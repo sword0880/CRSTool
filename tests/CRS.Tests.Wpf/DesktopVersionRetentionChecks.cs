@@ -1,5 +1,7 @@
 using CRS.DesktopClient.Services;
 
+using System.IO;
+
 internal static class DesktopVersionRetentionChecks
 {
     internal static void Run()

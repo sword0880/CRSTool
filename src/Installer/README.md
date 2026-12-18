@@ -64,4 +64,33 @@ Worker 的后台资料清理会把旧 Desktop 版本作为独立的 `DesktopVers
 
 [Windows 验收工作流](../../.github/workflows/worker-upgrade-recovery-checks.yml) 在独立托管实例上并行检查 PowerShell 和 C# 两个入口。升级基线使用已发布的 2.0.5，候选使用当前提交构建的 2.0.6。C# 升级用例覆盖安装进程中断、SCM 恢复、历史 SQLCipher 执行记录、DPAPI 密钥保留、国家队数据库迁移和旧入口读取 C# 事务。
 
-按 [Windows 安装器重构方案](../../docs/architecture/WINDOWS_INSTALLER_REFACTOR.md) 完成发布验收后，切换发行流程和旧脚本的调用方，再移除旧脚本。Desktop 首次安装和插件更新与 Worker 共用 `JsonInstallationJournal`、`InstallationStage` 和 `InstallerLog` 的持久化事务基础设施；插件数据库 Schema 迁移保留其专用数据代次日志，但统一输出到 InstallerLog。Desktop 安装包由 `Test-DesktopPackage.ps1` 审计发布目录、ZIP、Inno 输入和最终 Setup EXE 的来源与摘要。
+正式 Windows Worker 构建选择自包含发行和 C# 向导。完整 Worker ZIP、离线部署 ZIP 和向导载荷都排除 PowerShell 文件。构建脚本仍用于打包、验收和历史发行兼容。Desktop、Worker 和插件复用 `CRS.Installer.Core` 的清单、事务或日志组件；桌面系统安装程序和 Worker 管理器各自处理访问权限、启动与恢复。
+
+## Windows 维护入口
+
+管理版 Inno 安装完成后，C# 管理器位于 `%ProgramFiles%\CRS\WorkerInstaller`。桌面检查到签名 Worker ZIP 时，会请求管理员授权，由该管理器校验 ZIP、机器发布者策略、分离签名、版本和桌面协议，再执行服务升级。通过向导分发的 Worker 更新直接启动对应的向导。
+
+```powershell
+CRS.Installer.Windows.exe deploy-archive <Worker ZIP> --archive-sha256 <可信摘要>
+CRS.Installer.Windows.exe plugin-archive <插件 ZIP> --archive-sha256 <可信摘要> --plugin crs.national-team
+CRS.Installer.Windows.exe cold-enter --manifest-sha256 <已安装发行的可信摘要>
+CRS.Installer.Windows.exe cold-resume --manifest-sha256 <已安装发行的可信摘要>
+CRS.Installer.Windows.exe uninstall
+```
+
+`deploy-archive` 和 `plugin-archive` 支持 `--verify-only true`。管理员直接从部署 ZIP 运行完整部署时，可加 `--register-manager true`，注册与向导相同的系统管理器。冷恢复沿用受保护的停写标记。卸载保留 `ProgramData\CRS\Background` 中的数据与密钥，仍有未决维护事务或冷恢复标记时拒绝执行。
+
+## 安装目录和事务目录
+
+| 路径（相对于 `%ProgramFiles%\CRS`） | 用途 |
+| --- | --- |
+| `Desktop\<版本>` | 已验证的桌面版本；开始菜单指向当前版本 |
+| `Background` | Worker 活动程序；SCM 固定指向该目录 |
+| `WorkerInstaller` | 供向导、桌面签名更新和 Worker 插件维护使用的管理器 |
+| `Maintenance\Desktop\<事务 ID>\staged` | 桌面系统安装的候选程序 |
+| `Maintenance\Background\<事务 ID>\staged、previous、failed` | Worker 候选、上一代和失败程序 |
+| `Maintenance\WorkerInstaller\<事务 ID>` | 管理器自身替换时的暂存和上一代 |
+
+Worker 日志记录事务目录格式，已有日志继续识别原来的 `Background.stage-*`、`Background.previous-*` 和 `Background.failed-*`。快照仍在受保护的 `%ProgramData%\CRS\Background\maintenance`。Desktop 和 Worker 分别按快捷方式和健康探针确认提交。
+
+离线测试步骤和证据要求见 [Windows 11 离线验收](../../docs/validation/WINDOWS_11_OFFLINE_INSTALLER.md)。

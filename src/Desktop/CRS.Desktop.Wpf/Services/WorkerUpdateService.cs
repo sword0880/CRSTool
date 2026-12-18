@@ -141,7 +141,7 @@ internal sealed class WorkerUpdateService
                 return new(WorkerUpdateState.ReleaseInfoOnly,
                     kit.HasWindowsSetup
                         ? $"后台 {kit.DisplayVersion} 已发布。打开发布页下载并运行 CRS-Worker-Setup-x64.exe。"
-                        : $"后台 {kit.DisplayVersion} 已发布。打开发布页下载一键部署包，解压后双击 Deploy-Worker.cmd。",
+                        : $"后台 {kit.DisplayVersion} 已发布。打开发布页下载 Windows 部署包，解压后按包内 README.md 安装。",
                     check, ReleasePage: kit.Page);
             }
             if (check.Stable is { } stable)

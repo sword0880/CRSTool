@@ -410,7 +410,7 @@
           "CRS.AI.Contracts": "[0.1.0, )",
           "CRS.AI.Infrastructure": "[0.1.0, )",
           "CRS.AI.Query": "[0.1.0, )",
-          "CRS.Worker.Ipc": "[2.0.1, )",
+          "CRS.Worker.Ipc": "[2.0.5, )",
           "System.ServiceProcess.ServiceController": "[8.0.0, )"
         }
       },
@@ -433,7 +433,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.AI.Contracts": "[0.1.0, )",
-          "CRS.Worker.Ipc": "[2.0.1, )"
+          "CRS.Worker.Ipc": "[2.0.5, )"
         }
       },
       "crs.application": {
@@ -474,6 +474,9 @@
           "Serilog.Sinks.File": "[7.0.0, )"
         }
       },
+      "crs.installer.core": {
+        "type": "Project"
+      },
       "crs.plugin.abstractions": {
         "type": "Project",
         "dependencies": {
@@ -490,6 +493,7 @@
       "crs.pluginhost": {
         "type": "Project",
         "dependencies": {
+          "CRS.Installer.Core": "[1.0.0, )",
           "CRS.Plugin.Wpf": "[1.0.0, )",
           "Quartz": "[4.1.0, )"
         }
@@ -631,12 +635,6 @@
           "SQLitePCLRaw.lib.e_sqlcipher": "2.1.11",
           "SQLitePCLRaw.provider.e_sqlcipher": "2.1.11"
         }
-      },
-      "System.Security.Cryptography.Pkcs": {
-        "type": "Direct",
-        "requested": "[10.0.13, )",
-        "resolved": "10.0.13",
-        "contentHash": "a+EovgC1fBnwdlQ6cn3j4JFBfKqiFaFvoAhjisOoSvazLAcIznaBzPQP0oYnvccmeXfqUH1KebVZOxSeH6rMaw=="
       },
       "System.ServiceProcess.ServiceController": {
         "type": "CentralTransitive",

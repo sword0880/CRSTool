@@ -21,7 +21,6 @@
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="DataGridExtensions" />
     <PackageReference Include="LiveChartsCore.SkiaSharpView.WPF" />
-    <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <ProjectReference Include="../../Core/CRS.Application/CRS.Application.csproj" />
     <ProjectReference Include="../../Core/CRS.Infrastructure/CRS.Infrastructure.csproj" />
     <ProjectReference Include="../../PluginHost/CRS.PluginHost/CRS.PluginHost.csproj" />

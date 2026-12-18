@@ -357,10 +357,16 @@ function Assert-WorkerLiveDataMatchesSnapshot([string]$Data, [hashtable]$Record)
     }
 }
 function Get-WorkerUpgradePaths([string]$Program, [hashtable]$Record) {
-    # 所有移动只使用验证过的固定同级目录；日志不能指定任意源/目标路径。
+    # 只接受已定义的布局和可信事务标识，日志不能指定任意移动路径。
     $id = [Guid]::ParseExact($Record.Id,'N').ToString('N')
     $parent = Split-Path ([IO.Path]::GetFullPath($Program)) -Parent
     $leaf = Split-Path $Program -Leaf
+    if ($Record.ContainsKey('ProgramLayout') -and $null -ne $Record.ProgramLayout) {
+        if ($Record.ProgramLayout -ne 1) { throw '未知的程序事务目录格式。' }
+        $transaction = Get-WorkerChild $parent "Maintenance/$leaf/$id"
+        return @{ Active=(Get-WorkerChild $parent $leaf); Stage=(Get-WorkerChild $transaction 'staged');
+            Previous=(Get-WorkerChild $transaction 'previous'); Failed=(Get-WorkerChild $transaction 'failed') }
+    }
     return @{ Active=(Get-WorkerChild $parent $leaf); Stage=(Get-WorkerChild $parent ($leaf+'.stage-'+$id));
         Previous=(Get-WorkerChild $parent ($leaf+'.previous-'+$id)); Failed=(Get-WorkerChild $parent ($leaf+'.failed-'+$id)) }
 }

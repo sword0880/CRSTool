@@ -4,10 +4,7 @@ using CRS.Installer.Core.Packages;
 
 namespace CRS.Installer.Core.Transactions;
 
-/// <summary>
-/// First-install transaction. It never overwrites an existing program tree or database,
-/// and deliberately preserves failed installation evidence for diagnosis.
-/// </summary>
+/// <summary>首次安装保留现有数据库和失败现场，并拒绝覆盖活动程序目录。</summary>
 public sealed class FirstInstallCoordinator(
     WorkerPackageVerifier verifier,
     IInstallationJournal journal,
@@ -36,10 +33,10 @@ public sealed class FirstInstallCoordinator(
         {
             if (previous.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
                 throw new InvalidOperationException($"An unresolved installer transaction exists: {previous.TransactionId:N}/{previous.Stage}.");
-            if (!string.Equals(previous.CandidateManifestSha256, verification.ManifestSha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("A retained C# installation journal only permits reinstalling the same confirmed release.");
         }
 
+        if (File.Exists(UpgradeFiles.Child(data, "maintenance/cold-recovery.json")))
+            throw new InvalidOperationException("存在冷恢复标记，不能以重装绕过停写状态。");
         var legacy = await new LegacyUpgradeJournalReader().ReadAsync(data, cancellationToken);
         if (legacy is not null)
         {
@@ -48,6 +45,10 @@ public sealed class FirstInstallCoordinator(
             var confirmedHash = legacy.Stage == "RolledBack" ? legacy.PreviousReleaseHash : legacy.CandidateReleaseHash;
             if (!string.Equals(confirmedHash, verification.ManifestSha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("A retained legacy Worker journal only permits reinstalling its confirmed release generation.");
+        }
+        else if (previous is not null && !UpgradeFiles.Equal(previous.CandidateManifestSha256, verification.ManifestSha256))
+        {
+            throw new InvalidOperationException("保留的安装日志仅允许重装同一已确认发行。");
         }
 
         if (await platform.ServiceExistsAsync(cancellationToken))

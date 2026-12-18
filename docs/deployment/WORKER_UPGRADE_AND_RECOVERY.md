@@ -10,7 +10,7 @@
 
 桌面会引导用户打开最新正式发行页，优先下载 `CRS-Worker-Setup-x64.exe`。发行页只有 `CRS-Worker-Windows-Deploy.zip` 时，按一键部署包说明操作。历史在线安装支持带有 GitHub 资产 SHA-256 的 `CRS.Worker.Service-win-x64.zip`，管理员进程会校验 CMS 签名、版本、通信协议和逐文件清单，再升级已有服务。
 
-历史在线安装需要 Windows x64、系统级 PowerShell 7 以及注册表 `HKLM\SOFTWARE\CRS\WorkerUpdates` 中经独立核验的 `PublisherThumbprint`，目标机器须信任证书链。
+历史签名 ZIP 继续遵守 Windows x64、机器注册表中的 `HKLM\SOFTWARE\CRS\WorkerUpdates\PublisherThumbprint` 和受信证书链要求。采用 C# 安装器的桌面版本通过 Worker 注册在系统程序目录中的安装管理器执行。
 
 发布时先将 `src/Worker/WorkerVersion.props` 提升到新的三段版本，从 `main` 手动运行 **Publish CRS Worker**，填写发行版本和已验证的可升级来源版本。工作流使用 Inno Setup 生成 Windows 安装程序，并上传一键部署 ZIP、无签名 Worker ZIP 和 SHA-256 清单。需要同时发布签名 Linux 资产时选中 **Also publish the signed Linux package**，并在 `worker-release` 环境配置 Linux 所需的签名凭据。
 
@@ -39,11 +39,11 @@ bash tools/background/linux/Expand-WorkerLinuxCandidate.sh \
 
 ### Windows 安装与升级
 
-1. 在 Windows x64 目标机安装系统级 [PowerShell 7.4 或更新版本](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)和 [.NET 10 x64 运行时](https://dotnet.microsoft.com/download/dotnet/10.0)。
-2. 发行页提供 `CRS-Worker-Setup-x64.exe` 时，双击启动安装向导并确认管理员提示。向导内置 Worker ZIP 和哈希，通过同一部署脚本执行首装或事务升级。服务与 Worker 健康检查通过后，向导显示部署完成。失败时按提示查看或转交安装日志。
-3. 使用 [Windows Worker 2.0.3 发行包](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.3)或 ZIP 维护入口时，完整解压 `CRS-Worker-Windows-Deploy.zip` 后双击 `Deploy-Worker.cmd`。看到 `HealthProbe` 为 `Passed` 即部署完成。
+采用 C# 安装器的发行在 Windows x64 上双击 `CRS-Worker-Setup-x64.exe` 并确认管理员提示。向导释放经过清单摘要绑定的载荷，由共享安装管理器执行首装、升级和健康检查。Worker、插件 Runner 及管理器均自带运行时。管理员可使用部署 ZIP 中的 `installer\CRS.Installer.Windows.exe` 离线操作，命令及可信摘要见包内中文说明。
 
-本地构建安装程序时，在运行 `New-WorkerWindowsDeployment.ps1` 的现有参数后加 `-BuildInstaller`。构建需要 Inno Setup 6.7 或更新版本，可用 `-InnoCompilerPath` 指定 `ISCC.exe`。安装程序与 ZIP 使用同一已校验载荷。卸载和恢复沿用 Worker 的维护入口。
+2.0.5 及更早的历史发行继续按对应版本的发行说明操作。历史部署包中的 `Deploy-Worker.cmd` 有系统级 PowerShell 7 和 .NET 10 前置条件。
+
+本地构建新向导使用 `New-WorkerWindowsDeployment.ps1 -BuildInstaller -InstallerManagerDirectory <自包含管理器目录>`，并传入自包含的 Worker ZIP。构建机需要 Inno Setup 6.7 或更新版本。管理员可用 `-InnoCompilerPath` 指定 `ISCC.exe`。安装与维护命令见[安装工具手册](../../src/Installer/README.md)。
 
 一键包包含 Worker ZIP 和发行时写入的 SHA-256。2.0.3 的实际可升级来源以该发行包内 `release.json` 的 `upgradeFromVersions` 为准；部署前必须检查候选清单，不得沿用 2.0.2 的来源列表。管理员单独部署 Worker ZIP 时，从可信发行渠道取得 [SHA256SUMS.txt](https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.3/SHA256SUMS.txt)，将无签名 Worker ZIP 对应的哈希作为 `$trustedHash`，再执行以下命令。
 
@@ -54,9 +54,11 @@ bash tools/background/linux/Expand-WorkerLinuxCandidate.sh \
 
 脚本在受限暂存目录核验 ZIP 哈希、目标版本和逐文件清单，再根据服务状态调用首装或事务升级。可加 `-VerifyOnly` 先校验包。升级要求版本递增并匹配候选清单允许的来源版本。同一发行已安装时，脚本核对安装清单和健康状态。在一键包目录中用 `worker\Recover-Service.ps1 -Action Status` 查看未完成的升级，恢复无签名发行时加 `-UseRecordedManifestHashes`，由恢复事务核对已记录的发行指纹。
 
-### Windows Worker 插件独立更新（main 工具；2.0.3 发布包尚不包含）
+### Windows Worker 插件独立更新
 
-当前 main 已提供通用插件发行和更新入口：
+在管理员命令行运行 `CRS.Installer.Windows.exe plugin-archive <插件 ZIP> --archive-sha256 <可信摘要> --plugin <插件 ID>`。先加 `--verify-only true` 可以核对候选包及实际安装基线。管理器核对完整 Worker 指纹、插件索引、作用范围和版本，再复用 Worker 的升级及恢复事务。需要数据库迁移时使用完整 Worker 升级。
+
+以下条目记录历史发行的构建与维护入口：
 
 - `New-WorkerPluginRelease.ps1` 固定支持 `crs.xueqiu-watch` 与 `crs.national-team`，从正式 Worker 基线构建独立插件差分包，并绑定完整 `release.json` SHA-256、可信插件索引和共享 Runner 程序集。
 - `Update-WorkerPlugin.ps1` 是通用管理员更新入口；雪球还保留 `Update-XueqiuWorkerPlugin.ps1` 兼容包装脚本。先执行 `-VerifyOnly`，确认候选包、安装基线和文件哈希无误，再在维护窗口执行实际升级。
@@ -69,7 +71,7 @@ bash tools/background/linux/Expand-WorkerLinuxCandidate.sh \
 
 实际顺序：独占maintenance.lock → 持久Prepared → 禁用SCM自动启动 → 停止服务 → 独占owner.lock → 整棵数据快照及逐文件SHA256核验 → 同级目录暂存并复核包 → 原程序改名保留、候选移入固定活动目录 → Switched → 恢复延迟自动启动并启动候选 → Worker先核验原件/库/密钥备份哈希，再持久Starting/NewFactsPossible=true → 打开密钥/数据库和插件 → Healthy → 管理脚本验证应用健康并显式Committed。
 
-维护日志位于`maintenance/upgrade.json`，快照及清单位于`maintenance/<事务ID>/snapshot`和`snapshot.json`。快照包含数据库、WAL/SHM、来源原件、审核及配置文件，排除运行租约、维护租约和维护目录。所有内容留在原有私有 ACL 树内。升级确认成功后只保留最近一份经核对的旧程序 `.previous-<事务ID>`，更早的 Worker 程序备份会清理。数据快照和 `.failed-<事务ID>` 失败候选保留。下一次维护归档已结束日志，禁止覆盖未解决事务。
+Windows 程序维护目录位于 `%ProgramFiles%\CRS\Maintenance\Background\<事务 ID>`，按 `staged`、`previous`、`failed` 存放程序代次。旧事务由 C# 管理器按原同级目录恢复。维护日志位于`maintenance/upgrade.json`，快照及清单位于`maintenance/<事务ID>/snapshot`和`snapshot.json`。快照包含数据库、WAL/SHM、来源原件、审核及配置文件，排除运行租约、维护租约和维护目录。所有内容留在原有私有 ACL 树内。升级确认成功后只保留最近一份经核对的旧程序 `.previous-<事务ID>`，更早的 Worker 程序备份会清理。数据快照和 `.failed-<事务ID>` 失败候选保留。下一次维护归档已结束日志，禁止覆盖未解决事务。
 
 **当前实现使用原数据目录执行候选迁移，不是候选数据代次副本。** 因此只要候选准备打开数据，就保守视为可能有新事实，不提供候选启动后的旧库自动恢复。任务/插件自身迁移仍须事务化；日志中的Healthy也不代表已经Commit。备份的逐文件验证证明复制完整，不代表备份已完成跨机解密或全部业务Schema独立验收。
 

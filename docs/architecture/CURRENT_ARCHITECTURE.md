@@ -108,9 +108,10 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Feed | CRS.Common | 公共 Feed 抓取与标准化；不负责调度、持久化和来源业务规则 |
 | CRS.Documents | 无 | 公共PDF文字/坐标读取、Excel工作表读取及工作簿生成；文件/行列限额、原始值与显示值分离；依赖PdfPig、NPOI及其运行库，不含券商、税务或持仓规则 |
 | CRS.Plugin.Wpf | CRS.Plugin.Abstractions, CRS.Common | WPF页面贡献、通用分类菜单与宿主顶栏移交契约；时间转换器只适配绑定 |
-| CRS.PluginHost | CRS.Plugin.Wpf | 桌面可信包、页面及生命周期 |
+| CRS.PluginHost | CRS.Installer.Core, CRS.Plugin.Wpf | 桌面可信包、页面、插件事务和生命周期 |
 | CRS.Installer.Core | 无 | Worker 发行校验、安装升级事务和恢复策略 |
 | CRS.Installer.Windows | CRS.Installer.Core | Windows 安装管理器入口、SCM 操作和目录权限 |
+| CRS.Desktop.Installer | CRS.Installer.Core | 桌面系统安装入口，校验发行并按版本部署和切换快捷方式 |
 | CRS.Installer.Cli | CRS.Installer.Core | 跨平台只读诊断和发行包校验 |
 | CRS.Worker.Abstractions | CRS.Common | 后台会话、任务、查询及存储上下文契约 |
 | CRS.Worker.PluginHost | CRS.Worker.Abstractions | 后台包验证及会话加载 |

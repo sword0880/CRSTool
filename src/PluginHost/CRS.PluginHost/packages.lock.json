@@ -137,6 +137,9 @@
       "crs.common": {
         "type": "Project"
       },
+      "crs.installer.core": {
+        "type": "Project"
+      },
       "crs.plugin.abstractions": {
         "type": "Project",
         "dependencies": {

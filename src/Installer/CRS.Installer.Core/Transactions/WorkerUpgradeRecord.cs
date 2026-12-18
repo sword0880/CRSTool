@@ -1,9 +1,6 @@
 namespace CRS.Installer.Core.Transactions;
 
-/// <summary>
-/// Format-1 journal contract shared with CRS.Worker.Service/WorkerUpgradeJournal.
-/// Property names intentionally retain the existing PascalCase JSON wire format.
-/// </summary>
+/// <summary>与 Worker 共用的格式 1 事务记录，保留已有 JSON 字段名。</summary>
 public sealed record WorkerUpgradeRecord(
     int Format,
     string Id,
@@ -17,4 +14,5 @@ public sealed record WorkerUpgradeRecord(
     string? BackupManifestHash = null)
 {
     public string? StorageMigrationReceiptHash { get; init; }
+    public int? ProgramLayout { get; init; }
 }

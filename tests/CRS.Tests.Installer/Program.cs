@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using CRS.Installer.Core.Packages;
@@ -22,6 +23,7 @@ try
     await ReadLegacyJournalAsync();
     await RejectUntrustedManifestDigestAsync();
     await RejectTraversalPathAsync();
+    await VerifyArchiveBoundariesAsync();
     await RejectPackageSymlinkAsync();
     await RejectUnsafeJournalStateAsync();
     await TestFirstInstallCommitsAsync();
@@ -40,6 +42,38 @@ finally
 {
     try { Directory.Delete(root, recursive: true); } catch { }
 }
+
+async Task VerifyArchiveBoundariesAsync()
+{
+    foreach (var (name, entries) in new[]
+    {
+        ("正常", new[] { "Runner/fixture.dll" }),
+        ("越界", new[] { "../escaped.txt" }),
+        ("重名", new[] { "Runner/fixture.dll", "runner/FIXTURE.dll" }),
+        ("设备名", new[] { "CON.txt" }),
+        ("末尾点", new[] { "runner./fixture.dll" })
+    })
+    {
+        var archive = Path.Combine(root, $"{name}.zip");
+        using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+            foreach (var entry in entries)
+            {
+                await using var output = zip.CreateEntry(entry).Open();
+                await output.WriteAsync("fixture"u8.ToArray());
+            }
+
+        var target = Path.Combine(root, name);
+        try
+        {
+            await WorkerArchive.ExtractAsync(archive, HashFile(archive), target);
+            Assert(name == "正常" && File.Exists(Path.Combine(target, entries[0])), $"压缩包路径应被拒绝：{name}");
+        }
+        catch (InvalidDataException) when (name != "正常") { }
+        Assert(!File.Exists(Path.Combine(root, "escaped.txt")), "解包不能写入目标目录之外。");
+        passed++;
+    }
+}
+
 
 async Task VerifyValidPackageAsync()
 {

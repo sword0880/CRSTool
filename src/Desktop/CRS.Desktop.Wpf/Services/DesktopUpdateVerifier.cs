@@ -7,10 +7,7 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace CRS.DesktopClient.Services;
 
-/// <summary>
-/// Native C# replacement for the former PowerShell desktop update verifier.
-/// It verifies detached release manifests, Authenticode trust and Start Menu shortcuts.
-/// </summary>
+/// <summary>校验桌面发行签名并更新开始菜单快捷方式。</summary>
 internal static class DesktopUpdateVerifier
 {
     internal static async Task VerifyManifestAsync(
@@ -47,16 +44,23 @@ internal static class DesktopUpdateVerifier
         {
             Marshal.StructureToPtr(fileInfo, fileInfoPtr, false);
             var data = new WinTrustData(fileInfoPtr);
-            var result = WinVerifyTrust(IntPtr.Zero, WinTrustActionGenericVerifyV2, ref data);
-            data.StateAction = WinTrustStateAction.Close;
-            _ = WinVerifyTrust(IntPtr.Zero, WinTrustActionGenericVerifyV2, ref data);
-            if (result != 0)
-                throw new InvalidDataException($"桌面程序 Authenticode 信任验证失败（0x{result:X8}）。");
-
-            using var signedCertificate = X509Certificate.CreateFromSignedFile(executablePath);
-            using var certificate = X509CertificateLoader.LoadCertificate(signedCertificate.Export(X509ContentType.Cert));
-            if (!MatchesPublisher(certificate, expectedPublisherSha256))
-                throw new InvalidDataException("桌面程序签名者与受信发布者不匹配。");
+            try
+            {
+                var result = WinVerifyTrust(IntPtr.Zero, in WinTrustActionGenericVerifyV2, ref data);
+                if (result != 0)
+                    throw new InvalidDataException($"桌面程序 Authenticode 信任验证失败（0x{result:X8}）。");
+                using var certificate = ReadVerifiedSigner(data.StateData);
+                if (!MatchesPublisher(certificate, expectedPublisherSha256))
+                    throw new InvalidDataException("桌面程序签名者与受信发布者不匹配。");
+            }
+            finally
+            {
+                if (data.StateData != IntPtr.Zero)
+                {
+                    data.StateAction = WinTrustStateActionClose;
+                    _ = WinVerifyTrust(IntPtr.Zero, in WinTrustActionGenericVerifyV2, ref data);
+                }
+            }
         }
         catch (CryptographicException error)
         {
@@ -213,6 +217,50 @@ internal static class DesktopUpdateVerifier
         }
     }
 
+    // 从同一次 WinTrust 验证返回的状态读取签名者。
+    private static X509Certificate2 ReadVerifiedSigner(IntPtr state)
+    {
+        var provider = WTHelperProvDataFromStateData(state);
+        var signer = provider == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvSignerFromChain(provider, 0, false, 0);
+        var leaf = signer == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvCertFromChain(signer, 0);
+        if (leaf == IntPtr.Zero)
+            throw new InvalidDataException("Windows 未返回已验证的 Authenticode 签名证书。");
+        var context = Marshal.PtrToStructure<ProviderCertificate>(leaf).Context;
+        if (context == IntPtr.Zero)
+            throw new InvalidDataException("Windows 返回的证书上下文为空。");
+        var cert = Marshal.PtrToStructure<CertificateContext>(context);
+        if (cert.Encoded == IntPtr.Zero || cert.Length is <= 0 or > 1024 * 1024)
+            throw new InvalidDataException("Authenticode 签名证书长度无效。");
+        var bytes = new byte[cert.Length];
+        Marshal.Copy(cert.Encoded, bytes, 0, bytes.Length);
+        return X509CertificateLoader.LoadCertificate(bytes);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProviderCertificate
+    {
+        internal uint Size;
+        internal IntPtr Context;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CertificateContext
+    {
+        internal uint Encoding;
+        internal IntPtr Encoded;
+        internal int Length;
+    }
+
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    private static extern IntPtr WTHelperProvDataFromStateData(IntPtr state);
+
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    private static extern IntPtr WTHelperGetProvSignerFromChain(IntPtr provider, uint signerIndex,
+        [MarshalAs(UnmanagedType.Bool)] bool counterSigner, uint counterSignerIndex);
+
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr signer, uint certificateIndex);
+
     [DllImport("wintrust.dll", ExactSpelling = true, PreserveSig = true, SetLastError = true)]
-    private static extern int WinVerifyTrust(IntPtr window, [In] Guid actionId, ref WinTrustData trustData);
+    private static extern int WinVerifyTrust(IntPtr window, in Guid actionId, ref WinTrustData trustData);
 }
