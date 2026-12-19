@@ -3,6 +3,15 @@ name: Publish CRS Worker
 on:
   workflow_dispatch:
     inputs:
+      release_mode:
+        description: 'Candidate artifact only, draft Release, or explicitly approved publication'
+        type: choice
+        required: true
+        default: candidate
+        options:
+          - candidate
+          - draft
+          - publish
       version:
         description: 'Worker version in WorkerVersion.props (for example 2.0.1)'
         required: true
@@ -97,14 +106,11 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  publish:
+  candidate:
     needs: [package, sign-linux]
-    if: ${{ always() && needs.package.result == 'success' && (!inputs.include_signed_linux || needs.sign-linux.result == 'success') }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.package.result == 'success' && (!inputs.include_signed_linux || needs.sign-linux.result == 'success') }}
     runs-on: windows-latest
-    environment: worker-release
     timeout-minutes: 20
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -151,14 +157,12 @@ jobs:
             -Version $env:WORKER_VERSION -CandidateManifestSha256 (Get-FileHash -LiteralPath (Join-Path $expanded 'release.json')).Hash `
             -ManagerPath (Join-Path $env:RUNNER_TEMP 'worker-manager/CRS.Installer.Windows.exe') `
             -ManagedDeployKit (Join-Path $release 'CRS-Worker-Windows-Deploy.zip')
-      - name: Publish the Worker release
+      - name: Finalize and checksum the verified Worker candidate
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
           WORKER_VERSION: ${{ inputs.version }}
           INCLUDE_SIGNED_LINUX: ${{ inputs.include_signed_linux }}
         run: |
-          $tag='worker-v'+$env:WORKER_VERSION
           $ErrorActionPreference = 'Stop'
           $release = Join-Path $env:RUNNER_TEMP 'release'
           if ($env:INCLUDE_SIGNED_LINUX -eq 'true') {
@@ -176,6 +180,43 @@ jobs:
             $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
           } | Set-Content -LiteralPath $hashes -Encoding ascii
+          ./tools/background/Test-ReleaseAssetChecksums.ps1 -ReleaseDirectory $release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worker-release-candidate
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  publish:
+    if: github.ref == 'refs/heads/main' && (inputs.release_mode == 'draft' || inputs.release_mode == 'publish')
+    needs: candidate
+    runs-on: windows-latest
+    environment: worker-release
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: worker-release-candidate
+          path: ${{ runner.temp }}/release
+      - name: Create the Worker release from the verified candidate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ inputs.release_mode }}
+          WORKER_VERSION: ${{ inputs.version }}
+          INCLUDE_SIGNED_LINUX: ${{ inputs.include_signed_linux }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag='worker-v'+$env:WORKER_VERSION
+          $release = Join-Path $env:RUNNER_TEMP 'release'
+          ./tools/background/Test-ReleaseAssetChecksums.ps1 -ReleaseDirectory $release
           $notes = @'
           Windows x64 下载并运行 CRS-Worker-Setup-x64.exe。安装向导、Worker 和插件 Runner 随包提供，目标机无需 PowerShell 7 或系统 .NET 10 运行时。此 Windows 发行未签名。
           CRS-Worker-Windows-Deploy.zip 提供相同的 C# 安装管理器和离线维护命令。
@@ -188,6 +229,7 @@ jobs:
           if ($env:INCLUDE_SIGNED_LINUX -eq 'true') {
             $notes += "`n`nLinux x64 安装前须核对签名回执和独立取得的发布者指纹。"
           }
-          $assets = @($files.FullName) + $hashes
-          gh release create $tag @assets --target $env:GITHUB_SHA --title "CRS Worker $env:WORKER_VERSION" --notes $notes --latest
-          if($LASTEXITCODE -ne 0){throw 'GitHub did not publish the Worker release.'}
+          $assets = (Get-ChildItem -LiteralPath $release -File).FullName
+          $modeArguments = if ($env:RELEASE_MODE -eq 'draft') { @('--draft') } elseif ($env:RELEASE_MODE -eq 'publish') { @('--latest') } else { throw 'Invalid release mode.' }
+          gh release create $tag @assets --target $env:GITHUB_SHA --title "CRS Worker $env:WORKER_VERSION" --notes $notes @modeArguments
+          if($LASTEXITCODE -ne 0){throw 'GitHub did not create the requested Worker release.'}
