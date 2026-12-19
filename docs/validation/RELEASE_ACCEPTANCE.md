@@ -9,6 +9,8 @@
 - PR #83 已合并至 main `b62f44495ad7081d24ac11d7b1664cbc53794cd3`。对应 PR 的 [Installer Validation](https://github.com/sword0880/CRSTool/actions/runs/50492536052)、[Worker 升级恢复](https://github.com/sword0880/CRSTool/actions/runs/50492536055)、[WPF UI 和架构](https://github.com/sword0880/CRSTool/actions/runs/50492536061)、[Worker PluginRunner](https://github.com/sword0880/CRSTool/actions/runs/50492536049)、[Sector Research](https://github.com/sword0880/CRSTool/actions/runs/50492536074) 均通过；本次版本变更仍需重新验收。
 - 候选：Desktop **1.0.9**、Windows Worker **2.0.6**、国家队 **2.0.4**、雪球观察 **1.0.3**。Desktop/Worker 包含对应候选插件；不得复用旧版本号指代有变化的插件二进制。Linux 不纳入本次 Windows 发版。
 - 发行前重新通过 CI，核验最终 EXE/ZIP、宿主匹配、首次安装、2.0.5 → 2.0.6 升级和失败恢复；Worker 工作流输入 `version=2.0.6`、`upgrade_from=2.0.5`、`include_signed_linux=false`。Desktop 工作流从合并后的 main 读取 1.0.9。
+- PR #84 已合并（main `54196c6ca6c879810aeecc3e66796c6fa9ba9965`）；六组 CI 中五组成功，[Worker 升级恢复工作流](https://github.com/sword0880/CRSTool/actions/runs/50495312120) 的核心恢复测试成功，但 Windows 首装、升级两项验收在 PowerShell 测试脚本参数解析时失败，未实际运行安装验收。本轮修复参数声明与重复代码，并增加打包前静态语法检查；仍须重新通过 Windows 首装和升级验收，不得据此提前发布。
+- 新增静态语法门禁首先识别出 `New-DesktopGitHubRelease.ps1` 的历史截断/重复代码；同步恢复单一打包流程，保留桌面目录和 ZIP 审计、审计报告及 SHA-256 校验。须再次通过语法门禁和实际候选验收。
 - Windows 正式交付（Desktop/Worker EXE、运行 ZIP、离线部署 ZIP、独立插件 ZIP）不得包含 PowerShell 或批处理脚本；PowerShell 只用于仓库构建及 CI 验收。直接 Worker ZIP 与独立插件构建均应拒绝脚本，即使其哈希合法；在隔离 GitHub Windows Runner 执行最终发行 EXE，复核已安装目录脚本禁入后才允许上传 Release 资产。历史升级测试夹具不作为正式交付资产。
 - 独立插件发行继续保留；以真实已发布宿主包为基线构建和验证。若为旧 Desktop 1.0.8 或 Worker 2.0.5 提供增量，须另外证明兼容性及回滚恢复，尤其是 Worker 插件数据库及基线指纹。未验证时只随新宿主安装包交付，不宣称旧宿主可独立升级。
 - 仅在取得目标机验收和必要的发布审批后推进实际发行；新资产须核对下载与 SHA-256。公开产品验收仍为 **No-Go / ReleaseApproved=false**，当前已发布版本见下方核对记录。
