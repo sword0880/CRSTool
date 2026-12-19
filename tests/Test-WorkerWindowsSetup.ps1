@@ -143,6 +143,36 @@ if ($PreviousArchive) {
     'PASS 安装程序拒绝降级并保留当前健康服务。'
 } else {
     'PASS 安装程序在空环境完成首装。'
+    if ($ManagerPath) {
+        # Simulate the durable state left by a first-install health failure on this isolated runner.
+        $firstPath = Join-Path $data 'maintenance/installation.json'
+        $first = Get-Content -LiteralPath $firstPath -Raw | ConvertFrom-Json
+        if ($first.Stage -ne 'Committed' -or $first.PreviousVersion -ne '' -or -not $first.NewFactsPossible) {
+            throw 'Initial install journal did not record a committed data-write boundary.'
+        }
+        $firstId = ([Guid]$first.TransactionId).ToString('N')
+        Stop-Service -Name $name
+        (Get-Service -Name $name).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(35))
+        Set-Service -Name $name -StartupType Disabled
+        $first.Stage = 'NeedsManualRepair'
+        $first.FailureCode = 'SyntheticHealthFailure'
+        $first.UpdatedAt = [DateTimeOffset]::UtcNow.ToString('O')
+        $first | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $firstPath -Encoding utf8NoBOM
+        $installedManager = Join-Path (Split-Path -Parent $program) 'WorkerInstaller/CRS.Installer.Windows.exe'
+        & $installedManager recover-first-install --transaction-id ([Guid]::NewGuid().ToString('N')) --expected-stage NeedsManualRepair
+        if ($LASTEXITCODE -eq 0 -or (Get-Service -Name $name).Status -ne 'Stopped' -or (Get-Service -Name $name).StartType -ne 'Disabled') {
+            throw 'Stale first-install recovery must not change the stopped service.'
+        }
+        & $installedManager recover-first-install --transaction-id $firstId --expected-stage NeedsManualRepair
+        if ($LASTEXITCODE -ne 0) { throw 'Dedicated first-install recovery failed.' }
+        $resumed = Get-Content -LiteralPath $firstPath -Raw | ConvertFrom-Json
+        if ($resumed.Stage -ne 'Committed' -or ([Guid]$resumed.TransactionId).ToString('N') -ne $firstId -or
+            $resumed.FailureCode -or (Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash) {
+            throw 'First-install recovery did not commit the original generation or preserve its key.'
+        }
+        Assert-InstalledWorker $Version
+        'PASS installed C# manager resumed a synthetic first-install failure via real SCM and health probe.'
+    }
 }
 $null = Invoke-TestSetup $SetupPath 'worker-repeat-install.log' 0
 Assert-InstalledWorker $Version
