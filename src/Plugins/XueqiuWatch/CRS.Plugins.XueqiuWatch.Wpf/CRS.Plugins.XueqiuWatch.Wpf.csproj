@@ -3,7 +3,7 @@
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <EnableDynamicLoading>true</EnableDynamicLoading>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <Version Condition="'$(DesktopPluginVersion)' != ''">$(DesktopPluginVersion)</Version>
     <OutputPath Condition="'$(DesktopPluginOutput)' != ''">$(DesktopPluginOutput)</OutputPath>
   </PropertyGroup>

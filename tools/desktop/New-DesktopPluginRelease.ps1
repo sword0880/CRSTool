@@ -55,6 +55,7 @@ try {
     foreach ($key in 'backgroundEntry','hostContract','storageMigrationEntry') { $null = $manifest.Remove($key) }
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $pluginManifest -Encoding utf8
 
+    Assert-WorkerNoDeploymentScripts $stage
     $shared = [ordered]@{}
     $files = @(
         Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object {

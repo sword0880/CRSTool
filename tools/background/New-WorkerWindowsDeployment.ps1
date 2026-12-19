@@ -68,13 +68,9 @@ try {
         }
     }
     $managerFiles = @(Get-WorkerFiles $manager)
-    $scriptExtensions = @('.ps1','.psd1','.psm1')
     # 历史升级基线可能自带旧维护脚本；只允许在明确标记的测试夹具中保留。
-    $auditedRuntimeFiles = @($managerFiles)
-    if (-not $AllowFrameworkDependentWorker) { $auditedRuntimeFiles += @(Get-WorkerFiles $expanded) }
-    if (@($auditedRuntimeFiles | Where-Object Extension -in $scriptExtensions).Count) {
-        throw 'C# 安装包与正式部署包的运行载荷不可包含 PowerShell 文件。'
-    }
+    Assert-WorkerNoDeploymentScripts $manager
+    if (-not $AllowFrameworkDependentWorker) { Assert-WorkerNoDeploymentScripts $expanded }
     $kitManager = Get-WorkerChild $kit 'installer'
     $null = [IO.Directory]::CreateDirectory($kitManager)
     foreach ($file in $managerFiles) {
@@ -103,6 +99,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $stagedSetup -PathType Leaf)) {
         throw 'Inno Setup 未生成 Windows Worker 安装程序。'
     }
+    Assert-WorkerNoDeploymentScripts $kit
     [IO.Compression.ZipFile]::CreateFromDirectory($kit, $tempZip, 'NoCompression', $false)
     [IO.File]::Move($tempZip, $result)
     if ($BuildInstaller) { [IO.File]::Move($stagedSetup, $setup) }

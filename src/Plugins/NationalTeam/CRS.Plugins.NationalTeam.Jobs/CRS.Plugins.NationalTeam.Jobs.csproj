@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- 后台应用与仓储实体代码归 Jobs，不依赖 WPF。 -->
-  <PropertyGroup><Version>2.0.3</Version></PropertyGroup>
+  <PropertyGroup><Version>2.0.4</Version></PropertyGroup>
   <PropertyGroup Condition="'$(WorkerPluginVersion)' != ''">
     <Version>$(WorkerPluginVersion)</Version>
     <OutputPath>$(WorkerPluginOutput)</OutputPath>
