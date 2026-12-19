@@ -112,6 +112,29 @@ jobs:
         engine: [csharp]
     steps:
       - uses: actions/checkout@v4
+      - name: Parse Windows installer and packaging scripts before building
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $paths = @(git ls-files -- tools/background tools/desktop tests | Where-Object {
+            $_ -match '^tools/(background|desktop)/.*\.(ps1|psm1|psd1)$' -or
+            $_ -match '^tests/(Test-Worker[^/]*|Publish-BackgroundService)\.ps1$'
+          })
+          if ($LASTEXITCODE -ne 0 -or 'tests/Test-WorkerWindowsSetup.ps1' -notin $paths) {
+            throw 'Could not enumerate tracked installer acceptance scripts.'
+          }
+          $failures = @(
+            foreach ($path in $paths) {
+              $tokens = $null
+              $errors = $null
+              $null = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $path), [ref]$tokens, [ref]$errors)
+              foreach ($errorInfo in $errors) {
+                "${path}:$($errorInfo.Extent.StartLineNumber): $($errorInfo.Message)"
+              }
+            }
+          )
+          if ($failures.Count) { throw ($failures -join [Environment]::NewLine) }
+          "PASS parsed $($paths.Count) build and installer acceptance scripts."
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
