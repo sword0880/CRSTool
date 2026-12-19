@@ -34,7 +34,7 @@
 
 ## 3. 发布包方案选型
 
-### 3.1 当前 Windows 发行形态与安装器状态
+### 3.1 Windows 发行形态与安装器状态（历史设计记录）
 
 - **已发布桌面版：** `desktop-v1.0.1` 是 Windows x64 框架依赖 ZIP，运行前需要安装 .NET 10 Desktop Runtime x64。发行资产只有 `CRS.Desktop.Wpf-1.0.1-win-x64.zip` 和 `SHA256SUMS.txt`；无桌面 Setup EXE、无 Authenticode 签名，也没有 main 新增的自动更新/独立插件更新功能。目标机必须先核对 SHA-256，再解压到新目录运行。
 - **当前桌面源码：** main 的 WPF 项目版本为 1.0.2。桌面发布工作流先生成 ZIP 和 SHA-256 清单，再使用 Inno Setup 6.7.4 生成 `CRS-Desktop-Setup-x64.exe`，并把安装程序哈希纳入清单。该安装器为 per-user 安装，不要求管理员权限，安装到当前用户的版本目录并创建开始菜单快捷方式；仍依赖 .NET 10 Desktop Runtime，不是 self-contained 单文件应用。1.0.2 尚未发布，不能把工作流配置当作已有 Release 资产。
@@ -162,6 +162,8 @@ Windows 软件分发需验证代码签名证书、签名密钥保管、安装包
 - **法律与业务表述**：所有产品描述统一为“辅助测算”，对未核验规则展示限制，不声称依法自动申报或保证税额准确。
 
 ## 8. 更新分发、回滚与用户数据政策
+
+> 最新候选、实际已发布版本、目标机验证及放行状态统一见 [发布验收](../validation/RELEASE_ACCEPTANCE.md)。以下 8.1–8.4 的具体旧版本与脚本记录为历史实施背景，不作为当前操作命令；现行 Windows 安装、升级和独立插件恢复使用 C# 安装管理器，参见 [Windows 安装架构](../architecture/WINDOWS_INSTALLER_REFACTOR.md) 和 [部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)。
 
 1. 应用二进制、用户数据库、密钥封装信息、配置/缓存和备份相互独立；更新包不携带个人数据。
 2. 下载安装与文件完整性、签名核验由明确选定的发行机制实现；不得自动执行无法验签的更新。

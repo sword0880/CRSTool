@@ -164,6 +164,7 @@ jobs:
           Windows x64 下载并运行 CRS-Worker-Setup-x64.exe。安装向导、Worker 和插件 Runner 随包提供，目标机无需 PowerShell 7 或系统 .NET 10 运行时。此 Windows 发行未签名。
           CRS-Worker-Windows-Deploy.zip 提供相同的 C# 安装管理器和离线维护命令。
           支持自动更新的桌面版本可从任务中心发起安装，经管理员授权后由安装向导完成升级。
+          首次安装、升级和独立插件恢复由 C# 安装管理器记录事务和诊断；失败后使用对应恢复入口，避免重复执行已完成的操作。
           参见[部署、核验与恢复指南](https://github.com/sword0880/CRSTool/blob/main/docs/deployment/WORKER_UPGRADE_AND_RECOVERY.md)。
 
           Windows 发行内含未修改的 Mihomo v1.19.34，适用 GPL-3.0。许可证随发行提供，[上游保留对应源码](https://github.com/MetaCubeX/mihomo/tree/v1.19.34)。

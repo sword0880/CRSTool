@@ -4,6 +4,14 @@
 > 当前发行及安装架构专项核对于 2026-12-19。以下注明日期的预检保留当时的证据。
 
 
+## 2026-12-19 下一轮 Windows 发行候选（待验收，未发布）
+
+- PR #83 已合并至 main `b62f44495ad7081d24ac11d7b1664cbc53794cd3`。对应 PR 的 [Installer Validation](https://github.com/sword0880/CRSTool/actions/runs/50492536052)、[Worker 升级恢复](https://github.com/sword0880/CRSTool/actions/runs/50492536055)、[WPF UI 和架构](https://github.com/sword0880/CRSTool/actions/runs/50492536061)、[Worker PluginRunner](https://github.com/sword0880/CRSTool/actions/runs/50492536049)、[Sector Research](https://github.com/sword0880/CRSTool/actions/runs/50492536074) 均通过；本次版本变更仍需重新验收。
+- 候选：Desktop **1.0.9**、Windows Worker **2.0.6**、国家队 **2.0.4**、雪球观察 **1.0.3**。Desktop/Worker 包含对应候选插件；不得复用旧版本号指代有变化的插件二进制。Linux 不纳入本次 Windows 发版。
+- 发行前重新通过 CI，核验最终 EXE/ZIP、宿主匹配、首次安装、2.0.5 → 2.0.6 升级和失败恢复；Worker 工作流输入 `version=2.0.6`、`upgrade_from=2.0.5`、`include_signed_linux=false`。Desktop 工作流从合并后的 main 读取 1.0.9。
+- 独立插件发行继续保留；以真实已发布宿主包为基线构建和验证。若为旧 Desktop 1.0.8 或 Worker 2.0.5 提供增量，须另外证明兼容性及回滚恢复，尤其是 Worker 插件数据库及基线指纹。未验证时只随新宿主安装包交付，不宣称旧宿主可独立升级。
+- 仅在取得目标机验收和必要的发布审批后推进实际发行；新资产须核对下载与 SHA-256。公开产品验收仍为 **No-Go / ReleaseApproved=false**，当前已发布版本见下方核对记录。
+
 ## 2026-12-19 安装管理架构最终审计
 
 - GitHub Release 已核对：[桌面 1.0.8](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.8)（含安装 EXE、ZIP、更新元数据、两款对应宿主的插件包及 SHA-256 清单）、[Windows Worker 2.0.5](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.5)（含安装 EXE、离线部署 ZIP、无签名 Worker ZIP 及校验清单）。当前独立插件 Release 为 [国家队 2.0.3](https://github.com/sword0880/CRSTool/releases/tag/plugin-national-team-v2.0.3)、[雪球观察 1.0.2](https://github.com/sword0880/CRSTool/releases/tag/plugin-xueqiu-watch-v1.0.2)；其独立资产标注 WPF 1.0.4，1.0.8 应选桌面发行内匹配宿主的插件资产。Worker 2.0.5 Release 未包含 Linux 资产。
