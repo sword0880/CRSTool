@@ -13,6 +13,8 @@
 - 新增静态语法门禁首先识别出 `New-DesktopGitHubRelease.ps1` 的历史截断/重复代码；同步恢复单一打包流程，保留桌面目录和 ZIP 审计、审计报告及 SHA-256 校验。须再次通过语法门禁和实际候选验收。
 - Windows 正式交付（Desktop/Worker EXE、运行 ZIP、离线部署 ZIP、独立插件 ZIP）不得包含 PowerShell 或批处理脚本；PowerShell 只用于仓库构建及 CI 验收。直接 Worker ZIP 与独立插件构建均应拒绝脚本，即使其哈希合法；在隔离 GitHub Windows Runner 执行最终发行 EXE，复核已安装目录脚本禁入后才允许上传 Release 资产。历史升级测试夹具不作为正式交付资产。
 - 独立插件发行继续保留；以真实已发布宿主包为基线构建和验证。若为旧 Desktop 1.0.8 或 Worker 2.0.5 提供增量，须另外证明兼容性及回滚恢复，尤其是 Worker 插件数据库及基线指纹。未验证时只随新宿主安装包交付，不宣称旧宿主可独立升级。
+- PR #85 已合并至 main `1f9843b7b8d651148f213e8298781f49c8c38b29`；[Worker CI](https://github.com/sword0880/CRSTool/actions/runs/50497216303) 三个作业（真实首装、2.0.5 升级、恢复回归）及 [WPF CI](https://github.com/sword0880/CRSTool/actions/runs/50497216307) 已全部通过。Worker 首装验收 EXE 见 [CI artifact](https://github.com/sword0880/CRSTool/actions/runs/50497216303/artifacts/17313543190)，该资产不是正式 Release。
+- Desktop/Worker 发布工作流提供 `release_mode=candidate`（默认，仅通过最终 EXE 验收后保存完整资产及 SHA-256）、`draft`（从同次已核验候选创建 GitHub 草稿，不公开/不触发更新）、`publish`（仅限已取得放行批准的显式操作）。候选作业只读权限；草稿/发布作业需主分支手动触发、受保护环境与完整资产校验。Desktop 发行工作流改动的 PR 只允许候选验收。目标机应使用草稿资产或候选 artifact 验收，待获准后可直接发布同一草稿，避免重建字节变化。
 - 仅在取得目标机验收和必要的发布审批后推进实际发行；新资产须核对下载与 SHA-256。公开产品验收仍为 **No-Go / ReleaseApproved=false**，当前已发布版本见下方核对记录。
 
 ## 2026-12-19 安装管理架构最终审计
