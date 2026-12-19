@@ -1,0 +1,172 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using CRS.Installer.Core.Transactions;
+using CRS.Installer.Windows.Installation;
+
+const string version = "7.1.2";
+const string executable = "CRS.Desktop.Wpf.exe";
+const string shortcutName = "小财牛 (CRSTool).lnk";
+if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Windows shortcut acceptance requires Windows.");
+
+if (args.Length == 3 && args[0] is "--install-child" or "--recover-child")
+{
+    var (root, programs, archive) = Paths(args[1]);
+    void Crash(string stage) { if (stage == args[2]) Environment.Exit(79); }
+    if (args[0] == "--install-child")
+        DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive), version, root, programs, checkpoint: Crash);
+    else
+        DesktopPackageInstaller.RecoverAt(root, programs, checkpoint: Crash);
+    throw new InvalidOperationException("Expected crash checkpoint not reached: " + args[2]);
+}
+
+var parent = Directory.CreateTempSubdirectory("CRS-DesktopInstaller-");
+try
+{
+    foreach (var boundary in new[] { "Prepared", "Staged", "CandidateMoved", "Switched", "ShortcutPrepared", "ShortcutSwitched", "Healthy", "Committed" })
+    {
+        var fixture = CreateFixture(parent.FullName, boundary);
+        await CrashChild(fixture, "--install-child", boundary);
+        var (root, programs, _) = Paths(fixture);
+        var record = Read(root);
+        var activated = boundary is "ShortcutSwitched" or "Healthy" or "Committed";
+        // Never accept a stale diagnosis or edit the existing link on rejection.
+        Reject(() => DesktopPackageInstaller.RecoverAt(root, programs, Guid.NewGuid(), record.Stage.ToString()));
+        Check(Read(root) == record, "Stale recovery changed journal.");
+        var restored = DesktopPackageInstaller.RecoverAt(root, programs, record.TransactionId, record.Stage.ToString())
+            ?? throw new Exception("Missing recovered transaction.");
+        Check(restored.TransactionId == record.TransactionId &&
+            restored.Stage == (activated ? InstallationStage.Committed : InstallationStage.RolledBack),
+            "Incorrect recovery result: " + boundary);
+        Check(DesktopPackageInstaller.TryShortcutPointsTo(Path.Combine(programs, shortcutName),
+            Path.Combine(root, activated ? version : "7.1.1", executable)) == true, "Incorrect Start Menu target: " + boundary);
+        Check(Directory.Exists(Path.Combine(root, "7.1.1")), "Previous Desktop was lost.");
+        Check(!Directory.EnumerateFiles(programs, ".crs-desktop-*.lnk").Any(), "Temporary shortcut left after recovery.");
+        var evidence = UpgradeFiles.TransactionProgramRoot(root, record.TransactionId);
+        if (boundary == "Staged") Check(File.Exists(Path.Combine(evidence, "staged", executable)), "Staged evidence lost.");
+        if (boundary is "CandidateMoved" or "Switched" or "ShortcutPrepared")
+            Check(File.Exists(Path.Combine(evidence, "abandoned-candidate", executable)) &&
+                !Directory.Exists(Path.Combine(root, version)), "Unactivated candidate not preserved.");
+        if (activated) Check(File.Exists(Path.Combine(root, version, executable)), "Activated Desktop was lost.");
+        Console.WriteLine("PASS Desktop child interruption: " + boundary);
+    }
+
+    foreach (var (installBoundary, recoverBoundary, stage) in new[]
+    {
+        ("CandidateMoved", "RecoveryCandidateMoved", InstallationStage.RolledBack),
+        ("ShortcutSwitched", "RecoveredHealthy", InstallationStage.Committed)
+    })
+    {
+        var fixture = CreateFixture(parent.FullName, recoverBoundary);
+        await CrashChild(fixture, "--install-child", installBoundary);
+        var (root, programs, _) = Paths(fixture);
+        var original = Read(root);
+        await CrashChild(fixture, "--recover-child", recoverBoundary);
+        var interrupted = Read(root);
+        var restored = DesktopPackageInstaller.RecoverAt(root, programs, interrupted.TransactionId, interrupted.Stage.ToString())!;
+        Check(restored.Stage == stage && restored.TransactionId == original.TransactionId, "Repeated recovery did not converge.");
+        Check(DesktopPackageInstaller.TryShortcutPointsTo(Path.Combine(programs, shortcutName),
+            Path.Combine(root, stage == InstallationStage.Committed ? version : "7.1.1", executable)) == true,
+            "Repeated recovery changed the wrong shortcut.");
+        Console.WriteLine("PASS Desktop repeated recovery: " + recoverBoundary);
+    }
+
+    foreach (var fault in new[] { "tampered", "missing", "missing-receipt", "unactivated-tampered" })
+    {
+        var fixture = CreateFixture(parent.FullName, fault);
+        await CrashChild(fixture, "--install-child", fault == "unactivated-tampered" ? "CandidateMoved" : "ShortcutSwitched");
+        var (root, programs, _) = Paths(fixture);
+        var record = Read(root);
+        var candidate = Path.Combine(root, version);
+        if (fault == "missing")
+        {
+            var preserved = Directory.CreateDirectory(candidate + "-unexpected").FullName;
+            foreach (var file in Directory.EnumerateFiles(candidate)) File.Copy(file, Path.Combine(preserved, Path.GetFileName(file)));
+            Directory.Delete(candidate, recursive: true);
+        }
+        else if (fault == "missing-receipt") File.Delete(Path.Combine(UpgradeFiles.TransactionProgramRoot(root, record.TransactionId), "payload.json"));
+        else File.AppendAllText(Path.Combine(candidate, "plugin.dat"), "tampered");
+        Reject(() => DesktopPackageInstaller.RecoverAt(root, programs, record.TransactionId, record.Stage.ToString()));
+        Check(Read(root) == record && Directory.Exists(fault == "missing" ? candidate + "-unexpected" : candidate),
+            "Unverified recovery changed journal or removed evidence.");
+        Check(DesktopPackageInstaller.TryShortcutPointsTo(Path.Combine(programs, shortcutName),
+            Path.Combine(root, fault == "unactivated-tampered" ? "7.1.1" : version, executable)) == true,
+            "Unverified recovery changed the shortcut.");
+        Console.WriteLine("PASS Desktop fails closed: " + fault);
+    }
+
+    {
+        var fixture = CreateFixture(parent.FullName, "integrity-lock-log");
+        var (root, programs, archive) = Paths(fixture);
+        Reject(() => DesktopPackageInstaller.InstallAt(archive, new string('0', 64), version, root, programs));
+        var maintenance = Directory.CreateDirectory(Path.Combine(root, "maintenance")).FullName;
+        using (var hold = new FileStream(Path.Combine(maintenance, "installation.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            Reject(() => DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive), version, root, programs));
+        Check(!File.Exists(Path.Combine(maintenance, "desktop-installation.json")), "Rejected install created a transaction.");
+        Directory.CreateDirectory(Path.Combine(maintenance, "installer.jsonl"));
+        DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive), version, root, programs);
+        Check(Read(root).Stage == InstallationStage.Committed, "Diagnostic log failure invalidated commit.");
+        DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive), version, root, programs);
+        Check(Read(root).Stage == InstallationStage.Committed, "Verified same-version retry failed.");
+        Console.WriteLine("PASS Desktop integrity, maintenance lock, diagnostic failure and committed retry.");
+    }
+}
+finally { parent.Delete(recursive: true); }
+
+static (string Root, string Programs, string Archive) Paths(string fixture) =>
+    (Path.Combine(fixture, "Desktop"), Path.Combine(fixture, "StartMenu"), Path.Combine(fixture, "desktop.zip"));
+
+string CreateFixture(string parent, string name)
+{
+    var fixture = Directory.CreateDirectory(Path.Combine(parent, name)).FullName;
+    var (root, programs, archive) = Paths(fixture);
+    var old = Directory.CreateDirectory(Path.Combine(root, "7.1.1")).FullName;
+    Directory.CreateDirectory(programs);
+    var host = Environment.ProcessPath ?? throw new Exception("Missing test process.");
+    File.Copy(host, Path.Combine(old, executable));
+    DesktopPackageInstaller.UpdateStartMenuShortcut(Path.Combine(old, executable), programs);
+    using var zip = ZipFile.Open(archive, ZipArchiveMode.Create);
+    zip.CreateEntryFromFile(host, executable);
+    zip.CreateEntryFromFile(typeof(DesktopPackageInstaller).Assembly.Location, "CRS.Desktop.Wpf.dll");
+    using var writer = new StreamWriter(zip.CreateEntry("plugin.dat").Open());
+    writer.Write("verified fixture payload");
+    return fixture;
+}
+
+static InstallationJournalEntry Read(string root) =>
+    new JsonInstallationJournal(root, "desktop-installation.json").ReadAsync(default).GetAwaiter().GetResult()
+    ?? throw new Exception("Desktop journal missing.");
+
+static async Task CrashChild(string fixture, string command, string boundary)
+{
+    var host = Environment.ProcessPath ?? throw new Exception("Missing test process.");
+    var start = new ProcessStartInfo(host) { UseShellExecute = false };
+    if (Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        start.ArgumentList.Add(typeof(DesktopPackageInstaller).Assembly.Location);
+    start.ArgumentList.Add(command);
+    start.ArgumentList.Add(fixture);
+    start.ArgumentList.Add(boundary);
+    using var process = Process.Start(start) ?? throw new Exception("Cannot launch fixture.");
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+    try { await process.WaitForExitAsync(timeout.Token); }
+    finally
+    {
+        if (!process.HasExited)
+        {
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+        }
+    }
+    Check(process.ExitCode == 79, "Child did not reach " + boundary + "; exit " + process.ExitCode);
+}
+
+static void Reject(Action action)
+{
+    try { action(); }
+    catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException) { return; }
+    throw new Exception("Unsafe Desktop operation was accepted.");
+}
+
+static void Check(bool condition, string message)
+{
+    if (!condition) throw new Exception(message);
+}
