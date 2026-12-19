@@ -76,6 +76,7 @@ try
         await CrashChild(fixture, "--install-child", fault == "unactivated-tampered" ? "CandidateMoved" : "ShortcutSwitched");
         var (root, programs, _) = Paths(fixture);
         var record = Read(root);
+        var shortcutHash = UpgradeFiles.Hash(Path.Combine(programs, shortcutName));
         var candidate = Path.Combine(root, version);
         if (fault == "missing")
         {
@@ -88,8 +89,7 @@ try
         Reject(() => DesktopPackageInstaller.RecoverAt(root, programs, record.TransactionId, record.Stage.ToString()));
         Check(Read(root) == record && Directory.Exists(fault == "missing" ? candidate + "-unexpected" : candidate),
             "Unverified recovery changed journal or removed evidence.");
-        Check(DesktopPackageInstaller.TryShortcutPointsTo(Path.Combine(programs, shortcutName),
-            Path.Combine(root, fault == "unactivated-tampered" ? "7.1.1" : version, executable)) == true,
+        Check(UpgradeFiles.Hash(Path.Combine(programs, shortcutName)) == shortcutHash,
             "Unverified recovery changed the shortcut.");
         Console.WriteLine("PASS Desktop fails closed: " + fault);
     }

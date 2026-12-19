@@ -310,12 +310,20 @@ internal static class DesktopPackageInstaller
             UpgradeFiles.RejectLinks(shortcutPath);
             _ = File.GetAttributes(shortcutPath);
             var target = ReadShortcutTarget(shortcutPath);
-            if (string.IsNullOrWhiteSpace(target) || !Path.IsPathFullyQualified(target)) return null;
+            if (string.IsNullOrWhiteSpace(target) || !Path.IsPathFullyQualified(target))
+            {
+                Console.Error.WriteLine("Desktop shortcut target is empty or not fully qualified.");
+                return null;
+            }
             return Path.GetFullPath(target).Equals(Path.GetFullPath(executablePath), StringComparison.OrdinalIgnoreCase);
         }
         catch (FileNotFoundException) { return false; }
         catch (DirectoryNotFoundException) { return false; }
-        catch { return null; }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine("Desktop shortcut verification failed: " + error.GetType().Name);
+            return null;
+        }
     }
 
     private static InstallationJournalEntry Advance(JsonInstallationJournal journal, InstallerLog log,
@@ -461,14 +469,16 @@ internal static class DesktopPackageInstaller
         {
             var shellType = Type.GetTypeFromProgID("WScript.Shell", true)!;
             shell = Activator.CreateInstance(shellType) ?? throw new InvalidOperationException("无法创建开始菜单快捷方式。");
-            shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, [temporaryPath]);
+            shortcut = ((dynamic)shell).CreateShortcut(temporaryPath);
             if (shortcut is null) throw new InvalidOperationException("无法创建开始菜单快捷方式。");
-            var type = shortcut.GetType();
-            type.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, shortcut, [executable]);
-            type.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, shortcut, [Path.GetDirectoryName(executable)]);
-            type.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, shortcut, null);
+            dynamic link = shortcut;
+            link.TargetPath = executable;
+            link.WorkingDirectory = Path.GetDirectoryName(executable);
+            link.Save();
             ReleaseCom(shortcut); shortcut = null;
             ReleaseCom(shell); shell = null;
+            if (TryShortcutPointsTo(temporaryPath, executable) != true)
+                throw new InvalidOperationException("New Desktop shortcut target cannot be verified.");
             checkpoint?.Invoke("ShortcutPrepared");
             if (File.Exists(shortcutPath)) File.Replace(temporaryPath, shortcutPath, null, ignoreMetadataErrors: true);
             else File.Move(temporaryPath, shortcutPath);
@@ -481,24 +491,31 @@ internal static class DesktopPackageInstaller
         }
     }
 
+    // Read the stored target with the native shell-link interface. WScript's automation
+    // property may be unavailable or return an empty string on non-interactive Windows hosts.
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellLinkTarget
+    {
+        [PreserveSig]
+        int GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder path,
+            int capacity, IntPtr findData, uint flags);
+    }
+
     private static string ReadShortcutTarget(string path)
     {
-        object? shell = null;
-        object? shortcut = null;
+        object? link = null;
         try
         {
-            var shellType = Type.GetTypeFromProgID("WScript.Shell", true)!;
-            shell = Activator.CreateInstance(shellType) ?? throw new InvalidOperationException("无法读取开始菜单快捷方式。");
-            shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, [path]);
-            if (shortcut is null) throw new InvalidDataException("现有开始菜单快捷方式无法读取。");
-            return (string?)shortcut.GetType().InvokeMember("TargetPath",
-                System.Reflection.BindingFlags.GetProperty, null, shortcut, null) ?? string.Empty;
+            var type = Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"), true)!;
+            link = Activator.CreateInstance(type) ?? throw new InvalidOperationException("无法读取开始菜单快捷方式。");
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(path, 0);
+            var target = new System.Text.StringBuilder(32768);
+            // SLGP_RAWPATH avoids resolving moved targets via Windows link tracking.
+            var hr = ((IShellLinkTarget)link).GetPath(target, target.Capacity, IntPtr.Zero, 0x4);
+            if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+            return Environment.ExpandEnvironmentVariables(target.ToString());
         }
-        finally
-        {
-            ReleaseCom(shortcut);
-            ReleaseCom(shell);
-        }
+        finally { ReleaseCom(link); }
     }
 
     private static void ReleaseCom(object? value)
