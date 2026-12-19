@@ -125,6 +125,16 @@ internal static class DesktopUpdateChecks
             await RejectDownloadAsync(updater, release);
             downloads.Archive = [1, 2];
             await RejectDownloadAsync(updater, release);
+            downloads.Archive = expected;
+            using (var cancellation = new CancellationTokenSource())
+            {
+                downloads.OnArchive = cancellation.Cancel;
+                var cancelled = false;
+                try { await updater.DownloadUpdateAsync(release, cancellation.Token); }
+                catch (OperationCanceledException) { cancelled = true; }
+                if (!cancelled) throw new Exception("取消下载没有终止更新。");
+                downloads.OnArchive = null;
+            }
             if (File.Exists(cached) || Directory.EnumerateDirectories(root.FullName, ".update-*").Any() ||
                 Directory.EnumerateDirectories(Path.Combine(root.FullName, ".download-leases"), "lease-*").Any())
                 throw new Exception("损坏或截断的下载不应成为缓存，也不应留下临时目录。");
@@ -186,6 +196,7 @@ internal static class DesktopUpdateChecks
     {
         internal int ArchiveRequests { get; private set; }
         internal byte[] Archive { get; set; } = archive;
+        internal Action? OnArchive { get; set; }
         internal string Manifest { get; set; } = $"{hash}  {release.Archive}\n";
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -197,6 +208,8 @@ internal static class DesktopUpdateChecks
             else if (request.RequestUri == release.Asset(release.Archive))
             {
                 ArchiveRequests++;
+                OnArchive?.Invoke();
+                cancellationToken.ThrowIfCancellationRequested();
                 content = new ByteArrayContent(Archive);
             }
             else throw new Exception("更新服务请求了意外的资产。");

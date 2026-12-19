@@ -146,14 +146,40 @@ internal static class DesktopPluginUpdateChecks
         var orphanRecord = ReadPluginJournal(orphan) ?? throw new Exception("Missing orphan journal.");
         File.Delete(Path.Combine(orphanRoot, "selection.json"));
         if (!orphanStore.HasUnresolvedTransaction) throw new Exception("Interrupted plugin recovery not exposed.");
+        // An old abandoned download is not eligible while this channel's transaction is unresolved.
+        var stale = CreateStaleLease(orphanRoot, Id);
+        var otherStale = CreateStaleLease(orphanRoot, DesktopPluginChannel.NationalTeam.Id);
+        using (var lease = orphanStore.CreateManagedStagingDirectory())
+        {
+            if (!Directory.Exists(stale) || !Directory.Exists(otherStale))
+                throw new Exception("Unresolved plugin transaction or different channel lost staging evidence.");
+        }
         await CheckStartupAsync(bundled, orphan, Store(orphan), bundledVersion);
         if (ReadPluginJournal(orphan)?.Stage != InstallationStage.RolledBack ||
             Directory.Exists(Path.Combine(orphanRoot, Id, third.ToString(3))) ||
             !Directory.EnumerateFiles(Path.Combine(orphanRoot, ".recovery", Id, orphanRecord.TransactionId.ToString("N")), "plugin.json", SearchOption.AllDirectories).Any())
             throw new Exception("Orphan plugin candidate was not independently preserved and rolled back.");
+        using (var lease = Store(orphan).CreateManagedStagingDirectory())
+        {
+            if (Directory.Exists(stale) || !Directory.Exists(otherStale) ||
+                !Directory.EnumerateFiles(Path.Combine(orphanRoot, ".recovery", Id, orphanRecord.TransactionId.ToString("N")),
+                    "plugin.json", SearchOption.AllDirectories).Any())
+                throw new Exception("Resolved plugin staging cleanup must be channel-scoped and preserve recovery evidence.");
+        }
         if (Store(orphan, DesktopPluginChannel.NationalTeam).HasUnresolvedTransaction)
             throw new Exception("Interrupted plugin recovery affected another channel.");
         Console.WriteLine("PASS Xueqiu plugin update: host-specific discovery, SHA-256, activation, rollback and isolated orphan recovery.");
+    }
+
+    private static string CreateStaleLease(string root, string channel)
+    {
+        var path = Path.Combine(root, ".package-leases", channel, "lease-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        var marker = Path.Combine(path, ".crs-lease");
+        File.WriteAllText(marker, "CRS disposable package staging v1");
+        File.SetLastWriteTimeUtc(marker, DateTime.UtcNow.AddDays(-8));
+        File.WriteAllText(Path.Combine(path, "partial.zip"), "abandoned");
+        return path;
     }
 
     private static DesktopPluginUpdateStore Store(string storage, DesktopPluginChannel? channel = null) =>

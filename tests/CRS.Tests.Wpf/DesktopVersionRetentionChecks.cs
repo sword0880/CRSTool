@@ -1,4 +1,5 @@
 using CRS.DesktopClient.Services;
+using CRS.Installer.Core.Transactions;
 
 using System.IO;
 
@@ -40,6 +41,16 @@ internal static class DesktopVersionRetentionChecks
                 Directory.Exists(Path.Combine(root.FullName, "1.0.7")) is false)
                 throw new Exception("版本清理不得删除当前进程目录或最新两个版本。");
 
+            var journal = new JsonInstallationJournal(root.FullName, "desktop-installation.json");
+            var now = DateTimeOffset.UtcNow;
+            var transaction = new InstallationJournalEntry(1, Guid.NewGuid(), "CRS.Desktop.Wpf", "",
+                "1.0.5", "", new string('A', 64), InstallationStage.Switched, false, now, now);
+            journal.WriteAsync(transaction, default).GetAwaiter().GetResult();
+            if (DesktopVersionRetention.Cleanup(root.FullName, active) != 0 || !Directory.Exists(activeOldCopy))
+                throw new Exception("桌面事务未决时禁止清理旧版本。");
+            journal.WriteAsync(transaction with { Stage = InstallationStage.Committed }, default).GetAwaiter().GetResult();
+            if (DesktopVersionRetention.Cleanup(root.FullName, active) != 0 || !Directory.Exists(activeOldCopy))
+                throw new Exception("已确认安装的版本即使不是最新两版也不能清理。");
             if (DesktopVersionRetention.Cleanup(root.FullName, Path.Combine(root.FullName, "not-a-version")) != 0)
                 throw new Exception("版本清理必须拒绝不受控的活动目录。");
         }
