@@ -123,6 +123,56 @@ async Task TestUnifiedInstallationDiagnosticsAsync()
         "Desktop recovery should direct users to the matching installer");
     Assert(report.Errors.Count == 1 && report.Errors[0].Event == "DesktopInstallFailed",
         "diagnostics should return error events but omit normal information events");
+
+    var reader = new InstallationDiagnosticsReader();
+    var upgradeJournal = new WorkerUpgradeJournalStore(workerData);
+    foreach (var (stage, newFacts, backup, retry, restore) in new[]
+    {
+        ("Prepared", false, false, false, true),
+        ("NeedsManualRepair", false, true, true, true),
+        ("NeedsManualRepair", true, true, true, false),
+        ("NeedsManualRepair", true, false, false, false),
+        ("RollingBack", false, true, false, true),
+        ("BackedUp", false, false, false, false)
+    })
+    {
+        var repair = workerUpgrade with
+        {
+            Stage = stage, NewFactsPossible = newFacts, BackupManifestHash = backup ? new string('A', 64) : null
+        };
+        await upgradeJournal.WriteAsync(repair);
+        var currentReport = await reader.ReadAsync(workerData, desktopRoot);
+        var actions = currentReport.Transactions.Single(x => x.Source == "Worker").AvailableActions;
+        Assert(actions.Contains("RetryCandidate") == retry && actions.Contains("RestorePrevious") == restore &&
+            actions.Contains("Status"), $"incorrect recovery actions for {stage}/{newFacts}/{backup}");
+    }
+    await upgradeJournal.WriteAsync(workerUpgrade with
+    {
+        Stage = "NeedsManualRepair", CandidateVersion = workerUpgrade.PreviousVersion, BackupManifestHash = new string('A', 64)
+    });
+    var unknownPlugin = await reader.ReadAsync(workerData, desktopRoot);
+    Assert(unknownPlugin.Transactions.Single(x => x.Source == "Worker").AvailableActions.SequenceEqual(new[] { "Status" }),
+        "legacy same-version transaction without plugin scope must remain read-only");
+
+    await upgradeJournal.WriteAsync(workerUpgrade);
+    var logPath = Path.Combine(workerMaintenance, "installer.jsonl");
+    await File.WriteAllTextAsync(logPath, new string('x', 1024 * 1024 + 500) + "\n" + log[0] + "\n{");
+    var originalLog = HashFile(logPath);
+    var bounded = await reader.ReadAsync(workerData, desktopRoot);
+    Assert(bounded.Transactions.Count == 3 && bounded.Errors.Count == 1 &&
+        bounded.Errors[0].Event == "DesktopInstallFailed" && bounded.LogWarnings.Count == 2 &&
+        HashFile(logPath) == originalLog,
+        "large or partially appended diagnostic logs must not block transactions or be modified");
+    var desktopJournalPath = Path.Combine(desktopMaintenance, "desktop-installation.json");
+    var originalJournal = await File.ReadAllTextAsync(desktopJournalPath);
+    await File.WriteAllTextAsync(desktopJournalPath, originalJournal.Replace(new string('F', 64), "invalid"));
+    try
+    {
+        await reader.ReadAsync(workerData, desktopRoot);
+        throw new Exception("Invalid journal digest accepted by diagnostics.");
+    }
+    catch (InvalidDataException) { }
+    await File.WriteAllTextAsync(desktopJournalPath, originalJournal);
     passed++;
 }
 

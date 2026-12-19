@@ -1,5 +1,5 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Text;
 using CRS.Installer.Core.Transactions;
 
 namespace CRS.Installer.Core.Diagnostics;
@@ -7,13 +7,8 @@ namespace CRS.Installer.Core.Diagnostics;
 /// <summary>汇总 Desktop、Worker 与插件共用的安装事务和结构化维护日志。</summary>
 public sealed class InstallationDiagnosticsReader
 {
-    private const int MaximumJournalBytes = 32 * 1024;
     private const int MaximumLogBytes = 1024 * 1024;
     private const int MaximumLogEvents = 30;
-    private static readonly JsonSerializerOptions JournalOptions = new()
-    {
-        Converters = { new JsonStringEnumConverter() }
-    };
 
     public async Task<InstallationDiagnosticsReport> ReadAsync(
         string workerDataDirectory,
@@ -22,47 +17,41 @@ public sealed class InstallationDiagnosticsReader
     {
         var transactions = new List<InstallationTransactionDiagnostic>();
         var errors = new List<InstallationLogDiagnostic>();
+        var logWarnings = new List<string>();
         var workerData = Path.GetFullPath(workerDataDirectory);
         var desktopRoot = Path.GetFullPath(desktopInstallRoot);
 
         await ReadInstallationJournalAsync(
-            Path.Combine(workerData, "maintenance", "installation.json"),
+            new JsonInstallationJournal(workerData),
             "Worker/Plugin", transactions, cancellationToken);
         await ReadWorkerUpgradeJournalAsync(workerData, transactions, cancellationToken);
         await ReadInstallationJournalAsync(
-            Path.Combine(desktopRoot, "maintenance", "desktop-installation.json"),
+            new JsonInstallationJournal(desktopRoot, "desktop-installation.json"),
             "Desktop", transactions, cancellationToken);
 
         await ReadErrorLogAsync(
-            Path.Combine(workerData, "maintenance", "installer.jsonl"), "Worker/Plugin", errors, cancellationToken);
+            Path.Combine(workerData, "maintenance", "installer.jsonl"), "Worker/Plugin", errors, logWarnings, cancellationToken);
         await ReadErrorLogAsync(
-            Path.Combine(desktopRoot, "maintenance", "installer.jsonl"), "Desktop", errors, cancellationToken);
+            Path.Combine(desktopRoot, "maintenance", "installer.jsonl"), "Desktop", errors, logWarnings, cancellationToken);
 
         return new InstallationDiagnosticsReport(
             DateTimeOffset.UtcNow,
             transactions.OrderByDescending(x => x.UpdatedAt).ToArray(),
-            errors.OrderByDescending(x => x.TimestampUtc).Take(MaximumLogEvents).ToArray());
+            errors.OrderByDescending(x => x.TimestampUtc).Take(MaximumLogEvents).ToArray())
+        { LogWarnings = logWarnings.ToArray() };
     }
 
     private static async Task ReadInstallationJournalAsync(
-        string path,
+        JsonInstallationJournal journal,
         string source,
         List<InstallationTransactionDiagnostic> output,
         CancellationToken token)
     {
-        UpgradeFiles.RejectLinks(path);
-        if (!File.Exists(path)) return;
-        var info = new FileInfo(path);
-        if (info.Length is <= 0 or > MaximumJournalBytes)
-            throw new InvalidDataException($"安装事务日志大小异常：{source}。");
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        var record = await JsonSerializer.DeserializeAsync<InstallationJournalEntry>(stream, JournalOptions,
-            cancellationToken: token) ?? throw new InvalidDataException($"安装事务日志无法解析：{source}。");
-        if (record.SchemaVersion != 1 || record.TransactionId == Guid.Empty ||
-            string.IsNullOrWhiteSpace(record.Product) || !Enum.IsDefined(record.Stage) ||
-            !Version.TryParse(record.CandidateVersion, out _))
-            throw new InvalidDataException($"安装事务日志结构无效：{source}。");
+        // Use exactly the same schema and digest validation as the actual recovery coordinator.
+        var record = await journal.ReadAsync(token);
+        if (record is null) return;
+        if ((source == "Desktop") != (record.Product == "CRS.Desktop.Wpf"))
+            throw new InvalidDataException($"安装事务产品与日志来源不一致：{source}。");
         output.Add(new InstallationTransactionDiagnostic(
             source, record.Product, record.TransactionId.ToString("N"), record.PreviousVersion,
             record.CandidateVersion, record.Stage.ToString(), record.NewFactsPossible,
@@ -76,26 +65,13 @@ public sealed class InstallationDiagnosticsReader
     {
         var record = await new WorkerUpgradeJournalStore(workerDataDirectory).ReadAsync(token);
         if (record is null) return;
-        var recovery = record.Stage switch
-        {
-            "Committed" or "RolledBack" => new[] { "Status", "ResumeConfirmed" },
-            "NeedsManualRepair" => new[] { "Status" },
-            _ when !record.NewFactsPossible => new[] { "Status", "RetryCandidate", "RestorePrevious" },
-            _ => new[] { "Status", "RetryCandidate" }
-        };
+        var recovery = UpgradeRecoveryPolicy.PotentialActions(record);
         var scope = PluginRecoveryScope.Read(workerDataDirectory, record);
         if (scope is not null)
         {
-            var pluginActions = new List<string> { "Status" };
-            if (record.Stage is "Committed" or "RolledBack") pluginActions.Add("ResumeConfirmed");
-            else
-            {
-                if (record.BackupManifestHash is not null && record.Stage != "RollingBack") pluginActions.Add("RetryCandidate");
-                if (!record.NewFactsPossible) pluginActions.Add("RestorePrevious");
-            }
             output.Add(new InstallationTransactionDiagnostic("Worker plugin", "CRS.Worker.Plugin." + scope.PluginId,
                 record.Id, scope.PreviousPluginVersion, scope.CandidatePluginVersion, record.Stage,
-                record.NewFactsPossible, null, record.UpdatedUtc, pluginActions));
+                record.NewFactsPossible, null, record.UpdatedUtc, recovery));
             return;
         }
         if (record.PreviousVersion == record.CandidateVersion && record.Stage is not ("Committed" or "RolledBack"))
@@ -123,29 +99,57 @@ public sealed class InstallationDiagnosticsReader
         string path,
         string source,
         List<InstallationLogDiagnostic> output,
+        List<string> warnings,
         CancellationToken token)
     {
-        UpgradeFiles.RejectLinks(path);
-        if (!File.Exists(path)) return;
-        var info = new FileInfo(path);
-        if (info.Length <= 0) return;
-        if (info.Length > MaximumLogBytes)
-            throw new InvalidDataException($"安装日志超过诊断读取上限：{source}。");
-        var lines = await File.ReadAllLinesAsync(path, token);
-        foreach (var line in lines.TakeLast(MaximumLogEvents * 4))
+        try
         {
-            token.ThrowIfCancellationRequested();
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            using var document = JsonDocument.Parse(line);
-            var root = document.RootElement;
-            var level = ReadString(root, "Level");
-            if (level is not ("Error" or "Critical" or "Fatal")) continue;
-            var timestamp = root.TryGetProperty("TimestampUtc", out var time) &&
-                time.TryGetDateTimeOffset(out var parsed) ? parsed : DateTimeOffset.MinValue;
-            var eventName = ReadString(root, "Event") ?? "Unknown";
-            var transaction = root.TryGetProperty("TransactionId", out var id) && id.ValueKind == JsonValueKind.String
-                ? id.GetString() : null;
-            output.Add(new InstallationLogDiagnostic(source, timestamp, level, eventName, transaction));
+            UpgradeFiles.RejectLinks(path);
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.Asynchronous);
+            var length = stream.Length;
+            if (length == 0) return;
+            var start = Math.Max(0, length - MaximumLogBytes);
+            stream.Position = start;
+            var bytes = new byte[(int)(length - start)];
+            await stream.ReadExactlyAsync(bytes, token);
+            // Skip a possibly split UTF-8/JSON record at the front of the bounded tail.
+            var offset = start == 0 ? 0 : Array.IndexOf(bytes, (byte)'\n') + 1;
+            if (start > 0)
+            {
+                warnings.Add($"{source} 安装日志较大，仅读取末尾 {MaximumLogBytes / 1024} KB。");
+                if (offset == 0) return;
+            }
+            var lines = Encoding.UTF8.GetString(bytes, offset, bytes.Length - offset).TrimStart('\uFEFF').Split('\n');
+            var malformed = false;
+            foreach (var line in lines.TakeLast(MaximumLogEvents * 4))
+            {
+                token.ThrowIfCancellationRequested();
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                try
+                {
+                    using var document = JsonDocument.Parse(line);
+                    var root = document.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object) { malformed = true; continue; }
+                    var level = ReadString(root, "Level");
+                    if (level is not ("Error" or "Critical" or "Fatal")) continue;
+                    var timestamp = root.TryGetProperty("TimestampUtc", out var time) &&
+                        time.ValueKind == JsonValueKind.String && time.TryGetDateTimeOffset(out var parsed) ? parsed : DateTimeOffset.MinValue;
+                    var eventName = ReadString(root, "Event") ?? "Unknown";
+                    var transaction = root.TryGetProperty("TransactionId", out var id) && id.ValueKind == JsonValueKind.String
+                        ? id.GetString() : null;
+                    output.Add(new InstallationLogDiagnostic(source, timestamp, level, eventName, transaction));
+                }
+                catch (JsonException) { malformed = true; }
+            }
+            if (malformed) warnings.Add($"{source} 安装日志存在不完整或无法解析的行；事务状态仍由持久日志独立核验。");
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or System.Security.SecurityException)
+        {
+            // A diagnostic side log is not evidence of transaction state and must not disable recovery.
+            warnings.Add($"{source} 安装错误日志暂不可读（{error.GetType().Name}）。");
         }
     }
 
@@ -159,6 +163,8 @@ public sealed record InstallationDiagnosticsReport(
     IReadOnlyList<InstallationTransactionDiagnostic> Transactions,
     IReadOnlyList<InstallationLogDiagnostic> Errors)
 {
+    public IReadOnlyList<string> LogWarnings { get; init; } = [];
+
     public bool HasUnresolvedTransactions => Transactions.Any(x =>
         x.Stage is not ("Committed" or "RolledBack"));
 }

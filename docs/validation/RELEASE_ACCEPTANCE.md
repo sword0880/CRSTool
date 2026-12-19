@@ -1,10 +1,17 @@
 # 当前发布验收
 
 > **公开产品验收为 No-Go / ReleaseApproved=false。**
-> 当前发行状态核对于 2026-12-15。以下注明日期的预检保留当时的证据。
+> 当前发行及安装架构专项核对于 2026-12-19。以下注明日期的预检保留当时的证据。
 
 
-## 2026-12-17 当前发行与下一版本准备
+## 2026-12-19 安装管理架构最终审计
+
+- GitHub Release 已核对：[桌面 1.0.8](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.8)（含安装 EXE、ZIP、更新元数据、两款对应宿主的插件包及 SHA-256 清单）、[Windows Worker 2.0.5](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.5)（含安装 EXE、离线部署 ZIP、无签名 Worker ZIP 及校验清单）。当前独立插件 Release 为 [国家队 2.0.3](https://github.com/sword0880/CRSTool/releases/tag/plugin-national-team-v2.0.3)、[雪球观察 1.0.2](https://github.com/sword0880/CRSTool/releases/tag/plugin-xueqiu-watch-v1.0.2)；其独立资产标注 WPF 1.0.4，1.0.8 应选桌面发行内匹配宿主的插件资产。Worker 2.0.5 Release 未包含 Linux 资产。
+- 当前 main 基线 `eca6338ded86bfd38407661508d99840c255318e` 已合并 PR #81、#82。PR #81 三组 CI 成功；PR #82 的 Installer Validation 和 Windows Worker 升级恢复成功，WPF 门禁因新测试项目未登记解决方案而失败。本轮修复后应核对新 CI，不把旧结果当作新基线通过。
+- Desktop 使用真实 Windows 快捷方式、隔离目录和子进程中断验收；Worker 覆盖正式 C# 首装/升级、SCM、恢复、独立插件事务以及下载租约。安装器文档与入口见[Windows 安装架构](../architecture/WINDOWS_INSTALLER_REFACTOR.md)。旧 PowerShell 生产入口已移除，保留构建/验收/历史兼容脚本。
+- 当前源码安装改进并不代表上述公开资产已经更新。待新 CI 全部通过、确定新版本和匹配资产、实际目标机器验收及发布审批后再发版。未完成的公开产品/现场验收门槛仍保留，ReleaseApproved=false。
+
+## 2026-12-17 当时的发行与下一版本准备
 
 - **当前公开桌面发行**：[WPF 1.0.4（无签名）](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.4)，包含安装程序、WPF ZIP、更新元数据及 SHA-256 清单。
 - **当前公开 Windows Worker 发行**：[Worker 2.0.4（无签名）](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.4)，包含安装程序、一键部署 ZIP、Worker ZIP、Mihomo 许可证和 SHA-256 清单。Linux Worker 当前仍为 [2.0.1 内部签名版](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)。

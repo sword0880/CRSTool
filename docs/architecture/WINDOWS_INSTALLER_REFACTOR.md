@@ -1,8 +1,8 @@
 # Windows 安装与维护架构：C# 正式路径
 
 状态：**已完成生产入口切换与旧 PowerShell 维护入口清理**  
-最后核对：2026-12-18  
-关联变更：[PR #74](https://github.com/sword0880/CRSTool/pull/74)
+最后核对：2026-12-19  
+关联变更：[PR #74](https://github.com/sword0880/CRSTool/pull/74)、[PR #79](https://github.com/sword0880/CRSTool/pull/79)、[PR #80](https://github.com/sword0880/CRSTool/pull/80)、[PR #81](https://github.com/sword0880/CRSTool/pull/81)、[PR #82](https://github.com/sword0880/CRSTool/pull/82)
 
 ## 1. 当前结论
 
@@ -33,6 +33,9 @@ Desktop 也已采用 Inno Setup + 独立 C# Desktop Installer。两者共享 `CR
 
 ```text
 CRS.Installer.Windows.exe status
+CRS.Installer.Windows.exe diagnostics
+CRS.Installer.Windows.exe recover-first-install --transaction-id <ID> --expected-stage <阶段>
+CRS.Installer.Windows.exe recover-plugin RetryCandidate --plugin <插件ID> --transaction-id <ID> --expected-stage <阶段>
 CRS.Installer.Windows.exe verify <发行包目录> --manifest-sha256 <可信摘要>
 CRS.Installer.Windows.exe install <发行包目录> --manifest-sha256 <可信摘要>
 CRS.Installer.Windows.exe deploy <发行包目录> --manifest-sha256 <可信摘要>
@@ -71,11 +74,11 @@ C# Desktop Installer：
 
 1. 校验 Windows x64、管理员权限、ZIP 大小与 SHA-256。
 2. 检查 Desktop Runtime、ZIP 内容、版本身份及路径安全。
-3. 在 `%ProgramFiles%\\CRS\\Desktop\\<version>` 暂存并校验载荷。
+3. 在 `%ProgramFiles%\\CRS\\Maintenance\\Desktop\\<事务ID>\\staged` 暂存并校验，写入绑定事务、原 ZIP 摘要和逐文件 SHA-256 的回执，再移动至正式版本目录。
 4. 使用共享安装日志记录 Prepared → Staged → Switched → Healthy → Committed。
 5. 更新开始菜单快捷方式指向新版本。
 6. 安装成功后保留最新版本和最近一个旧版本；被占用、含链接或校验异常的目录不会被强制删除。
-7. 若安装进程中断，根据事务日志、版本目录和快捷方式指向恢复或完成事务。
+7. 若安装进程中断，按事务日志、载荷回执和原生 Shell Link 读取的快捷方式指向恢复或完成事务。未激活且核验通过的候选移至同一事务证据目录；未知或损坏的候选、无回执的已激活旧事务拒绝自动修改。
 
 Worker 后台资料清理也会把旧 Desktop 版本列为独立清理项，预览并在执行前重新核对保留集合；不会强制终止正在运行或被锁定的版本。
 
@@ -105,7 +108,7 @@ Worker 后台资料清理也会把旧 Desktop 版本列为独立清理项，预�
 
 ## 6. 验收证据与剩余边界
 
-PR #74 的同一最终提交 `d1c1142472f4c829c43e6539cfad3f3271fdb78f` 对应的 GitHub Actions 全部成功：
+历史 PR #74 的同一最终提交 `d1c1142472f4c829c43e6539cfad3f3271fdb78f` 对应的 GitHub Actions 全部成功：
 
 | 工作流 | 结果 |
 |---|---|
@@ -118,6 +121,8 @@ PR #74 的同一最终提交 `d1c1142472f4c829c43e6539cfad3f3271fdb78f` 对应�
 WPF 工作流包含 ETF 图表加载专项，最终日志通过缺口、快速切换、汇总、回到单只及会话取消检查。
 
 CI 通过证明对应自动化测试和构建门禁通过；不等于所有生产环境的物理断电、磁盘满、真实第三方插件 Schema、跨机器恢复及每种 Windows 安全策略都已在现场完成验收。此类边界仍以[发布验收](../validation/RELEASE_ACCEPTANCE.md)和[Worker 升级恢复指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)为准。
+
+截至本次审计，PR #81 的 Installer、Worker 和 WPF CI 全部通过；PR #82 的 [Installer Validation](https://github.com/sword0880/CRSTool/actions/runs/50490944988) 与 [Worker 升级恢复](https://github.com/sword0880/CRSTool/actions/runs/50490945036) 通过，其中 Desktop 专项使用隔离目录真实快捷方式验证八个进程退出点、两种恢复再次中断和损坏拒绝。PR #82 的 [WPF 架构门禁](https://github.com/sword0880/CRSTool/actions/runs/50490945003) 因新测试项目未登记解决方案而失败，本轮补齐项目及架构清单；最终状态以新 PR 的 CI 为准。当前仅为源码与隔离验收，不等同于正式发布或现场部署。
 
 ## 7. 统一运维诊断入口
 
@@ -135,7 +140,7 @@ CI 通过证明对应自动化测试和构建门禁通过；不等于所有生�
 
 - Worker 首装续作使用独立 `recover-first-install` 命令，在维护锁内验证事务 ID、阶段、原发行摘要、冷恢复标记和升级日志。已有正确注册的服务先停用并复核配置；未注册且载荷不完整时，仅允许原可信安装包续作并保存不完整程序目录为证据。不会覆盖数据目录或执行升级回滚。
 
-进入服务状态页时自动读取一次；用户可手动刷新。诊断异常会显示明确错误，不把“未读取到记录”误报为“安装正常”。当前页面仅汇总诊断，不直接执行回滚；实际恢复仍由 Worker/Desktop/插件各自安装器执行，避免 UI 绕过事务状态机和管理员授权边界。
+进入服务状态页时自动读取一次；用户可手动刷新。诊断异常会显示明确错误，不把“未读取到记录”误报为“安装正常”。页面根据可用动作启动对应安装器并绑定事务 ID 与阶段；不在 UI 内直接操作目录或服务。刷新失败时清除旧事务列表，不继续使用过时恢复按钮。诊断仅从错误日志末尾读取有界内容，日志较大、截断或不可读时显示告警，不阻断已独立核验的事务。
 
 
 
@@ -144,7 +149,7 @@ CI 通过证明对应自动化测试和构建门禁通过；不等于所有生�
 - 新增 `IPackageIntegrityVerifier` / `Sha256PackageIntegrityVerifier`，统一处理已打开包流的大小上限、SHA-256 格式、固定时间摘要比较及流位置恢复。
 - Worker ZIP、Worker 发行清单文件、Desktop ZIP、桌面插件文件都调用同一完整性校验契约；各产品仍保留自己的清单 schema、路径规则、文件清单、兼容性和发布者信任校验。
 - 该契约只证明内容与独立可信摘要一致，不等同于代码签名或发布者身份认证。
-- 新增 `TemporaryPackageLease`，统一拥有临时下载文件的唯一命名、所有权和幂等释放。Worker 自动更新下载使用该租约；下载失败、取消、安装完成和窗口生命周期结束均走释放路径。桌面更新缓存属于可复用缓存，不按临时包删除。
+- 新增 `TemporaryPackageLease`，统一拥有临时下载文件的唯一命名、所有权和幂等释放。Worker 自动更新下载使用该租约；下载失败、取消、安装完成和窗口生命周期结束均走释放路径。Desktop 及桌面插件下载阶段使用同一所有权租约，标记锁保护活动目录，超过 7 天且已解锁的标记残留在下次使用同一所有者目录时清扫；插件未决事务暂停清扫。已校验的可重用缓存与恢复证据不按临时目录年龄删除。
 
 ### 可操作的恢复入口
 
