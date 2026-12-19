@@ -94,9 +94,7 @@ public sealed class InstallationDiagnosticsReader
         if (record.Stage is InstallationStage.Committed or InstallationStage.RolledBack)
             return ["Status"];
         if (record.Product == "CRS.Worker.Service")
-            return record.NewFactsPossible
-                ? ["Status", "WorkerRecoverStatus"]
-                : ["Status", "WorkerRecoverStatus", "WorkerRestorePrevious"];
+            return ["Status", "FirstInstallManualRepair"];
         if (record.Product == "CRS.Desktop.Wpf")
             return ["DesktopRecover"];
         // 其它产品仍由各自的安装器处理；不能把 Worker 回滚动作套用到插件。

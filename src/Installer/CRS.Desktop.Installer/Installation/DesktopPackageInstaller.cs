@@ -48,9 +48,9 @@ internal static class DesktopPackageInstaller
         var maintenance = Path.Combine(root, "maintenance");
         Directory.CreateDirectory(maintenance);
         EnsureDirectoryPathNotReparsePoint(maintenance);
-        RegisterManager(maintenance);
         using var operation = new FileStream(UpgradeFiles.Child(maintenance, "installation.lock"),
             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        RegisterManager(maintenance);
         var journal = new JsonInstallationJournal(root, "desktop-installation.json");
         var log = new InstallerLog(Path.Combine(maintenance, "installer.jsonl"));
         var existing = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
@@ -111,9 +111,9 @@ internal static class DesktopPackageInstaller
         }
         catch (Exception error)
         {
-            var shortcutPointsToCandidate = ShortcutPointsTo(Path.Combine(programs, "小财牛 (CRSTool).lnk"),
+            var shortcutPointsToCandidate = TryShortcutPointsTo(Path.Combine(programs, "小财牛 (CRSTool).lnk"),
                 Path.Combine(target, ExecutableName));
-            var preserveTarget = shortcutCommitted || shortcutPointsToCandidate;
+            var preserveTarget = shortcutCommitted || shortcutPointsToCandidate != false;
             var cleanupSucceeded = !preserveTarget;
             if (!preserveTarget)
             {
@@ -142,7 +142,7 @@ internal static class DesktopPackageInstaller
         }
     }
 
-    internal static InstallationJournalEntry? Recover()
+    internal static InstallationJournalEntry? Recover(Guid? expectedTransactionId = null, string? expectedStage = null)
     {
         EnsureAdministrator();
         if (!OperatingSystem.IsWindows() || !Environment.Is64BitOperatingSystem || !Environment.Is64BitProcess)
@@ -160,6 +160,9 @@ internal static class DesktopPackageInstaller
             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var journal = new JsonInstallationJournal(root, "desktop-installation.json");
         var record = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+        if (expectedTransactionId is not null && record?.TransactionId != expectedTransactionId ||
+            expectedStage is not null && record?.Stage.ToString() != expectedStage)
+            throw new InvalidOperationException("Desktop recovery selection is stale; refresh diagnostics.");
         if (record is null || record.Stage is InstallationStage.Committed or InstallationStage.RolledBack)
             return record;
         var log = new InstallerLog(Path.Combine(maintenance, "installer.jsonl"));
@@ -172,7 +175,7 @@ internal static class DesktopPackageInstaller
         var source = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(source) || !File.Exists(source))
             throw new InvalidOperationException("无法定位当前桌面安装管理器，不能注册恢复入口。");
-        var destination = Path.Combine(maintenance, "CRS.Desktop.Installer.exe");
+        var destination = UpgradeFiles.Child(maintenance, "CRS.Desktop.Installer.exe");
         if (Path.GetFullPath(source).Equals(Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
             return;
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -195,9 +198,12 @@ internal static class DesktopPackageInstaller
     private static InstallationJournalEntry RecoverInterruptedInstall(InstallationJournalEntry record,
         string root, string programs, JsonInstallationJournal journal, InstallerLog log)
     {
-        var candidate = Path.Combine(root, record.CandidateVersion);
+        if (record.Product != "CRS.Desktop.Wpf" || !IsVersion(record.CandidateVersion))
+            throw new InvalidDataException("Desktop recovery journal product or version is invalid.");
+        var candidate = UpgradeFiles.Child(root, record.CandidateVersion);
         var shortcut = Path.Combine(programs, "小财牛 (CRSTool).lnk");
-        var shortcutPointsToCandidate = ShortcutPointsTo(shortcut, Path.Combine(candidate, ExecutableName));
+        var shortcutPointsToCandidate = TryShortcutPointsTo(shortcut, Path.Combine(candidate, ExecutableName))
+            ?? throw new InvalidOperationException("Cannot verify the current Desktop shortcut; preserve the candidate and repair manually.");
         if (Directory.Exists(candidate) && shortcutPointsToCandidate)
         {
             VerifyDesktopPayload(candidate, record.CandidateVersion);
@@ -226,15 +232,18 @@ internal static class DesktopPackageInstaller
         return record;
     }
 
-    private static bool ShortcutPointsTo(string shortcutPath, string executablePath)
+    private static bool? TryShortcutPointsTo(string shortcutPath, string executablePath)
     {
-        if (!File.Exists(shortcutPath)) return false;
         try
         {
+            UpgradeFiles.RejectLinks(shortcutPath);
+            _ = File.GetAttributes(shortcutPath);
             var target = ReadShortcutTarget(shortcutPath);
             return Path.GetFullPath(target).Equals(Path.GetFullPath(executablePath), StringComparison.OrdinalIgnoreCase);
         }
-        catch { return false; }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        catch { return null; }
     }
 
     private static InstallationJournalEntry Advance(JsonInstallationJournal journal, InstallerLog log,

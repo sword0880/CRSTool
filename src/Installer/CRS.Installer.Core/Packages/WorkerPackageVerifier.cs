@@ -90,7 +90,7 @@ public sealed class WorkerPackageVerifier
                 await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
                     128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 cancellationToken.ThrowIfCancellationRequested();
-                var integrity = new Sha256PackageIntegrityVerifier().Verify(stream, hash, long.MaxValue);
+                var integrity = await new Sha256PackageIntegrityVerifier().VerifyAsync(stream, hash, long.MaxValue, cancellationToken, allowEmpty: true);
                 if (!integrity.IsValid)
                     return Invalid($"A release file hash does not match: {relative}. {integrity.Error}", manifestHash);
 

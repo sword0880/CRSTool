@@ -11,7 +11,7 @@ public static class WorkerArchive
         UpgradeFiles.RejectLinks(archive);
         UpgradeFiles.RejectLinks(destination);
         await using var input = new FileStream(archive, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var integrity = new Sha256PackageIntegrityVerifier().Verify(input, digest, 256L * 1024 * 1024);
+        var integrity = await new Sha256PackageIntegrityVerifier().VerifyAsync(input, digest, 256L * 1024 * 1024, token);
         if (!integrity.IsValid)
             throw new InvalidDataException("Worker 压缩包完整性校验失败：" + integrity.Error);
         input.Position = 0;

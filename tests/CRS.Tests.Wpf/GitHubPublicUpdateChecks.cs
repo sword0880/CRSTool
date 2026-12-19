@@ -87,8 +87,12 @@ internal static class GitHubPublicUpdateChecks
         using var prepared = await service.PrepareAsync(setup, default);
         if (!File.Exists(prepared.Path) || !prepared.Path.EndsWith(".exe", StringComparison.Ordinal) ||
             await service.InstallAsync(available, installed, default, prepared: prepared) is not { State: WorkerUpdateState.Installed } ||
-            downloads != 1 || File.Exists(prepared.Path))
+            downloads != 1 || File.Exists(prepared.Path) || Directory.Exists(Path.GetDirectoryName(prepared.Path)))
             throw new InvalidOperationException("Worker 应复用已经校验的后台下载文件，并在安装后清理。");
+        using var rejected = await service.PrepareAsync(setup, default);
+        if (await service.InstallAsync(available, setup.Version, default, prepared: rejected) is not { State: WorkerUpdateState.Current } ||
+            File.Exists(rejected.Path) || Directory.Exists(Path.GetDirectoryName(rejected.Path)))
+            throw new InvalidOperationException("Worker 版本已更新时，拒绝重复安装也必须释放预下载包。");
     }
 
     internal static HttpResponseMessage Refs(params string[] tags)

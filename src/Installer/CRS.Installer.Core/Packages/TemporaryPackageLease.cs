@@ -1,26 +1,28 @@
 namespace CRS.Installer.Core.Packages;
 
-/// <summary>
-/// Owns a downloaded package file. Disposal closes any consumer-owned handle first,
-/// then removes only the uniquely-created temporary file.
-/// </summary>
+/// <summary>Owns one download path and its private temporary directory.</summary>
 public sealed class TemporaryPackageLease : IDisposable, IAsyncDisposable
 {
     private int disposed;
+    private readonly string directory;
     public string Path { get; }
 
-    private TemporaryPackageLease(string path) => Path = System.IO.Path.GetFullPath(path);
+    private TemporaryPackageLease(string directory, string path)
+    {
+        this.directory = directory;
+        Path = path;
+    }
 
     public static TemporaryPackageLease Create(string prefix, string extension)
     {
-        if (string.IsNullOrWhiteSpace(prefix) || prefix.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
+        if (string.IsNullOrWhiteSpace(prefix) || prefix.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0 ||
+            prefix is "." or "..")
             throw new ArgumentException("Temporary package prefix is invalid.", nameof(prefix));
-        if (string.IsNullOrWhiteSpace(extension) || extension[0] != '.' ||
+        if (string.IsNullOrWhiteSpace(extension) || extension.Length < 2 || extension[0] != '.' ||
             extension.Skip(1).Any(c => !char.IsAsciiLetterOrDigit(c)))
             throw new ArgumentException("Temporary package extension is invalid.", nameof(extension));
-        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
-            $"{prefix}-{Guid.NewGuid():N}{extension}");
-        return new TemporaryPackageLease(path);
+        var directory = System.IO.Directory.CreateTempSubdirectory("CRS-Package-").FullName;
+        return new TemporaryPackageLease(directory, System.IO.Path.Combine(directory, prefix + extension));
     }
 
     public void Dispose()
@@ -29,13 +31,15 @@ public sealed class TemporaryPackageLease : IDisposable, IAsyncDisposable
         try
         {
             CRS.Installer.Core.Transactions.UpgradeFiles.RejectLinks(Path);
-            if (File.Exists(Path)) File.Delete(Path);
+            File.Delete(Path);
+            Directory.Delete(directory, recursive: false);
         }
-        catch (FileNotFoundException) { }
-        catch (DirectoryNotFoundException) { }
-        catch (IOException error) when (error is not InvalidDataException) { }
-        catch (UnauthorizedAccessException) { }
-        catch (System.Security.SecurityException) { }
+        catch (Exception error) when (error is IOException or InvalidDataException or
+            UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // Never follow links or mask the original download/install result.
+            System.Diagnostics.Trace.TraceWarning("Temporary package cleanup failed: {0}", error.GetType().Name);
+        }
     }
 
     public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
