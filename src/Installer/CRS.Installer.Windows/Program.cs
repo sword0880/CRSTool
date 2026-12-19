@@ -16,6 +16,7 @@ try
         case "diagnostics": await ShowDiagnosticsAsync(); break;
         case "verify": await VerifyPackageAsync(options); break;
         case "install": await InstallAsync(options); break;
+        case "recover-first-install": RecoverFirstInstall(options); break;
         case "deploy": Deploy(options); break;
         case "deploy-archive": case "upgrade-signed": case "plugin-archive": DeployArchive(options); break;
         case "uninstall": case "cold-enter": case "cold-resume": Maintain(options); break;
@@ -102,9 +103,7 @@ static void Deploy(Arguments options)
         throw new ArgumentException("部署需要可信清单摘要，--register-manager 只接受 true。");
     RunWithDeploymentMutex(() =>
     {
-        DeployAsync(options.Positionals.Single(), digest).GetAwaiter().GetResult();
-        if (registerManager is not null)
-            WindowsManagerRegistration.Register(AppContext.BaseDirectory);
+        DeployAsync(options.Positionals.Single(), digest, registerManager is not null).GetAwaiter().GetResult();
     });
 }
 
@@ -200,26 +199,42 @@ static async Task DeployArchiveAsync(Arguments options)
     }
     else
     {
-        await DeployAsync(staged.Package, candidate.ManifestSha256);
-        if (registerManager is not null)
-            WindowsManagerRegistration.Register(AppContext.BaseDirectory);
+        await DeployAsync(staged.Package, candidate.ManifestSha256, registerManager is not null);
     }
     Environment.ExitCode = 0;
 }
 
-static async Task DeployAsync(string package, string digest)
+static async Task DeployAsync(string package, string digest, bool registerManager = false)
 {
     var services = new WindowsServiceManager();
-    if (!services.Exists())
-    {
-        await InstallAsync(new Arguments("install", new Dictionary<string, string> { ["--manifest-sha256"] = digest }, [package]));
-        return;
-    }
-
     var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
     var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
     var platform = new WindowsFirstInstallPlatform();
     var verifier = new WorkerPackageVerifier();
+    var firstJournal = new JsonInstallationJournal(data);
+    var first = await firstJournal.ReadAsync(default);
+    if (!services.Exists() || first is { Stage: not (InstallationStage.Committed or InstallationStage.RolledBack) })
+    {
+        // Retain the independent installer before a first-install attempt can fail.
+        var verified = await verifier.VerifyAsync(package, digest);
+        if (!verified.IsValid || verified.Manifest is not { Development: false })
+            throw new InvalidDataException("First-install deployment requires a verified production release.");
+        if (first is { Stage: not (InstallationStage.Committed or InstallationStage.RolledBack) } &&
+            (!FirstInstallCoordinator.CanRecover(first) || !UpgradeFiles.Equal(first.CandidateManifestSha256, digest)))
+            throw new InvalidOperationException("Unresolved first-install requires the original trusted release.");
+        if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
+        if (first is { Stage: not (InstallationStage.Committed or InstallationStage.RolledBack) })
+        {
+            var coordinator = new FirstInstallCoordinator(verifier, firstJournal, platform,
+                new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")));
+            var recovered = await coordinator.RecoverAsync(program, data, first.TransactionId, first.Stage, package, digest);
+            WriteJson(new { Success = true, Action = "FirstInstallRecovered", Transaction = recovered });
+        }
+        else
+            await InstallAsync(new Arguments("install", new Dictionary<string, string> { ["--manifest-sha256"] = digest }, [package]));
+        return;
+    }
+
     var executable = Path.Combine(program, "CRS.Worker.Service.exe");
     await using (await platform.AcquireMaintenanceLockAsync(data, CancellationToken.None))
     {
@@ -245,13 +260,37 @@ static async Task DeployAsync(string package, string digest)
             if (controller.Status != ServiceControllerStatus.Running)
                 throw new InvalidOperationException("The installed Worker service is stopped.");
             await platform.WaitForHealthAsync(executable, TimeSpan.FromSeconds(45), CancellationToken.None);
+            if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
             WriteJson(new { Success = true, Action = "AlreadyInstalled", ManifestSha256 = activeDigest });
             return;
         }
     }
     var result = await new UpgradeCoordinator(new WindowsUpgradePlatform(), verifier)
         .UpgradeAsync(package, digest, program, data, TimeSpan.FromSeconds(420));
+    if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
     WriteJson(new { Success = true, Action = "Upgraded", Transaction = result });
+}
+
+static void RecoverFirstInstall(Arguments options)
+{
+    using var identity = WindowsIdentity.GetCurrent();
+    if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+        throw new UnauthorizedAccessException("Run from an elevated Administrator session.");
+    if (options.Positionals.Count != 0 || options.Values.Count != 2 ||
+        !Guid.TryParseExact(options.Get("--transaction-id"), "N", out var id) ||
+        !Enum.TryParse<InstallationStage>(options.Get("--expected-stage"), false, out var stage) ||
+        !Enum.IsDefined(stage))
+        throw new ArgumentException("recover-first-install requires --transaction-id <id> --expected-stage <stage>.");
+
+    RunWithDeploymentMutex(() =>
+    {
+        var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
+        var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
+        var coordinator = new FirstInstallCoordinator(new WorkerPackageVerifier(), new JsonInstallationJournal(data),
+            new WindowsFirstInstallPlatform(), new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")));
+        var result = coordinator.RecoverAsync(program, data, id, stage).GetAwaiter().GetResult();
+        WriteJson(new { Success = true, Action = "FirstInstallRecovered", Transaction = result });
+    });
 }
 
 static async Task UpgradeOrRecoverAsync(Arguments options)
@@ -318,6 +357,7 @@ CRS Installer Windows
   CRS.Installer.Windows.exe cold-resume --manifest-sha256 <trusted-sha256>
   CRS.Installer.Windows.exe upgrade <package-directory> --manifest-sha256 <trusted-sha256> [--plugin-update <id>]
   CRS.Installer.Windows.exe recover <Status|RetryCandidate|RestorePrevious|ResumeConfirmed>
+  CRS.Installer.Windows.exe recover-first-install --transaction-id <id> --expected-stage <stage>
 status and verify are read-only. install performs a first-install transaction and refuses existing services or program directories.
 The verify command checks integrity against an independently trusted release.json digest;
 it does not verify publisher authenticity.

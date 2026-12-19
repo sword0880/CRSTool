@@ -30,6 +30,7 @@ try
     await RejectUnsafeJournalStateAsync();
     await TestFirstInstallCommitsAsync();
     await TestFailedFirstInstallPreservesDataAsync();
+    await TestFirstInstallResumePartialCopyAsync();
     await TestUpgradeJournalWorkerCompatibilityAsync();
     await TestSharedProductTransactionJournalsAsync();
     await TestUnifiedInstallationDiagnosticsAsync();
@@ -340,9 +341,74 @@ async Task TestFailedFirstInstallPreservesDataAsync()
         "health failure should leave a durable manual-repair journal");
     Assert(File.Exists(database) && await File.ReadAllTextAsync(database) == "existing-database-fixture",
         "failed install must preserve existing data files");
-    Assert(platform.StoppedAndDisabled && Directory.Exists(program),
-        "failed install must quiesce service and preserve program evidence");
+    Assert(platform.StoppedAndDisabled && Directory.Exists(program) && persisted!.NewFactsPossible,
+        "failed install must quiesce service, retain evidence and preserve the data-write boundary");
+    var failure = persisted!;
+    platform.FailHealth = false;
+    await RejectFirstRecoveryAsync(() => coordinator.RecoverAsync(program, data, Guid.NewGuid(), failure.Stage));
+    await RejectFirstRecoveryAsync(() => coordinator.RecoverAsync(program, data, failure.TransactionId, InstallationStage.Staged));
+    Assert(!platform.RecoveredExisting, "stale selections must not mutate the service");
+    platform.FailRegistrationValidation = true;
+    await RejectFirstRecoveryAsync(() => coordinator.RecoverAsync(program, data, failure.TransactionId, failure.Stage));
+    Assert(!platform.RecoveredExisting, "unexpected service registration must not be stopped or changed");
+    platform.FailRegistrationValidation = false;
+    var hold = Path.Combine(data, "maintenance", "cold-recovery.json");
+    await File.WriteAllTextAsync(hold, "{}");
+    await RejectFirstRecoveryAsync(() => coordinator.RecoverAsync(program, data, failure.TransactionId, failure.Stage));
+    File.Delete(hold);
+    var binary = Path.Combine(program, "CRS.Worker.Service.exe");
+    var originalBinary = await File.ReadAllTextAsync(binary);
+    await File.WriteAllTextAsync(binary, "tampered");
+    await RejectFirstRecoveryAsync(() => coordinator.RecoverAsync(program, data, failure.TransactionId, failure.Stage));
+    Assert(!platform.RecoveredExisting, "tampered payload must not trigger service mutation");
+    await File.WriteAllTextAsync(binary, originalBinary);
+    var resumed = await coordinator.RecoverAsync(program, data, failure.TransactionId, failure.Stage);
+    Assert(resumed.Stage == InstallationStage.Committed && resumed.TransactionId == failure.TransactionId &&
+        resumed.NewFactsPossible && resumed.FailureCode is null && platform.RecoveredExisting &&
+        await File.ReadAllTextAsync(database) == "existing-database-fixture",
+        "same-generation first-install recovery must commit without touching data");
     passed++;
+}
+
+async Task TestFirstInstallResumePartialCopyAsync()
+{
+    var package = await CreatePackageAsync();
+    var digest = HashFile(Path.Combine(package, "release.json"));
+    var data = Path.Combine(root, "first-install-partial-data");
+    var program = Path.Combine(root, "first-install-partial-program");
+    Directory.CreateDirectory(data);
+    Directory.CreateDirectory(program);
+    var db = Path.Combine(data, "scheduler-config.db");
+    await File.WriteAllTextAsync(db, "retain");
+    await File.WriteAllTextAsync(Path.Combine(program, "partial.txt"), "evidence");
+    var journal = new JsonInstallationJournal(data);
+    var now = DateTimeOffset.UtcNow;
+    var record = new InstallationJournalEntry(1, Guid.NewGuid(), "CRS.Worker.Service", "", "2.0.5",
+        "", digest, InstallationStage.Prepared, false, now, now);
+    await journal.WriteAsync(record, default);
+    var diagnostics = await new InstallationDiagnosticsReader().ReadAsync(data, Path.Combine(root, "first-install-empty-desktop"));
+    Assert(diagnostics.Transactions.Single().AvailableActions.Contains("FirstInstallResume") &&
+        !diagnostics.Transactions.Single().AvailableActions.Contains("RestorePrevious"),
+        "real first-install journal should expose only the first-install recovery action");
+    var platform = new FakeFirstInstallPlatform();
+    var coordinator = new FirstInstallCoordinator(new WorkerPackageVerifier(), journal, platform,
+        new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")));
+    await RejectFirstRecoveryAsync(() => coordinator.RecoverAsync(program, data, record.TransactionId, record.Stage));
+    await RejectFirstRecoveryAsync(() => coordinator.RecoverAsync(program, data, record.TransactionId, record.Stage, package, new string('A', 64)));
+    Assert(!platform.Registered && File.Exists(Path.Combine(program, "partial.txt")), "invalid or absent source cannot change partial copy");
+    var resumed = await coordinator.RecoverAsync(program, data, record.TransactionId, record.Stage, package, digest);
+    var evidence = UpgradeFiles.TransactionProgramRoot(program, record.TransactionId);
+    Assert(resumed.Stage == InstallationStage.Committed && resumed.TransactionId == record.TransactionId &&
+        Directory.EnumerateFiles(evidence, "partial.txt", SearchOption.AllDirectories).Count() == 1 &&
+        await File.ReadAllTextAsync(db) == "retain", "trusted setup must preserve partial program evidence and data");
+    passed++;
+}
+
+static async Task RejectFirstRecoveryAsync(Func<Task<InstallationJournalEntry>> recover)
+{
+    try { await recover(); }
+    catch (Exception error) when (error is InvalidOperationException or InvalidDataException) { return; }
+    throw new InvalidOperationException("Unsafe first-install recovery was accepted.");
 }
 
 
@@ -502,7 +568,9 @@ sealed class FakeFirstInstallPlatform : IFirstInstallPlatform
     public bool SecurityApplied { get; private set; }
     public bool HealthChecked { get; private set; }
     public bool StoppedAndDisabled { get; private set; }
-    public bool FailHealth { get; init; }
+    public bool FailHealth { get; set; }
+    public bool FailRegistrationValidation { get; set; }
+    public bool RecoveredExisting { get; private set; }
 
     public Task<IAsyncDisposable> AcquireMaintenanceLockAsync(string dataDirectory, CancellationToken cancellationToken) =>
         Task.FromResult<IAsyncDisposable>(new TestAsyncLock());
@@ -543,8 +611,15 @@ sealed class FakeFirstInstallPlatform : IFirstInstallPlatform
         return Task.CompletedTask;
     }
 
-    public Task VerifyServiceRegistrationAsync(string executablePath, CancellationToken cancellationToken) =>
+    public Task VerifyServiceRegistrationAsync(string executablePath, CancellationToken cancellationToken, bool requireAutomatic = true) =>
         Task.CompletedTask;
+
+    public Task PrepareExistingServiceForRecoveryAsync(string executablePath, CancellationToken cancellationToken)
+    {
+        if (FailRegistrationValidation) throw new InvalidOperationException("Unexpected service registration");
+        RecoveredExisting = true;
+        return Task.CompletedTask;
+    }
 
     public Task StartServiceAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {

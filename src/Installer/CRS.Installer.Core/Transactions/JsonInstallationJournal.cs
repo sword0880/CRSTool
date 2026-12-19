@@ -26,6 +26,7 @@ public sealed class JsonInstallationJournal : IInstallationJournal
 
     public async Task<InstallationJournalEntry?> ReadAsync(CancellationToken cancellationToken)
     {
+        UpgradeFiles.RejectLinks(_path);
         if (!File.Exists(_path))
             return null;
 
@@ -47,6 +48,7 @@ public sealed class JsonInstallationJournal : IInstallationJournal
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            UpgradeFiles.RejectLinks(_path);
             var directory = Path.GetDirectoryName(_path)!;
             Directory.CreateDirectory(directory);
             var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";

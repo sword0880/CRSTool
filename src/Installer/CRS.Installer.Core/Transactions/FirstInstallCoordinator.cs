@@ -79,7 +79,7 @@ public sealed class FirstInstallCoordinator(
             await platform.VerifyServiceRegistrationAsync(executable, cancellationToken);
             record = await AdvanceAsync(record, InstallationStage.Switched, journal, log, cancellationToken);
 
-            record = await AdvanceAsync(record, InstallationStage.Starting, journal, log, cancellationToken);
+            record = await AdvanceAsync(record with { NewFactsPossible = true }, InstallationStage.Starting, journal, log, cancellationToken);
             await platform.StartServiceAsync(TimeSpan.FromSeconds(45), cancellationToken);
             await platform.WaitForHealthAsync(executable, TimeSpan.FromSeconds(45), cancellationToken);
             record = await AdvanceAsync(record, InstallationStage.Healthy, journal, log, cancellationToken);
@@ -109,6 +109,122 @@ public sealed class FirstInstallCoordinator(
                 CancellationToken.None);
             throw;
         }
+    }
+
+    /// <summary>Resume only the same first-install generation. Never restore or replace live data.</summary>
+    public async Task<InstallationJournalEntry> RecoverAsync(
+        string programDirectory, string dataDirectory, Guid expectedTransactionId, InstallationStage expectedStage,
+        string? packageDirectory = null, string? trustedManifestSha256 = null, CancellationToken cancellationToken = default)
+    {
+        var program = Path.GetFullPath(programDirectory);
+        var data = Path.GetFullPath(dataDirectory);
+        UpgradeFiles.RejectLinks(program);
+        UpgradeFiles.RejectLinks(data);
+        await using var maintenanceLock = await platform.AcquireMaintenanceLockAsync(data, cancellationToken);
+        var record = await journal.ReadAsync(cancellationToken) ?? throw new InvalidOperationException("No first-install journal.");
+        if (record.TransactionId != expectedTransactionId || record.Stage != expectedStage)
+            throw new InvalidOperationException("First-install recovery selection is stale; refresh diagnostics.");
+        if (!CanRecover(record))
+            throw new InvalidOperationException("This journal is not an unresolved Worker first-install transaction.");
+        if (File.Exists(UpgradeFiles.Child(data, "maintenance/cold-recovery.json")))
+            throw new InvalidOperationException("Cold recovery hold is active.");
+        UpgradeFiles.RejectLinks(UpgradeFiles.Child(data, "maintenance/upgrade.json"));
+        var upgrade = await new LegacyUpgradeJournalReader().ReadAsync(data, cancellationToken);
+        if (upgrade is not null && (upgrade.Stage is not ("Committed" or "RolledBack") ||
+            !UpgradeFiles.Equal(record.CandidateManifestSha256,
+                upgrade.Stage == "RolledBack" ? upgrade.PreviousReleaseHash : upgrade.CandidateReleaseHash)))
+            throw new InvalidOperationException("A conflicting Worker upgrade journal prevents first-install recovery.");
+
+        PackageVerificationResult? source = null;
+        if (packageDirectory is not null)
+        {
+            if (!UpgradeFiles.Equal(trustedManifestSha256, record.CandidateManifestSha256))
+                throw new InvalidDataException("The supplied setup is not the original first-install release.");
+            source = await VerifyCandidateAsync(packageDirectory, record, cancellationToken);
+        }
+        else if (trustedManifestSha256 is not null)
+            throw new ArgumentException("A trusted digest requires a package directory.");
+
+        var serviceExists = await platform.ServiceExistsAsync(cancellationToken);
+        var programExists = await platform.ProgramDirectoryExistsAsync(program, cancellationToken);
+        PackageVerificationResult? installed = programExists
+            ? await verifier.VerifyAsync(program, record.CandidateManifestSha256, cancellationToken) : null;
+        var valid = installed is { IsValid: true, Manifest: { Development: false } manifest } &&
+            manifest.Version == record.CandidateVersion;
+        if (!valid && (serviceExists || source is null))
+            throw new InvalidDataException("The installed first-install payload is incomplete or invalid. Rerun the original trusted setup if no service exists; otherwise preserve the files for manual repair.");
+
+        var executable = UpgradeFiles.Child(program, "CRS.Worker.Service.exe");
+        // A same-name service may not belong to CRS. Verify its binary/account/type before any mutation.
+        if (serviceExists)
+            await platform.PrepareExistingServiceForRecoveryAsync(executable, cancellationToken);
+
+        var canQuiesce = serviceExists;
+        try
+        {
+            if (!valid)
+            {
+                // A trusted rerun may resume a pre-registration copy. Preserve the incomplete program
+                // tree rather than overlaying or deleting it. Never relocate the data directory.
+                if (programExists)
+                {
+                    _ = UpgradeFiles.Inventory(program, live: false, cancellationToken);
+                    var evidence = UpgradeFiles.TransactionProgramRoot(program, record.TransactionId);
+                    Directory.CreateDirectory(evidence);
+                    Directory.Move(program, UpgradeFiles.Child(evidence, "incomplete-" + Guid.NewGuid().ToString("N")));
+                }
+                await platform.PrepareDirectoriesAsync(program, data, cancellationToken);
+                await platform.CopyVerifiedPackageAsync(source!, program, cancellationToken);
+                await VerifyCandidateAsync(program, record, cancellationToken);
+            }
+            record = await AdvanceAsync(record, InstallationStage.Staged, journal, log, cancellationToken);
+            if (!serviceExists)
+            {
+                await platform.RegisterServiceAsync(executable, cancellationToken);
+                canQuiesce = true;
+            }
+            await platform.ApplyDirectorySecurityAsync(program, data, cancellationToken);
+            await VerifyCandidateAsync(program, record, cancellationToken);
+            await platform.VerifyServiceRegistrationAsync(executable, cancellationToken, requireAutomatic: false);
+            record = await AdvanceAsync(record, InstallationStage.Switched, journal, log, cancellationToken);
+            record = await AdvanceAsync(record with { NewFactsPossible = true }, InstallationStage.Starting, journal, log, cancellationToken);
+            await platform.StartServiceAsync(TimeSpan.FromSeconds(45), cancellationToken);
+            await platform.WaitForHealthAsync(executable, TimeSpan.FromSeconds(45), cancellationToken);
+            record = await AdvanceAsync(record, InstallationStage.Healthy, journal, log, cancellationToken);
+            return await AdvanceAsync(record with { FailureCode = null }, InstallationStage.Committed, journal, log, cancellationToken);
+        }
+        catch (Exception error)
+        {
+            if (canQuiesce)
+            {
+                try { await platform.StopAndDisableServiceAsync(TimeSpan.FromSeconds(30), CancellationToken.None); }
+                catch (Exception stopError)
+                {
+                    await log.WriteAsync("Error", "FirstInstallRecoveryQuiesceFailed", record.TransactionId,
+                        new Dictionary<string, object?> { ["errorType"] = stopError.GetType().Name }, CancellationToken.None);
+                }
+            }
+            await journal.WriteAsync(record with { Stage = InstallationStage.NeedsManualRepair,
+                FailureCode = error.GetType().Name, UpdatedAt = DateTimeOffset.UtcNow }, CancellationToken.None);
+            await log.WriteAsync("Error", "FirstInstallRecoveryFailed", record.TransactionId,
+                new Dictionary<string, object?> { ["errorType"] = error.GetType().Name }, CancellationToken.None);
+            throw;
+        }
+    }
+
+    public static bool CanRecover(InstallationJournalEntry record) =>
+        record.Product == "CRS.Worker.Service" && string.IsNullOrEmpty(record.PreviousVersion) &&
+        string.IsNullOrEmpty(record.PreviousManifestSha256) &&
+        record.Stage is InstallationStage.Prepared or InstallationStage.Staged or InstallationStage.Switched
+            or InstallationStage.Starting or InstallationStage.Healthy or InstallationStage.NeedsManualRepair;
+
+    private async Task<PackageVerificationResult> VerifyCandidateAsync(string path, InstallationJournalEntry record, CancellationToken token)
+    {
+        var result = await verifier.VerifyAsync(path, record.CandidateManifestSha256, token);
+        if (!result.IsValid || result.Manifest is not { Development: false } ||
+            result.Manifest.Version != record.CandidateVersion)
+            throw new InvalidDataException("First-install candidate does not match the recorded release: " + string.Join("; ", result.Errors));
+        return result;
     }
 
     private static async Task<InstallationJournalEntry> AdvanceAsync(

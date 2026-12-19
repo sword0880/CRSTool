@@ -17,7 +17,7 @@ public sealed class WindowsFirstInstallPlatform : IFirstInstallPlatform
         var data = Path.GetFullPath(dataDirectory);
         EnsureNoReparsePoints(data);
         Directory.CreateDirectory(data);
-        var path = Path.Combine(data, "maintenance.lock");
+        var path = CRS.Installer.Core.Transactions.UpgradeFiles.Child(data, "maintenance.lock");
         var deadline = DateTime.UtcNow.AddSeconds(15);
         while (true)
         {
@@ -107,16 +107,27 @@ public sealed class WindowsFirstInstallPlatform : IFirstInstallPlatform
         return Task.CompletedTask;
     }
 
-    public Task VerifyServiceRegistrationAsync(string executablePath, CancellationToken cancellationToken)
+    public Task VerifyServiceRegistrationAsync(string executablePath, CancellationToken cancellationToken, bool requireAutomatic = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        _services.VerifyRegistration(executablePath);
+        _services.VerifyRegistration(executablePath, requireAutomatic: requireAutomatic);
+        return Task.CompletedTask;
+    }
+
+    public Task PrepareExistingServiceForRecoveryAsync(string executablePath, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _services.VerifyRegistration(executablePath, requireAutomatic: false);
+        _services.Disable();
+        _services.StopAndWait(TimeSpan.FromSeconds(30));
+        _services.RepairRegistration(executablePath);
         return Task.CompletedTask;
     }
 
     public Task StartServiceAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        _services.Enable();
         _services.StartAndWait(timeout);
         return Task.CompletedTask;
     }

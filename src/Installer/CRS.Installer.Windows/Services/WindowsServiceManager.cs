@@ -144,12 +144,24 @@ public sealed class WindowsServiceManager
             var config = Marshal.PtrToStructure<QueryServiceConfigNative>(buffer);
             var binary = Marshal.PtrToStringUni(config.BinaryPathName) ?? string.Empty;
             var account = Marshal.PtrToStringUni(config.ServiceStartName) ?? string.Empty;
-            if (!string.Equals(binary, expectedBinary, StringComparison.OrdinalIgnoreCase) ||
+            if (config.ServiceType != ServiceWin32OwnProcess ||
+                !string.Equals(binary, expectedBinary, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(account, "NT AUTHORITY\\LocalService", StringComparison.OrdinalIgnoreCase) ||
                 (requireAutomatic ? config.StartType != ServiceAutoStart : config.StartType != ServiceAutoStart && config.StartType != ServiceDisabled))
                 throw new InvalidOperationException("Worker service registration does not match the expected executable, LocalService identity, or automatic start policy.");
         }
         finally { Marshal.FreeHGlobal(buffer); }
+    }
+
+    public void RepairRegistration(string executablePath)
+    {
+        VerifyRegistration(executablePath, requireAutomatic: false);
+        // ChangeServiceConfig2 requires SERVICE_START as well as SERVICE_CHANGE_CONFIG
+        // when the failure actions include SC_ACTION_RESTART. Request only those rights.
+        using var service = OpenServiceHandle(DefaultServiceName, ServiceChangeConfig | ServiceStart);
+        ConfigureServiceSid(service);
+        ConfigureFailureActions(service);
+        ConfigureFailureActionsFlag(service);
     }
 
     public void Stop(string serviceName = DefaultServiceName)
