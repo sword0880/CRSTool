@@ -19,7 +19,8 @@ try {
     $repository = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
     $installerProject = Join-Path $repository 'src/Installer/CRS.Desktop.Installer/CRS.Desktop.Installer.csproj'
     $installerOutput = Join-Path $stage 'installer-publish'
-    & dotnet publish $installerProject -c Release -r win-x64 --self-contained true --no-restore `
+    # The candidate job runs on a fresh Windows runner: restore the locked project before compilation.
+    & dotnet publish $installerProject -c Release -r win-x64 --self-contained true -p:RestoreLockedMode=true `
         -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false `
         -o $installerOutput
     if ($LASTEXITCODE -ne 0) { throw 'C# 桌面安装管理器发布失败。' }
