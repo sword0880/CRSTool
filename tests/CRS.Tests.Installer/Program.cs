@@ -19,6 +19,7 @@ try
 {
     await TestSharedPackageIntegrityContractAsync();
     TestTemporaryPackageLeaseLifecycle();
+    TestAbandonedStagingCleanup();
     await VerifyValidPackageAsync();
     await RejectTamperedFileAsync();
     await RejectUnindexedFileAsync();
@@ -139,6 +140,27 @@ async Task VerifyArchiveBoundariesAsync()
 }
 
 
+
+void TestAbandonedStagingCleanup()
+{
+    var owner = Path.Combine(root, "staging-leases");
+    Directory.CreateDirectory(owner);
+    using var live = OwnedStagingDirectory.Create(owner);
+    File.WriteAllText(Path.Combine(live.Path, "live.zip"), "live");
+    var abandoned = Path.Combine(owner, "lease-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(abandoned);
+    File.WriteAllText(Path.Combine(abandoned, ".crs-lease"), "CRS disposable package staging v1");
+    File.WriteAllText(Path.Combine(abandoned, "partial.zip"), "partial");
+    var unknown = Path.Combine(owner, "lease-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(unknown);
+    File.WriteAllText(Path.Combine(unknown, "unknown.zip"), "unknown");
+    Assert(OwnedStagingDirectory.CleanupAbandoned(owner, DateTimeOffset.UtcNow) == 0,
+        "fresh staging leases should not be scavenged");
+    Assert(OwnedStagingDirectory.CleanupAbandoned(owner, DateTimeOffset.UtcNow.AddDays(8)) == 1,
+        "old unlocked marked leases should be scavenged exactly once");
+    Assert(!Directory.Exists(abandoned) && Directory.Exists(live.Path) && Directory.Exists(unknown),
+        "active and unrecognized staging directories should survive scavenging");
+}
 
 void TestTemporaryPackageLeaseLifecycle()
 {

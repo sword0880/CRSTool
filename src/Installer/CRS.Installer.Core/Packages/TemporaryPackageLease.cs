@@ -4,10 +4,10 @@ namespace CRS.Installer.Core.Packages;
 public sealed class TemporaryPackageLease : IDisposable, IAsyncDisposable
 {
     private int disposed;
-    private readonly string directory;
+    private readonly OwnedStagingDirectory directory;
     public string Path { get; }
 
-    private TemporaryPackageLease(string directory, string path)
+    private TemporaryPackageLease(OwnedStagingDirectory directory, string path)
     {
         this.directory = directory;
         Path = path;
@@ -21,25 +21,16 @@ public sealed class TemporaryPackageLease : IDisposable, IAsyncDisposable
         if (string.IsNullOrWhiteSpace(extension) || extension.Length < 2 || extension[0] != '.' ||
             extension.Skip(1).Any(c => !char.IsAsciiLetterOrDigit(c)))
             throw new ArgumentException("Temporary package extension is invalid.", nameof(extension));
-        var directory = System.IO.Directory.CreateTempSubdirectory("CRS-Package-").FullName;
-        return new TemporaryPackageLease(directory, System.IO.Path.Combine(directory, prefix + extension));
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create);
+        if (string.IsNullOrWhiteSpace(local)) throw new InvalidOperationException("User application data directory is unavailable.");
+        var directory = OwnedStagingDirectory.Create(System.IO.Path.Combine(local, "CRSTool", "InstallerDownloads"));
+        return new TemporaryPackageLease(directory, System.IO.Path.Combine(directory.Path, prefix + extension));
     }
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-        try
-        {
-            CRS.Installer.Core.Transactions.UpgradeFiles.RejectLinks(Path);
-            File.Delete(Path);
-            Directory.Delete(directory, recursive: false);
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException or
-            UnauthorizedAccessException or System.Security.SecurityException)
-        {
-            // Never follow links or mask the original download/install result.
-            System.Diagnostics.Trace.TraceWarning("Temporary package cleanup failed: {0}", error.GetType().Name);
-        }
+        directory.Dispose();
     }
 
     public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }

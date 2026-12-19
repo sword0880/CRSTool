@@ -178,62 +178,59 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
             release.ArchiveBytes <= 0 || release.ArchiveBytes > MaxArchive)
             throw new InvalidDataException("桌面更新版本无效。");
 
-        var stage = CreateStage();
-        try
+        using var stageLease = OwnedStagingDirectory.Create(Path.Combine(UpdateRoot(), ".download-leases"));
+        var stage = stageLease.Path;
+        var manifestPath = Path.Combine(stage, Manifest);
+        await DownloadAsync(release.Asset(Manifest), manifestPath, 4096, token).ConfigureAwait(false);
+        string? publisher = null;
+        if (release.HasSignature)
         {
-            var manifestPath = Path.Combine(stage, Manifest);
-            await DownloadAsync(release.Asset(Manifest), manifestPath, 4096, token).ConfigureAwait(false);
-            string? publisher = null;
-            if (release.HasSignature)
-            {
-                publisher = ReadPublisher();
-                await DownloadAsync(release.Asset(Signature), Path.Combine(stage, Signature), 128 * 1024, token).ConfigureAwait(false);
-                await DesktopUpdateVerifier.VerifyManifestAsync(stage, publisher, token).ConfigureAwait(false);
-            }
-            var asset=machineInstaller?DesktopRelease.Setup:release.Archive;
-            var archiveSuffix = "  " + asset;
-            var rows = await File.ReadAllLinesAsync(manifestPath, token).ConfigureAwait(false);
-            var archiveRows = rows.Where(row => row.EndsWith(archiveSuffix, StringComparison.Ordinal)).Take(2).ToArray();
-            if (archiveRows is not [var row] || row.Length != 64 + archiveSuffix.Length || !row[..64].All(Uri.IsHexDigit))
-                throw new InvalidDataException("校验清单未绑定此桌面更新包。");
-
-            if(machineInstaller && release.SetupBytes==0)
-            {
-                var inspected=await GitHubPublicUpdates.InspectAssetAsync(http,release.Tag,asset,token).ConfigureAwait(false);
-                if(!inspected.Exists)throw new InvalidDataException("此桌面版本缺少系统目录安装程序。");
-                release=release with {SetupBytes=inspected.Length??0};
-            }
-            var download = new DownloadedDesktopUpdate(release, row[..64], publisher,machineInstaller);
-            var expectedDigest=machineInstaller?release.SetupDigest:release.Digest;
-            if (expectedDigest is { Length: > 0 } digest &&
-                !digest.Equals($"sha256:{download.Sha256}", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("校验清单与 GitHub 的 SHA-256 不一致。");
-
-            var cached = CachedDownload(download);
-            if (File.Exists(cached))
-            {
-                using var existing = OpenArchive(cached);
-                if (await MatchesDownloadAsync(existing, download, token).ConfigureAwait(false)) return download;
-            }
-
-            var archivePath = Path.Combine(stage, asset);
-            var limit=download.Size>0?download.Size:MaxArchive;
-            if(limit>MaxArchive)throw new InvalidDataException("更新文件超过大小限制。");
-            if(machineInstaller && download.Size>8*1024*1024)
-                await DownloadInstallerRangesAsync(release.Asset(asset),archivePath,download.Size,token).ConfigureAwait(false);
-            else
-                await DownloadAsync(release.Asset(asset), archivePath, limit, token).ConfigureAwait(false);
-            using (var stream = File.OpenRead(archivePath))
-            {
-                if (!await MatchesDownloadAsync(stream, download, token).ConfigureAwait(false))
-                    throw new InvalidDataException("桌面更新包长度或 SHA-256 校验失败。");
-            }
-            token.ThrowIfCancellationRequested();
-            Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
-            File.Move(archivePath, cached, overwrite: true);
-            return download;
+            publisher = ReadPublisher();
+            await DownloadAsync(release.Asset(Signature), Path.Combine(stage, Signature), 128 * 1024, token).ConfigureAwait(false);
+            await DesktopUpdateVerifier.VerifyManifestAsync(stage, publisher, token).ConfigureAwait(false);
         }
-        finally { RemoveStage(stage); }
+        var asset=machineInstaller?DesktopRelease.Setup:release.Archive;
+        var archiveSuffix = "  " + asset;
+        var rows = await File.ReadAllLinesAsync(manifestPath, token).ConfigureAwait(false);
+        var archiveRows = rows.Where(row => row.EndsWith(archiveSuffix, StringComparison.Ordinal)).Take(2).ToArray();
+        if (archiveRows is not [var row] || row.Length != 64 + archiveSuffix.Length || !row[..64].All(Uri.IsHexDigit))
+            throw new InvalidDataException("校验清单未绑定此桌面更新包。");
+
+        if(machineInstaller && release.SetupBytes==0)
+        {
+            var inspected=await GitHubPublicUpdates.InspectAssetAsync(http,release.Tag,asset,token).ConfigureAwait(false);
+            if(!inspected.Exists)throw new InvalidDataException("此桌面版本缺少系统目录安装程序。");
+            release=release with {SetupBytes=inspected.Length??0};
+        }
+        var download = new DownloadedDesktopUpdate(release, row[..64], publisher,machineInstaller);
+        var expectedDigest=machineInstaller?release.SetupDigest:release.Digest;
+        if (expectedDigest is { Length: > 0 } digest &&
+            !digest.Equals($"sha256:{download.Sha256}", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("校验清单与 GitHub 的 SHA-256 不一致。");
+
+        var cached = CachedDownload(download);
+        if (File.Exists(cached))
+        {
+            using var existing = OpenArchive(cached);
+            if (await MatchesDownloadAsync(existing, download, token).ConfigureAwait(false)) return download;
+        }
+
+        var archivePath = Path.Combine(stage, asset);
+        var limit=download.Size>0?download.Size:MaxArchive;
+        if(limit>MaxArchive)throw new InvalidDataException("更新文件超过大小限制。");
+        if(machineInstaller && download.Size>8*1024*1024)
+            await DownloadInstallerRangesAsync(release.Asset(asset),archivePath,download.Size,token).ConfigureAwait(false);
+        else
+            await DownloadAsync(release.Asset(asset), archivePath, limit, token).ConfigureAwait(false);
+        using (var stream = File.OpenRead(archivePath))
+        {
+            if (!await MatchesDownloadAsync(stream, download, token).ConfigureAwait(false))
+                throw new InvalidDataException("桌面更新包长度或 SHA-256 校验失败。");
+        }
+        token.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
+        File.Move(archivePath, cached, overwrite: true);
+        return download;
     }
 
     internal async Task<string> InstallAsync(DownloadedDesktopUpdate download, CancellationToken token)
@@ -312,6 +309,10 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         var assembly=Path.ChangeExtension(executable,".dll");
         if(!File.Exists(executable) || !File.Exists(assembly) || FileVersionInfo.GetVersionInfo(assembly).ProductVersion?.Split('+')[0]!=version)
             throw new InvalidDataException("安装程序退出后未找到匹配版本的桌面程序。");
+        await installer.DisposeAsync();
+        try { File.Delete(path); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
         return executable;
     }
 

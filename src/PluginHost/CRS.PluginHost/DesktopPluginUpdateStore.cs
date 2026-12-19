@@ -2,6 +2,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
 using CRS.Installer.Core.Diagnostics;
+using CRS.Installer.Core.Packages;
 using CRS.Installer.Core.Transactions;
 
 namespace CRS.PluginHost;
@@ -104,6 +105,10 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
             throw;
         }
     }
+
+    public OwnedStagingDirectory CreateManagedStagingDirectory() =>
+        OwnedStagingDirectory.Create(PackageVerifier.Resolve(root, ".package-leases/" + channel.Id),
+            cleanAbandoned: !HasUnresolvedTransaction);
 
     public string CreateStagingDirectory() =>
         Directory.CreateDirectory(PackageVerifier.Resolve(root, ".stage-" + Guid.NewGuid().ToString("N"))).FullName;

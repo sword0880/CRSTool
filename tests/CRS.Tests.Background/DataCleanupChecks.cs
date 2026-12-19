@@ -68,6 +68,28 @@ internal static class DataCleanupChecks
             var latest=preview.Entries.Single(x=>x.Id=="desktop:1.0.9");
             Check(oldest.Eligible&&!rollback.Eligible&&!latest.Eligible,
                 "新增更高版本后，重新预览只保护新的最新版本与回滚版本");
+            var lockPath=Path.Combine(desktopRoot,"maintenance","installation.lock");
+            using(var installerLock=new FileStream(lockPath,FileMode.Open,FileAccess.ReadWrite,FileShare.None))
+            {
+                var locked=cleanup.Audit(new());
+                Check(locked.Entries.Where(x=>x.Category=="DesktopVersion").All(x=>!x.Eligible),
+                    "Desktop安装进行中时后台清理不选择任何桌面版本");
+                var result=await Wait(cleanup,cleanup.BeginExecute(Guid.NewGuid(),preview.OperationId,"admin"));
+                Check(result.State=="Interrupted"&&Directory.Exists(Path.Combine(desktopRoot,"1.0.7")),
+                    "扫描后安装锁被占用时执行拒绝删除");
+            }
+            Put(Path.Combine(desktopRoot,"maintenance","desktop-installation.json"),"{\"Stage\":\"Prepared\"}");
+            var pending=cleanup.Audit(new());
+            Check(pending.Entries.Where(x=>x.Category=="DesktopVersion").All(x=>!x.Eligible),
+                "未完成或无法核验的桌面事务保护全部版本");
+            Put(Path.Combine(desktopRoot,"maintenance","desktop-installation.json"),System.Text.Json.JsonSerializer.Serialize(new
+            {
+                SchemaVersion=1, TransactionId=Guid.NewGuid(), Product="CRS.Desktop.Wpf",
+                CandidateVersion="1.0.7", CandidateManifestSha256=new string('A',64), Stage="Committed"
+            }));
+            var committed=cleanup.Audit(new());
+            Check(!committed.Entries.Single(x=>x.Id=="desktop:1.0.7").Eligible,
+                "即使已确认安装的版本不在最高两版中，也保留该版本");
         }
     }
 
