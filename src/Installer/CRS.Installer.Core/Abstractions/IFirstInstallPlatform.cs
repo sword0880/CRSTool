@@ -12,7 +12,8 @@ public interface IFirstInstallPlatform
     Task CopyVerifiedPackageAsync(PackageVerificationResult package, string destinationDirectory, CancellationToken cancellationToken);
     Task ApplyDirectorySecurityAsync(string programDirectory, string dataDirectory, CancellationToken cancellationToken);
     Task RegisterServiceAsync(string executablePath, CancellationToken cancellationToken);
-    Task VerifyServiceRegistrationAsync(string executablePath, CancellationToken cancellationToken);
+    Task VerifyServiceRegistrationAsync(string executablePath, CancellationToken cancellationToken, bool requireAutomatic = true);
+    Task PrepareExistingServiceForRecoveryAsync(string executablePath, CancellationToken cancellationToken);
     Task StartServiceAsync(TimeSpan timeout, CancellationToken cancellationToken);
     Task WaitForHealthAsync(string executablePath, TimeSpan timeout, CancellationToken cancellationToken);
     Task StopAndDisableServiceAsync(TimeSpan timeout, CancellationToken cancellationToken);

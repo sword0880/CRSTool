@@ -52,12 +52,6 @@ public partial class BackgroundServiceViewModel
                 return;
             }
 
-            if (transaction.Source == "Worker/Plugin")
-            {
-                InstallationDiagnosticsStatus = "这是 Worker 首装事务，当前仅支持人工修复，不会调用升级回滚工具。";
-                return;
-            }
-
             var workerManager = Path.Combine(programFiles, "CRS", "WorkerInstaller", "CRS.Installer.Windows.exe");
             if (!File.Exists(workerManager))
             {
@@ -66,6 +60,20 @@ public partial class BackgroundServiceViewModel
             }
 
             var actions = transaction.AvailableActions;
+            if (transaction.Source == "Worker/Plugin")
+            {
+                if (!actions.Contains("FirstInstallResume"))
+                {
+                    InstallationDiagnosticsStatus = "此首装事务没有可执行的恢复动作，请核对安装日志。";
+                    return;
+                }
+                if (MessageBox.Show("确认续作 Worker 首次安装？仅会恢复原发行，不会回滚或覆盖数据库。若安装文件不完整，请重新运行原版本安装包。",
+                    "Worker 首装恢复", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+                var firstStart = new ProcessStartInfo(workerManager) { UseShellExecute = true, Verb = "runas" };
+                firstStart.ArgumentList.Add("recover-first-install");
+                await RunRecoveryAsync(firstStart, transaction);
+                return;
+            }
             var canRetry = actions.Contains("RetryCandidate");
             var canRestore = actions.Contains("RestorePrevious");
             var canResume = actions.Contains("ResumeConfirmed");
