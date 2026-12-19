@@ -23,6 +23,19 @@ public sealed record UpgradeRecoveryDecision(bool Allowed, string Code, string R
 /// </summary>
 public static class UpgradeRecoveryPolicy
 {
+    /// <summary>只根据持久事务阶段提供可能动作；执行时仍需核验实际发行、快照与数据证据。</summary>
+    public static string[] PotentialActions(WorkerUpgradeRecord record)
+    {
+        if (record.Stage is "Committed" or "RolledBack") return ["Status", "ResumeConfirmed"];
+        var actions = new List<string> { "Status" };
+        if (record.BackupManifestHash is not null && record.Stage != "RollingBack")
+            actions.Add("RetryCandidate");
+        if (!record.NewFactsPossible &&
+            (record.BackupManifestHash is not null || record.Stage is not ("BackedUp" or "Staged" or "Switched")))
+            actions.Add("RestorePrevious");
+        return actions.ToArray();
+    }
+
     public static UpgradeRecoveryDecision Evaluate(
         WorkerUpgradeRecord record,
         UpgradeRecoveryAction action,
@@ -54,6 +67,8 @@ public static class UpgradeRecoveryPolicy
 
         if (action == UpgradeRecoveryAction.RetryCandidate)
         {
+            if (record.Stage == "RollingBack")
+                return Deny("ROLLBACK_IN_PROGRESS", "Finish the interrupted rollback before another upgrade.");
             if (!evidence.BackupManifestVerified)
                 return Deny("BACKUP_NOT_VERIFIED", "The original data snapshot must be verified before retrying the candidate.");
             if (!evidence.CandidatePackageVerified)

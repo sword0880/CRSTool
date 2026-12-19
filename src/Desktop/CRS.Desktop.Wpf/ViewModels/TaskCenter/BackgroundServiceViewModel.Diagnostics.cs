@@ -11,6 +11,7 @@ namespace CRS.DesktopClient.ViewModels;
 public partial class BackgroundServiceViewModel
 {
     private readonly InstallationDiagnosticsReader installationDiagnostics = new();
+    private bool lastInstallationDiagnosticsSucceeded;
     public ObservableCollection<InstallationTransactionDiagnostic> InstallationTransactions { get; } = [];
     public ObservableCollection<InstallationLogDiagnostic> InstallationErrors { get; } = [];
 
@@ -22,7 +23,8 @@ public partial class BackgroundServiceViewModel
     [RelayCommand]
     private async Task OpenInstallationRecoveryAsync(InstallationTransactionDiagnostic? transaction)
     {
-        if (transaction is null || lifetime.IsCancellationRequested) return;
+        if (transaction is null || lifetime.IsCancellationRequested || !lastInstallationDiagnosticsSucceeded ||
+            IsLoadingInstallationDiagnostics || !InstallationTransactions.Contains(transaction)) return;
         try
         {
             var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
@@ -157,9 +159,10 @@ public partial class BackgroundServiceViewModel
         if (transaction.Product.StartsWith("CRS.Worker.", StringComparison.Ordinal))
             await ReadServiceHealthAsync();
         await RefreshInstallationDiagnosticsAsync();
-        InstallationDiagnosticsStatus = exitCode == 0
+        var resultMessage = exitCode == 0
             ? "恢复工具已结束，请核对刷新后的事务阶段和服务状态。"
             : $"恢复工具未成功（退出码 {exitCode}）。请核对事务是否变化、管理器版本和安装维护日志。";
+        InstallationDiagnosticsStatus = resultMessage + Environment.NewLine + InstallationDiagnosticsStatus;
     }
 
     private bool CanRefreshInstallationDiagnostics() =>
@@ -170,6 +173,7 @@ public partial class BackgroundServiceViewModel
     {
         if (!CanRefreshInstallationDiagnostics()) return;
         IsLoadingInstallationDiagnostics = true;
+        lastInstallationDiagnosticsSucceeded = false;
         InstallationDiagnosticsStatus = "正在读取 Desktop、Worker 和插件安装记录……";
         try
         {
@@ -188,12 +192,18 @@ public partial class BackgroundServiceViewModel
             InstallationDiagnosticsSummary = unresolved == 0
                 ? $"已检查 {report.Transactions.Count} 条安装事务，未发现未完成事务；最近错误 {report.Errors.Count} 条。"
                 : $"发现 {unresolved} 条尚未完成的安装事务，请先核对恢复状态。";
+            if (report.LogWarnings.Count > 0)
+                InstallationDiagnosticsSummary += Environment.NewLine + string.Join(Environment.NewLine, report.LogWarnings);
+            lastInstallationDiagnosticsSucceeded = true;
             InstallationDiagnosticsStatus = $"读取于 {report.GeneratedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}；本检查只读，不会自动执行恢复。";
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
             or System.Security.SecurityException or System.Text.Json.JsonException)
         {
+            // Do not leave executable buttons backed by stale diagnostic rows.
+            InstallationTransactions.Clear();
+            InstallationErrors.Clear();
             InstallationDiagnosticsStatus = "读取安装维护记录失败：" + error.Message;
             InstallationDiagnosticsSummary = "无法确认安装维护状态，请检查管理员权限及维护目录。";
         }

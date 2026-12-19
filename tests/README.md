@@ -10,7 +10,9 @@ Visual Studio 的 `tests → Plugin` 对应 `tests/Plugin`，包含插件宿主�
 
 国家队双库迁移：`CRS.Tests.NationalTeamWatch --national-team-migration <新隔离目录>`验证双库保全、认证日志、八处中断恢复、WAL强杀和自增高水位；默认国家队回归及CI也包含此检查。`Prepare-WorkerUpgradeFixture.ps1 -Destination <新目录>`创建不可发行的合成Worker夹具，`CRS.Tests.Background --upgrade-only <夹具目录>`验证升级启动；`--storage-migration-host <夹具目录> <新目录>`验证独立维护Runner、密钥绑定、超时回收及同代次恢复。
 
-安装诊断：`CRS.Tests.Installer` 的 `TestUnifiedInstallationDiagnosticsAsync` 使用隔离 Worker/Desktop 事务日志，验证多产品事务聚合、未决状态识别、Worker 可用恢复动作和错误日志筛选；Windows 只读入口为 `CRS.Installer.Windows.exe diagnostics`，跨平台入口为 `CRS.Installer.Cli diagnostics <worker-data> <desktop-root>`。该诊断不执行恢复，也不替代各产品事务协调器。
+Desktop 机器级安装恢复专项：在 Windows 运行 `dotnet run --project tests/CRS.Tests.DesktopInstaller -c Release`。链接正式安装事务代码，在隔离目录使用真实 Windows 快捷方式，覆盖八个中断点、两次恢复中断、载荷篡改、缺失回执、并发锁与日志故障；不安装到真实 Program Files 或执行物理断电。
+
+安装诊断：`CRS.Tests.Installer` 的 `TestUnifiedInstallationDiagnosticsAsync` 使用隔离 Worker/Desktop 事务日志，验证多产品事务聚合、未决状态识别、Worker 可用恢复动作和错误日志筛选；Windows 只读入口为 `CRS.Installer.Windows.exe diagnostics`，跨平台入口为 `CRS.Installer.Cli diagnostics <worker-data> <desktop-root>`。该诊断不执行恢复，也不替代各产品事务协调器。回归覆盖 NeedsManualRepair 的分阶段恢复动作、未知插件身份只读、长日志/截断行有界读取以及无效事务摘要拒绝。
 
 维护事务：`tests/Test-WorkerUpgradeTransactions.ps1`仅使用唯一临时目录和合成包，不创建或控制Windows服务。149项覆盖中断、快照损坏、禁止有新事实后回退，以及升级/恢复启动等待参数越界时无停机副作用。正式维护由`CRS.Installer.Windows.exe upgrade/recover`执行；旧 PowerShell 事务模块仅用于历史兼容测试，不再作为管理员操作入口。Windows CI 还通过 `worker-upgrade-recovery-checks.yml` 对 C# 安装器的 fresh/upgrade 矩阵和恢复事务进行验收；工作流通过不替代真实生产主机的断电、磁盘满及跨机恢复验收。
 

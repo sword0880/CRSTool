@@ -30,7 +30,7 @@
 
 Worker Service 是唯一 Quartz 调度宿主。WPF 与 Worker 通过版本化 IPC/Named Pipes 契约通信；不得在 WPF 或 AI Gateway 中再创建第二套后台调度器。
 
-WPF 侧有三条互不混淆的维护链。Worker 业务版本更新仍由 `BackgroundServiceViewModel.Updates` 展示状态、由 `WorkerUpdateService` 协调 GitHub 检查、环境门禁、下载/安装和临时包生命周期；`WorkerGitHubReleases` 负责发行数据传输，`WorkerReleaseInstaller` 负责 Worker 本机维护安装。桌面主程序更新由 `DesktopUpdateService` 处理：检查 `desktop-v*` 正式发行、下载并校验 ZIP/清单/资产摘要，等待用户确认后安装到按版本分目录的当前用户路径并切换开始菜单快捷方式，旧程序目录保留。桌面插件更新由 `DesktopPluginReleaseService`、`DesktopPluginUpdateStore` 和 `PluginRuntime` 处理，按插件通道及当前 WPF 版本/构建选择候选包，核验插件清单、逐文件哈希、Worker 协议和共享程序集，待下次启动验证页面后才确认版本；启动失败时回退到上一可用版本。Worker 插件则通过管理员维护脚本单独升级，不由 WPF 自动热替换。安装器结束后仍需重新读取 Worker 健康快照核实版本与运行状态，不能把安装进程退出直接等同于服务升级成功。
+WPF 侧有三条互不混淆的维护链。Worker 业务版本更新仍由 `BackgroundServiceViewModel.Updates` 展示状态、由 `WorkerUpdateService` 协调 GitHub 检查、环境门禁、下载/安装和临时包生命周期；`WorkerGitHubReleases` 负责发行数据传输，`WorkerReleaseInstaller` 负责 Worker 本机维护安装。桌面主程序更新由 `DesktopUpdateService` 处理：检查 `desktop-v*` 正式发行、下载并校验 ZIP/清单/资产摘要，等待用户确认后，机器级安装调用独立 C# Desktop Installer，个人目录安装按版本分目录激活；正常保留最新及一个回滚版本，并保护当前/未决事务引用的版本。桌面插件更新由 `DesktopPluginReleaseService`、`DesktopPluginUpdateStore` 和 `PluginRuntime` 处理，按插件通道及当前 WPF 版本/构建选择候选包，核验插件清单、逐文件哈希、Worker 协议和共享程序集，待下次启动验证页面后才确认版本；启动失败时回退到上一可用版本。Worker 插件则通过管理员 C# 安装管理器独立升级与恢复，不由 WPF 自动热替换。安装器结束后仍需重新读取 Worker 健康快照核实版本与运行状态，不能把安装进程退出直接等同于服务升级成功。
 
 ## 2.1 WPF 桌面生命周期边界
 
@@ -152,6 +152,7 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Tests.SectorUi | 行业研究界面、分类导航与查询取消 |
 | CRS.Tests.Background | Worker、管道、权限和调度 |
 | CRS.Tests.Installer | 安装管理器的发行校验、事务和恢复回归 |
+| CRS.Tests.DesktopInstaller | 隔离 Windows 实际快捷方式、安装中断与重复恢复验证 |
 | CRS.Tests.WorkerLinux | 无界面 Worker 平台验证，覆盖真实 Quartz 运行时、SQLCipher 仓储、Linux 宿主和本机健康通信、业务宿主离线启动与重启，以及国家队及雪球 Runner 离线持久化。 |
 | CRS.Tests.WorkerEtf | ETF 双入口及后台存储 |
 | CRS.Tests.AiQuery | AI 工具一致性、参数与权限、只读质量、共享审计、本机 Gateway 授权与撤销、MCP 握手/Responses 回传、附件解析与 MCP fileParams 会话集成 |
