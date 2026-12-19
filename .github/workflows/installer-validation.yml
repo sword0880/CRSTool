@@ -6,6 +6,7 @@ on:
     paths:
       - 'src/Installer/**'
       - 'tests/CRS.Tests.Installer/**'
+      - 'tests/CRS.Tests.DesktopInstaller/**'
       - '.github/workflows/installer-validation.yml'
       - 'Directory.Build.props'
       - 'Directory.Packages.props'
@@ -36,6 +37,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Build Windows installer host
         run: dotnet build src/Installer/CRS.Installer.Windows/CRS.Installer.Windows.csproj --configuration Release -r win-x64
+      - name: Exercise isolated Desktop transactions and real Windows shortcuts
+        run: dotnet run --project tests/CRS.Tests.DesktopInstaller/CRS.Tests.DesktopInstaller.csproj --configuration Release
       - name: Publish and audit the minimal Desktop installer
         shell: pwsh
         run: |

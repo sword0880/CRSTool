@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
@@ -24,12 +25,6 @@ internal static class DesktopPackageInstaller
         if (!IsVersion(version) || !IsSha256(expectedSha256))
             throw new ArgumentException("桌面安装版本或 SHA-256 参数无效。");
 
-        archivePath = Path.GetFullPath(archivePath);
-        if (!File.Exists(archivePath)) throw new FileNotFoundException("找不到桌面安装压缩包。", archivePath);
-        var archiveInfo = new FileInfo(archivePath);
-        if (archiveInfo.Length is <= 0 or > MaxArchiveBytes)
-            throw new InvalidDataException("桌面安装压缩包大小无效。");
-        using var verifiedArchive = OpenVerifiedArchive(archivePath, expectedSha256);
         EnsureDesktopRuntime();
 
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
@@ -39,6 +34,23 @@ internal static class DesktopPackageInstaller
 
         var root = Path.GetFullPath(Path.Combine(programFiles, "CRS", "Desktop"));
         EnsureNotWindowsDirectory(root);
+        InstallAt(archivePath, expectedSha256, version, root, programs, RegisterManager);
+    }
+
+    // The explicit paths and checkpoint are internal only. Production entry points always
+    // supply the fixed machine directories; the linked acceptance fixture uses sandbox paths.
+    internal static void InstallAt(string archivePath, string expectedSha256, string version,
+        string root, string programs, Action<string>? registerManager = null, Action<string>? checkpoint = null)
+    {
+        if (!IsVersion(version) || !IsSha256(expectedSha256))
+            throw new ArgumentException("Invalid Desktop package identity.");
+        archivePath = Path.GetFullPath(archivePath);
+        var archiveInfo = new FileInfo(archivePath);
+        if (!archiveInfo.Exists || archiveInfo.Length is <= 0 or > MaxArchiveBytes)
+            throw new InvalidDataException("Desktop package is missing or exceeds size limits.");
+        using var verifiedArchive = OpenVerifiedArchive(archivePath, expectedSha256);
+        UpgradeFiles.RejectLinks(root);
+        UpgradeFiles.RejectLinks(programs);
         Directory.CreateDirectory(root);
         EnsureDirectoryPathNotReparsePoint(root);
         var target = Path.Combine(root, version);
@@ -50,7 +62,7 @@ internal static class DesktopPackageInstaller
         EnsureDirectoryPathNotReparsePoint(maintenance);
         using var operation = new FileStream(UpgradeFiles.Child(maintenance, "installation.lock"),
             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        RegisterManager(maintenance);
+        registerManager?.Invoke(maintenance);
         var journal = new JsonInstallationJournal(root, "desktop-installation.json");
         var log = new InstallerLog(Path.Combine(maintenance, "installer.jsonl"));
         var existing = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
@@ -63,8 +75,16 @@ internal static class DesktopPackageInstaller
         {
             if (existing is { Stage: InstallationStage.Committed } && existing.CandidateVersion == version && Directory.Exists(target))
             {
+                if (!UpgradeFiles.Equal(existing.CandidateManifestSha256, expectedSha256))
+                    throw new InvalidDataException("Desktop reinstall does not match the committed archive.");
+                // Revalidate the original archive even for a legacy journal with no receipt.
+                using var lease = OwnedStagingDirectory.Create(UpgradeFiles.Child(maintenance, "repair-leases"));
+                var extracted = UpgradeFiles.Child(lease.Path, "files");
+                Directory.CreateDirectory(extracted);
+                ExtractVerifiedArchive(verifiedArchive, extracted);
                 VerifyDesktopPayload(target, version);
-                EnsureNoReparsePoints(target);
+                if (!UpgradeFiles.Same(UpgradeFiles.Inventory(extracted, live: false), UpgradeFiles.Inventory(target, live: false)))
+                    throw new InvalidDataException("Installed Desktop differs from the original archive.");
                 UpdateStartMenuShortcut(Path.Combine(target, ExecutableName), programs);
                 return;
             }
@@ -76,28 +96,35 @@ internal static class DesktopPackageInstaller
             string.Empty, expectedSha256, InstallationStage.Prepared, false, now, now);
         WriteJournal(journal, log, record, "DesktopInstallPrepared");
 
-        var stageCreated = false;
-        var targetCommitted = false;
-        var shortcutCommitted = false;
         try
         {
+            checkpoint?.Invoke("Prepared");
             Directory.CreateDirectory(stage);
-            stageCreated = true;
             ExtractVerifiedArchive(verifiedArchive, stage);
             VerifyDesktopPayload(stage, version);
-            EnsureNoReparsePoints(stage);
+            var inventory = UpgradeFiles.Inventory(stage, live: false);
+            UpgradeFiles.WriteNewJson(UpgradeFiles.Child(transaction, "payload.json"),
+                new PayloadReceipt(1, record.TransactionId, record.CandidateVersion, record.CandidateManifestSha256, inventory));
             record = Advance(journal, log, record, InstallationStage.Staged, "DesktopPayloadVerified");
+            checkpoint?.Invoke("Staged");
 
             // 包文件和程序版本通过校验后，再同卷移动到正式版本目录。
             Directory.Move(stage, target);
-            stageCreated = false;
-            targetCommitted = true;
+            checkpoint?.Invoke("CandidateMoved");
             record = Advance(journal, log, record, InstallationStage.Switched, "DesktopVersionActivated");
-            UpdateStartMenuShortcut(Path.Combine(target, ExecutableName), programs);
-            shortcutCommitted = true;
+            checkpoint?.Invoke("Switched");
+            UpdateStartMenuShortcut(Path.Combine(target, ExecutableName), programs, record.TransactionId, checkpoint);
+            checkpoint?.Invoke("ShortcutSwitched");
+            if (TryShortcutPointsTo(Path.Combine(programs, "小财牛 (CRSTool).lnk"), Path.Combine(target, ExecutableName)) != true)
+                throw new InvalidOperationException("Desktop shortcut activation could not be verified.");
             record = Advance(journal, log, record, InstallationStage.Healthy, "DesktopShortcutVerified");
+            checkpoint?.Invoke("Healthy");
             record = Advance(journal, log, record, InstallationStage.Committed, "DesktopInstallCommitted");
-            var removed = InstalledDesktopVersions.Cleanup(root, target);
+            checkpoint?.Invoke("Committed");
+            var removed = 0;
+            try { removed = InstalledDesktopVersions.Cleanup(root, target); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            { Trace.TraceWarning("Desktop version retention deferred: {0}", error.GetType().Name); }
             try
             {
                 log.WriteAsync("Information", "DesktopVersionRetentionCompleted", record.TransactionId,
@@ -105,39 +132,31 @@ internal static class DesktopPackageInstaller
                     CancellationToken.None).GetAwaiter().GetResult();
             }
             catch { /* 保留清理和诊断失败，不影响已提交的桌面安装。 */ }
-            try { CleanTransactionStage(root, transactionId); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
         }
         catch (Exception error)
         {
-            var shortcutPointsToCandidate = TryShortcutPointsTo(Path.Combine(programs, "小财牛 (CRSTool).lnk"),
-                Path.Combine(target, ExecutableName));
-            var preserveTarget = shortcutCommitted || shortcutPointsToCandidate != false;
-            var cleanupSucceeded = !preserveTarget;
-            if (!preserveTarget)
+            // A durable commit is authoritative, even if later diagnostics or housekeeping fail.
+            var current = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult() ?? record;
+            if (current.TransactionId != record.TransactionId)
+                throw new InvalidOperationException("Desktop transaction changed unexpectedly.", error);
+            if (current.Stage == InstallationStage.Committed) return;
+            try
             {
-                try
-                {
-                    if (targetCommitted && Directory.Exists(target))
-                        SafeDeleteVersionDirectory(target, root);
-                    if (stageCreated)
-                        CleanTransactionStage(root, transactionId);
-                }
-                catch
-                {
-                    cleanupSucceeded = false;
-                }
+                var reconciled = RecoverInterruptedInstall(current, root, programs, journal, log);
+                if (reconciled.Stage == InstallationStage.Committed) return;
             }
-
-            var failed = record with
+            catch (Exception recoveryError)
             {
-                Stage = cleanupSucceeded ? InstallationStage.RolledBack : InstallationStage.NeedsManualRepair,
-                FailureCode = error.GetType().Name,
-                UpdatedAt = DateTimeOffset.UtcNow
-            };
-            WriteJournal(journal, log, failed,
-                cleanupSucceeded ? "DesktopInstallRolledBack" : "DesktopInstallNeedsManualRepair");
+                var latest = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult() ?? current;
+                if (latest.Stage == InstallationStage.Committed) return;
+                WriteJournal(journal, log, latest with
+                {
+                    Stage = InstallationStage.NeedsManualRepair,
+                    FailureCode = error.GetType().Name,
+                    UpdatedAt = DateTimeOffset.UtcNow
+                }, "DesktopInstallNeedsManualRepair");
+                Trace.TraceWarning("Desktop recovery deferred: {0}", recoveryError.GetType().Name);
+            }
             throw;
         }
     }
@@ -150,7 +169,16 @@ internal static class DesktopPackageInstaller
 
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
+        if (string.IsNullOrWhiteSpace(programFiles) || string.IsNullOrWhiteSpace(programs))
+            throw new InvalidOperationException("Windows program or common Start Menu directory unavailable.");
         var root = Path.GetFullPath(Path.Combine(programFiles, "CRS", "Desktop"));
+        return RecoverAt(root, programs, expectedTransactionId, expectedStage);
+    }
+
+    internal static InstallationJournalEntry? RecoverAt(string root, string programs, Guid? expectedTransactionId = null,
+        string? expectedStage = null, Action<string>? checkpoint = null)
+    {
+        UpgradeFiles.RejectLinks(programs);
         if (!Directory.Exists(root)) return null;
         EnsureDirectoryPathNotReparsePoint(root);
         var maintenance = Path.Combine(root, "maintenance");
@@ -166,7 +194,7 @@ internal static class DesktopPackageInstaller
         if (record is null || record.Stage is InstallationStage.Committed or InstallationStage.RolledBack)
             return record;
         var log = new InstallerLog(Path.Combine(maintenance, "installer.jsonl"));
-        var recovered = RecoverInterruptedInstall(record, root, programs, journal, log);
+        var recovered = RecoverInterruptedInstall(record, root, programs, journal, log, checkpoint);
         return recovered;
     }
 
@@ -195,8 +223,27 @@ internal static class DesktopPackageInstaller
         }
     }
 
+    private sealed record PayloadReceipt(int Format, Guid TransactionId, string Version, string ArchiveSha256,
+        Dictionary<string, string> Files);
+
+    private static void VerifyPayloadReceipt(string root, InstallationJournalEntry record, string candidate)
+    {
+        VerifyDesktopPayload(candidate, record.CandidateVersion);
+        var transaction = UpgradeFiles.TransactionProgramRoot(root, record.TransactionId);
+        var path = UpgradeFiles.Child(transaction, "payload.json");
+        var info = new FileInfo(path);
+        if (!info.Exists || info.Length is <= 0 or > 32L * 1024 * 1024)
+            throw new InvalidDataException("Desktop payload receipt is missing or invalid; manual verification required.");
+        var receipt = JsonSerializer.Deserialize<PayloadReceipt>(File.ReadAllBytes(path));
+        if (receipt is null || receipt.Format != 1 || receipt.TransactionId != record.TransactionId ||
+            receipt.Version != record.CandidateVersion || !UpgradeFiles.Equal(receipt.ArchiveSha256, record.CandidateManifestSha256) ||
+            receipt.Files is null || receipt.Files.Count is < 2 or > MaxEntries ||
+            !UpgradeFiles.Same(receipt.Files, UpgradeFiles.Inventory(candidate, live: false)))
+            throw new InvalidDataException("Desktop candidate differs from the verified payload receipt.");
+    }
+
     private static InstallationJournalEntry RecoverInterruptedInstall(InstallationJournalEntry record,
-        string root, string programs, JsonInstallationJournal journal, InstallerLog log)
+        string root, string programs, JsonInstallationJournal journal, InstallerLog log, Action<string>? checkpoint = null)
     {
         if (record.Product != "CRS.Desktop.Wpf" || !IsVersion(record.CandidateVersion))
             throw new InvalidDataException("Desktop recovery journal product or version is invalid.");
@@ -204,24 +251,47 @@ internal static class DesktopPackageInstaller
         var shortcut = Path.Combine(programs, "小财牛 (CRSTool).lnk");
         var shortcutPointsToCandidate = TryShortcutPointsTo(shortcut, Path.Combine(candidate, ExecutableName))
             ?? throw new InvalidOperationException("Cannot verify the current Desktop shortcut; preserve the candidate and repair manually.");
-        if (Directory.Exists(candidate) && shortcutPointsToCandidate)
+        var temporaryShortcut = TemporaryShortcut(programs, record.TransactionId);
+        UpgradeFiles.RejectLinks(temporaryShortcut);
+        if (File.Exists(temporaryShortcut))
         {
-            VerifyDesktopPayload(candidate, record.CandidateVersion);
-            EnsureNoReparsePoints(candidate);
+            if (TryShortcutPointsTo(temporaryShortcut, Path.Combine(candidate, ExecutableName)) != true)
+                throw new InvalidDataException("Unrecognized Desktop temporary shortcut; manual repair required.");
+            File.Delete(temporaryShortcut);
+        }
+        if (shortcutPointsToCandidate)
+        {
+            if (!Directory.Exists(candidate))
+                throw new InvalidDataException("Desktop shortcut references missing candidate; manual repair required.");
+            VerifyPayloadReceipt(root, record, candidate);
             if (record.Stage is InstallationStage.Switched or InstallationStage.NeedsManualRepair)
+            {
                 record = Advance(journal, log, record, InstallationStage.Healthy, "DesktopInstallRecoveredHealthy");
+                checkpoint?.Invoke("RecoveredHealthy");
+            }
             if (record.Stage == InstallationStage.Healthy)
+            {
                 record = Advance(journal, log, record, InstallationStage.Committed, "DesktopInstallRecoveredCommitted");
+                checkpoint?.Invoke("RecoveredCommitted");
+            }
             if (record.Stage == InstallationStage.Committed) return record;
             throw new InvalidOperationException("Desktop install journal cannot be reconciled with the active shortcut.");
         }
 
         if (Directory.Exists(candidate))
-            SafeDeleteVersionDirectory(candidate, root);
-        CleanTransactionStage(root, record.TransactionId);
-        foreach (var temporary in Directory.EnumerateDirectories(root, ".setup-*", SearchOption.TopDirectoryOnly))
-            if (Guid.TryParseExact(Path.GetFileName(temporary)[7..], "N", out _))
-                SafeDeleteVersionDirectory(temporary, root, allowSetupDirectory: true);
+        {
+            // Never delete a candidate simply because its version name matches the journal.
+            // Only a verified, unreferenced candidate is moved into its own transaction evidence.
+            VerifyPayloadReceipt(root, record, candidate);
+            var evidence = UpgradeFiles.Child(UpgradeFiles.TransactionProgramRoot(root, record.TransactionId), "abandoned-candidate");
+            if (Directory.Exists(evidence) || File.Exists(evidence))
+                throw new InvalidDataException("Desktop candidate evidence already exists; manual repair required.");
+            Directory.Move(candidate, evidence);
+            checkpoint?.Invoke("RecoveryCandidateMoved");
+        }
+        else if (File.Exists(candidate))
+            throw new InvalidDataException("Desktop candidate path is not a directory.");
+        // Partial stage and unrelated legacy .setup-* folders are retained for diagnosis.
         record = record with
         {
             Stage = InstallationStage.RolledBack,
@@ -229,21 +299,31 @@ internal static class DesktopPackageInstaller
             UpdatedAt = DateTimeOffset.UtcNow
         };
         WriteJournal(journal, log, record, "DesktopInstallRecoveredRolledBack");
+        checkpoint?.Invoke("RecoveredRolledBack");
         return record;
     }
 
-    private static bool? TryShortcutPointsTo(string shortcutPath, string executablePath)
+    internal static bool? TryShortcutPointsTo(string shortcutPath, string executablePath)
     {
         try
         {
             UpgradeFiles.RejectLinks(shortcutPath);
             _ = File.GetAttributes(shortcutPath);
             var target = ReadShortcutTarget(shortcutPath);
+            if (string.IsNullOrWhiteSpace(target) || !Path.IsPathFullyQualified(target))
+            {
+                Console.Error.WriteLine("Desktop shortcut target is empty or not fully qualified.");
+                return null;
+            }
             return Path.GetFullPath(target).Equals(Path.GetFullPath(executablePath), StringComparison.OrdinalIgnoreCase);
         }
         catch (FileNotFoundException) { return false; }
         catch (DirectoryNotFoundException) { return false; }
-        catch { return null; }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine("Desktop shortcut verification failed: " + error.GetType().Name);
+            return null;
+        }
     }
 
     private static InstallationJournalEntry Advance(JsonInstallationJournal journal, InstallerLog log,
@@ -258,13 +338,18 @@ internal static class DesktopPackageInstaller
         InstallationJournalEntry record, string eventName)
     {
         journal.WriteAsync(record, CancellationToken.None).GetAwaiter().GetResult();
-        log.WriteAsync("Information", eventName, record.TransactionId,
+        try
+        {
+            log.WriteAsync("Information", eventName, record.TransactionId,
             new Dictionary<string, object?>
             {
                 ["product"] = record.Product,
                 ["version"] = record.CandidateVersion,
                 ["stage"] = record.Stage.ToString()
             }, CancellationToken.None).GetAwaiter().GetResult();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { Trace.TraceWarning("Desktop diagnostic log unavailable: {0}", error.GetType().Name); }
     }
 
     private static void EnsureAdministrator()
@@ -339,6 +424,7 @@ internal static class DesktopPackageInstaller
             using var source = entry.Open();
             using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             source.CopyTo(output);
+            output.Flush(flushToDisk: true);
             if (output.Length != entry.Length)
                 throw new InvalidDataException("桌面安装包文件展开长度不一致。");
         }
@@ -355,10 +441,16 @@ internal static class DesktopPackageInstaller
             throw new InvalidDataException("桌面安装包实际版本与发行版本不一致。");
     }
 
-    private static void UpdateStartMenuShortcut(string executable, string programs)
+    private static string TemporaryShortcut(string programs, Guid id) =>
+        UpgradeFiles.Child(programs, ".crs-desktop-" + id.ToString("N") + ".lnk");
+
+    internal static void UpdateStartMenuShortcut(string executable, string programs, Guid? transactionId = null,
+        Action<string>? checkpoint = null)
     {
-        var shortcutPath = Path.Combine(programs, "小财牛 (CRSTool).lnk");
-        var temporaryPath = Path.Combine(programs, Guid.NewGuid().ToString("N") + ".lnk");
+        var shortcutPath = UpgradeFiles.Child(programs, "小财牛 (CRSTool).lnk");
+        var temporaryPath = TemporaryShortcut(programs, transactionId ?? Guid.NewGuid());
+        if (File.Exists(temporaryPath) || Directory.Exists(temporaryPath))
+            throw new InvalidDataException("Desktop temporary shortcut already exists.");
         if (File.Exists(shortcutPath))
         {
             var currentTarget = ReadShortcutTarget(shortcutPath);
@@ -377,14 +469,17 @@ internal static class DesktopPackageInstaller
         {
             var shellType = Type.GetTypeFromProgID("WScript.Shell", true)!;
             shell = Activator.CreateInstance(shellType) ?? throw new InvalidOperationException("无法创建开始菜单快捷方式。");
-            shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, [temporaryPath]);
+            shortcut = ((dynamic)shell).CreateShortcut(temporaryPath);
             if (shortcut is null) throw new InvalidOperationException("无法创建开始菜单快捷方式。");
-            var type = shortcut.GetType();
-            type.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, shortcut, [executable]);
-            type.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, shortcut, [Path.GetDirectoryName(executable)]);
-            type.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, shortcut, null);
+            dynamic link = shortcut;
+            link.TargetPath = executable;
+            link.WorkingDirectory = Path.GetDirectoryName(executable);
+            link.Save();
             ReleaseCom(shortcut); shortcut = null;
             ReleaseCom(shell); shell = null;
+            if (TryShortcutPointsTo(temporaryPath, executable) != true)
+                throw new InvalidOperationException("New Desktop shortcut target cannot be verified.");
+            checkpoint?.Invoke("ShortcutPrepared");
             if (File.Exists(shortcutPath)) File.Replace(temporaryPath, shortcutPath, null, ignoreMetadataErrors: true);
             else File.Move(temporaryPath, shortcutPath);
         }
@@ -396,24 +491,31 @@ internal static class DesktopPackageInstaller
         }
     }
 
+    // Read the stored target with the native shell-link interface. WScript's automation
+    // property may be unavailable or return an empty string on non-interactive Windows hosts.
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellLinkTarget
+    {
+        [PreserveSig]
+        int GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder path,
+            int capacity, IntPtr findData, uint flags);
+    }
+
     private static string ReadShortcutTarget(string path)
     {
-        object? shell = null;
-        object? shortcut = null;
+        object? link = null;
         try
         {
-            var shellType = Type.GetTypeFromProgID("WScript.Shell", true)!;
-            shell = Activator.CreateInstance(shellType) ?? throw new InvalidOperationException("无法读取开始菜单快捷方式。");
-            shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, [path]);
-            if (shortcut is null) throw new InvalidDataException("现有开始菜单快捷方式无法读取。");
-            return (string?)shortcut.GetType().InvokeMember("TargetPath",
-                System.Reflection.BindingFlags.GetProperty, null, shortcut, null) ?? string.Empty;
+            var type = Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"), true)!;
+            link = Activator.CreateInstance(type) ?? throw new InvalidOperationException("无法读取开始菜单快捷方式。");
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(path, 0);
+            var target = new System.Text.StringBuilder(32768);
+            // SLGP_RAWPATH avoids resolving moved targets via Windows link tracking.
+            var hr = ((IShellLinkTarget)link).GetPath(target, target.Capacity, IntPtr.Zero, 0x4);
+            if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+            return Environment.ExpandEnvironmentVariables(target.ToString());
         }
-        finally
-        {
-            ReleaseCom(shortcut);
-            ReleaseCom(shell);
-        }
+        finally { ReleaseCom(link); }
     }
 
     private static void ReleaseCom(object? value)
@@ -430,42 +532,6 @@ internal static class DesktopPackageInstaller
                 throw new IOException("桌面安装路径包含不存在的目录或链接。");
             current = current.Parent;
         }
-    }
-
-    private static void EnsureNoReparsePoints(string directory)
-    {
-        var root = new DirectoryInfo(directory);
-        if ((root.Attributes & FileAttributes.ReparsePoint) != 0)
-            throw new IOException("桌面安装目录不能是链接或重解析点。");
-        foreach (var path in Directory.EnumerateFileSystemEntries(directory, "*", SearchOption.AllDirectories))
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("桌面安装目录中发现链接或重解析点。");
-    }
-
-    private static void CleanTransactionStage(string root, Guid id)
-    {
-        var transaction = UpgradeFiles.TransactionProgramRoot(root, id);
-        var stage = UpgradeFiles.Child(transaction, "staged");
-        if (Directory.Exists(stage))
-        {
-            EnsureNoReparsePoints(stage);
-            Directory.Delete(stage, recursive: true);
-        }
-        if (Directory.Exists(transaction) && !Directory.EnumerateFileSystemEntries(transaction).Any())
-            Directory.Delete(transaction);
-    }
-
-    private static void SafeDeleteVersionDirectory(string directory, string root, bool allowSetupDirectory = false)
-    {
-        var full = Path.GetFullPath(directory);
-        var parent = Path.GetDirectoryName(full);
-        var name = Path.GetFileName(full);
-        if (!string.Equals(parent, root, StringComparison.OrdinalIgnoreCase) ||
-            !(IsVersion(name) || (allowSetupDirectory && name.StartsWith(".setup-", StringComparison.Ordinal) &&
-                Guid.TryParseExact(name[7..], "N", out _))))
-            throw new IOException("拒绝清理安装范围之外的目录。");
-        EnsureNoReparsePoints(full);
-        Directory.Delete(full, recursive: true);
     }
 
     private static void EnsureNotWindowsDirectory(string path)

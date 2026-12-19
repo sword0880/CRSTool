@@ -92,7 +92,7 @@ Desktop、Worker 和插件复用 `CRS.Installer.Core` 的清单、事务日志�
 ## Desktop 安装、升级与恢复
 
 - Inno Setup 仅负责提权、释放 Desktop ZIP 和自包含 `CRS.Desktop.Installer.exe`，再调用 `desktop-install <archive> --archive-sha256 <trusted-sha256> --version <x.y.z>`。
-- C# 安装器核验 ZIP 摘要、版本和载荷，使用安装日志记录 Prepared → Staged → Switched → Healthy → Committed；异常中断时根据候选目录与开始菜单快捷方式核验并恢复/完成事务。
+- C# 安装器核验 ZIP 摘要、版本和载荷，使用安装日志记录 Prepared → Staged → Switched → Healthy → Committed；写入绑定事务、发行 ZIP 摘要及逐文件 SHA-256 的载荷回执，异常中断时重新核对候选目录、回执及真实开始菜单快捷方式；缺少回执、载荷变化或快捷方式无法核实则拒绝自动恢复。未激活候选核验后移至本事务证据目录，不删除不明目录。诊断日志不可写不覆盖已提交事务。
 - 安装目录为 `%ProgramFiles%\\CRS\\Desktop\\<version>`，开始菜单快捷方式指向当前激活版本。安装成功后保留最新版本及最近一个旧版本；旧目录被占用、含链接或校验异常时跳过清理。
 - Desktop 更新由 WPF 更新流程下载并校验发布资产，再调用本机安装程序；安装程序不会自行联网查找版本。
 
@@ -107,7 +107,7 @@ Desktop、Worker 和插件复用 `CRS.Installer.Core` 的清单、事务日志�
 | 下载中断与清理 | 强制结束持有真实暂存租约的子进程，验证活跃、未过期、过期残留和非归属文件的处理；WPF 下载取消、损坏及截断校验 |
 | Desktop 与插件保护 | 未决 Desktop 事务和有效已确认版本保护；插件未决事务暂停残留清扫，恢复后按通道清理且保留证据 |
 
-上述子进程退出/强制终止验证应用层进程中断，不等同于真实断电或文件系统断电一致性验收；磁盘写入错误为隔离故障注入，不实际填满磁盘。机器级 Desktop 安装器的真实快捷方式切换中断、实际磁盘耗尽及物理断电测试仍需隔离 Windows 环境验收。Worker 的真实 SCM 验收由上述 Windows 工作流负责。
+上述子进程退出/强制终止验证应用层进程中断，不等同于真实断电或文件系统断电一致性验收；磁盘写入错误为隔离故障注入，不实际填满磁盘。Windows Installer 验收在隔离目录中链接正式 Desktop 安装事务代码并使用真正的 WScript.Shell 快捷方式，覆盖八个进程退出检查点、两种恢复再次中断、候选篡改/缺失/回执缺失、并发锁与日志故障。目录隔离不执行真实 Program Files 安装或提权；实际磁盘耗尽及物理断电测试仍需专用 Windows 环境验收。Worker 的真实 SCM 验收由上述 Windows 工作流负责。
 
 ## PowerShell 源码边界
 
