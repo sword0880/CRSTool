@@ -232,39 +232,31 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
             release.Asset != ArchiveName(store.Channel, release.Version) ||
             release.Size is <= 0 or > MaxArchive || !ContentFingerprint.IsSha256Hex(release.Sha256))
             throw new InvalidDataException("GitHub 插件发行信息不符合当前更新通道。");
-        var stage = store.CreateStagingDirectory();
-        try
-        {
-            var archive = Path.Combine(stage, "package.zip");
-            await WorkerGitHubReleases.DownloadAssetAsync(http,
-                $"{WorkerGitHubReleases.ReleasesPage}/download/{release.Tag}/{release.Asset}",
-                release.Size, MaxArchive, release.Sha256, archive, token).ConfigureAwait(false);
+        using var stageLease = store.CreateManagedStagingDirectory();
+        var stage = stageLease.Path;
+        var archive = Path.Combine(stage, "package.zip");
+        await WorkerGitHubReleases.DownloadAssetAsync(http,
+            $"{WorkerGitHubReleases.ReleasesPage}/download/{release.Tag}/{release.Asset}",
+            release.Size, MaxArchive, release.Sha256, archive, token).ConfigureAwait(false);
 
-            var relative = $"{store.Channel.Id}/{release.Version.ToString(3)}";
-            var destination = PackageVerifier.Resolve(stage, relative);
-            using (var zip = ZipFile.OpenRead(archive))
-            {
-                if (zip.Entries.Count > 2048 || zip.Entries.Sum(entry => entry.Length) > MaxExpanded)
-                    throw new InvalidDataException("桌面插件包解压大小超出限制。");
-                zip.ExtractToDirectory(destination);
-            }
-            var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var file in Directory.EnumerateFiles(destination, "*", SearchOption.AllDirectories))
-            {
-                token.ThrowIfCancellationRequested();
-                using var stream = File.OpenRead(file);
-                hashes.Add(Path.GetRelativePath(destination, file).Replace('\\', '/'),
-                    Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false)));
-            }
-            token.ThrowIfCancellationRequested();
-            store.Stage(stage, new(relative, hashes), current);
-        }
-        finally
+        var relative = $"{store.Channel.Id}/{release.Version.ToString(3)}";
+        var destination = PackageVerifier.Resolve(stage, relative);
+        using (var zip = ZipFile.OpenRead(archive))
         {
-            try { Directory.Delete(stage, recursive: true); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            if (zip.Entries.Count > 2048 || zip.Entries.Sum(entry => entry.Length) > MaxExpanded)
+                throw new InvalidDataException("桌面插件包解压大小超出限制。");
+            zip.ExtractToDirectory(destination);
         }
+        var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in Directory.EnumerateFiles(destination, "*", SearchOption.AllDirectories))
+        {
+            token.ThrowIfCancellationRequested();
+            using var stream = File.OpenRead(file);
+            hashes.Add(Path.GetRelativePath(destination, file).Replace('\\', '/'),
+                Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false)));
+        }
+        token.ThrowIfCancellationRequested();
+        store.Stage(stage, new(relative, hashes), current);
     }
 
     private string ArchiveName(DesktopPluginChannel channel, Version version) =>

@@ -70,7 +70,8 @@ CRS.Installer.Cli diagnostics <worker-data-directory> <desktop-install-root>
 
 ### 临时包与恢复工具
 
-- Worker WPF 更新下载使用 `TemporaryPackageLease`，覆盖下载失败、取消、安装成功/失败和 ViewModel 释放等路径；使用独占临时目录，释放幂等，并拒绝删除符号链接目标；清理失败记录 Trace 警告，不覆盖安装结果。
+- Worker WPF 更新下载使用 `TemporaryPackageLease`，Desktop 下载及桌面插件下载使用同一个 `OwnedStagingDirectory` 所有权机制：独占标记锁、正常结束释放、下次使用同一所有者目录时只清理超过 7 天的已标记且无锁残留。插件有未完成事务时暂停清扫；旧版未标记目录、安装事务目录、故障证据及其他用户目录不自动删除。清理失败记录 Trace 警告，不覆盖安装结果。
+- 后台资料清理在预览及执行时核对 Desktop 安装锁与安装事务；未完成、回滚后未能确认当前版本或无法核验时保留所有版本。正常时保留最新两版及已确认安装的版本，权限不足时不扩大 Worker 权限。
 - Desktop 首次安装将自包含的 `CRS.Desktop.Installer.exe` 注册在 `%ProgramFiles%\\CRS\\Desktop\\maintenance`，提供 `recover` 子命令处理未完成的 Desktop 安装事务。
 - WPF「任务中心 → 服务状态 → 安装与更新管理」为 Worker 与 Desktop 提供对应的恢复工具入口。恢复命令携带选中事务 ID 及阶段，在维护锁内核验；退出后刷新诊断和 Worker 服务状态。旧管理器不支持这些参数时应先升级相应管理器，不会回退到无绑定恢复。Worker 回滚动作按事务诊断白名单开放；`NewFactsPossible=true` 时禁止回滚并要求重试候选或人工核查。
 - Worker 首装中断通过独立 `recover-first-install` 续作同一事务，不调用升级回滚。先校验日志与原发行、冷恢复标记和升级记录，再核对服务注册；完整载荷可直接恢复，未注册服务时可重新运行原可信安装包并保留不完整程序目录作为证据。已有服务但载荷损坏时拒绝自动覆写。恢复不移动或覆盖数据目录；进入启动阶段时记录可能产生新事实。后台插件事务保存独立的插件 ID、前后插件版本及发行摘要（maintenance/plugin-<事务ID>.json），即使旧 Worker 重写通用维护日志也不会丢失身份。使用 recover-plugin 并且必须匹配 ID、阶段和插件；通用 recover 不得操作此类事务。未提供身份的历史未决插件事务仅供查看，不能猜测恢复目标。

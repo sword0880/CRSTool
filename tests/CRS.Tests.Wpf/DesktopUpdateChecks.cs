@@ -125,7 +125,8 @@ internal static class DesktopUpdateChecks
             await RejectDownloadAsync(updater, release);
             downloads.Archive = [1, 2];
             await RejectDownloadAsync(updater, release);
-            if (File.Exists(cached) || Directory.EnumerateDirectories(root.FullName, ".update-*").Any())
+            if (File.Exists(cached) || Directory.EnumerateDirectories(root.FullName, ".update-*").Any() ||
+                Directory.EnumerateDirectories(Path.Combine(root.FullName, ".download-leases"), "lease-*").Any())
                 throw new Exception("损坏或截断的下载不应成为缓存，也不应留下临时目录。");
         }
         finally { root.Delete(recursive: true); }

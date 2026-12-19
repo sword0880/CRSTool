@@ -13,6 +13,24 @@ public static class InstalledDesktopVersions
 
         UpgradeFiles.RejectLinks(root);
         UpgradeFiles.RejectLinks(active);
+        // A started WPF process may be older than the current installer transaction.
+        // Never prune while recovery is unresolved or while the journal cannot be trusted.
+        string? committed = null;
+        try
+        {
+            var journal = new JsonInstallationJournal(root, "desktop-installation.json")
+                .ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            if (journal is not null)
+            {
+                if (journal.Product != "CRS.Desktop.Wpf" || journal.Stage != InstallationStage.Committed ||
+                    !TryParseVersion(journal.CandidateVersion, out _) ||
+                    !Directory.Exists(UpgradeFiles.Child(root, journal.CandidateVersion))) return 0;
+                committed = UpgradeFiles.Child(root, journal.CandidateVersion);
+            }
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        { return 0; }
+
         var versions = Directory.EnumerateDirectories(root)
             .Select(path => (Path: path, Version: TryParseVersion(Path.GetFileName(path), out var v) ? v : null))
             .Where(item => item.Version is not null)
@@ -22,7 +40,8 @@ public static class InstalledDesktopVersions
         var removed = 0;
         foreach (var (candidate, _) in versions.Skip(2))
         {
-            if (string.Equals(candidate, active, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(candidate, active, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(candidate, committed, StringComparison.OrdinalIgnoreCase))
                 continue;
             try
             {
