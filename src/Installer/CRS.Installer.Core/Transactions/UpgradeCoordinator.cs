@@ -70,6 +70,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
             ProgramLayout = programLayout
         };
         var machine = new WorkerUpgradeStateMachine(journal);
+        if (pluginId is not null) PluginRecoveryScope.Create(data, record, pluginId, previous, candidate);
         await journal.WriteAsync(record, ct);
         try
         {
@@ -103,7 +104,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
     }
 
     public async Task<WorkerUpgradeRecord> RecoverAsync(string program, string data, UpgradeRecoveryAction action,
-        TimeSpan timeout, CancellationToken ct = default, string? expectedTransactionId = null, string? expectedStage = null)
+        TimeSpan timeout, CancellationToken ct = default, string? expectedTransactionId = null, string? expectedStage = null, string? expectedPluginId = null)
     {
         CheckTimeout(timeout);
         program = Path.GetFullPath(program); data = Path.GetFullPath(data);
@@ -207,6 +208,9 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                 "Recovery selection is stale: transaction changed.");
             Require(expectedStage is null || current.Stage == expectedStage,
                 "Recovery selection is stale: stage changed.");
+            Require(expectedPluginId is null || expectedTransactionId is not null && expectedStage is not null,
+                "Plugin recovery requires transaction ID and stage.");
+            PluginRecoveryScope.RequireRecoverySelection(data, current, action, expectedPluginId);
         }
     }
 

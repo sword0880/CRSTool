@@ -178,7 +178,7 @@ internal static class UpgradeExecutionChecks
         if (!ok) throw new Exception(message);
     }
 
-    private sealed class FakePlatform(WorkerUpgradeJournalStore journal) : IUpgradePlatform
+    internal sealed class FakePlatform(WorkerUpgradeJournalStore journal) : IUpgradePlatform
     {
         public bool Disabled { get; private set; }
         public bool FailHealth { get; set; }

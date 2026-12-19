@@ -20,7 +20,7 @@ try
         case "deploy": Deploy(options); break;
         case "deploy-archive": case "upgrade-signed": case "plugin-archive": DeployArchive(options); break;
         case "uninstall": case "cold-enter": case "cold-resume": Maintain(options); break;
-        case "upgrade": case "recover": await UpgradeOrRecoverAsync(options); break;
+        case "upgrade": case "recover": case "recover-plugin": await UpgradeOrRecoverAsync(options); break;
         case "help": case "--help": case "-h": PrintHelp(); break;
         default: PrintHelp(); Environment.ExitCode = 2; break;
     }
@@ -297,7 +297,12 @@ static async Task UpgradeOrRecoverAsync(Arguments options)
 {
     var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
     var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
-    var recovery = options.Command == "recover";
+    var pluginRecovery = options.Command == "recover-plugin";
+    var recovery = options.Command == "recover" || pluginRecovery;
+    var recoveryPlugin = options.Get("--plugin");
+    if (pluginRecovery && (!PluginRecoveryScope.Supported(recoveryPlugin) ||
+        !Guid.TryParseExact(options.Get("--transaction-id"), "N", out _) || string.IsNullOrWhiteSpace(options.Get("--expected-stage"))))
+        throw new ArgumentException("recover-plugin requires --plugin, --transaction-id and --expected-stage.");
     var action = UpgradeRecoveryAction.Status;
     if (recovery && (!Enum.TryParse(options.Positionals.SingleOrDefault() ?? "Status", true, out action) || !Enum.IsDefined(action)))
         throw new ArgumentException("Unknown recovery action.");
@@ -308,7 +313,8 @@ static async Task UpgradeOrRecoverAsync(Arguments options)
         if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
             throw new UnauthorizedAccessException("Run from an elevated Administrator session.");
     }
-    var allowed = recovery ? new[] { "--startup-timeout-seconds", "--transaction-id", "--expected-stage" } :
+    var allowed = pluginRecovery ? new[] { "--startup-timeout-seconds", "--transaction-id", "--expected-stage", "--plugin" } :
+        recovery ? new[] { "--startup-timeout-seconds", "--transaction-id", "--expected-stage" } :
         new[] { "--startup-timeout-seconds", "--manifest-sha256", "--plugin-update" };
     if (options.Values.Keys.Any(x => !allowed.Contains(x, StringComparer.OrdinalIgnoreCase)))
         throw new ArgumentException("Unknown option; production paths are fixed.");
@@ -325,7 +331,7 @@ static async Task UpgradeOrRecoverAsync(Arguments options)
     });
     var result = recovery
         ? await coordinator.RecoverAsync(program, data, action, timeout,
-            expectedTransactionId: options.Get("--transaction-id"), expectedStage: options.Get("--expected-stage"))
+            expectedTransactionId: options.Get("--transaction-id"), expectedStage: options.Get("--expected-stage"), expectedPluginId: recoveryPlugin)
         : await coordinator.UpgradeAsync(options.Positionals.Single(), options.Get("--manifest-sha256") ??
             throw new ArgumentException("upgrade requires an independently trusted manifest digest."), program, data, timeout,
             options.Get("--plugin-update"));
@@ -357,6 +363,7 @@ CRS Installer Windows
   CRS.Installer.Windows.exe cold-resume --manifest-sha256 <trusted-sha256>
   CRS.Installer.Windows.exe upgrade <package-directory> --manifest-sha256 <trusted-sha256> [--plugin-update <id>]
   CRS.Installer.Windows.exe recover <Status|RetryCandidate|RestorePrevious|ResumeConfirmed>
+  CRS.Installer.Windows.exe recover-plugin <Status|RetryCandidate|RestorePrevious|ResumeConfirmed> --plugin <id> --transaction-id <id> --expected-stage <stage>
   CRS.Installer.Windows.exe recover-first-install --transaction-id <id> --expected-stage <stage>
 status and verify are read-only. install performs a first-install transaction and refuses existing services or program directories.
 The verify command checks integrity against an independently trusted release.json digest;

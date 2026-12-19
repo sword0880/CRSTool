@@ -139,7 +139,21 @@ internal static class DesktopPluginUpdateChecks
         var candidate = Path.Combine(storage, "desktop-updates", Host.ToString(3), HostBuild.ToString("N"), Id, third.ToString(3), "plugin.json");
         File.AppendAllText(candidate, " ");
         await CheckStartupAsync(bundled, storage, Store(storage), second);
-        Console.WriteLine("PASS Xueqiu plugin update: host-specific discovery, SHA-256, activation and rollback.");
+        var orphan = Path.Combine(storage, "orphan");
+        var orphanStore = Store(orphan);
+        await StageAsync(service, bundledVersion, orphanStore);
+        var orphanRoot = PackageVerifier.Resolve(orphan, $"desktop-updates/{Host.ToString(3)}/{HostBuild:N}");
+        var orphanRecord = ReadPluginJournal(orphan) ?? throw new Exception("Missing orphan journal.");
+        File.Delete(Path.Combine(orphanRoot, "selection.json"));
+        if (!orphanStore.HasUnresolvedTransaction) throw new Exception("Interrupted plugin recovery not exposed.");
+        await CheckStartupAsync(bundled, orphan, Store(orphan), bundledVersion);
+        if (ReadPluginJournal(orphan)?.Stage != InstallationStage.RolledBack ||
+            Directory.Exists(Path.Combine(orphanRoot, Id, third.ToString(3))) ||
+            !Directory.EnumerateFiles(Path.Combine(orphanRoot, ".recovery", Id, orphanRecord.TransactionId.ToString("N")), "plugin.json", SearchOption.AllDirectories).Any())
+            throw new Exception("Orphan plugin candidate was not independently preserved and rolled back.");
+        if (Store(orphan, DesktopPluginChannel.NationalTeam).HasUnresolvedTransaction)
+            throw new Exception("Interrupted plugin recovery affected another channel.");
+        Console.WriteLine("PASS Xueqiu plugin update: host-specific discovery, SHA-256, activation, rollback and isolated orphan recovery.");
     }
 
     private static DesktopPluginUpdateStore Store(string storage, DesktopPluginChannel? channel = null) =>

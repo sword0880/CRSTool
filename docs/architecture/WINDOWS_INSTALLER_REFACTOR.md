@@ -164,3 +164,8 @@ CI 通过证明对应自动化测试和构建门禁通过；不等于所有生�
 - `src/Installer/CRS.Desktop.Installer/Installation/DesktopPackageInstaller.cs`
 - `tools/background/windows/WorkerSetup.Managed.iss`
 - `tools/desktop/DesktopSetup.iss`
+
+
+### 插件独立恢复边界
+
+后台插件增量发布保留 Worker 版本，使用独立的事务作用域文件绑定插件及其前后版本、Worker 发行摘要和事务 ID。`recover-plugin` 在维护锁内检查作用域和阶段；未知历史作用域的未决事务只读，禁止猜测插件。后台仍复用 Worker 的程序代次原子切换及新事实保护，不能在运行中的可信索引下直接换 DLL。桌面插件按插件和宿主构建恢复其选择记录，孤立的中断候选保留在 `.recovery` 下，正常启动仍需完整包及页面验证。

@@ -21,6 +21,7 @@ CRS.Installer.Windows.exe install <发行包目录> --manifest-sha256 <可信摘
 CRS.Installer.Windows.exe deploy <发行包目录> --manifest-sha256 <可信摘要>
 CRS.Installer.Windows.exe upgrade <发行包目录> --manifest-sha256 <可信摘要>
 CRS.Installer.Windows.exe recover-first-install --transaction-id <id> --expected-stage <stage>
+CRS.Installer.Windows.exe recover-plugin RetryCandidate --plugin <id> --transaction-id <id> --expected-stage <stage>
 CRS.Installer.Windows.exe recover Status
 CRS.Installer.Windows.exe recover RetryCandidate
 CRS.Installer.Windows.exe recover RestorePrevious
@@ -72,7 +73,7 @@ CRS.Installer.Cli diagnostics <worker-data-directory> <desktop-install-root>
 - Worker WPF 更新下载使用 `TemporaryPackageLease`，覆盖下载失败、取消、安装成功/失败和 ViewModel 释放等路径；使用独占临时目录，释放幂等，并拒绝删除符号链接目标；清理失败记录 Trace 警告，不覆盖安装结果。
 - Desktop 首次安装将自包含的 `CRS.Desktop.Installer.exe` 注册在 `%ProgramFiles%\\CRS\\Desktop\\maintenance`，提供 `recover` 子命令处理未完成的 Desktop 安装事务。
 - WPF「任务中心 → 服务状态 → 安装与更新管理」为 Worker 与 Desktop 提供对应的恢复工具入口。恢复命令携带选中事务 ID 及阶段，在维护锁内核验；退出后刷新诊断和 Worker 服务状态。旧管理器不支持这些参数时应先升级相应管理器，不会回退到无绑定恢复。Worker 回滚动作按事务诊断白名单开放；`NewFactsPossible=true` 时禁止回滚并要求重试候选或人工核查。
-- Worker 首装中断通过独立 `recover-first-install` 续作同一事务，不调用升级回滚。先校验日志与原发行、冷恢复标记和升级记录，再核对服务注册；完整载荷可直接恢复，未注册服务时可重新运行原可信安装包并保留不完整程序目录作为证据。已有服务但载荷损坏时拒绝自动覆写。恢复不移动或覆盖数据目录；进入启动阶段时记录可能产生新事实。没有独立恢复契约的插件事务不会误用 Worker 或 Desktop 恢复命令。
+- Worker 首装中断通过独立 `recover-first-install` 续作同一事务，不调用升级回滚。先校验日志与原发行、冷恢复标记和升级记录，再核对服务注册；完整载荷可直接恢复，未注册服务时可重新运行原可信安装包并保留不完整程序目录作为证据。已有服务但载荷损坏时拒绝自动覆写。恢复不移动或覆盖数据目录；进入启动阶段时记录可能产生新事实。后台插件事务保存独立的插件 ID、前后插件版本及发行摘要（maintenance/plugin-<事务ID>.json），即使旧 Worker 重写通用维护日志也不会丢失身份。使用 recover-plugin 并且必须匹配 ID、阶段和插件；通用 recover 不得操作此类事务。未提供身份的历史未决插件事务仅供查看，不能猜测恢复目标。
 
 ## 安装包构建和验收
 
@@ -81,6 +82,11 @@ CRS.Installer.Cli diagnostics <worker-data-directory> <desktop-install-root>
 [Windows 验收工作流](../../.github/workflows/worker-upgrade-recovery-checks.yml)只验证 C# 安装器正式路径。PowerShell 兼容模块及其测试脚本暂时保留在源码仓库，用于旧维护日志/历史发行兼容性回归和构建辅助；它们不是正式部署入口，不会进入正式安装包。独立 C# 测试覆盖事务阶段中断、SCM 恢复、DPAPI 密钥保留、数据迁移和插件更新。
 
 Desktop、Worker 和插件复用 `CRS.Installer.Core` 的清单、事务日志、安装阶段和版本保留基础组件；桌面系统安装程序和 Worker 管理器分别处理各自的访问权限、启动与恢复。两者不是同一个升级状态机：Worker 需要管理 SCM、服务停启、数据快照、插件/存储迁移回执及显式恢复命令；Desktop 是按版本目录部署，通过开始菜单快捷方式切换，并在安装中断后根据安装日志恢复。共享的是底层事务能力，不代表两个产品具有完全相同的运维动作。
+
+## 独立插件恢复
+
+- 桌面插件在「插件管理」重启恢复。只处理该插件及当前 Desktop 构建的选择记录，校验候选与原清单摘要；未被选择的中断候选移至该插件的 `.recovery` 证据目录，保留已有插件和数据。启动确认仍由宿主的实际页面验证完成。
+- 后台插件在「任务中心 → 服务状态 → 安装与更新管理」按插件版本识别事务。`recover-plugin` 复用 Worker 停机、完整发行校验与快照保护；当前插件增量会原子切换整份签名/摘要约束的程序代次，但只允许目标插件的文件及索引发生变化，不改变 Worker 版本。若新事实可能已写入，禁止回滚；不得恢复数据库快照覆盖现有数据。
 
 ## Desktop 安装、升级与恢复
 
