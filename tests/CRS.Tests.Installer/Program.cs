@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -12,6 +13,20 @@ if (args.Length == 3 && args[0] == "--crash-child")
     return;
 }
 
+if (args.Length == 3 && args[0] == "--rollback-crash-child")
+{
+    await UpgradeExecutionChecks.RunRollbackCrashChildAsync(args[1], args[2]);
+    return;
+}
+if (args.Length == 2 && args[0] == "--lease-crash-child")
+{
+    using var lease = OwnedStagingDirectory.Create(args[1]);
+    File.WriteAllText(Path.Combine(lease.Path, "partial.zip"), "incomplete download");
+    File.WriteAllText(Path.Combine(args[1], "ready"), lease.Path);
+    await Task.Delay(Timeout.Infinite);
+    return;
+}
+
 var root = Path.Combine(Path.GetTempPath(), "CRS-Installer-Tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 var passed = 0;
@@ -20,6 +35,7 @@ try
     await TestSharedPackageIntegrityContractAsync();
     TestTemporaryPackageLeaseLifecycle();
     TestAbandonedStagingCleanup();
+    await TestKilledDownloadLeaseAsync();
     await VerifyValidPackageAsync();
     await RejectTamperedFileAsync();
     await RejectUnindexedFileAsync();
@@ -32,6 +48,8 @@ try
     await TestFirstInstallCommitsAsync();
     await TestFailedFirstInstallPreservesDataAsync();
     await TestFirstInstallResumePartialCopyAsync();
+    await TestFirstInstallRepeatedCopyFailureAsync();
+    await TestFirstInstallUnavailableDiagnosticLogAsync();
     await TestUpgradeJournalWorkerCompatibilityAsync();
     await TestSharedProductTransactionJournalsAsync();
     await TestUnifiedInstallationDiagnosticsAsync();
@@ -160,6 +178,49 @@ void TestAbandonedStagingCleanup()
         "old unlocked marked leases should be scavenged exactly once");
     Assert(!Directory.Exists(abandoned) && Directory.Exists(live.Path) && Directory.Exists(unknown),
         "active and unrecognized staging directories should survive scavenging");
+}
+
+async Task TestKilledDownloadLeaseAsync()
+{
+    var owner = Path.Combine(root, "terminated-download");
+    Directory.CreateDirectory(owner);
+    var host = Environment.ProcessPath ?? throw new InvalidOperationException("Missing test host.");
+    var start = new ProcessStartInfo(host) { UseShellExecute = false };
+    if (Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        start.ArgumentList.Add(typeof(FakeFirstInstallPlatform).Assembly.Location);
+    start.ArgumentList.Add("--lease-crash-child");
+    start.ArgumentList.Add(owner);
+    using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot start download fixture.");
+    using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+    string? leaseDirectory = null;
+    var ready = Path.Combine(owner, "ready");
+    try
+    {
+        while (!File.Exists(ready))
+        {
+            if (process.HasExited) throw new InvalidOperationException("Download child exited before acquiring lease.");
+            await Task.Delay(25, watchdog.Token);
+        }
+        // The child may still be closing the ready file. Locate the actual marked lease instead.
+        leaseDirectory = Directory.EnumerateDirectories(owner, "lease-*").Single();
+        Assert(File.Exists(Path.Combine(leaseDirectory, "partial.zip")), "child must have written the partial download");
+        Assert(OwnedStagingDirectory.CleanupAbandoned(owner, DateTimeOffset.UtcNow.AddDays(8)) == 0,
+            "active download in another process must not be cleared even when old");
+        process.Kill(entireProcessTree: true);
+        await process.WaitForExitAsync(watchdog.Token);
+        Assert(Directory.Exists(leaseDirectory), "forced termination must bypass ordinary disposal");
+        Assert(OwnedStagingDirectory.CleanupAbandoned(owner, DateTimeOffset.UtcNow) == 0,
+            "recent abandoned download should be retained");
+        Assert(OwnedStagingDirectory.CleanupAbandoned(owner, DateTimeOffset.UtcNow.AddDays(8)) == 1 &&
+            !Directory.Exists(leaseDirectory) && File.Exists(ready),
+            "expired abandoned download should be cleaned without touching unrelated files");
+    }
+    finally
+    {
+        if (!process.HasExited) process.Kill(entireProcessTree: true);
+        await process.WaitForExitAsync();
+    }
+    passed++;
 }
 
 void TestTemporaryPackageLeaseLifecycle()
@@ -426,6 +487,68 @@ async Task TestFirstInstallResumePartialCopyAsync()
     passed++;
 }
 
+async Task TestFirstInstallRepeatedCopyFailureAsync()
+{
+    var package = await CreatePackageAsync();
+    var digest = HashFile(Path.Combine(package, "release.json"));
+    var data = Path.Combine(root, "repeated-copy-data");
+    var program = Path.Combine(root, "repeated-copy-program");
+    Directory.CreateDirectory(data);
+    var database = Path.Combine(data, "scheduler-config.db");
+    File.WriteAllText(database, "retain");
+    var journal = new JsonInstallationJournal(data);
+    var platform = new FakeFirstInstallPlatform { FailCopy = true };
+    var coordinator = new FirstInstallCoordinator(new WorkerPackageVerifier(), journal, platform,
+        new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")));
+    try { await coordinator.InstallAsync(package, digest, program, data); throw new Exception("Copy fault was ignored."); }
+    catch (IOException) { }
+    var first = await journal.ReadAsync(default) ?? throw new Exception("Missing failed first-install journal.");
+    Assert(first.Stage == InstallationStage.NeedsManualRepair && !first.NewFactsPossible && !platform.Registered,
+        "partial copy must fail before registration and preserve a repair journal");
+    try
+    {
+        await coordinator.RecoverAsync(program, data, first.TransactionId, first.Stage, package, digest);
+        throw new Exception("Repeated copy fault was ignored.");
+    }
+    catch (IOException) { }
+    var second = await journal.ReadAsync(default) ?? throw new Exception("Missing retry journal.");
+    Assert(second.TransactionId == first.TransactionId && second.Stage == InstallationStage.NeedsManualRepair &&
+        !second.NewFactsPossible && !platform.Registered, "recovery failure must retain original identity and pre-write state");
+    platform.FailCopy = false;
+    var completed = await coordinator.RecoverAsync(program, data, second.TransactionId, second.Stage, package, digest);
+    Assert(completed.Stage == InstallationStage.Committed && completed.TransactionId == first.TransactionId &&
+        Directory.EnumerateFiles(UpgradeFiles.TransactionProgramRoot(program, first.TransactionId),
+            "partial-copy.txt", SearchOption.AllDirectories).Count() == 2 &&
+        File.ReadAllText(database) == "retain", "repeated recovery must keep both partial generations and the database");
+    passed++;
+}
+
+async Task TestFirstInstallUnavailableDiagnosticLogAsync()
+{
+    var package = await CreatePackageAsync();
+    var digest = HashFile(Path.Combine(package, "release.json"));
+    var data = Path.Combine(root, "unavailable-log-data");
+    var program = Path.Combine(root, "unavailable-log-program");
+    Directory.CreateDirectory(data);
+    var blocked = Path.Combine(data, "blocked-log-directory");
+    File.WriteAllText(blocked, "not a directory");
+    var journal = new JsonInstallationJournal(data);
+    var platform = new FakeFirstInstallPlatform { FailHealth = true };
+    var coordinator = new FirstInstallCoordinator(new WorkerPackageVerifier(), journal, platform,
+        new InstallerLog(Path.Combine(blocked, "installer.jsonl")));
+    try { await coordinator.InstallAsync(package, digest, program, data); throw new Exception("Health fault was ignored."); }
+    catch (TimeoutException) { }
+    var failed = await journal.ReadAsync(default) ?? throw new Exception("Missing journal despite unavailable log.");
+    Assert(failed.Stage == InstallationStage.NeedsManualRepair && failed.NewFactsPossible && platform.StoppedAndDisabled,
+        "unavailable diagnostics must not conceal the original failure or erase the data-write boundary");
+    platform.FailHealth = false;
+    var completed = await coordinator.RecoverAsync(program, data, failed.TransactionId, failed.Stage);
+    Assert(completed.Stage == InstallationStage.Committed && completed.TransactionId == failed.TransactionId &&
+        (await journal.ReadAsync(default))?.Stage == InstallationStage.Committed,
+        "diagnostic-log write failure must not prevent a verified recovery from committing");
+    passed++;
+}
+
 static async Task RejectFirstRecoveryAsync(Func<Task<InstallationJournalEntry>> recover)
 {
     try { await recover(); }
@@ -591,6 +714,7 @@ sealed class FakeFirstInstallPlatform : IFirstInstallPlatform
     public bool HealthChecked { get; private set; }
     public bool StoppedAndDisabled { get; private set; }
     public bool FailHealth { get; set; }
+    public bool FailCopy { get; set; }
     public bool FailRegistrationValidation { get; set; }
     public bool RecoveredExisting { get; private set; }
 
@@ -611,6 +735,11 @@ sealed class FakeFirstInstallPlatform : IFirstInstallPlatform
     public async Task CopyVerifiedPackageAsync(PackageVerificationResult package, string destinationDirectory,
         CancellationToken cancellationToken)
     {
+        if (FailCopy)
+        {
+            File.WriteAllText(Path.Combine(destinationDirectory, "partial-copy.txt"), "simulated write failure");
+            throw new IOException("Simulated disk write failure during package copy.");
+        }
         foreach (var relative in package.VerifiedFiles)
         {
             var source = Path.Combine(package.PackageDirectory, relative);

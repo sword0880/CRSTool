@@ -64,7 +64,7 @@ public sealed class FirstInstallCoordinator(
         await journal.WriteAsync(record, cancellationToken);
         try
         {
-            await log.WriteAsync("Information", "FirstInstallPrepared", record.TransactionId,
+            await WriteLogAsync(log, "Information", "FirstInstallPrepared", record.TransactionId,
                 new Dictionary<string, object?> { ["version"] = record.CandidateVersion }, cancellationToken);
             await platform.PrepareDirectoriesAsync(program, data, cancellationToken);
             await platform.CopyVerifiedPackageAsync(verification, program, cancellationToken);
@@ -84,7 +84,7 @@ public sealed class FirstInstallCoordinator(
             await platform.WaitForHealthAsync(executable, TimeSpan.FromSeconds(45), cancellationToken);
             record = await AdvanceAsync(record, InstallationStage.Healthy, journal, log, cancellationToken);
             record = await AdvanceAsync(record, InstallationStage.Committed, journal, log, cancellationToken);
-            await log.WriteAsync("Information", "FirstInstallCommitted", record.TransactionId,
+            await WriteLogAsync(log, "Information", "FirstInstallCommitted", record.TransactionId,
                 new Dictionary<string, object?> { ["version"] = record.CandidateVersion }, cancellationToken);
             return record;
         }
@@ -93,7 +93,7 @@ public sealed class FirstInstallCoordinator(
             try { await platform.StopAndDisableServiceAsync(TimeSpan.FromSeconds(30), CancellationToken.None); }
             catch (Exception stopError)
             {
-                await log.WriteAsync("Error", "FirstInstallServiceQuiesceFailed", record.TransactionId,
+                await WriteLogAsync(log, "Error", "FirstInstallServiceQuiesceFailed", record.TransactionId,
                     new Dictionary<string, object?> { ["errorType"] = stopError.GetType().Name }, CancellationToken.None);
             }
 
@@ -104,7 +104,7 @@ public sealed class FirstInstallCoordinator(
                 UpdatedAt = DateTimeOffset.UtcNow
             };
             await journal.WriteAsync(failed, CancellationToken.None);
-            await log.WriteAsync("Error", "FirstInstallNeedsManualRepair", record.TransactionId,
+            await WriteLogAsync(log, "Error", "FirstInstallNeedsManualRepair", record.TransactionId,
                 new Dictionary<string, object?> { ["errorType"] = error.GetType().Name, ["stage"] = record.Stage.ToString() },
                 CancellationToken.None);
             throw;
@@ -200,13 +200,13 @@ public sealed class FirstInstallCoordinator(
                 try { await platform.StopAndDisableServiceAsync(TimeSpan.FromSeconds(30), CancellationToken.None); }
                 catch (Exception stopError)
                 {
-                    await log.WriteAsync("Error", "FirstInstallRecoveryQuiesceFailed", record.TransactionId,
+                    await WriteLogAsync(log, "Error", "FirstInstallRecoveryQuiesceFailed", record.TransactionId,
                         new Dictionary<string, object?> { ["errorType"] = stopError.GetType().Name }, CancellationToken.None);
                 }
             }
             await journal.WriteAsync(record with { Stage = InstallationStage.NeedsManualRepair,
                 FailureCode = error.GetType().Name, UpdatedAt = DateTimeOffset.UtcNow }, CancellationToken.None);
-            await log.WriteAsync("Error", "FirstInstallRecoveryFailed", record.TransactionId,
+            await WriteLogAsync(log, "Error", "FirstInstallRecoveryFailed", record.TransactionId,
                 new Dictionary<string, object?> { ["errorType"] = error.GetType().Name }, CancellationToken.None);
             throw;
         }
@@ -227,6 +227,19 @@ public sealed class FirstInstallCoordinator(
         return result;
     }
 
+    // The atomic journal is authoritative. A full disk or inaccessible diagnostic log must
+    // not turn an already committed install into a repair transaction, or hide its original failure.
+    private static async Task WriteLogAsync(InstallerLog log, string level, string eventName, Guid transactionId,
+        IReadOnlyDictionary<string, object?> properties, CancellationToken cancellationToken)
+    {
+        try { await log.WriteAsync(level, eventName, transactionId, properties, cancellationToken); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException ||
+            error is OperationCanceledException && cancellationToken.IsCancellationRequested)
+        {
+            System.Diagnostics.Trace.TraceWarning("First-install diagnostic log unavailable: {0}", error.GetType().Name);
+        }
+    }
+
     private static async Task<InstallationJournalEntry> AdvanceAsync(
         InstallationJournalEntry current,
         InstallationStage stage,
@@ -236,7 +249,7 @@ public sealed class FirstInstallCoordinator(
     {
         var next = current with { Stage = stage, UpdatedAt = DateTimeOffset.UtcNow };
         await journal.WriteAsync(next, cancellationToken);
-        await log.WriteAsync("Information", "InstallStageChanged", current.TransactionId,
+        await WriteLogAsync(log, "Information", "InstallStageChanged", current.TransactionId,
             new Dictionary<string, object?> { ["from"] = current.Stage.ToString(), ["to"] = stage.ToString() },
             cancellationToken);
         return next;

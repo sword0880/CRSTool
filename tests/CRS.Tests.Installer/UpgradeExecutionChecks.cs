@@ -9,7 +9,7 @@ internal static class UpgradeExecutionChecks
     public static async Task<int> RunAsync(string root)
     {
         int passed = 0;
-        foreach (var fault in new[] { "", "BackedUp", "Staged", "PreviousMoved", "CandidateMoved", "Switched", "CandidateHealthy", "HealthFailure", "LiveChanged", "ColdHold" })
+        foreach (var fault in new[] { "", "BackedUp", "Staged", "PreviousMoved", "CandidateMoved", "Switched", "CandidateHealthy", "HealthFailure", "StageWriteFailure", "LiveChanged", "ColdHold", "ConcurrentMaintenance" })
         {
             var dir = Path.Combine(root, "upgrade-" + Guid.NewGuid().ToString("N"));
             var program = Path.Combine(dir, "Background");
@@ -21,7 +21,7 @@ internal static class UpgradeExecutionChecks
             var oldHash = Package(program, "2.0.4", "old");
             var newHash = Package(candidate, "2.0.5", "new");
             var store = new WorkerUpgradeJournalStore(data);
-            var platform = new FakePlatform(store) { FailHealth = fault == "HealthFailure" };
+            var platform = new FakePlatform(store) { FailHealth = fault == "HealthFailure", FailStageWrite = fault == "StageWriteFailure" };
             var coordinator = new UpgradeCoordinator(platform, new WorkerPackageVerifier(), stage =>
             {
                 if (fault == stage || (fault == "LiveChanged" && stage == "Staged")) throw new IOException("Injected " + stage);
@@ -33,6 +33,21 @@ internal static class UpgradeExecutionChecks
                 File.WriteAllText(Path.Combine(data, "maintenance", "cold-recovery.json"), "{}");
                 await Reject(() => coordinator.UpgradeAsync(candidate, newHash, program, data, timeout));
                 Check(await store.ReadAsync() is null && !platform.Disabled, "Cold recovery hold must reject before stopping service.");
+                passed++;
+                continue;
+            }
+            if (fault == "ConcurrentMaintenance")
+            {
+                using (var hold = new FileStream(Path.Combine(data, "maintenance.lock"), FileMode.CreateNew,
+                    FileAccess.ReadWrite, FileShare.None))
+                {
+                    await Reject(() => coordinator.UpgradeAsync(candidate, newHash, program, data, timeout));
+                    Check(await store.ReadAsync() is null && !platform.Disabled &&
+                        UpgradeFiles.Hash(Path.Combine(program, "release.json")) == oldHash,
+                        "Concurrent installer must not change service or transaction.");
+                }
+                var completed = await coordinator.UpgradeAsync(candidate, newHash, program, data, timeout);
+                Check(completed.Stage == "Committed", "Upgrade should proceed after maintenance lock release.");
                 passed++;
                 continue;
             }
@@ -91,6 +106,9 @@ internal static class UpgradeExecutionChecks
                     var finished = await coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.RestorePrevious, timeout);
                     Check(finished.Stage == "RolledBack", "Pre-fact program rollback must succeed.");
                     Check(UpgradeFiles.Hash(Path.Combine(program, "release.json")) == oldHash, "Old release restored.");
+                    if (fault == "StageWriteFailure")
+                        Check(File.Exists(Path.Combine(UpgradeFiles.Paths(program, finished).Stage, "partial-copy.txt")),
+                            "Failed stage write evidence must survive rollback.");
                 }
             }
             Check(File.ReadAllText(Path.Combine(data, "scheduler-config.db")) == "scheduler-config.db", "Live database never overwritten.");
@@ -103,7 +121,7 @@ internal static class UpgradeExecutionChecks
             catch (InvalidDataException) { }
             passed++;
         }
-        foreach (var boundary in new[] { "Prepared", "BackedUp", "Staged", "PreviousMoved", "CandidateMoved", "Switched", "CandidateHealthy" })
+        foreach (var boundary in new[] { "Prepared", "Stopped", "BackupCopied", "BackedUp", "Staged", "PreviousMoved", "CandidateMoved", "Switched", "CandidateHealthy", "Committed" })
         {
             var dir = Path.Combine(root, "crash-" + Guid.NewGuid().ToString("N"));
             var program = Path.Combine(dir, "Background");
@@ -129,15 +147,75 @@ internal static class UpgradeExecutionChecks
             var record = await journal.ReadAsync() ?? throw new Exception("Missing crash journal.");
             Check(record.Stage != "NeedsManualRepair", "Abrupt exit must bypass exception recovery.");
             var coordinator = new UpgradeCoordinator(new FakePlatform(journal), new WorkerPackageVerifier());
-            var action = boundary is "PreviousMoved" or "CandidateMoved" or "Switched" or "CandidateHealthy"
-                ? UpgradeRecoveryAction.RetryCandidate : UpgradeRecoveryAction.RestorePrevious;
+            var action = boundary == "Committed" ? UpgradeRecoveryAction.ResumeConfirmed :
+                boundary is "PreviousMoved" or "CandidateMoved" or "Switched" or "CandidateHealthy"
+                    ? UpgradeRecoveryAction.RetryCandidate : UpgradeRecoveryAction.RestorePrevious;
             var recovered = await coordinator.RecoverAsync(program, data, action, TimeSpan.FromMinutes(5));
-            Check(recovered.Stage == (action == UpgradeRecoveryAction.RetryCandidate ? "Committed" : "RolledBack"),
+            Check(recovered.Stage == (action == UpgradeRecoveryAction.RestorePrevious ? "RolledBack" : "Committed"),
                 "Recovery failed after abrupt process exit: " + boundary);
             Check(File.ReadAllText(Path.Combine(data, "scheduler-config.db")) == "db", "Crash recovery changed live DB.");
             passed++;
         }
+        // Stop the recovery process at both directory-rename boundaries, then resume the same
+        // transaction from disk rather than trusting state held by the previous process.
+        foreach (var boundary in new[] { "RollbackCandidateMoved", "RollbackPreviousMoved" })
+        {
+            var dir = Path.Combine(root, "rollback-crash-" + Guid.NewGuid().ToString("N"));
+            var program = Path.Combine(dir, "Background");
+            var data = Path.Combine(dir, "data");
+            var candidate = Path.Combine(dir, "candidate");
+            Directory.CreateDirectory(data);
+            File.WriteAllText(Path.Combine(data, "scheduler-config.db"), "db");
+            File.WriteAllText(Path.Combine(data, "service-key.dpapi"), "key");
+            var oldHash = Package(program, "2.0.4", "old");
+            var newHash = Package(candidate, "2.0.5", "new");
+            var journal = new WorkerUpgradeJournalStore(data);
+            var platform = new FakePlatform(journal);
+            var timeout = TimeSpan.FromMinutes(5);
+            var coordinator = new UpgradeCoordinator(platform, new WorkerPackageVerifier(),
+                name => { if (name == "CandidateMoved") throw new IOException("Interrupted upgrade fixture."); });
+            await Reject(() => coordinator.UpgradeAsync(candidate, newHash, program, data, timeout));
+            var interrupted = await journal.ReadAsync() ?? throw new Exception("Missing upgrade journal.");
+            Check(interrupted.Stage == "NeedsManualRepair" && !interrupted.NewFactsPossible, "Rollback fixture must precede data opening.");
+            var host = Environment.ProcessPath ?? throw new Exception("Missing test process path");
+            var start = new ProcessStartInfo(host) { UseShellExecute = false };
+            if (Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                start.ArgumentList.Add(typeof(UpgradeExecutionChecks).Assembly.Location);
+            start.ArgumentList.Add("--rollback-crash-child");
+            start.ArgumentList.Add(dir);
+            start.ArgumentList.Add(boundary);
+            using var process = Process.Start(start) ?? throw new Exception("Cannot start rollback crash fixture.");
+            using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            try { await process.WaitForExitAsync(watchdog.Token); }
+            catch { if (!process.HasExited) process.Kill(entireProcessTree: true); throw; }
+            Check(process.ExitCode == 78, "Child did not reach rollback crash checkpoint: " + boundary);
+            var rollingBack = await journal.ReadAsync() ?? throw new Exception("Missing rollback journal.");
+            Check(rollingBack.Id == interrupted.Id && rollingBack.Stage == "RollingBack" && !rollingBack.NewFactsPossible,
+                "Interrupted recovery must retain original transaction and rollback stage.");
+            coordinator = new UpgradeCoordinator(new FakePlatform(journal), new WorkerPackageVerifier());
+            var restored = await coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.RestorePrevious, timeout,
+                expectedTransactionId: rollingBack.Id, expectedStage: rollingBack.Stage);
+            var paths = UpgradeFiles.Paths(program, restored);
+            Check(restored.Stage == "RolledBack" && restored.Id == interrupted.Id &&
+                UpgradeFiles.Hash(Path.Combine(program, "release.json")) == oldHash &&
+                UpgradeFiles.Hash(Path.Combine(paths.Failed, "release.json")) == newHash &&
+                File.ReadAllText(Path.Combine(data, "scheduler-config.db")) == "db" &&
+                File.ReadAllText(Path.Combine(data, "service-key.dpapi")) == "key",
+                "Repeated rollback must preserve candidate evidence, active old program, database and key.");
+            passed++;
+        }
         return passed;
+    }
+
+    internal static async Task RunRollbackCrashChildAsync(string dir, string boundary)
+    {
+        var program = Path.Combine(dir, "Background");
+        var data = Path.Combine(dir, "data");
+        var journal = new WorkerUpgradeJournalStore(data);
+        var coordinator = new UpgradeCoordinator(new FakePlatform(journal), new WorkerPackageVerifier(),
+            name => { if (name == boundary) Environment.Exit(78); });
+        await coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.RestorePrevious, TimeSpan.FromMinutes(5));
+        throw new Exception("Rollback crash checkpoint not reached.");
     }
 
     internal static async Task RunCrashChildAsync(string dir, string boundary)
@@ -182,12 +260,18 @@ internal static class UpgradeExecutionChecks
     {
         public bool Disabled { get; private set; }
         public bool FailHealth { get; set; }
+        public bool FailStageWrite { get; set; }
         public Task ValidateRegistrationAsync(string program, bool requireAutomatic, CancellationToken ct) => Task.CompletedTask;
         public Task PauseCleanupAsync(string program, CancellationToken ct) => Task.CompletedTask;
         public Task DisableAndStopAsync(CancellationToken ct) { Disabled = true; return Task.CompletedTask; }
         public Task StageAsync(PackageVerificationResult package, string stage, string active, CancellationToken ct)
         {
             Directory.CreateDirectory(stage);
+            if (FailStageWrite)
+            {
+                File.WriteAllText(Path.Combine(stage, "partial-copy.txt"), "simulated write failure");
+                throw new IOException("Simulated staging disk write failure.");
+            }
             foreach (var file in package.VerifiedFiles.Append("release.json"))
             {
                 var target = Path.Combine(stage, file);
