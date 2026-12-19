@@ -156,7 +156,9 @@ public sealed class WindowsServiceManager
     public void RepairRegistration(string executablePath)
     {
         VerifyRegistration(executablePath, requireAutomatic: false);
-        using var service = OpenServiceHandle(DefaultServiceName, ServiceChangeConfig);
+        // ChangeServiceConfig2 requires SERVICE_START as well as SERVICE_CHANGE_CONFIG
+        // when the failure actions include SC_ACTION_RESTART. Request only those rights.
+        using var service = OpenServiceHandle(DefaultServiceName, ServiceChangeConfig | ServiceStart);
         ConfigureServiceSid(service);
         ConfigureFailureActions(service);
         ConfigureFailureActionsFlag(service);

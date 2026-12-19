@@ -159,12 +159,21 @@ if ($PreviousArchive) {
         $first.UpdatedAt = [DateTimeOffset]::UtcNow.ToString('O')
         $first | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $firstPath -Encoding utf8NoBOM
         $installedManager = Join-Path (Split-Path -Parent $program) 'WorkerInstaller/CRS.Installer.Windows.exe'
-        & $installedManager recover-first-install --transaction-id ([Guid]::NewGuid().ToString('N')) --expected-stage NeedsManualRepair
-        if ($LASTEXITCODE -eq 0 -or (Get-Service -Name $name).Status -ne 'Stopped' -or (Get-Service -Name $name).StartType -ne 'Disabled') {
-            throw 'Stale first-install recovery must not change the stopped service.'
+        $staleOutput = & $installedManager recover-first-install --transaction-id ([Guid]::NewGuid().ToString('N')) --expected-stage NeedsManualRepair
+        $staleExit = $LASTEXITCODE
+        $staleText = $staleOutput -join [Environment]::NewLine
+        $staleText | Out-Host
+        if ($staleExit -eq 0 -or $staleText -notmatch 'First-install recovery selection is stale' -or
+            (Get-Service -Name $name).Status -ne 'Stopped' -or (Get-Service -Name $name).StartType -ne 'Disabled') {
+            throw "Stale first-install recovery must reject the transaction without changing the stopped service. Exit: $staleExit; response: $staleText"
         }
-        & $installedManager recover-first-install --transaction-id $firstId --expected-stage NeedsManualRepair
-        if ($LASTEXITCODE -ne 0) { throw 'Dedicated first-install recovery failed.' }
+        $recoveryOutput = & $installedManager recover-first-install --transaction-id $firstId --expected-stage NeedsManualRepair
+        $recoveryExit = $LASTEXITCODE
+        $recoveryText = $recoveryOutput -join [Environment]::NewLine
+        $recoveryText | Out-Host
+        if ($recoveryExit -ne 0) {
+            throw "Dedicated first-install recovery failed. Exit: $recoveryExit; response: $recoveryText"
+        }
         $resumed = Get-Content -LiteralPath $firstPath -Raw | ConvertFrom-Json
         if ($resumed.Stage -ne 'Committed' -or ([Guid]$resumed.TransactionId).ToString('N') -ne $firstId -or
             $resumed.FailureCode -or (Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash) {
