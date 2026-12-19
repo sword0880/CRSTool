@@ -15,8 +15,11 @@ $baseline=[IO.Path]::GetFullPath($BaselineDirectory)
 $base=Test-WorkerPackage $baseline -ExpectedManifestSha256 $BaselineManifestSha256
 $profile=Get-WorkerPluginUpdateProfile $PluginId
 $old=Get-WorkerPluginIndex $baseline $PluginId
-if ($base.development -ne $false -or [Version]$PluginVersion -le [Version]$old.Entry.version -or
-    (Get-WorkerStorageMigrationSeconds $base) -ne 0) { throw '需要正式 Worker 基线和更高的后台插件版本。' }
+if ($base.development -ne $false) { throw '独立插件发行需要正式 Worker 基线。' }
+if ([Version]$PluginVersion -le [Version]$old.Entry.version) {
+    throw "后台插件版本必须递增：$PluginId baseline=$($old.Entry.version), candidate=$PluginVersion, Worker=$($base.version)"
+}
+if ((Get-WorkerStorageMigrationSeconds $base) -ne 0) { throw '独立插件发行不允许使用含存储迁移的 Worker 基线。' }
 $output=[IO.Path]::GetFullPath($OutputDirectory)
 Assert-WorkerNoLinks $output
 if ((Test-Path -LiteralPath $output) -or
@@ -58,6 +61,7 @@ try {
     foreach ($name in @($candidate.files.Keys)) {
         if ($name.StartsWith($old.Prefix,[StringComparison]::Ordinal)) { $null=$candidate.files.Remove($name) }
     }
+    Assert-WorkerNoDeploymentScripts $plugin
     $hashes=[ordered]@{}
     foreach ($file in Get-WorkerFiles $plugin) {
         $relative=[IO.Path]::GetRelativePath($plugin,$file.FullName).Replace('\','/')

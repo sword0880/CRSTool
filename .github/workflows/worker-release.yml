@@ -135,6 +135,22 @@ jobs:
           ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $archive -Version $env:WORKER_VERSION `
             -OutputDirectory $release -MihomoLicensePath $license -BuildInstaller `
             -InstallerManagerDirectory (Join-Path $env:RUNNER_TEMP 'worker-manager')
+      - name: Install and audit the exact Windows release executable
+        shell: pwsh
+        env:
+          WORKER_VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = Join-Path $env:RUNNER_TEMP 'release'
+          $archive = Join-Path $release 'CRS.Worker.Service-win-x64-unsigned.zip'
+          Import-Module ./tools/background/WorkerMaintenance.psm1 -Force
+          . ./tools/background/WorkerReleaseArchive.ps1
+          $expanded = Join-Path $env:RUNNER_TEMP 'worker-release-audit'
+          Expand-VerifiedArchive $archive $expanded (Get-FileHash -LiteralPath $archive).Hash
+          ./tests/Test-WorkerWindowsSetup.ps1 -SetupPath (Join-Path $release 'CRS-Worker-Setup-x64.exe') `
+            -Version $env:WORKER_VERSION -CandidateManifestSha256 (Get-FileHash -LiteralPath (Join-Path $expanded 'release.json')).Hash `
+            -ManagerPath (Join-Path $env:RUNNER_TEMP 'worker-manager/CRS.Installer.Windows.exe') `
+            -ManagedDeployKit (Join-Path $release 'CRS-Worker-Windows-Deploy.zip')
       - name: Publish the Worker release
         shell: pwsh
         env:

@@ -181,10 +181,22 @@ jobs:
               $test.AcceptanceAssembly = Join-Path $PWD 'tests/CRS.Tests.Background/bin/Release/net10.0-windows/CRS.Tests.Background.dll'
               $test.CandidatePackage = $verified
             } else {
+              # 候选 Worker 的默认插件版本会随发版变化；事务测试必须使用真正高一版的隔离增量。
+              $baselinePlugin = Get-WorkerPluginIndex $verified 'crs.xueqiu-watch'
+              $installedVersion = [Version]$baselinePlugin.Entry.version
+              $nextPluginVersion = "$($installedVersion.Major).$($installedVersion.Minor).$($installedVersion.Build + 1)"
+              $sameVersionRejected = $false
+              try {
+                ./tools/background/New-WorkerPluginRelease.ps1 -PluginId crs.xueqiu-watch `
+                  -BaselineDirectory $verified -BaselineManifestSha256 $test.CandidateManifestSha256 `
+                  -PluginVersion ($installedVersion.ToString()) -OutputDirectory (Join-Path $testRoot 'same-plugin-delta')
+              } catch { $sameVersionRejected = $_.Exception.Message -match '后台插件版本必须递增' }
+              if (-not $sameVersionRejected) { throw 'Equal plugin versions must be rejected before building.' }
               $delta = ./tools/background/New-WorkerPluginRelease.ps1 -PluginId crs.xueqiu-watch `
                 -BaselineDirectory $verified -BaselineManifestSha256 $test.CandidateManifestSha256 `
-                -PluginVersion 1.0.3 -OutputDirectory (Join-Path $testRoot 'plugin-delta')
+                -PluginVersion $nextPluginVersion -OutputDirectory (Join-Path $testRoot 'plugin-delta')
               $test.PluginArchive = $delta.Archive
+              $test.ExpectedPluginVersion = $nextPluginVersion
             }
           }
           ./tests/Test-WorkerWindowsSetup.ps1 @test

@@ -93,6 +93,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        env:
+          DOTNET_INSTALL_DIR: 'C:\Program Files\dotnet'
+        with:
+          dotnet-version: '10.0.x'
       - uses: actions/download-artifact@v4
         with:
           name: desktop-package
@@ -127,6 +132,26 @@ jobs:
           $project = [xml](Get-Content -Raw src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj)
           $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
           ./tools/desktop/New-DesktopSetup.ps1 -ReleaseDirectory (Join-Path $env:RUNNER_TEMP 'desktop-release') -Version $version -InnoCompilerPath (Join-Path $installDir 'ISCC.exe')
+      - name: Install and audit the exact Desktop release executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Desktop release setup audit requires an isolated hosted runner.' }
+          $root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'CRS/Desktop'
+          if (Test-Path -LiteralPath $root) { throw 'Desktop release setup audit requires an empty installation root.' }
+          $version = ([xml](Get-Content -Raw src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj)).Project.PropertyGroup.Version
+          $release = Join-Path $env:RUNNER_TEMP 'desktop-release'
+          $setup = Join-Path $release 'CRS-Desktop-Setup-x64.exe'
+          $log = Join-Path $env:RUNNER_TEMP 'desktop-release-setup.log'
+          $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG="{0}"' -f $log
+          $process = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 70 | Out-Host }
+            throw "Desktop release installation failed: $($process.ExitCode)"
+          }
+          ./tools/desktop/Test-DesktopPackage.ps1 -DesktopDirectory (Join-Path $root $version)
+          Import-Module ./tools/background/WorkerMaintenance.psm1 -Force
+          Assert-WorkerNoDeploymentScripts $root
       - name: Publish the unsigned desktop release assets
         shell: pwsh
         env:

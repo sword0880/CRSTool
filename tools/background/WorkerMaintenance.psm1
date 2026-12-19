@@ -61,6 +61,15 @@ function Get-WorkerFiles([string]$Root,[switch]$ExcludeMaintenance) {
         }
     }
 }
+# Build/acceptance only: Windows distribution must never depend on shipped shell scripts.
+function Assert-WorkerNoDeploymentScripts([string]$Root) {
+    $scriptExtensions = @('.ps1','.psm1','.psd1','.ps1xml','.psc1','.pssc','.psrc','.cmd','.bat','.sh')
+    foreach ($file in Get-WorkerFiles $Root) {
+        if ($file.Extension -in $scriptExtensions) {
+            throw "正式 Windows 发行载荷包含禁止的脚本文件：$($file.FullName)"
+        }
+    }
+}
 function Write-WorkerJson([string]$Path, $Value) {
     Assert-WorkerNoLinks $Path
     $temporary = $Path + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'

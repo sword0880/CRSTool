@@ -65,6 +65,27 @@ try {
         } catch { $legacyRejected=$_.Exception.Message -match '必须使用.*C# 安装管理器' }
         if(-not $legacyRejected){throw '旧 PowerShell 部署 ZIP 入口未被关闭。'}
         'PASS Worker 部署：不再生成依赖 PowerShell 的旧部署 ZIP；必须提供 C# 安装管理器。'
+
+        # Even an inventoried and correctly hashed script must be forbidden in the raw official ZIP.
+        $sourceManifest = Get-Content -LiteralPath (Join-Path $source 'release.json') -Raw | ConvertFrom-Json -AsHashtable
+        $nested = Join-Path $source 'Plugins'
+        $null = New-Item -ItemType Directory -Path $nested
+        foreach ($extension in @('PS1','psm1','psd1','ps1xml','cmd','bat','sh')) {
+            $relative = "Plugins/forbidden.$extension"
+            $script = Join-Path $source $relative
+            Set-Content -LiteralPath $script -Value '# test fixture only'
+            $sourceManifest.files[$relative] = (Get-FileHash -LiteralPath $script).Hash
+            Write-WorkerJson (Join-Path $source 'release.json') $sourceManifest
+            $arguments.OutputDirectory = Join-Path $root ("forbidden-" + $extension)
+            $rejected = $false
+            try { $null = & (Join-Path $repository 'tools/background/New-WorkerGitHubRelease.ps1') @arguments }
+            catch { $rejected = $_.Exception.Message -match '发行载荷包含禁止的脚本文件' }
+            if (-not $rejected) { throw "Official Worker ZIP accepted $relative." }
+            Remove-Item -LiteralPath $script
+            $null = $sourceManifest.files.Remove($relative)
+        }
+        Write-WorkerJson (Join-Path $source 'release.json') $sourceManifest
+        'PASS Worker 正式 ZIP 拒绝已登记和哈希匹配的嵌套脚本文件。'
     } finally {$cert.Dispose()}
 } finally {
     $rsa.Dispose()

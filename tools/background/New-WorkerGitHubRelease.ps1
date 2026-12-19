@@ -16,6 +16,7 @@ if($outputRoot -eq $source -or $outputRoot.StartsWith($source+[IO.Path]::Directo
     throw '输出目录必须位于发布包之外。'
 }
 $release=Test-WorkerPackage $source -Development
+Assert-WorkerNoDeploymentScripts $source
 if(Test-Path -LiteralPath (Get-WorkerChild $source 'release.json.p7s')){
     throw '请使用未经签名的构建目录创建新发行。'
 }
@@ -56,6 +57,7 @@ try {
         [IO.File]::WriteAllBytes((Get-WorkerChild $stage 'release.json.p7s'),$cms.Encode())
     }
     $null=Test-WorkerPackage $stage -ExpectedManifestSha256 (Get-FileHash -LiteralPath $manifest).Hash
+    Assert-WorkerNoDeploymentScripts $stage
     [IO.Compression.ZipFile]::CreateFromDirectory($stage,$tempZip,[IO.Compression.CompressionLevel]::Optimal,$false)
     if((Get-Item -LiteralPath $tempZip).Length -gt 256MB){throw '正式安装包超出桌面的下载上限。'}
     [IO.File]::Move($tempZip,$zip)

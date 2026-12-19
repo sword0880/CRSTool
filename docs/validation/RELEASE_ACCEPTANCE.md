@@ -9,6 +9,7 @@
 - PR #83 已合并至 main `b62f44495ad7081d24ac11d7b1664cbc53794cd3`。对应 PR 的 [Installer Validation](https://github.com/sword0880/CRSTool/actions/runs/50492536052)、[Worker 升级恢复](https://github.com/sword0880/CRSTool/actions/runs/50492536055)、[WPF UI 和架构](https://github.com/sword0880/CRSTool/actions/runs/50492536061)、[Worker PluginRunner](https://github.com/sword0880/CRSTool/actions/runs/50492536049)、[Sector Research](https://github.com/sword0880/CRSTool/actions/runs/50492536074) 均通过；本次版本变更仍需重新验收。
 - 候选：Desktop **1.0.9**、Windows Worker **2.0.6**、国家队 **2.0.4**、雪球观察 **1.0.3**。Desktop/Worker 包含对应候选插件；不得复用旧版本号指代有变化的插件二进制。Linux 不纳入本次 Windows 发版。
 - 发行前重新通过 CI，核验最终 EXE/ZIP、宿主匹配、首次安装、2.0.5 → 2.0.6 升级和失败恢复；Worker 工作流输入 `version=2.0.6`、`upgrade_from=2.0.5`、`include_signed_linux=false`。Desktop 工作流从合并后的 main 读取 1.0.9。
+- Windows 正式交付（Desktop/Worker EXE、运行 ZIP、离线部署 ZIP、独立插件 ZIP）不得包含 PowerShell 或批处理脚本；PowerShell 只用于仓库构建及 CI 验收。直接 Worker ZIP 与独立插件构建均应拒绝脚本，即使其哈希合法；在隔离 GitHub Windows Runner 执行最终发行 EXE，复核已安装目录脚本禁入后才允许上传 Release 资产。历史升级测试夹具不作为正式交付资产。
 - 独立插件发行继续保留；以真实已发布宿主包为基线构建和验证。若为旧 Desktop 1.0.8 或 Worker 2.0.5 提供增量，须另外证明兼容性及回滚恢复，尤其是 Worker 插件数据库及基线指纹。未验证时只随新宿主安装包交付，不宣称旧宿主可独立升级。
 - 仅在取得目标机验收和必要的发布审批后推进实际发行；新资产须核对下载与 SHA-256。公开产品验收仍为 **No-Go / ReleaseApproved=false**，当前已发布版本见下方核对记录。
 

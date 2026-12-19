@@ -9,7 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $forbiddenExtensions = @('.pdb','.mdb','.cache','.tmp','.log','.user','.suo','.pfx','.p12','.key',
-    '.bak','.db','.sqlite','.sqlite3','.crsvault','.crsbak','.ps1','.psm1','.psd1','.bat','.cmd','.sh','.dmp')
+    '.bak','.db','.sqlite','.sqlite3','.crsvault','.crsbak','.ps1','.psm1','.psd1','.ps1xml','.psc1','.pssc','.psrc','.bat','.cmd','.sh','.dmp')
 $forbiddenNames = @('appsettings.Development.json','secrets.json','development-plugin-outputs.txt')
 $records = [Collections.Generic.List[object]]::new()
 
