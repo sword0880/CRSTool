@@ -23,6 +23,7 @@ try {
         -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false `
         -o $installerOutput
     if ($LASTEXITCODE -ne 0) { throw 'C# 桌面安装管理器发布失败。' }
+    & (Join-Path $PSScriptRoot 'Remove-DesktopPublishSymbols.ps1') -PublishDirectory $installerOutput
     $installer = Join-Path $installerOutput 'CRS.Desktop.Installer.exe'
     if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'C# 桌面安装管理器未生成。' }
     $iss = Join-Path $PSScriptRoot 'DesktopSetup.iss'

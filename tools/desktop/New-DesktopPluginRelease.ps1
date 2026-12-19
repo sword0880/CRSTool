@@ -56,6 +56,7 @@ try {
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $pluginManifest -Encoding utf8
 
     Assert-WorkerNoDeploymentScripts $stage
+    & (Join-Path $PSScriptRoot 'Remove-DesktopPublishSymbols.ps1') -PublishDirectory $stage
     $shared = [ordered]@{}
     $files = @(
         Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object {
