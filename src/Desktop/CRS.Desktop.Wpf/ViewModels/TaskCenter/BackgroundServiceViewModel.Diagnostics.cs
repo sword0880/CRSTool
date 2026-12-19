@@ -74,6 +74,9 @@ public partial class BackgroundServiceViewModel
                 await RunRecoveryAsync(firstStart, transaction);
                 return;
             }
+            var isPlugin = transaction.Source == "Worker plugin" && transaction.Product.StartsWith("CRS.Worker.Plugin.", StringComparison.Ordinal);
+            var recoveryTitle = isPlugin ? "后台插件恢复" : "Worker 升级恢复";
+            var recoveryTarget = isPlugin ? transaction.Product["CRS.Worker.Plugin.".Length..] : "Worker";
             var canRetry = actions.Contains("RetryCandidate");
             var canRestore = actions.Contains("RestorePrevious");
             var canResume = actions.Contains("ResumeConfirmed");
@@ -85,14 +88,14 @@ public partial class BackgroundServiceViewModel
                     transaction.NewFactsPossible
                         ? "该事务可能已经产生新数据，系统禁止回滚。是否重试候选版本？\n选择“是”重试；选择“否”或取消均不执行。"
                         : "请选择恢复方式：\n“是”重试候选版本；“否”恢复上一版本。\n恢复前请确认后台业务已停止。",
-                    "Worker 升级恢复", MessageBoxButton.YesNoCancel,
+                    recoveryTitle, MessageBoxButton.YesNoCancel,
                     transaction.NewFactsPossible ? MessageBoxImage.Warning : MessageBoxImage.Question);
                 if (choice == MessageBoxResult.Cancel || (transaction.NewFactsPossible && choice != MessageBoxResult.Yes)) return;
                 action = choice == MessageBoxResult.Yes ? "RetryCandidate" : "RestorePrevious";
             }
             else if (canRetry)
             {
-                if (MessageBox.Show("确认重试 Worker 候选版本？", "Worker 升级恢复",
+                if (MessageBox.Show($"确认重试 {recoveryTarget} 候选版本？", recoveryTitle,
                     MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
                 action = "RetryCandidate";
             }
@@ -103,13 +106,13 @@ public partial class BackgroundServiceViewModel
                     InstallationDiagnosticsStatus = "事务可能已产生新数据，拒绝启动回滚。";
                     return;
                 }
-                if (MessageBox.Show("确认恢复 Worker 上一版本？", "Worker 升级恢复",
+                if (MessageBox.Show($"确认恢复 {recoveryTarget} 上一版本？", recoveryTitle,
                     MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
                 action = "RestorePrevious";
             }
             else if (canResume)
             {
-                if (MessageBox.Show("确认恢复已确认的 Worker 版本？", "Worker 恢复",
+                if (MessageBox.Show($"确认恢复已确认的 {recoveryTarget} 版本？", recoveryTitle,
                     MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
                 action = "ResumeConfirmed";
             }
@@ -122,8 +125,9 @@ public partial class BackgroundServiceViewModel
 
             var start = new ProcessStartInfo(workerManager) { UseShellExecute = true };
             if (action != "Status") start.Verb = "runas";
-            start.ArgumentList.Add("recover");
+            start.ArgumentList.Add(isPlugin ? "recover-plugin" : "recover");
             start.ArgumentList.Add(action);
+            if (isPlugin) { start.ArgumentList.Add("--plugin"); start.ArgumentList.Add(recoveryTarget); }
             await RunRecoveryAsync(start, transaction);
         }
         catch (System.ComponentModel.Win32Exception error)
@@ -150,7 +154,7 @@ public partial class BackgroundServiceViewModel
         await process.WaitForExitAsync();
         if (lifetime.IsCancellationRequested) return;
         var exitCode = process.ExitCode;
-        if (transaction.Product == "CRS.Worker.Service")
+        if (transaction.Product.StartsWith("CRS.Worker.", StringComparison.Ordinal))
             await ReadServiceHealthAsync();
         await RefreshInstallationDiagnosticsAsync();
         InstallationDiagnosticsStatus = exitCode == 0

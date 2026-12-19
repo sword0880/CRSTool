@@ -83,6 +83,23 @@ public sealed class InstallationDiagnosticsReader
             _ when !record.NewFactsPossible => new[] { "Status", "RetryCandidate", "RestorePrevious" },
             _ => new[] { "Status", "RetryCandidate" }
         };
+        var scope = PluginRecoveryScope.Read(workerDataDirectory, record);
+        if (scope is not null)
+        {
+            var pluginActions = new List<string> { "Status" };
+            if (record.Stage is "Committed" or "RolledBack") pluginActions.Add("ResumeConfirmed");
+            else
+            {
+                if (record.BackupManifestHash is not null && record.Stage != "RollingBack") pluginActions.Add("RetryCandidate");
+                if (!record.NewFactsPossible) pluginActions.Add("RestorePrevious");
+            }
+            output.Add(new InstallationTransactionDiagnostic("Worker plugin", "CRS.Worker.Plugin." + scope.PluginId,
+                record.Id, scope.PreviousPluginVersion, scope.CandidatePluginVersion, record.Stage,
+                record.NewFactsPossible, null, record.UpdatedUtc, pluginActions));
+            return;
+        }
+        if (record.PreviousVersion == record.CandidateVersion && record.Stage is not ("Committed" or "RolledBack"))
+            recovery = ["Status"];
         output.Add(new InstallationTransactionDiagnostic(
             "Worker", "CRS.Worker.Service", record.Id, record.PreviousVersion,
             record.CandidateVersion, record.Stage, record.NewFactsPossible, null,

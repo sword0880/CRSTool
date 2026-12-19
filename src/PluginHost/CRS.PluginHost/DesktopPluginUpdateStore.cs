@@ -36,11 +36,12 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
     internal bool HasSelectionForThisProcess()
     {
         if (selectedThisProcess) return selected is not null || restartRequired;
-        if (Read() is { Pending: not null } or { Active: not null } or { Starting: not null } or { Rejected: not null }) return true;
+        if (Read() is { Pending: not null } or { Active: not null } or { Starting: not null } or { Rejected: not null } || HasUnresolvedTransaction) return true;
         selectedThisProcess = true;
         return false;
     }
     public bool RestartRequired => restartRequired;
+    public bool HasUnresolvedTransaction => ReadTransaction() is { Stage: not (InstallationStage.Committed or InstallationStage.RolledBack) };
 
     public bool CanOffer(Version version, Version current)
     {
@@ -114,7 +115,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         if (selectedThisProcess) return selected;
         using var fileLock = AcquireSelectionLock();
         var state = Read();
-        RecoverUnselectedTransaction(state);
+        state = RecoverUnselectedTransaction(state, out recovery);
         if (!File.Exists(Path.Combine(root, SelectionName + ".json")))
         {
             selectedThisProcess = true;
@@ -136,7 +137,11 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
             selectedThisProcess = true;
             return selected;
         }
-        else if (state.Pending is not null) Write(state with { Pending = null });
+        else if (state.Pending is { } superseded)
+        {
+            Write(state with { Pending = null });
+            FinishTransaction(superseded, InstallationStage.RolledBack, "PluginUpdateSupersededByBundled");
+        }
 
         selected = state.Active is { } active && Version.Parse(VersionName(active)) > bundled ? active : null;
         selectedThisProcess = true;
@@ -204,38 +209,79 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         return manifest;
     }
 
-    private void RecoverUnselectedTransaction(Selection state)
+    private Selection RecoverUnselectedTransaction(Selection state, out string? recovery)
     {
+        recovery = null;
         var record = ReadTransaction();
-        if (record is null) return;
-        var candidateDirectory = $"{channel.Id}/{record.CandidateVersion}";
-        if (state.Active?.Directory == candidateDirectory && state.Starting?.Directory != candidateDirectory)
-        {
-            if (record.Stage == InstallationStage.Staged)
-                record = AdvanceTransaction(record, InstallationStage.Switched, "PluginUpdateRecoveredSwitched");
-            if (record.Stage == InstallationStage.Switched)
-                record = AdvanceTransaction(record, InstallationStage.Healthy, "PluginUpdateRecoveredHealthy");
-            if (record.Stage == InstallationStage.Healthy)
-                AdvanceTransaction(record, InstallationStage.Committed, "PluginUpdateRecoveredCommitted");
-            return;
-        }
-        if (state.Pending?.Directory == candidateDirectory || state.Starting?.Directory == candidateDirectory)
-            return;
-        if (record.Stage is not (InstallationStage.Prepared or InstallationStage.Staged))
-            return;
+        if (record is null || record.Stage is InstallationStage.Committed or InstallationStage.RolledBack)
+            return state;
+        if (record.Product != transactionProduct || record.NewFactsPossible ||
+            !Version.TryParse(record.CandidateVersion, out var candidateVersion) ||
+            candidateVersion.Build < 0 || candidateVersion.Revision >= 0 || candidateVersion.ToString(3) != record.CandidateVersion)
+            throw new InvalidDataException("插件恢复事务身份或版本无效。");
 
+        var candidateDirectory = $"{channel.Id}/{record.CandidateVersion}";
+        if (state.Starting?.Directory == candidateDirectory)
+            return state; // Select rejects an interrupted startup before loading any candidate code.
+
+        if (state.Active?.Directory == candidateDirectory)
+        {
+            if (state.Pending is not null || state.Starting is not null)
+                throw new InvalidDataException("插件恢复存在冲突的版本选择。");
+            if (MatchesRecordedPackage(state.Active, record.CandidateManifestSha256))
+            {
+                AdvanceTransaction(record with { FailureCode = null }, InstallationStage.Committed, "PluginUpdateRecoveredCommitted");
+                recovery = "已核验并确认上次插件安装。";
+                return state;
+            }
+
+            var previous = state.Previous is { } old && VersionName(old) == record.PreviousVersion &&
+                MatchesRecordedPackage(old, record.PreviousManifestSha256) ? old : null;
+            state = state with { Active = previous, Previous = null, Rejected = record.CandidateVersion };
+            Write(state);
+            AdvanceTransaction(record, InstallationStage.RolledBack, "PluginUpdateRecoveredInvalidActive");
+            recovery = "候选插件校验失败，已恢复上一可信版本或预装版本。";
+            return state;
+        }
+        if (state.Pending?.Directory == candidateDirectory)
+        {
+            if (state.Starting is not null) throw new InvalidDataException("插件恢复存在冲突的启动记录。");
+            if (MatchesRecordedPackage(state.Pending, record.CandidateManifestSha256))
+            {
+                if (record.Stage != InstallationStage.Staged)
+                    AdvanceTransaction(record, InstallationStage.Staged, "PluginUpdateRecoveredPending");
+                return state; // Normal startup still needs to validate the page and confirm activation.
+            }
+            state = state with { Pending = null, Rejected = record.CandidateVersion };
+            Write(state);
+        }
+        else if (state.Pending is not null || state.Starting is not null || state.Previous?.Directory == candidateDirectory)
+            throw new InvalidDataException("插件恢复选择与当前事务不一致。");
+
+        // No active selection refers to this generation. Preserve the package as evidence,
+        // never recursively delete unknown partial files or touch another plugin's directory.
         var candidatePath = PackageVerifier.Resolve(root, candidateDirectory);
         if (Directory.Exists(candidatePath))
         {
-            foreach (var entry in Directory.EnumerateFileSystemEntries(candidatePath, "*", SearchOption.AllDirectories))
-                if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException("未完成的插件更新包含重解析点，拒绝自动清理。");
-            if ((File.GetAttributes(candidatePath) & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidDataException("未完成的插件更新目录是重解析点，拒绝自动清理。");
-            Directory.Delete(candidatePath, recursive: true);
+            _ = UpgradeFiles.Inventory(candidatePath, live: false);
+            var evidence = UpgradeFiles.Child(root, ".recovery/" + channel.Id + "/" + record.TransactionId.ToString("N"));
+            Directory.CreateDirectory(evidence);
+            Directory.Move(candidatePath, UpgradeFiles.Child(evidence, "candidate-" + Guid.NewGuid().ToString("N")));
         }
-
         AdvanceTransaction(record, InstallationStage.RolledBack, "PluginUpdateRecoveredBeforeActivation");
+        recovery = "未完成的插件更新已撤销，候选文件保留以供检查。";
+        return state;
+    }
+
+    private bool MatchesRecordedPackage(TrustedPackage package, string digest)
+    {
+        try
+        {
+            Verify(root, package);
+            return UpgradeFiles.Equal(PackageManifestHash(root, package), digest);
+        }
+        catch (Exception error) when (error is InvalidDataException or IOException or JsonException or UnauthorizedAccessException)
+        { return false; }
     }
 
     private InstallationJournalEntry? ReadTransaction() =>

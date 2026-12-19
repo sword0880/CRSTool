@@ -19,6 +19,7 @@ public partial class MainWindow
         {
             if (updates.RestartRequired || updates.PendingVersion is not null)
                 return "重启 WPF";
+            if (updates.HasUnresolvedTransaction) return "重启恢复插件";
         }
         catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
         return $"检查{updates.Channel.Name}更新";
@@ -47,7 +48,7 @@ public partial class MainWindow
     {
         var store=desktopPluginUpdates![item.Channel.Id];
         if(store.PendingVersion is { } pending)return new(item,$"{pending} 已下载，等待重启。","重启 WPF",true,true);
-        if(store.RestartRequired)return new(item,"需重启以恢复插件版本。","重启 WPF",true,true);
+        if(store.RestartRequired || store.HasUnresolvedTransaction)return new(item,"需重启以恢复插件版本。","重启 WPF",true,true);
         var installed=InstalledPluginVersion(item.Channel.Id);
         if(installed>=item.Release.Version)return new(item,$"已安装 {installed.ToString(3)}。","已安装",false);
         if(item.DesktopVersion!=DesktopUpdateService.CurrentVersion)
@@ -106,10 +107,10 @@ public partial class MainWindow
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
         try
         {
-            if (store.RestartRequired || store.PendingVersion is not null)
+            if (store.RestartRequired || store.PendingVersion is not null || store.HasUnresolvedTransaction)
             {
                 if (!interactive) return "";
-                if (!store.RestartRequired && plugins?.IsEnabledForNextStart(id)==false)
+                if (plugins?.IsEnabledForNextStart(id)==false)
                     return $"请先启用{store.Channel.Name}，再重启 WPF 应用更新。";
                 if (DataContext is not ShellViewModel { State.IsIdle: true })
                     return "请先完成当前操作，再重启 WPF。";

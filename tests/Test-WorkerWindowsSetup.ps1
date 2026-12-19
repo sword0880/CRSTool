@@ -227,6 +227,20 @@ if ($ManagedDeployKit) {
         }
         & (Get-WorkerChild $program 'CRS.Worker.Service.exe') --health-probe
         if ($LASTEXITCODE -ne 0) { throw '插件增量升级后 Worker 健康检查失败。' }
-        'PASS 共享管理器完成独立插件更新。'
+        $pluginJournal = Read-WorkerUpgrade $data
+        $pluginScope = Get-Content -LiteralPath (Join-Path $data ("maintenance/plugin-" + $pluginJournal.Id + ".json")) -Raw | ConvertFrom-Json
+        if ($pluginScope.PluginId -ne 'crs.xueqiu-watch' -or $pluginScope.CandidatePluginVersion -ne '1.0.3') {
+            throw 'Plugin update recovery identity was not retained across Worker startup.'
+        }
+        & $installedManager recover-plugin ResumeConfirmed --plugin crs.national-team --transaction-id $pluginJournal.Id --expected-stage Committed
+        if ($LASTEXITCODE -eq 0 -or (Get-Service -Name $name).Status -ne 'Running') {
+            throw 'Wrong-plugin recovery must reject before stopping the Worker service.'
+        }
+        & $installedManager recover-plugin ResumeConfirmed --plugin crs.xueqiu-watch --transaction-id $pluginJournal.Id --expected-stage Committed
+        if ($LASTEXITCODE -ne 0 -or (Read-WorkerUpgrade $data).Stage -ne 'Committed' -or
+            (Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash -or (Get-Service -Name $name).Status -ne 'Running') {
+            throw 'Dedicated plugin recovery failed to resume the confirmed generation.'
+        }
+        'PASS 共享管理器完成独立插件更新和按插件身份恢复。'
     }
 }

@@ -22,6 +22,55 @@ internal static class ReleasePolicyChecks
             var altered = await Verified(next);
             Reject(() => ReleaseUpgradePolicy.Check(before, altered, id));
             passed++;
+            // A plugin transaction must bind its identity independently of Worker journal rewrites.
+            var active = Fixture(id, "1.0.0", null);
+            var original = await Verified(active);
+            var update = Fixture(id, "1.0.1", original.ManifestSha256);
+            var updateHash = (await Verified(update)).ManifestSha256;
+            var pluginData = Path.Combine(root, "plugin-recovery-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(pluginData);
+            File.WriteAllText(Path.Combine(pluginData, "service-key.dpapi"), "key");
+            File.WriteAllText(Path.Combine(pluginData, "scheduler-config.db"), "database");
+            var journal = new WorkerUpgradeJournalStore(pluginData);
+            var platform = new UpgradeExecutionChecks.FakePlatform(journal);
+            var rollback = id == "crs.xueqiu-watch";
+            platform.FailHealth = !rollback;
+            var coordinator = new UpgradeCoordinator(platform, new WorkerPackageVerifier(), stage =>
+            {
+                if (rollback && stage == "Staged") throw new IOException("Injected plugin staging interruption.");
+            });
+            var timeout = TimeSpan.FromMinutes(5);
+            try
+            {
+                await coordinator.UpgradeAsync(update, updateHash, active, pluginData, timeout, id);
+                throw new Exception("Expected interrupted plugin upgrade.");
+            }
+            catch (IOException) { }
+            var interrupted = await journal.ReadAsync() ?? throw new Exception("Plugin journal missing.");
+            var scope = PluginRecoveryScope.Read(pluginData, interrupted);
+            if (scope?.PluginId != id || scope.PreviousPluginVersion != "1.0.0" || scope.CandidatePluginVersion != "1.0.1")
+                throw new Exception("Plugin identity/version not persisted.");
+            var action = rollback ? UpgradeRecoveryAction.RestorePrevious : UpgradeRecoveryAction.RetryCandidate;
+            var wrong = rollback ? "crs.national-team" : "crs.xueqiu-watch";
+            coordinator = new UpgradeCoordinator(platform, new WorkerPackageVerifier());
+            platform.FailHealth = false;
+            await RejectRecovery(() => coordinator.RecoverAsync(active, pluginData, action, timeout,
+                expectedTransactionId: interrupted.Id, expectedStage: interrupted.Stage, expectedPluginId: wrong));
+            await RejectRecovery(() => coordinator.RecoverAsync(active, pluginData, action, timeout));
+            await RejectRecovery(() => coordinator.RecoverAsync(active, pluginData, action, timeout,
+                expectedTransactionId: Guid.NewGuid().ToString("N"), expectedStage: interrupted.Stage, expectedPluginId: id));
+            if (!rollback)
+                await RejectRecovery(() => coordinator.RecoverAsync(active, pluginData, UpgradeRecoveryAction.RestorePrevious, timeout,
+                    expectedTransactionId: interrupted.Id, expectedStage: interrupted.Stage, expectedPluginId: id));
+            var recovered = await coordinator.RecoverAsync(active, pluginData, action, timeout,
+                expectedTransactionId: interrupted.Id, expectedStage: interrupted.Stage, expectedPluginId: id);
+            if (recovered.Stage != (rollback ? "RolledBack" : "Committed") ||
+                recovered.PreviousVersion != recovered.CandidateVersion ||
+                File.ReadAllText(Path.Combine(pluginData, "scheduler-config.db")) != "database" ||
+                File.ReadAllText(Path.Combine(pluginData, "service-key.dpapi")) != "key" ||
+                UpgradeFiles.Hash(Path.Combine(active,"release.json")) != (rollback ? original.ManifestSha256 : updateHash))
+                throw new Exception("Plugin recovery changed the Worker version, lost the data, or selected the wrong generation.");
+            passed++;
         }
         var migration = Fixture("crs.national-team", "1.0.0", null);
         var runner = Path.Combine(migration, "Runner");
@@ -99,6 +148,12 @@ internal static class ReleasePolicyChecks
         var result = await new WorkerPackageVerifier().VerifyAsync(directory, UpgradeFiles.Hash(Path.Combine(directory, "release.json")));
         if (!result.IsValid) throw new Exception(string.Join("; ", result.Errors));
         return result;
+    }
+    private static async Task RejectRecovery(Func<Task<WorkerUpgradeRecord>> action)
+    {
+        try { await action(); }
+        catch (InvalidOperationException) { return; }
+        throw new Exception("Expected plugin recovery selection rejection.");
     }
     private static void Reject(Action action)
     {
