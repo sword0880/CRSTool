@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CRS.Installer.Core.Packages;
 using CRS.Installer.Core.Transactions;
+using CRS.Installer.Core.Diagnostics;
 
 internal static class ReleasePolicyChecks
 {
@@ -50,6 +51,22 @@ internal static class ReleasePolicyChecks
             var scope = PluginRecoveryScope.Read(pluginData, interrupted);
             if (scope?.PluginId != id || scope.PreviousPluginVersion != "1.0.0" || scope.CandidatePluginVersion != "1.0.1")
                 throw new Exception("Plugin identity/version not persisted.");
+            var report = await new InstallationDiagnosticsReader().ReadAsync(pluginData, Path.Combine(root, "unused-desktop"));
+            var item = report.Transactions.Single();
+            if (item.Source != "Worker plugin" || item.Product != "CRS.Worker.Plugin." + id ||
+                item.PreviousVersion != "1.0.0" || item.CandidateVersion != "1.0.1" ||
+                item.AvailableActions.Contains("RestorePrevious") != rollback || !item.AvailableActions.Contains("RetryCandidate"))
+                throw new Exception("Plugin-specific recovery diagnostics are incorrect.");
+            var scopeFile = Path.Combine(pluginData, "maintenance", "plugin-" + interrupted.Id + ".json");
+            var scopeJson = File.ReadAllText(scopeFile);
+            File.WriteAllText(scopeFile, JsonSerializer.Serialize(scope! with { CandidateReleaseHash = new string('F',64) }));
+            Reject(() => PluginRecoveryScope.Read(pluginData, interrupted));
+            File.WriteAllText(scopeFile, scopeJson);
+            File.Delete(scopeFile);
+            report = await new InstallationDiagnosticsReader().ReadAsync(pluginData, Path.Combine(root, "unused-desktop"));
+            if (report.Transactions.Single().AvailableActions.Any(x => x != "Status"))
+                throw new Exception("Unscoped historical plugin transactions must be read-only.");
+            File.WriteAllText(scopeFile, scopeJson);
             var action = rollback ? UpgradeRecoveryAction.RestorePrevious : UpgradeRecoveryAction.RetryCandidate;
             var wrong = rollback ? "crs.national-team" : "crs.xueqiu-watch";
             coordinator = new UpgradeCoordinator(platform, new WorkerPackageVerifier());
