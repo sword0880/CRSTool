@@ -7,6 +7,7 @@ on:
       - 'src/Installer/**'
       - 'tests/CRS.Tests.Installer/**'
       - 'tests/CRS.Tests.DesktopInstaller/**'
+      - 'tools/desktop/**'
       - '.github/workflows/installer-validation.yml'
       - 'Directory.Build.props'
       - 'Directory.Packages.props'
@@ -43,6 +44,6 @@ jobs:
         shell: pwsh
         run: |
           $output = Join-Path $env:RUNNER_TEMP 'desktop-installer'
-          dotnet publish src/Installer/CRS.Desktop.Installer/CRS.Desktop.Installer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -o $output
-          if ($LASTEXITCODE -ne 0) { throw 'Desktop installer publish failed.' }
-          ./tools/desktop/Test-DesktopPackage.ps1 -InstallerDirectory $output -SetupScript tools/desktop/DesktopSetup.iss
+          ./tools/desktop/Publish-DesktopInstaller.ps1 -OutputDirectory $output
+          git diff --exit-code -- 'src/Installer/**/packages.lock.json'
+          if ($LASTEXITCODE -ne 0) { throw 'Self-contained installer publish modified a tracked package lock.' }

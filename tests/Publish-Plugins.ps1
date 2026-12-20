@@ -6,6 +6,9 @@ $destination = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force -Path $destination | Out-Null
 dotnet publish "$repo/src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj" -c $Configuration --no-restore -m:1 -p:SyncDevelopmentPlugins=false -p:DebugType=None -p:DebugSymbols=false -o $destination
 if ($LASTEXITCODE -ne 0) { throw 'Host publish failed' }
+if ($DesktopOnly) {
+    & (Join-Path $repo 'tools/desktop/Remove-DesktopPublishSymbols.ps1') -PublishDirectory $destination
+}
 $definitions = @(
     @{Id='crs.national-team';Version='2.0.4';PublishScript='Publish-NationalTeamPackage.ps1';DesktopProject='NationalTeam/CRS.Plugins.NationalTeamWatch'}
     @{Id='crs.xueqiu-watch';Version='1.0.3';PublishScript='Publish-XueqiuWatchPackage.ps1';DesktopProject='XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'}
@@ -42,6 +45,11 @@ foreach ($definition in $definitions) {
             if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse point in publish output' }
             Remove-Item -LiteralPath $targetPath -Recurse -Force
         }
+    }
+    # Native NuGet symbols can still copy to publish output with DebugType=None.
+    # Prune before computing any plugin hashes, never mutate the trusted package afterwards.
+    if ($DesktopOnly) {
+        & (Join-Path $repo 'tools/desktop/Remove-DesktopPublishSymbols.ps1') -PublishDirectory $package
     }
     $hashes = [ordered]@{}
     Get-ChildItem -LiteralPath $package -Recurse -File | ForEach-Object {

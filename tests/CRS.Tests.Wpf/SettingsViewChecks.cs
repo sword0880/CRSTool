@@ -22,7 +22,9 @@ internal static class SettingsViewChecks
         Exception? failure=null;
         var thread=new Thread(()=>
         {
-            var app=new System.Windows.Application();
+            // Closing the test window for the lock assertion must not implicitly
+            // destroy the STA dispatcher while the async Loaded handler is still running.
+            var app=new System.Windows.Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ThemesDictionary{Theme=Wpf.Ui.Appearance.ApplicationTheme.Light});
             app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
             app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("pack://application:,,,/CRS.Desktop.Wpf;component/Styles/BrandPalette.xaml")});
@@ -31,6 +33,8 @@ internal static class SettingsViewChecks
             var workerLogs=new WorkerLogs();
             var model=new SettingsViewModel(new WorkspaceState(new SettingsUseCases(),new SilentInteraction()),new Settings(),vault,cleanupAudit is null?workerLogs:new DataCleanupViewChecks.PreviewGateway(cleanupAudit),new ModelService());
             var window=new SettingsWindow(model);
+            var closed=false;
+            window.Closed+=(_,_)=>closed=true;
             if(window.FindName("LoggingSection") is not LoggingSettingsView)
                 throw new InvalidOperationException("日志设置未采用独立子视图。");
             window.Loaded+=async(_,_)=>
@@ -120,7 +124,11 @@ internal static class SettingsViewChecks
                     var vpnAddress=(TextBox)vpn.FindName("SubscriptionInput");
                     vpnAddress.Text="synthetic-vpn-draft";
                     await VerifyAiModelsAsync(window, model, directory);
-                    if (cleanupAudit is null) await VerifyAiAssistantAsync(directory);
+                    if (cleanupAudit is null)
+                    {
+                        await VerifyAiAssistantAsync(directory);
+                        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    }
                     model.SelectedSection=model.Sections[0];
                     // 最小尺寸必须保留内容视口与固定保存按钮，不能依赖长页滚动才能保存。
                     window.Width=window.MinWidth;window.Height=window.MinHeight;window.UpdateLayout();
@@ -147,7 +155,18 @@ internal static class SettingsViewChecks
                     if(password.Password.Length!=0||model.DocumentPassword.Length!=0||model.SecurityPassword.Length!=0||securityPassword.Password.Length!=0||securityCode.Password.Length!=0||documentPassword.Password.Length!=0||documentConfirmation.Password.Length!=0||dingToken.Password.Length!=0||dingSecret.Password.Length!=0||wxToken.Password.Length!=0||aiKey.Password.Length!=0||vpnAddress.Text.Length!=0)throw new Exception("锁定设置窗口未清空凭证。");
                 }
                 catch(Exception error){failure=error;}
-                finally{window.Close();}
+                finally
+                {
+                    try
+                    {
+                        if(!closed)window.AbortForLock();
+                        // Finish queued WPF cleanup before stopping the application;
+                        // the caller joins this STA thread and then the test process can exit.
+                        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    }
+                    catch(Exception error){failure??=error;}
+                    finally{app.Shutdown();}
+                }
             };
             app.Run(window);
         });
