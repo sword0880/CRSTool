@@ -70,42 +70,61 @@ internal static class DesktopPackageInstaller
         var existing = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
         if (existing is not null && existing.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
         {
+            if (existing.IsRepair && existing.CandidateVersion == version &&
+                !UpgradeFiles.Equal(existing.CandidateManifestSha256, expectedSha256))
+                throw new InvalidDataException("Desktop repair retry requires the original trusted archive.");
             progress?.Report(InstallationProgressStage.Recovering);
             existing = RecoverInterruptedInstall(existing, root, programs, journal, log, progress: progress);
         }
         progress?.ReportVersions(existing is { Stage: InstallationStage.Committed } &&
             Directory.Exists(Path.Combine(root, existing.CandidateVersion)) ? existing.CandidateVersion : null, version);
 
-        if (existing is { Stage: InstallationStage.Committed } && existing.CandidateVersion == version &&
-            !UpgradeFiles.Equal(existing.CandidateManifestSha256, expectedSha256))
+        // A repair rolled back before activation still binds the previously confirmed
+        // generation to its archive. Never authorize replacing unknown directories.
+        var isRepair = existing is not null && existing.CandidateVersion == version &&
+            (existing.Stage == InstallationStage.Committed ||
+             (existing.Stage == InstallationStage.RolledBack && existing.IsRepair));
+        if (isRepair && !UpgradeFiles.Equal(existing!.CandidateManifestSha256, expectedSha256))
             throw new InvalidDataException("Desktop repair does not match the committed archive.");
+
         if (InstallationStateDetector.PathExists(target))
         {
-            if (existing is { Stage: InstallationStage.Committed } && existing.CandidateVersion == version && Directory.Exists(target))
+            if (!isRepair || !Directory.Exists(target))
+                throw new IOException($"桌面版本 {version} 已存在，但缺少匹配的已提交安装记录。为避免覆盖未知文件，已拒绝自动修复。");
+
+            using var lease = OwnedStagingDirectory.Create(UpgradeFiles.Child(maintenance, "repair-leases"));
+            var extracted = UpgradeFiles.Child(lease.Path, "files");
+            Directory.CreateDirectory(extracted);
+            progress?.Report(InstallationProgressStage.Staging);
+            ExtractVerifiedArchive(verifiedArchive, extracted, progress);
+            progress?.Report(InstallationProgressStage.VerifyingPayload);
+            VerifyDesktopPayload(extracted, version);
+
+            // Inventory rejects links and unsafe paths. Do not swallow those errors as corruption.
+            if (existing!.Stage == InstallationStage.Committed &&
+                UpgradeFiles.Same(UpgradeFiles.Inventory(extracted, live: false),
+                                  UpgradeFiles.Inventory(target, live: false)))
             {
-                if (!UpgradeFiles.Equal(existing.CandidateManifestSha256, expectedSha256))
-                    throw new InvalidDataException("Desktop reinstall does not match the committed archive.");
-                // Revalidate the original archive even for a legacy journal with no receipt.
-                using var lease = OwnedStagingDirectory.Create(UpgradeFiles.Child(maintenance, "repair-leases"));
-                var extracted = UpgradeFiles.Child(lease.Path, "files");
-                Directory.CreateDirectory(extracted);
-                progress?.Report(InstallationProgressStage.Staging);
-                ExtractVerifiedArchive(verifiedArchive, extracted, progress);
-                progress?.Report(InstallationProgressStage.VerifyingPayload);
-                VerifyDesktopPayload(target, version);
-                if (!UpgradeFiles.Same(UpgradeFiles.Inventory(extracted, live: false), UpgradeFiles.Inventory(target, live: false)))
-                    throw new InvalidDataException("Installed Desktop differs from the original archive.");
                 progress?.Report(InstallationProgressStage.Registering);
                 UpdateStartMenuShortcut(Path.Combine(target, ExecutableName), programs);
+                if (TryShortcutPointsTo(Path.Combine(programs, "小财牛 (CRSTool).lnk"), Path.Combine(target, ExecutableName)) != true)
+                    throw new InvalidOperationException("Desktop shortcut activation could not be verified.");
                 progress?.Report(InstallationProgressStage.Finalizing);
                 return;
             }
-            throw new IOException($"桌面版本 {version} 已存在。请从开始菜单打开已安装版本。");
+        }
+        else if (TryShortcutPointsTo(Path.Combine(programs, "小财牛 (CRSTool).lnk"),
+                     Path.Combine(target, ExecutableName)) == true)
+        {
+            // The entire Desktop root (including its journal) may have been deleted.
+            // There is no existing payload to overwrite; repair the stale registration.
+            isRepair = true;
         }
 
         var now = DateTimeOffset.UtcNow;
-        var record = new InstallationJournalEntry(1, transactionId, "CRS.Desktop.Wpf", string.Empty, version,
-            string.Empty, expectedSha256, InstallationStage.Prepared, false, now, now);
+        var record = new InstallationJournalEntry(1, transactionId, "CRS.Desktop.Wpf",
+            isRepair ? version : string.Empty, version, isRepair ? expectedSha256 : string.Empty,
+            expectedSha256, InstallationStage.Prepared, false, now, now) { IsRepair = isRepair };
         WriteJournal(journal, log, record, "DesktopInstallPrepared");
 
         try
@@ -123,7 +142,10 @@ internal static class DesktopPackageInstaller
             checkpoint?.Invoke("Staged");
             progress?.Report(InstallationProgressStage.Activating);
 
-            // 包文件和程序版本通过校验后，再同卷移动到正式版本目录。
+            // Only after the receipt and Staged transaction are durable may repair
+            // move the damaged generation. A crash at either move is recoverable.
+            if (record.IsRepair)
+                PreserveDamagedGeneration(root, record, target, progress, checkpoint);
             DirectoryActivation.Move(Path.GetDirectoryName(Path.GetFullPath(root))!, stage, target, progress);
             checkpoint?.Invoke("CandidateMoved");
             record = Advance(journal, log, record, InstallationStage.Switched, "DesktopVersionActivated");
@@ -288,6 +310,59 @@ internal static class DesktopPackageInstaller
             throw new InvalidDataException("Desktop candidate differs from the verified payload receipt.");
     }
 
+    private static void PreserveDamagedGeneration(string root, InstallationJournalEntry record, string target,
+        InstallationProgress? progress, Action<string>? checkpoint)
+    {
+        if (!InstallationStateDetector.PathExists(target)) return;
+        if (!Directory.Exists(target))
+            throw new InvalidDataException("Desktop repair target is not a directory.");
+        _ = UpgradeFiles.Inventory(target, live: false); // reject links, inaccessible or ambiguous trees
+        var evidence = UpgradeFiles.Child(UpgradeFiles.TransactionProgramRoot(root, record.TransactionId), "damaged-installed");
+        if (InstallationStateDetector.PathExists(evidence))
+            throw new InvalidDataException("Desktop repair evidence already exists; refusing to overwrite it.");
+        DirectoryActivation.Move(Path.GetDirectoryName(Path.GetFullPath(root))!, target, evidence, progress);
+        checkpoint?.Invoke("DamagedMoved");
+    }
+
+    private static InstallationJournalEntry RecoverRepair(InstallationJournalEntry record, string root,
+        string programs, JsonInstallationJournal journal, InstallerLog log, Action<string>? checkpoint,
+        InstallationProgress? progress)
+    {
+        if (record.PreviousVersion != record.CandidateVersion ||
+            !UpgradeFiles.Equal(record.PreviousManifestSha256, record.CandidateManifestSha256))
+            throw new InvalidDataException("Desktop repair journal identity is inconsistent.");
+        var transaction = UpgradeFiles.TransactionProgramRoot(root, record.TransactionId);
+        var stage = UpgradeFiles.Child(transaction, "staged");
+        var candidate = UpgradeFiles.Child(root, record.CandidateVersion);
+        var evidence = UpgradeFiles.Child(transaction, "damaged-installed");
+        // Before Staged no directory has moved. Retain partial staging and allow the
+        // exact archive to retry, without pretending the damaged installation is healthy.
+        if (record.Stage == InstallationStage.Prepared)
+        {
+            if (InstallationStateDetector.PathExists(evidence))
+                throw new InvalidDataException("Unexpected Desktop repair evidence before staging.");
+            return Advance(journal, log, record, InstallationStage.RolledBack, "DesktopRepairRetryRequired");
+        }
+
+        if (Directory.Exists(stage))
+        {
+            VerifyPayloadReceipt(root, record, stage);
+            PreserveDamagedGeneration(root, record, candidate, progress, checkpoint);
+            DirectoryActivation.Move(Path.GetDirectoryName(Path.GetFullPath(root))!, stage, candidate, progress);
+            checkpoint?.Invoke("CandidateMoved");
+        }
+        // After the atomic move the stage no longer exists; prove the activated
+        // payload against the receipt before restoring the registration.
+        VerifyPayloadReceipt(root, record, candidate);
+        record = Advance(journal, log, record, InstallationStage.Switched, "DesktopRepairRecoveredSwitched");
+        UpdateStartMenuShortcut(Path.Combine(candidate, ExecutableName), programs, record.TransactionId, checkpoint);
+        if (TryShortcutPointsTo(Path.Combine(programs, "小财牛 (CRSTool).lnk"), Path.Combine(candidate, ExecutableName)) != true)
+            throw new InvalidOperationException("Desktop repair shortcut could not be verified.");
+        record = Advance(journal, log, record, InstallationStage.Healthy, "DesktopRepairRecoveredHealthy");
+        checkpoint?.Invoke("RecoveredHealthy");
+        return Advance(journal, log, record, InstallationStage.Committed, "DesktopRepairRecoveredCommitted");
+    }
+
     private static InstallationJournalEntry RecoverInterruptedInstall(InstallationJournalEntry record,
         string root, string programs, JsonInstallationJournal journal, InstallerLog log, Action<string>? checkpoint = null, InstallationProgress? progress = null)
     {
@@ -295,8 +370,9 @@ internal static class DesktopPackageInstaller
             throw new InvalidDataException("Desktop recovery journal product or version is invalid.");
         var candidate = UpgradeFiles.Child(root, record.CandidateVersion);
         var shortcut = Path.Combine(programs, "小财牛 (CRSTool).lnk");
-        var shortcutPointsToCandidate = TryShortcutPointsTo(shortcut, Path.Combine(candidate, ExecutableName))
-            ?? throw new InvalidOperationException("Cannot verify the current Desktop shortcut; preserve the candidate and repair manually.");
+        var shortcutPointsToCandidate = TryShortcutPointsTo(shortcut, Path.Combine(candidate, ExecutableName));
+        if (!record.IsRepair && shortcutPointsToCandidate is null)
+            throw new InvalidOperationException("Cannot verify the current Desktop shortcut; preserve the candidate and repair manually.");
         var temporaryShortcut = TemporaryShortcut(programs, record.TransactionId);
         UpgradeFiles.RejectLinks(temporaryShortcut);
         if (File.Exists(temporaryShortcut))
@@ -305,7 +381,9 @@ internal static class DesktopPackageInstaller
                 throw new InvalidDataException("Unrecognized Desktop temporary shortcut; manual repair required.");
             File.Delete(temporaryShortcut);
         }
-        if (shortcutPointsToCandidate)
+        if (record.IsRepair)
+            return RecoverRepair(record, root, programs, journal, log, checkpoint, progress);
+        if (shortcutPointsToCandidate == true)
         {
             if (!Directory.Exists(candidate))
                 throw new InvalidDataException("Desktop shortcut references missing candidate; manual repair required.");

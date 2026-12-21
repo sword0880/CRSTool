@@ -110,7 +110,7 @@ jobs:
 
   worker-windows-setup:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -118,6 +118,14 @@ jobs:
         engine: [csharp]
     steps:
       - uses: actions/checkout@v5
+      # Keep the migration fixture independent of the rolling public Release retention policy.
+      - name: Checkout pinned Worker 2.0.5 source for historical upgrade fixture
+        if: matrix.deployment == 'upgrade'
+        uses: actions/checkout@v5
+        with:
+          ref: 9eb5576e8c021a43177a6a63d73f84b77c74ede6
+          path: .ci-worker-baseline
+          persist-credentials: false
       - name: Parse Windows installer and packaging scripts before building
         shell: pwsh
         run: |
@@ -153,7 +161,6 @@ jobs:
           INSTALLER_ENGINE: ${{ matrix.engine }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $downloads = 'https://github.com/sword0880/CRSTool/releases/download'
           $testRoot = Join-Path $env:RUNNER_TEMP 'worker-setup-test'
           $null = New-Item -ItemType Directory -Path $testRoot
           $workerVersion = ([xml](Get-Content -Raw src/Worker/WorkerVersion.props)).Project.PropertyGroup.Version
@@ -185,10 +192,44 @@ jobs:
           ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $archive -Version $workerVersion -MihomoLicensePath $license -OutputDirectory $candidate -BuildInstaller @setupOptions
           $test = @{ SetupPath = Join-Path $candidate 'CRS-Worker-Setup-x64.exe'; Version = $workerVersion }
           if ($env:DEPLOYMENT_CASE -eq 'upgrade') {
-            $previousHash = '5752aa829f9ef6c0023b06bd02457eb5b95ca2c3352435e1d54ea53a44e45c72'
-            $previousArchive = Join-Path $testRoot 'CRS.Worker.Service-win-x64-unsigned-previous.zip'
-            Invoke-WebRequest "$downloads/worker-v$previousVersion/CRS.Worker.Service-win-x64-unsigned.zip" -OutFile $previousArchive
-            if ((Get-FileHash -LiteralPath $previousArchive).Hash -ne $previousHash) { throw 'Invalid Windows Worker 2.0.5 fixture.' }
+            # Rebuild the actual historical code with its own locked dependencies and
+            # packaging scripts. This is a CI-only fixture, not a republication of the
+            # deleted Release ZIP and not a relabeled build of the current candidate.
+            $baselineCommit = '9eb5576e8c021a43177a6a63d73f84b77c74ede6'
+            $baselineRoot = Join-Path $env:GITHUB_WORKSPACE '.ci-worker-baseline'
+            $actualCommit = (git -C $baselineRoot rev-parse HEAD).Trim()
+            if ($LASTEXITCODE -ne 0 -or $actualCommit -cne $baselineCommit) { throw 'Unexpected Worker baseline source commit.' }
+            $baselineVersion = ([xml](Get-Content -Raw (Join-Path $baselineRoot 'src/Worker/WorkerVersion.props'))).Project.PropertyGroup.Version
+            if ($baselineVersion -cne $previousVersion) { throw 'Unexpected Worker baseline source version.' }
+            $baselinePackage = Join-Path $testRoot 'historical-worker-package'
+            $baselineRelease = Join-Path $testRoot 'historical-worker-release'
+            Push-Location $baselineRoot
+            try {
+              dotnet restore CRS.sln --locked-mode
+              if ($LASTEXITCODE -ne 0) { throw 'Historical Worker locked restore failed.' }
+              pwsh -NoProfile -File ./tests/Publish-BackgroundService.ps1 -OutputDirectory $baselinePackage -MihomoArchive $engine
+              if ($LASTEXITCODE -ne 0) { throw 'Historical Worker build failed.' }
+              pwsh -NoProfile -File ./tools/background/New-WorkerGitHubRelease.ps1 -PackageDirectory $baselinePackage -ExpectedVersion $previousVersion -UpgradeFromVersions '2.0.0' -OutputDirectory $baselineRelease
+              if ($LASTEXITCODE -ne 0) { throw 'Historical Worker fixture packaging failed.' }
+            } finally { Pop-Location }
+            $previousArchive = Join-Path $baselineRelease 'CRS.Worker.Service-win-x64-unsigned.zip'
+            $previousHash = (Get-FileHash -LiteralPath $previousArchive -Algorithm SHA256).Hash
+            # Verify the reconstructed exact-version inventory with the current toolchain.
+            Import-Module ./tools/background/WorkerMaintenance.psm1 -Force
+            . ./tools/background/WorkerReleaseArchive.ps1
+            $previousVerified = Join-Path $testRoot 'historical-verified'
+            Expand-VerifiedArchive $previousArchive $previousVerified $previousHash
+            $previousManifestHash = (Get-FileHash -LiteralPath (Join-Path $previousVerified 'release.json') -Algorithm SHA256).Hash
+            $previousManifest = Test-WorkerPackage $previousVerified -ExpectedManifestSha256 $previousManifestHash
+            if ($previousManifest.version -cne $previousVersion -or $previousManifest.development) { throw 'Unexpected historical Worker fixture manifest.' }
+            @{
+              sourceCommit = $actualCommit
+              version = $previousVersion
+              fixtureKind = 'source-rebuilt'
+              archiveSha256 = $previousHash
+              manifestSha256 = $previousManifestHash
+            } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'worker-baseline-receipt.json') -Encoding utf8
+            Write-Host "Historical Worker fixture: $previousVersion @ $actualCommit, SHA256 $previousHash"
             $previous = Join-Path $testRoot 'previous'
             ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $previousArchive -Version $previousVersion -MihomoLicensePath $license -OutputDirectory $previous -BuildInstaller -InstallerManagerDirectory $manager -AllowFrameworkDependentWorker
             $test.PreviousArchive = $previousArchive
@@ -240,5 +281,7 @@ jobs:
         if: always()
         with:
           name: worker-setup-${{ matrix.engine }}-${{ matrix.deployment }}-logs
-          path: ${{ runner.temp }}/worker-*.log
+          path: |
+            ${{ runner.temp }}/worker-*.log
+            ${{ runner.temp }}/worker-baseline-receipt.json
           if-no-files-found: ignore

@@ -513,7 +513,7 @@ async Task TestRepairDownloadAsync()
 }
 async Task TestWorkerRepairAsync()
 {
-    foreach (var fault in new[] { "Missing", "Damaged", "MissingService", "WrongDigest", "DifferentRelease", "ColdHold",
+    foreach (var fault in new[] { "Missing", "Damaged", "MissingService", "MissingProgramAndService", "WrongDigest", "DifferentRelease", "ColdHold",
         "UnresolvedUpgrade", "WrongService", "InterruptedCopy", "NoConfirmedRelease", "UpgradeBaseline" })
     {
         var package = await CreatePackageAsync();
@@ -538,6 +538,7 @@ async Task TestWorkerRepairAsync()
             platform.ForgetRegistration();
         else
             Directory.Move(program, program + "-deleted-fixture");
+        if (fault == "MissingProgramAndService") platform.ForgetRegistration();
         if (fault == "ColdHold") File.WriteAllText(Path.Combine(data, "maintenance", "cold-recovery.json"), "{}");
         if (fault == "WrongService") platform.FailRegistrationValidation = true;
         if (fault == "NoConfirmedRelease") File.Delete(Path.Combine(data, "maintenance", "installation.json"));
