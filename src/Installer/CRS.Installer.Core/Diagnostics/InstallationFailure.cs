@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using CRS.Installer.Core.Transactions;
 
 namespace CRS.Installer.Core.Diagnostics;
 
@@ -6,5 +7,5 @@ namespace CRS.Installer.Core.Diagnostics;
 public sealed record InstallationFailure(bool Success, string Error, string ExceptionType, int? NativeErrorCode)
 {
     public static InstallationFailure From(Exception error) =>
-        new(false, error.Message, error.GetType().Name, (error as Win32Exception)?.NativeErrorCode);
+        new(false, error.Message, error.GetType().Name, error is DirectoryActivationException activation ? activation.NativeErrorCode : (error as Win32Exception)?.NativeErrorCode);
 }

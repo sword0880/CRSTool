@@ -15,6 +15,7 @@ begin
   Result := '';
   if Stage = 'Checking' then Result := '检查安装环境及事务状态'
   else if Stage = 'PausingCleanup' then Result := '暂停后台自动清理'
+  else if Stage = 'WaitingForDirectoryActivation' then Result := '等待程序目录释放'
   else if Stage = 'WaitingForInstallationLock' then Result := '等待安装锁释放'
   else if Stage = 'CleaningOldVersions' then Result := '清理过期版本（保留可回滚版本）'
   else if Stage = 'VerifyingPayload' then Result := '检查已展开的程序文件'
@@ -99,6 +100,8 @@ begin
   if DeploymentStage = 'WaitingForInstallationLock' then
     Detail := '等待安装锁：' + IntToStr(StrToIntDef(DeploymentLastSeconds, 0) - DeploymentStageStarted) +
       ' / 90 秒（等待其他安装或维护完成）'
+  else if DeploymentStage = 'WaitingForDirectoryActivation' then
+    Detail := '正在重试目录切换，最长等待 12 秒（请勿关闭安装程序）'
   else if ((DeploymentStage = 'Staging') or (DeploymentStage = 'BackingUp')) and (DeploymentFileDetail <> '') then
     Detail := DeploymentFileDetail + '    已用：' + DeploymentLastSeconds + ' 秒';
   DeploymentPage.SetText('正在' + DeploymentLastLabel + '…', Detail);

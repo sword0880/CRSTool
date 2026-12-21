@@ -42,12 +42,12 @@ internal static class WindowsManagerRegistration
                     throw new InvalidDataException("安装管理器复制后的文件指纹不符。");
             }
             if (Directory.Exists(active))
-                Directory.Move(active, previous);
-            try { Directory.Move(staged, active); }
+                DirectoryActivation.Move(parent, active, previous);
+            try { DirectoryActivation.Move(parent, staged, active); }
             catch
             {
                 if (Directory.Exists(previous))
-                    Directory.Move(previous, active);
+                    DirectoryActivation.Move(parent, previous, active);
                 throw;
             }
         }

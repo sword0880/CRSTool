@@ -71,7 +71,7 @@ internal static class DesktopPackageInstaller
         if (existing is not null && existing.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
         {
             progress?.Report(InstallationProgressStage.Recovering);
-            existing = RecoverInterruptedInstall(existing, root, programs, journal, log);
+            existing = RecoverInterruptedInstall(existing, root, programs, journal, log, progress: progress);
         }
         progress?.ReportVersions(existing is { Stage: InstallationStage.Committed } &&
             Directory.Exists(Path.Combine(root, existing.CandidateVersion)) ? existing.CandidateVersion : null, version);
@@ -121,7 +121,7 @@ internal static class DesktopPackageInstaller
             progress?.Report(InstallationProgressStage.Activating);
 
             // 包文件和程序版本通过校验后，再同卷移动到正式版本目录。
-            Directory.Move(stage, target);
+            DirectoryActivation.Move(Path.GetDirectoryName(Path.GetFullPath(root))!, stage, target, progress);
             checkpoint?.Invoke("CandidateMoved");
             record = Advance(journal, log, record, InstallationStage.Switched, "DesktopVersionActivated");
             checkpoint?.Invoke("Switched");
@@ -151,6 +151,8 @@ internal static class DesktopPackageInstaller
         }
         catch (Exception error)
         {
+            if (error is DirectoryActivationException activation)
+                LogActivationFailure(activation, record.TransactionId, log);
             // A durable commit is authoritative, even if later diagnostics or housekeeping fail.
             var current = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult() ?? record;
             if (current.TransactionId != record.TransactionId)
@@ -159,7 +161,7 @@ internal static class DesktopPackageInstaller
             try
             {
                 progress?.Report(InstallationProgressStage.Recovering);
-                var reconciled = RecoverInterruptedInstall(current, root, programs, journal, log);
+                var reconciled = RecoverInterruptedInstall(current, root, programs, journal, log, progress: progress);
                 if (reconciled.Stage == InstallationStage.Committed) return;
             }
             catch (Exception recoveryError)
@@ -176,6 +178,17 @@ internal static class DesktopPackageInstaller
             }
             throw;
         }
+    }
+
+    private static void LogActivationFailure(DirectoryActivationException error, Guid transactionId, InstallerLog log)
+    {
+        try
+        {
+            log.WriteAsync("Error", "DesktopDirectoryActivationFailed", transactionId,
+                new Dictionary<string, object?> { ["nativeErrorCode"] = error.NativeErrorCode, ["error"] = error.Message },
+                CancellationToken.None).GetAwaiter().GetResult();
+        }
+        catch { /* Diagnostic output must not prevent recovery. */ }
     }
 
     internal static InstallationJournalEntry? Recover(Guid? expectedTransactionId = null, string? expectedStage = null)
@@ -273,7 +286,7 @@ internal static class DesktopPackageInstaller
     }
 
     private static InstallationJournalEntry RecoverInterruptedInstall(InstallationJournalEntry record,
-        string root, string programs, JsonInstallationJournal journal, InstallerLog log, Action<string>? checkpoint = null)
+        string root, string programs, JsonInstallationJournal journal, InstallerLog log, Action<string>? checkpoint = null, InstallationProgress? progress = null)
     {
         if (record.Product != "CRS.Desktop.Wpf" || !IsVersion(record.CandidateVersion))
             throw new InvalidDataException("Desktop recovery journal product or version is invalid.");
@@ -316,7 +329,7 @@ internal static class DesktopPackageInstaller
             var evidence = UpgradeFiles.Child(UpgradeFiles.TransactionProgramRoot(root, record.TransactionId), "abandoned-candidate");
             if (Directory.Exists(evidence) || File.Exists(evidence))
                 throw new InvalidDataException("Desktop candidate evidence already exists; manual repair required.");
-            Directory.Move(candidate, evidence);
+            DirectoryActivation.Move(Path.GetDirectoryName(Path.GetFullPath(root))!, candidate, evidence, progress, InstallationProgressStage.Recovering);
             checkpoint?.Invoke("RecoveryCandidateMoved");
         }
         else if (File.Exists(candidate))

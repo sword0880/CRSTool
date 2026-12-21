@@ -128,16 +128,22 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                 progress?.Report(InstallationProgressStage.Activating);
                 UpgradeFiles.VerifySnapshot(data, record, ct);
                 await Verify(paths.Active, record.PreviousReleaseHash, ct, allowDevelopment: previous.Manifest.Development);
-                Directory.Move(paths.Active, paths.Previous);
+                DirectoryActivation.Move(Path.GetDirectoryName(program)!, paths.Active, paths.Previous, progress, cancellationToken: ct);
                 checkpoint?.Invoke("PreviousMoved");
-                Directory.Move(paths.Stage, paths.Active);
+                DirectoryActivation.Move(Path.GetDirectoryName(program)!, paths.Stage, paths.Active, progress, cancellationToken: ct);
                 checkpoint?.Invoke("CandidateMoved");
                 record = await machine.AdvanceAsync(record, "Switched", ct);
                 checkpoint?.Invoke("Switched");
             }
             return await StartAndConfirm(journal, record, program, data, timeout + migrationTime, "Healthy", ct);
         }
-        catch { await PreserveForRepair(journal); throw; }
+        catch (Exception error)
+        {
+            if (error is DirectoryActivationException activation)
+                await LogActivationFailure(data, record.Id, activation);
+            await PreserveForRepair(journal);
+            throw;
+        }
     }
 
     public async Task<WorkerUpgradeRecord> RecoverAsync(string program, string data, UpgradeRecoveryAction action,
@@ -201,8 +207,8 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                         }
                         record = await machine.AdvanceAsync(record, "RollingBack", ct);
                         if (Directory.Exists(paths.Active))
-                        { Directory.Move(paths.Active, paths.Failed); checkpoint?.Invoke("RollbackCandidateMoved"); }
-                        Directory.Move(paths.Previous, paths.Active);
+                        { DirectoryActivation.Move(Path.GetDirectoryName(program)!, paths.Active, paths.Failed, progress, InstallationProgressStage.Recovering, ct); checkpoint?.Invoke("RollbackCandidateMoved"); }
+                        DirectoryActivation.Move(Path.GetDirectoryName(program)!, paths.Previous, paths.Active, progress, InstallationProgressStage.Recovering, ct);
                         checkpoint?.Invoke("RollbackPreviousMoved");
                     }
                     else if (record.Stage != "RollingBack")
@@ -218,7 +224,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                     {
                         await Verify(paths.Stage, record.CandidateReleaseHash, ct);
                         await Verify(paths.Previous, record.PreviousReleaseHash, ct, allowDevelopment: true);
-                        Directory.Move(paths.Stage, paths.Active);
+                        DirectoryActivation.Move(Path.GetDirectoryName(program)!, paths.Stage, paths.Active, progress, InstallationProgressStage.Recovering, ct);
                     }
                     else if (Directory.Exists(paths.Active) && Directory.Exists(paths.Stage) && !Directory.Exists(paths.Previous))
                     {
@@ -226,9 +232,9 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                         Require(!record.NewFactsPossible, "Conflicting candidate locations.");
                         await Verify(paths.Active, record.PreviousReleaseHash, ct, allowDevelopment: true);
                         await Verify(paths.Stage, record.CandidateReleaseHash, ct);
-                        Directory.Move(paths.Active, paths.Previous);
+                        DirectoryActivation.Move(Path.GetDirectoryName(program)!, paths.Active, paths.Previous, progress, InstallationProgressStage.Recovering, ct);
                         checkpoint?.Invoke("PreviousMoved");
-                        Directory.Move(paths.Stage, paths.Active);
+                        DirectoryActivation.Move(Path.GetDirectoryName(program)!, paths.Stage, paths.Active, progress, InstallationProgressStage.Recovering, ct);
                     }
                     await Verify(paths.Active, record.CandidateReleaseHash, ct);
                     // 保留已有的新事实风险，由 Worker 在启动时重置迁移回执。
@@ -247,7 +253,13 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
             return await StartAndConfirm(journal, record, program, data, timeout + migration,
                 action == UpgradeRecoveryAction.RetryCandidate ? "Healthy" : record.Stage, ct);
         }
-        catch { await PreserveForRepair(journal); throw; }
+        catch (Exception error)
+        {
+            if (error is DirectoryActivationException activation)
+                await LogActivationFailure(data, record.Id, activation);
+            await PreserveForRepair(journal);
+            throw;
+        }
 
         void VerifyRecoverySelection(WorkerUpgradeRecord current)
         {
@@ -316,6 +328,18 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
             }
         }
         catch (Exception ex) { Console.Error.WriteLine("Old program cleanup skipped: " + ex.GetType().Name); }
+    }
+
+    private static async Task LogActivationFailure(string data, string transactionId, DirectoryActivationException error)
+    {
+        try
+        {
+            var log = new InstallerLog(UpgradeFiles.Child(data, "maintenance/installer.jsonl"));
+            await log.WriteAsync("Error", "WorkerDirectoryActivationFailed", Guid.ParseExact(transactionId, "N"),
+                new Dictionary<string, object?> { ["nativeErrorCode"] = error.NativeErrorCode, ["error"] = error.Message },
+                CancellationToken.None);
+        }
+        catch { /* Diagnostics must not prevent repair or hide the original error. */ }
     }
 
     private async Task PreserveForRepair(WorkerUpgradeJournalStore journal)

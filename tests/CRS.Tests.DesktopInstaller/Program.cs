@@ -25,6 +25,8 @@ try
 {
     await VerifyInstallationLockAsync(Path.Combine(parent.FullName, "lock-only"));
     VerifyFileProgress();
+    if (args is ["--activation-checks"]) { await DirectoryActivationChecks.RunAsync(parent.FullName); return; }
+    if (args.Length == 0) await DirectoryActivationChecks.RunAsync(parent.FullName);
     if (args is ["--lock-checks"]) return;
     {
         var fixture = CreateFixture(parent.FullName, "transient-desktop-lock");
@@ -56,6 +58,37 @@ try
             Check(Read(root) == committed, "Lock timeout modified committed journal.");
         }
         Console.WriteLine("PASS Desktop waits for maintenance, retries safely and times out without changing the journal.");
+    }
+    {
+        var fixture = CreateFixture(parent.FullName, "transient-directory-activation");
+        var (root, programs, archive) = Paths(fixture);
+        Microsoft.Win32.SafeHandles.SafeFileHandle? handle = null;
+        var waited = false;
+        using var progress = new InstallationProgress(line =>
+        {
+            if (line.Contains("|WaitingForDirectoryActivation|", StringComparison.Ordinal))
+            {
+                waited = true;
+                handle?.Dispose();
+            }
+        });
+        try
+        {
+            DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive), version, root, programs,
+                progress: progress, checkpoint: stage =>
+                {
+                    if (stage == "Staged")
+                        handle = DirectoryActivationChecks.HoldDirectory(Path.Combine(
+                            UpgradeFiles.TransactionProgramRoot(root, Read(root).TransactionId), "staged"));
+                });
+            Check(waited && Read(root).Stage == InstallationStage.Committed, "Desktop directory contention did not recover.");
+            Check(Directory.Exists(Path.Combine(root, "7.1.1")) &&
+                DesktopPackageInstaller.TryShortcutPointsTo(Path.Combine(programs, shortcutName),
+                    Path.Combine(root, version, executable)) == true,
+                "Directory activation did not preserve old version and switch shortcut correctly.");
+        }
+        finally { handle?.Dispose(); }
+        Console.WriteLine("PASS Desktop staged directory contention recovers before shortcut commit.");
     }
     foreach (var boundary in new[] { "Prepared", "Staged", "CandidateMoved", "Switched", "ShortcutPrepared", "ShortcutSwitched", "Healthy", "Committed" })
     {

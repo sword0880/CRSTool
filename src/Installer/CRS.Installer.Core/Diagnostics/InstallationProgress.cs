@@ -7,7 +7,7 @@ public enum InstallationProgressStage
 {
     Checking, Verifying, StoppingService, BackingUp, Staging, Activating,
     Registering, StartingService, CheckingHealth, Finalizing, Recovering, Completed, Failed,
-    WaitingForInstallationLock, CleaningOldVersions, VerifyingPayload, PausingCleanup
+    WaitingForInstallationLock, CleaningOldVersions, VerifyingPayload, PausingCleanup, WaitingForDirectoryActivation
 }
 
 /// <summary>Optional advisory progress channel; transaction journals remain authoritative.</summary>

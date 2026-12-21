@@ -183,7 +183,7 @@ public sealed class FirstInstallCoordinator(
                     _ = UpgradeFiles.Inventory(program, live: false, cancellationToken);
                     var evidence = UpgradeFiles.TransactionProgramRoot(program, record.TransactionId);
                     Directory.CreateDirectory(evidence);
-                    Directory.Move(program, UpgradeFiles.Child(evidence, "incomplete-" + Guid.NewGuid().ToString("N")));
+                    DirectoryActivation.Move(Path.GetDirectoryName(program)!, program, UpgradeFiles.Child(evidence, "incomplete-" + Guid.NewGuid().ToString("N")), progress, InstallationProgressStage.Staging, cancellationToken);
                 }
                 await platform.PrepareDirectoriesAsync(program, data, cancellationToken);
                 await platform.CopyVerifiedPackageAsync(source!, program, cancellationToken);

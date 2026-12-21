@@ -6,23 +6,35 @@ namespace CRS.Installer.Core.Diagnostics;
 // Restart Manager is advisory only: never request shutdown or restart of an owner.
 internal static class InstallationLockDiagnostics
 {
-    internal static string DescribeOwners(string path)
+    internal static string DescribeOwners(string path) => Describe(() => Query([path]));
+
+    // Restart Manager registers files, not directory handles. This bounded sample is advisory.
+    internal static string DescribeDirectoryOwners(string directory) => Describe(() =>
+    {
+        var files = Directory.EnumerateFiles(directory).Take(128)
+            .Where(path => (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+            .OrderByDescending(path => Path.GetExtension(path) is ".exe" or ".dll")
+            .Take(32).ToArray();
+        return files.Length == 0 ? null : Query(files);
+    });
+
+    private static string Describe(Func<string?> run)
     {
         const string unknown = "Lock holder could not be identified automatically.";
         try
         {
-            var query = Task.Run(() => Query(path));
+            var query = Task.Run(run);
             return query.Wait(TimeSpan.FromSeconds(3)) ? query.Result ?? unknown : unknown;
         }
         catch (Exception) { return unknown; }
     }
 
-    private static string? Query(string path)
+    private static string? Query(string[] paths)
     {
         if (!OperatingSystem.IsWindows() || RmStartSession(out var session, 0, new StringBuilder(33)) != 0) return null;
         try
         {
-            if (RmRegisterResources(session, 1, [path], 0, IntPtr.Zero, 0, IntPtr.Zero) != 0) return null;
+            if (RmRegisterResources(session, (uint)paths.Length, paths, 0, IntPtr.Zero, 0, IntPtr.Zero) != 0) return null;
             uint count = 0, reason = 0;
             if (RmGetList(session, out var needed, ref count, null, ref reason) != 234 || needed is 0 or > 128) return null;
             count = needed;

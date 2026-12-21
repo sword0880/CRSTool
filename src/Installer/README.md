@@ -144,3 +144,7 @@ Desktop 客户端将每次系统安装的 Inno 日志保存在 %LOCALAPPDATA%/CR
 - Worker 的文件复制、停机快照、校验暂存程序和旧版本清理提供实际阶段或完成文件数量；快照文件数不等于总体安装百分比。Inno Setup 分别释放管理器及 Worker 载荷。
 - `InstallationFailure` 统一两个管理器的 JSON 失败响应，保持既有字段。占用者识别不可用时仍保留锁路径及超时原因。
 - `VersionRetention` 共享旧代次删除前的范围与链接检查；产品各自依据日志、发行摘要和回滚版本规则选择候选。原有 `JsonInstallationJournal`、`WorkerUpgradeJournalStore` 和 `InstallationDiagnosticsReader` 保持既有持久格式与恢复边界。
+
+### Shared directory activation / 共享目录激活
+
+Desktop 和 Worker 的程序目录切换与恢复统一使用 `DirectoryActivation`。Windows 同卷移动遇到 Win32 5、32、33 时有界重试（每次移动最多 12 秒），安装界面显示等待目录释放；失败后保留事务恢复依据并记录源目录、目标目录、原生错误码及尝试次数。锁持有者查询仅供诊断，不保证识别所有占用者。不覆盖现有目录、不修改 ACL、不强制结束进程、不跨卷复制或安排重启后移动。
