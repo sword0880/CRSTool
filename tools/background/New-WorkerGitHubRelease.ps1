@@ -20,10 +20,8 @@ Assert-WorkerNoDeploymentScripts $source
 if(Test-Path -LiteralPath (Get-WorkerChild $source 'release.json.p7s')){
     throw '请使用未经签名的构建目录创建新发行。'
 }
-if($ExpectedVersion -cnotmatch '^\d+\.\d+\.\d+$' -or $ExpectedVersion -ne $release.version -or
-    @($UpgradeFromVersions | Where-Object { $_ -cnotmatch '^\d+\.\d+\.\d+$' -or [version]$_ -ge [version]$ExpectedVersion }).Count){
-    throw '正式更新须与二进制发行版本一致，并从更早的版本升级。'
-}
+& (Join-Path $PSScriptRoot 'Test-WorkerReleaseVersions.ps1') -ExpectedVersion $ExpectedVersion `
+    -ActualVersion $release.version -UpgradeFromVersions $UpgradeFromVersions
 if($Certificate){
     $codeSigning=@($Certificate.Extensions |
         Where-Object {$_ -is [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]} |

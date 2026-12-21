@@ -16,7 +16,7 @@ on:
         description: 'Worker version in WorkerVersion.props (for example 2.0.1)'
         required: true
       upgrade_from:
-        description: 'Comma-separated, verified source versions (for example 2.0.0)'
+        description: 'Verified OLD versions, comma-separated; strictly lower than target (e.g. target 2.0.6, from 2.0.5)'
         required: true
       include_signed_linux:
         description: 'Also publish the signed Linux package'
@@ -36,13 +36,18 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Check the requested release version
+      - name: Check the requested release and upgrade source versions
         shell: pwsh
         env:
           WORKER_VERSION: ${{ inputs.version }}
+          WORKER_UPGRADE_FROM: ${{ inputs.upgrade_from }}
         run: |
           $version = ([xml](Get-Content -Raw src/Worker/WorkerVersion.props)).Project.PropertyGroup.Version
-          if ($env:WORKER_VERSION -cne $version) { throw "The requested version must match WorkerVersion.props ($version)." }
+          ./tools/background/Test-WorkerReleaseVersions.ps1 -ExpectedVersion $env:WORKER_VERSION `
+            -ActualVersion $version -UpgradeFromVersions ($env:WORKER_UPGRADE_FROM.Split(',').Trim())
+      - name: Verify release command and version guards
+        shell: pwsh
+        run: ./tests/Test-ReleaseWorkflowInputs.ps1
       - name: Restore
         run: dotnet restore CRS.sln --locked-mode
       - name: Build Worker package
@@ -216,7 +221,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $tag='worker-v'+$env:WORKER_VERSION
           $release = Join-Path $env:RUNNER_TEMP 'release'
-          ./tools/background/Test-ReleaseAssetChecksums.ps1 -ReleaseDirectory $release
           $notes = @'
           Windows x64 下载并运行 CRS-Worker-Setup-x64.exe。安装向导、Worker 和插件 Runner 随包提供，目标机无需 PowerShell 7 或系统 .NET 10 运行时。此 Windows 发行未签名。
           CRS-Worker-Windows-Deploy.zip 提供相同的 C# 安装管理器和离线维护命令。
@@ -229,7 +233,6 @@ jobs:
           if ($env:INCLUDE_SIGNED_LINUX -eq 'true') {
             $notes += "`n`nLinux x64 安装前须核对签名回执和独立取得的发布者指纹。"
           }
-          $assets = (Get-ChildItem -LiteralPath $release -File).FullName
-          $modeArguments = if ($env:RELEASE_MODE -eq 'draft') { @('--draft') } elseif ($env:RELEASE_MODE -eq 'publish') { @('--latest') } else { throw 'Invalid release mode.' }
-          gh release create $tag @assets --target $env:GITHUB_SHA --title "CRS Worker $env:WORKER_VERSION" --notes $notes @modeArguments
-          if($LASTEXITCODE -ne 0){throw 'GitHub did not create the requested Worker release.'}
+          ./tools/background/Publish-VerifiedGitHubRelease.ps1 -ReleaseDirectory $release `
+            -Tag $tag -Repository $env:GITHUB_REPOSITORY -Commit $env:GITHUB_SHA `
+            -Title "CRS Worker $env:WORKER_VERSION" -Notes $notes -Mode $env:RELEASE_MODE -Latest

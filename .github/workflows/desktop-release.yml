@@ -16,6 +16,10 @@ on:
     paths:
       - '.github/workflows/desktop-release.yml'
       - 'tools/desktop/**'
+      - 'tools/background/Publish-VerifiedGitHubRelease.ps1'
+      - 'tools/background/Test-WorkerReleaseVersions.ps1'
+      - 'tools/background/Test-ReleaseAssetChecksums.ps1'
+      - 'tests/Test-ReleaseWorkflowInputs.ps1'
       - 'tests/Publish-Plugins.ps1'
 
 permissions:
@@ -36,6 +40,9 @@ jobs:
       - name: Verify native debug symbol pruning does not hide forbidden scripts
         shell: pwsh
         run: ./tools/desktop/Test-DesktopPublishSymbols.ps1
+      - name: Verify release command and version guards
+        shell: pwsh
+        run: ./tests/Test-ReleaseWorkflowInputs.ps1
       - name: Restore locked dependencies
         run: dotnet restore CRS.sln --locked-mode -m:1
       - name: Build and verify the internal release
@@ -230,8 +237,6 @@ jobs:
           $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
           $workerVersion = ([xml](Get-Content -Raw src/Worker/WorkerVersion.props)).Project.PropertyGroup.Version
           $release = Join-Path $env:RUNNER_TEMP 'desktop-release'
-          ./tools/background/Test-ReleaseAssetChecksums.ps1 -ReleaseDirectory $release
-          $assets = (Get-ChildItem -LiteralPath $release -File).FullName
           $notes = @'
           小财牛 Windows x64 桌面无签名版。
 
@@ -251,6 +256,6 @@ jobs:
           桌面支持辅助核算和资料核对。独立业务金额签认、公开分发许可审核和目标电脑验收状态见[发布验收记录](https://github.com/sword0880/CRSTool/blob/main/docs/validation/RELEASE_ACCEPTANCE.md)。
           '@
           $notes = $notes.Replace('{WORKER_VERSION}', $workerVersion).Replace('{DESKTOP_VERSION}', $version)
-          $modeArguments = if ($env:RELEASE_MODE -eq 'draft') { @('--draft') } elseif ($env:RELEASE_MODE -eq 'publish') { @('--latest=false') } else { throw 'Invalid release mode.' }
-          gh release create "desktop-v$version" @assets --target $env:GITHUB_SHA --title "小财牛桌面版 $version（无签名）" --notes $notes @modeArguments
-          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not create the requested Desktop release.' }
+          ./tools/background/Publish-VerifiedGitHubRelease.ps1 -ReleaseDirectory $release `
+            -Tag "desktop-v$version" -Repository $env:GITHUB_REPOSITORY -Commit $env:GITHUB_SHA `
+            -Title "小财牛桌面版 $version（无签名）" -Notes $notes -Mode $env:RELEASE_MODE
