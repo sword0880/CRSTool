@@ -29,7 +29,7 @@ runs:
                 ./tools/background/New-LinuxWorkerCandidateSignature.ps1 `
                     -Archive (Join-Path $env:RUNNER_TEMP 'unsigned-linux-candidate/crs-worker-trial-linux-x64.tar.gz') `
                     -ArchiveSha256 $env:ARCHIVE_SHA256 -ManifestSha256 $env:MANIFEST_SHA256 `
-                    -Commit $env:GITHUB_SHA -Version $version -Certificate $certificate `
+                    -Commit (git rev-parse HEAD) -Version $version -Certificate $certificate `
                     -OutputDirectory (Join-Path $env:RUNNER_TEMP 'signed-linux-candidate')
             } finally { $certificate.Dispose() }
         } finally { [Array]::Clear($key) }

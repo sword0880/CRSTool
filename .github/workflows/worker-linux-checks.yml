@@ -28,6 +28,10 @@ on:
       - '.github/workflows/worker-linux-checks.yml'
   workflow_dispatch:
   workflow_call:
+    inputs:
+      source_commit:
+        type: string
+        required: false
     outputs:
       archive_sha256:
         value: ${{ jobs.linux-package.outputs.archive_sha256 }}
@@ -43,6 +47,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_commit || github.sha }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -77,6 +83,8 @@ jobs:
       archive_sha256: ${{ steps.archive.outputs.archive_sha256 }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_commit || github.sha }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -95,7 +103,7 @@ jobs:
           archive=$(sha256sum -- "$RUNNER_TEMP/crs-worker-trial-linux-x64.tar.gz")
           printf 'release_sha256=%s\narchive_sha256=%s\n' "${release%% *}" "${archive%% *}" >> "$GITHUB_OUTPUT"
           printf 'Linux x64 trial candidate for `%s`\n\n- Archive SHA256 `%s`\n- Release manifest SHA256 `%s`\n' \
-            "$GITHUB_SHA" "${archive%% *}" "${release%% *}" >> "$GITHUB_STEP_SUMMARY"
+            "$(git rev-parse HEAD)" "${archive%% *}" "${release%% *}" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: crs-worker-trial-linux-x64
@@ -117,6 +125,8 @@ jobs:
       TZ: UTC
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_commit || github.sha }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'

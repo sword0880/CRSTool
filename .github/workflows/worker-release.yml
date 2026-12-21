@@ -13,7 +13,7 @@ on:
           - draft
           - publish
       version:
-        description: 'Optional version assertion; leave blank to use the prepared source version'
+        description: 'Optional exact version assertion; leave blank for automatic patch increment'
         required: false
       upgrade_from:
         description: 'Verified OLD versions, comma-separated; strictly lower than the target version'
@@ -26,6 +26,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.release_mode != 'candidate' && 'crs-release-preparation' || format('crs-worker-candidate-{0}', github.run_id) }}
+  cancel-in-progress: false
+
 jobs:
   preflight:
     if: github.ref == 'refs/heads/main' && (inputs.release_mode == 'draft' || inputs.release_mode == 'publish')
@@ -33,17 +37,21 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+    outputs:
+      commit: ${{ steps.prepare.outputs.commit }}
+      version: ${{ steps.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          fetch-depth: 0
       - name: Check release version before building Windows or Linux
+        id: prepare
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_MODE: ${{ inputs.release_mode }}
           REQUESTED_VERSION: ${{ inputs.version }}
-        run: ./tools/release/Test-ReleaseAvailability.ps1 -Component worker -RequestedVersion $env:REQUESTED_VERSION -Mode $env:RELEASE_MODE -Repository $env:GITHUB_REPOSITORY
+        run: ./tools/release/Prepare-PublishVersion.ps1 -Component worker -RequestedVersion $env:REQUESTED_VERSION -Mode $env:RELEASE_MODE -Repository $env:GITHUB_REPOSITORY
 
   package:
     needs: preflight
@@ -54,6 +62,8 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.commit || github.sha }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -61,7 +71,7 @@ jobs:
         id: version
         shell: pwsh
         env:
-          REQUESTED_VERSION: ${{ inputs.version }}
+          REQUESTED_VERSION: ${{ needs.preflight.outputs.version || inputs.version }}
           WORKER_UPGRADE_FROM: ${{ inputs.upgrade_from }}
         run: |
           Import-Module ./tools/release/ReleaseVersions.psm1 -Force
@@ -107,9 +117,11 @@ jobs:
     needs: preflight
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.include_signed_linux && (inputs.release_mode == 'candidate' || needs.preflight.result == 'success') }}
     uses: ./.github/workflows/worker-linux-checks.yml
+    with:
+      source_commit: ${{ needs.preflight.outputs.commit || github.sha }}
 
   sign-linux:
-    needs: linux
+    needs: [preflight, linux]
     if: ${{ !cancelled() && needs.linux.result == 'success' }}
     runs-on: ubuntu-24.04
     environment: worker-release
@@ -117,6 +129,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.preflight.outputs.commit || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -140,7 +153,7 @@ jobs:
           retention-days: 7
 
   candidate:
-    needs: [package, sign-linux]
+    needs: [preflight, package, sign-linux]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.package.result == 'success' && (!inputs.include_signed_linux || needs.sign-linux.result == 'success') }}
     runs-on: windows-latest
     timeout-minutes: 20
@@ -148,6 +161,8 @@ jobs:
       version: ${{ needs.package.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.commit || github.sha }}
       - uses: actions/download-artifact@v4
         with:
           name: worker-package
@@ -203,7 +218,7 @@ jobs:
           if ($env:INCLUDE_SIGNED_LINUX -eq 'true') {
             $linux = Join-Path $env:RUNNER_TEMP 'linux-release'
             $receipt = Get-Content -LiteralPath (Join-Path $linux 'linux-candidate.txt')
-            if ($receipt -cnotcontains "version=$env:WORKER_VERSION" -or $receipt -cnotcontains "commit=$env:GITHUB_SHA") {
+            if ($receipt -cnotcontains "version=$env:WORKER_VERSION" -or $receipt -cnotcontains "commit=$(git rev-parse HEAD)") {
               throw 'The signed Linux receipt does not match this release version and commit.'
             }
             Copy-Item -LiteralPath (Join-Path $linux 'crs-worker-trial-linux-x64.tar.gz') -Destination (Join-Path $release 'CRS.Worker.Service-linux-x64.tar.gz')
@@ -228,7 +243,7 @@ jobs:
     # Optional Linux jobs can be skipped even when the verified Windows candidate succeeds.
     # Override the implicit success() check, but never publish a failed/skipped candidate.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.candidate.result == 'success' && (inputs.release_mode == 'draft' || inputs.release_mode == 'publish') }}
-    needs: candidate
+    needs: [preflight, candidate]
     runs-on: windows-latest
     environment: worker-release
     timeout-minutes: 10
@@ -237,6 +252,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.preflight.outputs.commit || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -267,5 +283,5 @@ jobs:
           }
           ./tools/release/Test-ReleaseAvailability.ps1 -Component worker -RequestedVersion $env:WORKER_VERSION -Mode $env:RELEASE_MODE -Repository $env:GITHUB_REPOSITORY
           ./tools/background/Publish-VerifiedGitHubRelease.ps1 -ReleaseDirectory $release `
-            -Tag $tag -Repository $env:GITHUB_REPOSITORY -Commit $env:GITHUB_SHA `
+            -Tag $tag -Repository $env:GITHUB_REPOSITORY -Commit (git rev-parse HEAD) `
             -Title "CRS Worker $env:WORKER_VERSION" -Notes $notes -Mode $env:RELEASE_MODE -Latest

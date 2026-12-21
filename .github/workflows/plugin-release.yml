@@ -11,7 +11,7 @@ on:
           - crs.xueqiu-watch
         required: true
       version:
-        description: Optional version assertion; blank uses the prepared plugin version
+        description: Optional exact version assertion; blank increments automatically
         type: string
         required: false
       desktop:
@@ -27,6 +27,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: crs-release-preparation
+  cancel-in-progress: false
+
 jobs:
   preflight:
     if: github.ref == 'refs/heads/main'
@@ -34,17 +38,21 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+    outputs:
+      commit: ${{ steps.prepare.outputs.commit }}
+      version: ${{ steps.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          fetch-depth: 0
       - name: Check independent plugin release version before building
+        id: prepare
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           PLUGIN_ID: ${{ inputs.plugin }}
           REQUESTED_PLUGIN_VERSION: ${{ inputs.version }}
-        run: ./tools/release/Test-ReleaseAvailability.ps1 -Component $env:PLUGIN_ID -RequestedVersion $env:REQUESTED_PLUGIN_VERSION -Mode publish -Repository $env:GITHUB_REPOSITORY
+        run: ./tools/release/Prepare-PublishVersion.ps1 -Component $env:PLUGIN_ID -RequestedVersion $env:REQUESTED_PLUGIN_VERSION -Mode publish -Repository $env:GITHUB_REPOSITORY
 
   release:
     needs: preflight
@@ -57,13 +65,14 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       PLUGIN_ID: ${{ inputs.plugin }}
-      REQUESTED_PLUGIN_VERSION: ${{ inputs.version }}
+      REQUESTED_PLUGIN_VERSION: ${{ needs.preflight.outputs.version }}
       DESKTOP_VERSION: ${{ inputs.desktop }}
       WORKER_VERSION: ${{ inputs.worker }}
       AFTER_NATIONAL_TEAM: ${{ inputs.after_national_team }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.preflight.outputs.commit || github.sha }}
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-dotnet@v4
@@ -208,5 +217,5 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP 'plugin-release'
           $assets = @(Get-ChildItem -LiteralPath (Join-Path $root 'distribution') -File | Select-Object -ExpandProperty FullName)
           ./tools/release/Test-ReleaseAvailability.ps1 -Component $env:PLUGIN_ID -RequestedVersion $env:PLUGIN_VERSION -Mode publish -Repository $env:GITHUB_REPOSITORY
-          gh release create $env:PLUGIN_RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "$env:PLUGIN_ID $env:PLUGIN_VERSION" --notes-file (Join-Path $root 'release-notes.txt') --latest=false
+          gh release create $env:PLUGIN_RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target (git rev-parse HEAD) --title "$env:PLUGIN_ID $env:PLUGIN_VERSION" --notes-file (Join-Path $root 'release-notes.txt') --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'GitHub did not publish the plugin release. Verified files are available in the workflow artifact.' }

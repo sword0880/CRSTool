@@ -18,3 +18,4 @@ jobs:
         run: |
           ./tests/Test-ReleaseVersionManagement.ps1
           ./tests/Test-ReleaseAvailability.ps1
+          ./tests/Test-AutomaticReleasePreparation.ps1
