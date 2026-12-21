@@ -21,12 +21,16 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
     private static void CheckTimeout(TimeSpan timeout) =>
         Require(timeout.TotalSeconds is >= 300 and <= 1800, "Startup timeout must be 300–1800 seconds.");
 
-    private async Task<PackageVerificationResult> Verify(string path, string hash, CancellationToken ct, bool allowDevelopment = false)
+    private async Task<PackageVerificationResult> Verify(string path, string hash, CancellationToken ct, bool allowDevelopment = false, string role = "package")
     {
         Require(hash.Length == 64 && hash.All(char.IsAsciiHexDigit), "Trusted digest is required.");
         var package = await verifier.VerifyAsync(path, hash, ct);
-        if (!package.IsValid || package.Manifest is null || (package.Manifest.Development && !allowDevelopment))
-            throw new InvalidDataException("Formal Worker package verification failed: " + string.Join("; ", package.Errors));
+        if (!package.IsValid || package.Manifest is null)
+            throw new InvalidDataException($"Worker {role} verification failed: " + string.Join("; ", package.Errors));
+        if (package.Manifest.Development && !allowDevelopment)
+            throw new InvalidDataException(role == "installed baseline"
+                ? $"Worker installed baseline {package.Manifest.Version} is a development release without an eligible confirmed legacy upgrade journal."
+                : $"Worker {role} {package.Manifest.Version} is a development release; a formal release is required.");
         return package;
     }
 
@@ -45,9 +49,20 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         var journal = new WorkerUpgradeJournalStore(data);
         var existing = await journal.ReadAsync(ct);
         Require(existing is null || Terminal(existing), "An unresolved upgrade exists.");
-        var candidate = await Verify(source, digest, ct);
+        var candidate = await Verify(source, digest, ct, role: "candidate");
         var previousHash = existing is null ? UpgradeFiles.Hash(UpgradeFiles.Child(program, "release.json")) : ActiveHash(existing);
-        var previous = await Verify(program, previousHash, ct, allowDevelopment: verifyPrevious is not null);
+        // Legacy local deployments used development manifests. Only a full upgrade from
+        // an already confirmed, hash-bound unsigned installation may migrate that baseline.
+        // Never allow development candidates or independent plugin updates on this exception.
+        var legacyConfirmed = pluginId is null && existing is not null && Terminal(existing) &&
+            !File.Exists(UpgradeFiles.Child(program, "release.json.p7s"));
+        var previous = await Verify(program, previousHash, ct, allowDevelopment: legacyConfirmed || verifyPrevious is not null,
+            role: "installed baseline");
+        if (previous.Manifest!.Development && legacyConfirmed)
+        {
+            var confirmedVersion = existing!.Stage == "RolledBack" ? existing.PreviousVersion : existing.CandidateVersion;
+            Require(previous.Manifest.Version == confirmedVersion, "Installed development baseline version does not match the confirmed upgrade journal.");
+        }
         verifyPrevious?.Invoke(previous, existing);
         ReleaseUpgradePolicy.Check(previous, candidate, pluginId);
         var migrationTime = ReleaseUpgradePolicy.MigrationBudget(candidate);

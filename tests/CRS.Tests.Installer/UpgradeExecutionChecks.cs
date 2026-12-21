@@ -6,9 +6,57 @@ using System.Diagnostics;
 
 internal static class UpgradeExecutionChecks
 {
-    public static async Task<int> RunAsync(string root)
+    public static async Task<int> RunLegacyBaselineAsync(string root)
     {
         int passed = 0;
+        // A historical locally deployed Worker is eligible only when a terminal
+        // transaction confirms its actual version and fingerprint.
+        foreach (var scenario in new[] { "Committed", "RolledBack", "NoJournal", "WrongHash", "WrongVersion", "DevelopmentCandidate", "Plugin" })
+        {
+            var dir = Path.Combine(root, "legacy-baseline-" + Guid.NewGuid().ToString("N"));
+            var program = Path.Combine(dir, "Background");
+            var candidate = Path.Combine(dir, "candidate");
+            var data = Path.Combine(dir, "data");
+            Directory.CreateDirectory(data);
+            File.WriteAllText(Path.Combine(data, "scheduler-config.db"), "db");
+            File.WriteAllText(Path.Combine(data, "service-key.dpapi"), "key");
+            var oldHash = Package(program, "2.0.4", "legacy", development: true);
+            var newHash = Package(candidate, "2.0.5", "formal", development: scenario == "DevelopmentCandidate");
+            var store = new WorkerUpgradeJournalStore(data);
+            if (scenario != "NoJournal")
+            {
+                var rolledBack = scenario == "RolledBack";
+                var confirmedHash = scenario == "WrongHash" ? new string('A',64) : oldHash;
+                var version = scenario == "WrongVersion" ? "2.0.3" : "2.0.4";
+                await store.WriteAsync(new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"),
+                    rolledBack ? confirmedHash : new string('B',64),
+                    rolledBack ? new string('B',64) : confirmedHash,
+                    rolledBack ? version : "2.0.3", rolledBack ? "2.0.5" : version,
+                    rolledBack ? "RolledBack" : "Committed", !rolledBack, DateTimeOffset.UtcNow, new string('C',64)));
+            }
+            var platform = new FakePlatform(store);
+            var coordinator = new UpgradeCoordinator(platform, new WorkerPackageVerifier());
+            if (scenario is "Committed" or "RolledBack")
+            {
+                var completed = await coordinator.UpgradeAsync(candidate, newHash, program, data, TimeSpan.FromMinutes(5));
+                Check(completed.Stage == "Committed" && completed.CandidateReleaseHash == newHash &&
+                    File.ReadAllText(Path.Combine(data, "scheduler-config.db")) == "db", "Confirmed legacy baseline must migrate to a formal package without losing data.");
+            }
+            else
+            {
+                await Reject(() => coordinator.UpgradeAsync(candidate, newHash, program, data, TimeSpan.FromMinutes(5),
+                    scenario == "Plugin" ? "crs.national-team" : null));
+                Check(!platform.Disabled && UpgradeFiles.Hash(Path.Combine(program, "release.json")) == oldHash,
+                    "Unverified legacy baseline, development candidate, or plugin update must be rejected before service shutdown: " + scenario);
+            }
+            passed++;
+        }
+        return passed;
+    }
+
+    public static async Task<int> RunAsync(string root)
+    {
+        var passed = await RunLegacyBaselineAsync(root);
         foreach (var fault in new[] { "", "BackedUp", "Staged", "PreviousMoved", "CandidateMoved", "Switched", "CandidateHealthy", "HealthFailure", "StageWriteFailure", "LiveChanged", "ColdHold", "ConcurrentMaintenance" })
         {
             var dir = Path.Combine(root, "upgrade-" + Guid.NewGuid().ToString("N"));
@@ -237,7 +285,7 @@ internal static class UpgradeExecutionChecks
         throw new Exception("Expected operation to fail.");
     }
 
-    private static string Package(string root, string version, string content)
+    private static string Package(string root, string version, string content, bool development = false)
     {
         Directory.CreateDirectory(root);
         File.WriteAllText(Path.Combine(root, "CRS.Worker.Service.exe"), content);
@@ -245,7 +293,7 @@ internal static class UpgradeExecutionChecks
         var files = UpgradeFiles.Inventory(root, false);
         File.WriteAllText(Path.Combine(root, "release.json"), JsonSerializer.Serialize(new
         {
-            format = 1, product = "CRS.Worker.Service", version, development = false, maintenanceFormat = 1,
+            format = 1, product = "CRS.Worker.Service", version, development, maintenanceFormat = 1,
             programLayoutProtocol = 1,
             upgradeFromVersions = new[] { "2.0.4" }, files
         }));

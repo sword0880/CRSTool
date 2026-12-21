@@ -32,6 +32,12 @@ Directory.CreateDirectory(root);
 var passed = 0;
 try
 {
+    if (args is ["--legacy-baseline-checks"])
+    {
+        passed = await UpgradeExecutionChecks.RunLegacyBaselineAsync(root);
+        Console.WriteLine($"PASS: {passed} legacy Worker baseline migration checks.");
+        return;
+    }
     await TestSharedPackageIntegrityContractAsync();
     TestTemporaryPackageLeaseLifecycle();
     TestAbandonedStagingCleanup();
