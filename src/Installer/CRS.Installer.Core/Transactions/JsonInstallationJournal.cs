@@ -82,7 +82,7 @@ public sealed class JsonInstallationJournal : IInstallationJournal
             !(entry.Product == "CRS.Worker.Service" || entry.Product == "CRS.Desktop.Wpf" ||
               entry.Product.StartsWith("CRS.Plugin.", StringComparison.Ordinal)) ||
             !Enum.IsDefined(entry.Stage) ||
-            (entry.IsRepair && (entry.Product != "CRS.Worker.Service" ||
+            (entry.IsRepair && (entry.Product is not ("CRS.Worker.Service" or "CRS.Desktop.Wpf") ||
                 entry.PreviousVersion != entry.CandidateVersion ||
                 !UpgradeFiles.Equal(entry.PreviousManifestSha256, entry.CandidateManifestSha256))) ||
             string.IsNullOrWhiteSpace(entry.CandidateVersion) ||
