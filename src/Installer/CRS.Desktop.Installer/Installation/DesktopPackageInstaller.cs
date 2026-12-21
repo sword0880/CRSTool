@@ -84,23 +84,51 @@ internal static class DesktopPackageInstaller
             if (existing is { Stage: InstallationStage.Committed } && existing.CandidateVersion == version && Directory.Exists(target))
             {
                 if (!UpgradeFiles.Equal(existing.CandidateManifestSha256, expectedSha256))
-                    throw new InvalidDataException("Desktop reinstall does not match the committed archive.");
-                // Revalidate the original archive even for a legacy journal with no receipt.
+                    throw new InvalidDataException("Desktop repair does not match the committed archive.");
+
+                // Same-version reinstall is the offline repair path. The committed journal
+                // binds this exact version to this exact trusted archive.
                 using var lease = OwnedStagingDirectory.Create(UpgradeFiles.Child(maintenance, "repair-leases"));
                 var extracted = UpgradeFiles.Child(lease.Path, "files");
                 Directory.CreateDirectory(extracted);
                 progress?.Report(InstallationProgressStage.Staging);
                 ExtractVerifiedArchive(verifiedArchive, extracted, progress);
                 progress?.Report(InstallationProgressStage.VerifyingPayload);
-                VerifyDesktopPayload(target, version);
-                if (!UpgradeFiles.Same(UpgradeFiles.Inventory(extracted, live: false), UpgradeFiles.Inventory(target, live: false)))
-                    throw new InvalidDataException("Installed Desktop differs from the original archive.");
-                progress?.Report(InstallationProgressStage.Registering);
-                UpdateStartMenuShortcut(Path.Combine(target, ExecutableName), programs);
-                progress?.Report(InstallationProgressStage.Finalizing);
-                return;
+
+                var installedMatches = false;
+                try
+                {
+                    VerifyDesktopPayload(target, version);
+                    installedMatches = UpgradeFiles.Same(
+                        UpgradeFiles.Inventory(extracted, live: false),
+                        UpgradeFiles.Inventory(target, live: false));
+                }
+                catch (InvalidDataException)
+                {
+                    // Missing/altered payload is repairable only with the exact committed archive.
+                }
+
+                if (installedMatches)
+                {
+                    progress?.Report(InstallationProgressStage.Registering);
+                    UpdateStartMenuShortcut(Path.Combine(target, ExecutableName), programs);
+                    progress?.Report(InstallationProgressStage.Finalizing);
+                    return;
+                }
+
+                // Preserve the damaged application generation as transaction evidence.
+                // User data is outside this version directory and is never moved or deleted.
+                Directory.CreateDirectory(transaction);
+                var damagedEvidence = UpgradeFiles.Child(transaction, "damaged-installed");
+                if (InstallationStateDetector.PathExists(damagedEvidence))
+                    throw new IOException("Desktop repair evidence already exists; refusing to overwrite it.");
+                Directory.Move(target, damagedEvidence);
+                progress?.Report(InstallationProgressStage.Recovering);
             }
-            throw new IOException($"桌面版本 {version} 已存在。请从开始菜单打开已安装版本。");
+            else
+            {
+                throw new IOException($"桌面版本 {version} 已存在，但缺少匹配的已提交安装记录。为避免覆盖未知文件，已拒绝自动修复。");
+            }
         }
 
         var now = DateTimeOffset.UtcNow;
