@@ -32,6 +32,27 @@ Directory.CreateDirectory(root);
 var passed = 0;
 try
 {
+    if (args is ["--installation-lock-checks"])
+    {
+        var lockPath = Path.Combine(root, "maintenance.lock");
+        using var owner = new FileStream(lockPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        var lines = new List<string>();
+        using var progress = new InstallationProgress(line => { lock (lines) lines.Add(line); });
+        var attempt = InstallationLock.AcquireAsync(lockPath, progress, TimeSpan.FromSeconds(5));
+        Assert(!attempt.IsCompleted, "A second installer must wait for the exclusive lock.");
+        owner.Dispose();
+        using (await attempt) { }
+        Assert(lines.Any(x => x.StartsWith("CRS_PROGRESS_V1|WaitingForInstallationLock|")), "No real lock-wait progress.");
+        using var holder = new FileStream(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        try { using var unexpected = await InstallationLock.AcquireAsync(lockPath, timeout: TimeSpan.FromSeconds(5), cancellationToken: cancellation.Token); throw new Exception("Cancellation bypassed lock."); }
+        catch (OperationCanceledException) { }
+        try { using var unexpected = await InstallationLock.AcquireAsync(lockPath, timeout: TimeSpan.FromMilliseconds(300)); throw new Exception("Timeout bypassed lock."); }
+        catch (InstallationLockBusyException error) { Assert(error.Message.Contains(lockPath), "Missing contested lock path."); }
+        Assert(File.Exists(lockPath), "Lock file must never be removed.");
+        Console.WriteLine("PASS shared installation lock contention, release, cancellation and timeout.");
+        return;
+    }
     if (args is ["--progress-checks"])
     {
         TestProgressProtocol();
@@ -469,7 +490,7 @@ async Task TestFirstInstallCommitsAsync()
     Assert(platform.Registered && platform.Started && platform.SecurityApplied && platform.HealthChecked,
         "successful first install should register, secure, start and health-check service");
     Assert(events.Select(line => line.Split('|')[1]).SequenceEqual(new[] {
-        "Verifying", "Versions", "Staging", "Registering", "StartingService", "CheckingHealth", "Finalizing" }),
+        "Verifying", "Versions", "Staging", "VerifyingPayload", "Registering", "StartingService", "CheckingHealth", "Finalizing" }),
         "first install reports actual stages in order");
     passed++;
 }

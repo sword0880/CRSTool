@@ -8,6 +8,8 @@ on:
       - 'tests/CRS.Tests.Installer/**'
       - 'tests/CRS.Tests.DesktopInstaller/**'
       - 'tools/desktop/**'
+      - 'tools/installer/**'
+      - 'tools/background/windows/**'
       - '.github/workflows/installer-validation.yml'
       - 'Directory.Build.props'
       - 'Directory.Packages.props'
@@ -26,6 +28,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Run installer core verification tests
         run: dotnet run --project tests/CRS.Tests.Installer/CRS.Tests.Installer.csproj --configuration Release
+      - name: Verify installation lock contention and cancellation
+        run: dotnet run --project tests/CRS.Tests.Installer/CRS.Tests.Installer.csproj --configuration Release --no-build -- --installation-lock-checks
       - name: Build portable installer CLI
         run: dotnet build src/Installer/CRS.Installer.Cli/CRS.Installer.Cli.csproj --configuration Release
 
@@ -38,6 +42,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Build Windows installer host
         run: dotnet build src/Installer/CRS.Installer.Windows/CRS.Installer.Windows.csproj --configuration Release -r win-x64
+      - name: Verify Windows installation lock contention and cancellation
+        run: dotnet run --project tests/CRS.Tests.Installer/CRS.Tests.Installer.csproj --configuration Release -- --installation-lock-checks
       - name: Exercise isolated Desktop transactions and real Windows shortcuts
         run: dotnet run --project tests/CRS.Tests.DesktopInstaller/CRS.Tests.DesktopInstaller.csproj --configuration Release
       - name: Publish and audit the minimal Desktop installer

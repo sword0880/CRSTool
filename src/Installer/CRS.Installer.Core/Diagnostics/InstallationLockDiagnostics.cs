@@ -1,10 +1,10 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace CRS.Installer.Windows.Installation;
+namespace CRS.Installer.Core.Diagnostics;
 
 // Restart Manager is advisory only: never request shutdown or restart of an owner.
-internal static class DesktopLockDiagnostics
+internal static class InstallationLockDiagnostics
 {
     internal static string DescribeOwners(string path)
     {

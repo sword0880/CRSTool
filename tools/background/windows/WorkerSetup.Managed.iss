@@ -50,7 +50,11 @@ begin
   BeginDeploymentProgress();
   try
     try
-      ExtractTemporaryFiles('{tmp}\*');
+      ShowDeploymentPreparation('正在提取安装管理器（1/2）…');
+      ExtractTemporaryFiles('{tmp}\manager\*');
+      ShowDeploymentPreparation('正在提取 Worker 发行文件（2/2）…');
+      ExtractTemporaryFiles('{tmp}\worker\*');
+      ShowDeploymentPreparation('正在启动安装管理器…');
       if ExecAndLogOutput(ExpandConstant('{tmp}\manager\CRS.Installer.Windows.exe'),
         'deploy ' + AddQuotes(ExpandConstant('{tmp}\worker')) + ' --manifest-sha256 {#WorkerManifestHash} --register-manager true --progress-v1',
         ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code, @ReceiveDeploymentProgress) then

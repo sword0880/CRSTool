@@ -45,8 +45,7 @@ public static class InstalledDesktopVersions
                 continue;
             try
             {
-                _ = UpgradeFiles.Inventory(candidate, live: false);
-                Directory.Delete(candidate, recursive: true);
+                VersionRetention.DeleteVerifiedDirectory(root, candidate);
                 removed++;
             }
             catch (IOException) { /* 锁定的旧版本由后续维护重新检查。 */ }

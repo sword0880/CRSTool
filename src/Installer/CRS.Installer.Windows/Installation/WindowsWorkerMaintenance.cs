@@ -19,7 +19,17 @@ internal static class WindowsWorkerMaintenance
         var platform = new WindowsUpgradePlatform();
         var installer = new WindowsFirstInstallPlatform();
         services.VerifyRegistration(executable, requireAutomatic: false);
+        // Pause only before trying the lock owned by active automatic cleanup.
+        // The journal, installed package and marker are still rechecked under the lease.
+        if (action == "uninstall" || (action == "cold-enter" &&
+            !File.Exists(UpgradeFiles.Child(data, "maintenance/cold-recovery.json"))))
+        {
+            if (action == "cold-enter" && !(await new WorkerPackageVerifier().VerifyAsync(program, digest)).IsValid)
+                throw new InvalidDataException("已安装发行与传入摘要不符。");
+            await platform.PauseCleanupAsync(program, default);
+        }
         await using var maintenance = await installer.AcquireMaintenanceLockAsync(data, default);
+        services.VerifyRegistration(executable, requireAutomatic: false);
         var upgrade = await new WorkerUpgradeJournalStore(data).ReadAsync();
         var install = await new JsonInstallationJournal(data).ReadAsync(default);
         if (upgrade is { Stage: not ("Committed" or "RolledBack") } ||
@@ -33,7 +43,6 @@ internal static class WindowsWorkerMaintenance
         {
             if (File.Exists(marker)) throw new InvalidOperationException("冷恢复模式下不能卸载 Worker。");
             _ = UpgradeFiles.Inventory(program, live: false);
-            await platform.PauseCleanupAsync(program, default);
             await platform.DisableAndStopAsync(default);
             using var owner = OpenOwner(data);
             services.VerifyRegistration(executable, requireAutomatic: false);
@@ -61,7 +70,6 @@ internal static class WindowsWorkerMaintenance
             {
                 using var controller = new ServiceController(WindowsServiceManager.DefaultServiceName);
                 var wasRunning = controller.Status == ServiceControllerStatus.Running;
-                await platform.PauseCleanupAsync(program, default);
                 try
                 {
                     await platform.DisableAndStopAsync(default);

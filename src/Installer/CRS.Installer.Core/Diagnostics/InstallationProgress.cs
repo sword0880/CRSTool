@@ -7,7 +7,7 @@ public enum InstallationProgressStage
 {
     Checking, Verifying, StoppingService, BackingUp, Staging, Activating,
     Registering, StartingService, CheckingHealth, Finalizing, Recovering, Completed, Failed,
-    WaitingForInstallationLock, CleaningOldVersions, VerifyingPayload
+    WaitingForInstallationLock, CleaningOldVersions, VerifyingPayload, PausingCleanup
 }
 
 /// <summary>Optional advisory progress channel; transaction journals remain authoritative.</summary>
@@ -61,7 +61,7 @@ public sealed class InstallationProgress(Action<string> write) : IDisposable
         if (total <= 0 || completed < 0 || completed > total) return;
         lock (gate)
         {
-            if (disposed || current != InstallationProgressStage.Staging) return;
+            if (disposed || current is not (InstallationProgressStage.Staging or InstallationProgressStage.BackingUp)) return;
             TryWrite(Prefix + "Files|" + completed.ToString(CultureInfo.InvariantCulture) + "|" +
                 total.ToString(CultureInfo.InvariantCulture));
         }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CRS.Installer.Core.Diagnostics;
 using System.ServiceProcess;
 using System.Text.Json;
 using CRS.Installer.Core.Abstractions;
@@ -9,10 +10,10 @@ using CRS.Installer.Windows.Services;
 
 namespace CRS.Installer.Windows.Installation;
 
-public sealed class WindowsUpgradePlatform : IUpgradePlatform
+public sealed class WindowsUpgradePlatform(InstallationProgress? progress = null) : IUpgradePlatform
 {
     private readonly WindowsServiceManager _services = new();
-    private readonly WindowsFirstInstallPlatform _files = new();
+    private readonly WindowsFirstInstallPlatform _files = new(progress);
     private static string Exe(string program) => UpgradeFiles.Child(program, "CRS.Worker.Service.exe");
     public Task ValidateRegistrationAsync(string program, bool requireAutomatic, CancellationToken ct)
     {

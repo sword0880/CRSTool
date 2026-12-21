@@ -39,12 +39,6 @@ try
 catch (Exception error)
 {
     progress?.Report(InstallationProgressStage.Failed);
-    Console.Error.WriteLine(JsonSerializer.Serialize(new
-    {
-        Success = false,
-        Error = error.Message,
-        ExceptionType = error.GetType().Name,
-        NativeErrorCode = (error as System.ComponentModel.Win32Exception)?.NativeErrorCode
-    }));
+    Console.Error.WriteLine(JsonSerializer.Serialize(InstallationFailure.From(error)));
     Environment.ExitCode = 1;
 }

@@ -14,6 +14,7 @@ function DeploymentStageLabel(const Stage: String): String;
 begin
   Result := '';
   if Stage = 'Checking' then Result := '检查安装环境及事务状态'
+  else if Stage = 'PausingCleanup' then Result := '暂停后台自动清理'
   else if Stage = 'WaitingForInstallationLock' then Result := '等待安装锁释放'
   else if Stage = 'CleaningOldVersions' then Result := '清理过期版本（保留可回滚版本）'
   else if Stage = 'VerifyingPayload' then Result := '检查已展开的程序文件'
@@ -98,7 +99,7 @@ begin
   if DeploymentStage = 'WaitingForInstallationLock' then
     Detail := '等待安装锁：' + IntToStr(StrToIntDef(DeploymentLastSeconds, 0) - DeploymentStageStarted) +
       ' / 90 秒（等待其他安装或维护完成）'
-  else if (DeploymentStage = 'Staging') and (DeploymentFileDetail <> '') then
+  else if ((DeploymentStage = 'Staging') or (DeploymentStage = 'BackingUp')) and (DeploymentFileDetail <> '') then
     Detail := DeploymentFileDetail + '    已用：' + DeploymentLastSeconds + ' 秒';
   DeploymentPage.SetText('正在' + DeploymentLastLabel + '…', Detail);
   WizardForm.Update;
@@ -126,7 +127,9 @@ begin
     Completed := StrToIntDef(Copy(Seconds, 1, Separator - 1), -1);
     Total := StrToIntDef(Copy(Seconds, Separator + 1, Length(Seconds)), -1);
     if (Total <= 0) or (Completed < 0) or (Completed > Total) then Exit;
-    DeploymentFileDetail := '已展开条目：' + IntToStr(Completed) + ' / ' + IntToStr(Total);
+    if DeploymentStage = 'BackingUp' then DeploymentFileDetail := '已备份文件：'
+    else DeploymentFileDetail := '已部署条目：';
+    DeploymentFileDetail := DeploymentFileDetail + IntToStr(Completed) + ' / ' + IntToStr(Total);
     if Completed = Total then
     begin
       Log(Line);

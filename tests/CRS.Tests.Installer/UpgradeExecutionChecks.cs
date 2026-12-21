@@ -76,7 +76,7 @@ internal static class UpgradeExecutionChecks
             var coordinator = new UpgradeCoordinator(platform, new WorkerPackageVerifier(), stage =>
             {
                 if (fault == stage || (fault == "LiveChanged" && stage == "Staged")) throw new IOException("Injected " + stage);
-            }, progress: progress);
+            }, progress: progress, maintenanceLockTimeout: TimeSpan.FromMilliseconds(350));
             var timeout = TimeSpan.FromMinutes(5);
             if (fault == "ColdHold")
             {
@@ -89,6 +89,13 @@ internal static class UpgradeExecutionChecks
             }
             if (fault == "ConcurrentMaintenance")
             {
+                platform.OnPauseCleanup = () => throw new Exception("Unverified candidate must not pause cleanup.");
+                await Reject(() => coordinator.UpgradeAsync(candidate, new string('0', 64), program, data, timeout));
+                Check(platform.PauseCalls == 0 && await store.ReadAsync() is null, "Invalid candidates must not pause cleanup or create a transaction.");
+                platform.OnPauseCleanup = () => throw new InvalidOperationException("Manual cleanup is active.");
+                await Reject(() => coordinator.UpgradeAsync(candidate, newHash, program, data, timeout));
+                Check(await store.ReadAsync() is null && !platform.Disabled, "A manual cleanup refusal must preserve the service and transaction.");
+                platform.OnPauseCleanup = null;
                 using (var hold = new FileStream(Path.Combine(data, "maintenance.lock"), FileMode.CreateNew,
                     FileAccess.ReadWrite, FileShare.None))
                 {
@@ -97,6 +104,8 @@ internal static class UpgradeExecutionChecks
                         UpgradeFiles.Hash(Path.Combine(program, "release.json")) == oldHash,
                         "Concurrent installer must not change service or transaction.");
                 }
+                using var cleanup = new FileStream(Path.Combine(data, "maintenance.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                platform.OnPauseCleanup = () => cleanup.Dispose();
                 var completed = await coordinator.UpgradeAsync(candidate, newHash, program, data, timeout);
                 Check(completed.Stage == "Committed", "Upgrade should proceed after maintenance lock release.");
                 passed++;
@@ -105,8 +114,8 @@ internal static class UpgradeExecutionChecks
             if (fault == "")
             {
                 var finished = await coordinator.UpgradeAsync(candidate, newHash, program, data, timeout);
-                Check(progressEvents.Select(line => line.Split('|')[1]).SequenceEqual(new[] {
-                    "Checking", "Verifying", "Versions", "StoppingService", "BackingUp", "Staging", "Activating", "CheckingHealth", "Finalizing" }),
+                Check(progressEvents.Where(line => !line.StartsWith("CRS_PROGRESS_V1|Files|")).Select(line => line.Split('|')[1]).SequenceEqual(new[] {
+                    "Checking", "Verifying", "PausingCleanup", "Verifying", "Versions", "StoppingService", "BackingUp", "Staging", "VerifyingPayload", "Activating", "CheckingHealth", "Finalizing", "CleaningOldVersions" }),
                     "Worker upgrade progress must follow real transaction stages.");
                 Check(finished.Stage == "Committed" && finished.NewFactsPossible, "成功升级应提交。");
                 var layout = UpgradeFiles.Paths(program, finished);
@@ -316,7 +325,9 @@ internal static class UpgradeExecutionChecks
         public bool FailHealth { get; set; }
         public bool FailStageWrite { get; set; }
         public Task ValidateRegistrationAsync(string program, bool requireAutomatic, CancellationToken ct) => Task.CompletedTask;
-        public Task PauseCleanupAsync(string program, CancellationToken ct) => Task.CompletedTask;
+        public Action? OnPauseCleanup { get; set; }
+        public int PauseCalls { get; private set; }
+        public Task PauseCleanupAsync(string program, CancellationToken ct) { PauseCalls++; OnPauseCleanup?.Invoke(); return Task.CompletedTask; }
         public Task DisableAndStopAsync(CancellationToken ct) { Disabled = true; return Task.CompletedTask; }
         public Task StageAsync(PackageVerificationResult package, string stage, string active, CancellationToken ct)
         {

@@ -6,7 +6,7 @@ namespace CRS.Installer.Core.Transactions;
 
 /// <summary>安装管理器独占维护锁并提交事务。Worker 写入 Starting 和 Healthy，恢复时保留现有数据。</summary>
 public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageVerifier verifier, Action<string>? checkpoint = null,
-    Action<PackageVerificationResult, WorkerUpgradeRecord?>? verifyPrevious = null, InstallationProgress? progress = null)
+    Action<PackageVerificationResult, WorkerUpgradeRecord?>? verifyPrevious = null, InstallationProgress? progress = null, TimeSpan? maintenanceLockTimeout = null)
 {
     private static string Executable(string program) => UpgradeFiles.Child(program, "CRS.Worker.Service.exe");
     private static FileStream Lock(string data, string name) =>
@@ -46,11 +46,25 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         Require(relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
             Path.IsPathRooted(relative), "Candidate must be outside the active directory.");
         await platform.ValidateRegistrationAsync(program, true, ct);
-        using var operation = Lock(data, "maintenance.lock");
         ColdGate(data);
+        var firstBeforePause = await new JsonInstallationJournal(data).ReadAsync(ct);
+        Require(firstBeforePause is null || firstBeforePause.Stage is InstallationStage.Committed or InstallationStage.RolledBack,
+            "An unresolved first-install exists.");
+        var beforePause = await new WorkerUpgradeJournalStore(data).ReadAsync(ct);
+        Require(beforePause is null || Terminal(beforePause), "An unresolved upgrade exists.");
+        progress?.Report(InstallationProgressStage.Verifying);
+        _ = await Verify(source, digest, ct, role: "candidate");
+        progress?.Report(InstallationProgressStage.PausingCleanup);
+        await platform.PauseCleanupAsync(program, ct);
+        using var operation = await InstallationLock.AcquireAsync(UpgradeFiles.Child(data, "maintenance.lock"), progress, maintenanceLockTimeout, ct);
+        ColdGate(data);
+        var firstInstall = await new JsonInstallationJournal(data).ReadAsync(ct);
+        Require(firstInstall is null || firstInstall.Stage is InstallationStage.Committed or InstallationStage.RolledBack, "An unresolved first-install exists.");
         var journal = new WorkerUpgradeJournalStore(data);
         var existing = await journal.ReadAsync(ct);
         Require(existing is null || Terminal(existing), "An unresolved upgrade exists.");
+        Require(beforePause == existing, "Maintenance generation changed while waiting for the lock; retry with the current release.");
+        await platform.ValidateRegistrationAsync(program, true, ct);
         progress?.Report(InstallationProgressStage.Verifying);
         var candidate = await Verify(source, digest, ct, role: "candidate");
         var previousHash = existing is null ? UpgradeFiles.Hash(UpgradeFiles.Child(program, "release.json")) : ActiveHash(existing);
@@ -71,7 +85,6 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         progress?.ReportVersions(previous.Manifest.Version, candidate.Manifest!.Version);
         var migrationTime = ReleaseUpgradePolicy.MigrationBudget(candidate);
         var programLayout = ReleaseUpgradePolicy.ProgramLayout(candidate);
-        await platform.PauseCleanupAsync(program, ct);
         Directory.CreateDirectory(UpgradeFiles.Child(data, "maintenance"));
         if (existing is not null)
         {
@@ -100,13 +113,14 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
             {
                 checkpoint?.Invoke("Stopped");
                 progress?.Report(InstallationProgressStage.BackingUp);
-                record = UpgradeFiles.Snapshot(data, record, ct);
+                record = UpgradeFiles.Snapshot(data, record, ct, progress);
                 checkpoint?.Invoke("BackupCopied");
                 record = await machine.AdvanceAsync(record, "BackedUp", ct);
                 checkpoint?.Invoke("BackedUp");
                 var paths = UpgradeFiles.Paths(program, record);
                 progress?.Report(InstallationProgressStage.Staging);
                 await platform.StageAsync(candidate, paths.Stage, paths.Active, ct);
+                progress?.Report(InstallationProgressStage.VerifyingPayload);
                 var staged = await Verify(paths.Stage, record.CandidateReleaseHash, ct);
                 ReleaseUpgradePolicy.Check(previous, staged, pluginId);
                 record = await machine.AdvanceAsync(record, "Staged", ct);
@@ -140,13 +154,23 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         }
         UpgradeFiles.RejectLinks(program); UpgradeFiles.RejectLinks(data);
         await platform.ValidateRegistrationAsync(program, false, ct);
-        using var operation = Lock(data, "maintenance.lock");
         ColdGate(data);
+        var selected = await journal.ReadAsync(ct) ?? throw new InvalidOperationException("No upgrade journal.");
+        VerifyRecoverySelection(selected);
+        Require((action == UpgradeRecoveryAction.ResumeConfirmed) == Terminal(selected), "Incorrect recovery action for journal stage.");
+        Require(action != UpgradeRecoveryAction.RestorePrevious || !selected.NewFactsPossible, "New facts may exist; rollback denied.");
+        progress?.Report(InstallationProgressStage.PausingCleanup);
+        await platform.PauseCleanupAsync(program, ct);
+        using var operation = await InstallationLock.AcquireAsync(UpgradeFiles.Child(data, "maintenance.lock"), progress, maintenanceLockTimeout, ct);
+        ColdGate(data);
+        var firstInstall = await new JsonInstallationJournal(data).ReadAsync(ct);
+        Require(firstInstall is null || firstInstall.Stage is InstallationStage.Committed or InstallationStage.RolledBack, "An unresolved first-install exists.");
         var record = await journal.ReadAsync(ct) ?? throw new InvalidOperationException("No upgrade journal.");
         VerifyRecoverySelection(record);
+        Require(record.Id == selected.Id && record.Stage == selected.Stage, "Maintenance generation changed while waiting for the lock.");
+        await platform.ValidateRegistrationAsync(program, false, ct);
         Require((action == UpgradeRecoveryAction.ResumeConfirmed) == Terminal(record), "Incorrect recovery action for journal stage.");
         Require(action != UpgradeRecoveryAction.RestorePrevious || !record.NewFactsPossible, "New facts may exist; rollback denied.");
-        await platform.PauseCleanupAsync(program, ct);
         try
         {
             await platform.DisableAndStopAsync(ct);
@@ -257,6 +281,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
             current = await new WorkerUpgradeStateMachine(journal).AdvanceAsync(current, "Committed", ct);
             checkpoint?.Invoke("Committed");
             // 清理只处理旧程序，保留维护快照、失败候选和暂存现场。
+            progress?.Report(InstallationProgressStage.CleaningOldVersions);
             await PruneOldPrograms(program, data, current);
         }
         return current;
@@ -283,8 +308,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                     var folder = UpgradeFiles.Paths(program, past).Previous;
                     if (!Directory.Exists(folder)) continue;
                     await Verify(folder, past.PreviousReleaseHash, CancellationToken.None, allowDevelopment: true);
-                    _ = UpgradeFiles.Inventory(folder, false);
-                    Directory.Delete(folder, recursive: true);
+                    VersionRetention.DeleteVerifiedDirectory(Path.GetDirectoryName(program)!, folder);
                     if (past.ProgramLayout == 1 && !Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(folder)!).Any())
                         Directory.Delete(Path.GetDirectoryName(folder)!);
                 }

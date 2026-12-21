@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using CRS.Installer.Core.Diagnostics;
+using CRS.Installer.Core.Transactions;
 using CRS.Installer.Core.Abstractions;
 using CRS.Installer.Core.Packages;
 using CRS.Installer.Windows.Security;
@@ -7,7 +9,7 @@ using CRS.Installer.Windows.Services;
 namespace CRS.Installer.Windows.Installation;
 
 /// <summary>Windows implementation of the first-install transaction boundary.</summary>
-public sealed class WindowsFirstInstallPlatform : IFirstInstallPlatform
+public sealed class WindowsFirstInstallPlatform(InstallationProgress? progress = null) : IFirstInstallPlatform
 {
     private readonly WindowsServiceManager _services = new();
 
@@ -17,22 +19,8 @@ public sealed class WindowsFirstInstallPlatform : IFirstInstallPlatform
         var data = Path.GetFullPath(dataDirectory);
         EnsureNoReparsePoints(data);
         Directory.CreateDirectory(data);
-        var path = CRS.Installer.Core.Transactions.UpgradeFiles.Child(data, "maintenance.lock");
-        var deadline = DateTime.UtcNow.AddSeconds(15);
-        while (true)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None,
-                    4096, FileOptions.Asynchronous | FileOptions.WriteThrough);
-                return new AsyncFileLock(stream);
-            }
-            catch (IOException) when (DateTime.UtcNow < deadline)
-            {
-                await Task.Delay(250, cancellationToken);
-            }
-        }
+        return await InstallationLock.AcquireAsync(UpgradeFiles.Child(data, "maintenance.lock"), progress,
+            cancellationToken: cancellationToken);
     }
 
     public Task<bool> ServiceExistsAsync(CancellationToken cancellationToken)
@@ -71,6 +59,9 @@ public sealed class WindowsFirstInstallPlatform : IFirstInstallPlatform
             throw new InvalidDataException("Only a verified Worker package can be copied.");
         var root = Path.GetFullPath(package.PackageDirectory);
         var destination = Path.GetFullPath(destinationDirectory);
+        var completed = 0;
+        var total = package.VerifiedFiles.Count();
+        progress?.ReportFiles(0, total);
         foreach (var relative in package.VerifiedFiles)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -84,6 +75,7 @@ public sealed class WindowsFirstInstallPlatform : IFirstInstallPlatform
             await input.CopyToAsync(output, cancellationToken);
             await output.FlushAsync(cancellationToken);
             output.Flush(flushToDisk: true);
+            if (++completed % 20 == 0 || completed == total) progress?.ReportFiles(completed, total);
         }
 
         await CopyMetadataAsync(Path.Combine(root, "release.json"), Path.Combine(destination, "release.json"), cancellationToken);
@@ -236,8 +228,4 @@ public sealed class WindowsFirstInstallPlatform : IFirstInstallPlatform
             throw new PlatformNotSupportedException("Windows first-install operations require Windows.");
     }
 
-    private sealed class AsyncFileLock(FileStream stream) : IAsyncDisposable
-    {
-        public async ValueTask DisposeAsync() => await stream.DisposeAsync();
-    }
 }

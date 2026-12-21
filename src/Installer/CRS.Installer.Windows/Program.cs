@@ -33,8 +33,7 @@ try
 catch (Exception ex)
 {
     progress?.Report(InstallationProgressStage.Failed);
-    WriteJson(new { Success = false, Error = ex.Message, ExceptionType = ex.GetType().Name,
-        NativeErrorCode = (ex as System.ComponentModel.Win32Exception)?.NativeErrorCode });
+    WriteJson(InstallationFailure.From(ex));
     if (Environment.ExitCode == 0) Environment.ExitCode = 1;
 }
 
@@ -92,7 +91,7 @@ static async Task InstallAsync(Arguments options, InstallationProgress? progress
     var journal = new JsonInstallationJournal(data);
     var log = new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl"));
     var coordinator = new FirstInstallCoordinator(new WorkerPackageVerifier(), journal,
-        new WindowsFirstInstallPlatform(), log, progress);
+        new WindowsFirstInstallPlatform(progress), log, progress);
     var result = await coordinator.InstallAsync(package, expectedHash, program, data);
     WriteJson(new { Success = true, ReadOnly = false, Transaction = result });
 }
@@ -215,7 +214,7 @@ static async Task DeployAsync(string package, string digest, bool registerManage
     var services = new WindowsServiceManager();
     var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
     var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
-    var platform = new WindowsFirstInstallPlatform();
+    var platform = new WindowsFirstInstallPlatform(progress);
     var verifier = new WorkerPackageVerifier();
     var firstJournal = new JsonInstallationJournal(data);
     var first = await firstJournal.ReadAsync(default);
@@ -243,6 +242,23 @@ static async Task DeployAsync(string package, string digest, bool registerManage
     }
 
     var executable = Path.Combine(program, "CRS.Worker.Service.exe");
+    var activeManifest = Path.Combine(program, "release.json");
+    if (!UpgradeFiles.Equal(UpgradeFiles.Hash(activeManifest), digest))
+    {
+        var upgraded = await new UpgradeCoordinator(new WindowsUpgradePlatform(progress), verifier, progress: progress)
+            .UpgradeAsync(package, digest, program, data, TimeSpan.FromSeconds(420));
+        progress?.Report(InstallationProgressStage.Finalizing);
+        if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
+        WriteJson(new { Success = true, Action = "Upgraded", Transaction = upgraded });
+        return;
+    }
+    progress?.Report(InstallationProgressStage.Verifying);
+    var repeatedCandidate = await verifier.VerifyAsync(package, digest);
+    if (!repeatedCandidate.IsValid || repeatedCandidate.Manifest is not { Development: false })
+        throw new InvalidDataException("The repeated deployment requires a verified production release.");
+    services.VerifyRegistration(executable);
+    progress?.Report(InstallationProgressStage.PausingCleanup);
+    await new WindowsUpgradePlatform(progress).PauseCleanupAsync(program, CancellationToken.None);
     await using (await platform.AcquireMaintenanceLockAsync(data, CancellationToken.None))
     {
         var installation = await new JsonInstallationJournal(data).ReadAsync(default);
@@ -276,7 +292,7 @@ static async Task DeployAsync(string package, string digest, bool registerManage
             return;
         }
     }
-    var result = await new UpgradeCoordinator(new WindowsUpgradePlatform(), verifier, progress: progress)
+    var result = await new UpgradeCoordinator(new WindowsUpgradePlatform(progress), verifier, progress: progress)
         .UpgradeAsync(package, digest, program, data, TimeSpan.FromSeconds(420));
     progress?.Report(InstallationProgressStage.Finalizing);
     if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
@@ -333,7 +349,7 @@ static async Task UpgradeOrRecoverAsync(Arguments options, InstallationProgress?
     var timeout = TimeSpan.FromSeconds(int.Parse(options.Get("--startup-timeout-seconds") ?? "300"));
     var upgradeJournal = new WorkerUpgradeJournalStore(data);
     var installerLog = new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl"));
-    var coordinator = new UpgradeCoordinator(new WindowsUpgradePlatform(), new WorkerPackageVerifier(), stage =>
+    var coordinator = new UpgradeCoordinator(new WindowsUpgradePlatform(progress), new WorkerPackageVerifier(), stage =>
     {
         var record = upgradeJournal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
         Guid? transactionId = Guid.TryParse(record?.Id, out var parsed) ? parsed : null;

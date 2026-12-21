@@ -72,6 +72,7 @@ public sealed class FirstInstallCoordinator(
             progress?.Report(InstallationProgressStage.Staging);
             await platform.PrepareDirectoriesAsync(program, data, cancellationToken);
             await platform.CopyVerifiedPackageAsync(verification, program, cancellationToken);
+            progress?.Report(InstallationProgressStage.VerifyingPayload);
             var copied = await verifier.VerifyAsync(program, record.CandidateManifestSha256, cancellationToken);
             if (!copied.IsValid)
                 throw new InvalidDataException("Copied Worker package failed verification: " + string.Join("; ", copied.Errors));
@@ -186,6 +187,7 @@ public sealed class FirstInstallCoordinator(
                 }
                 await platform.PrepareDirectoriesAsync(program, data, cancellationToken);
                 await platform.CopyVerifiedPackageAsync(source!, program, cancellationToken);
+                progress?.Report(InstallationProgressStage.VerifyingPayload);
                 await VerifyCandidateAsync(program, record, cancellationToken);
             }
             record = await AdvanceAsync(record, InstallationStage.Staged, journal, log, cancellationToken);

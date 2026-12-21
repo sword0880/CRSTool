@@ -8,6 +8,5 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Installer/CRS.Installer.Core/CRS.Installer.Core.csproj" />
     <Compile Include="../../src/Installer/CRS.Desktop.Installer/Installation/DesktopPackageInstaller.cs" Link="DesktopPackageInstaller.cs" />
-    <Compile Include="../../src/Installer/CRS.Desktop.Installer/Installation/DesktopLockDiagnostics.cs" Link="DesktopLockDiagnostics.cs" />
   </ItemGroup>
 </Project>

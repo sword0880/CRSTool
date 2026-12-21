@@ -221,33 +221,12 @@ internal static class DesktopPackageInstaller
         TimeSpan? timeout = null, InstallationProgress? progress = null)
     {
         var path = UpgradeFiles.Child(maintenance, "installation.lock");
-        var limit = timeout ?? InstallationLockTimeout;
-        var timer = Stopwatch.StartNew();
-        var waiting = false;
-        while (true)
-        {
-            UpgradeFiles.RejectLinks(path);
-            try
-            {
-                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            }
-            catch (IOException error) when ((error.HResult & 0xFFFF) is 32 or 33)
-            {
-                var remaining = limit - timer.Elapsed;
-                if (remaining <= TimeSpan.Zero)
-                    throw new DesktopInstallationBusyException(error, path, timer.Elapsed, DesktopLockDiagnostics.DescribeOwners(path));
-                if (!waiting)
-                {
-                    waiting = true;
-                    progress?.Report(InstallationProgressStage.WaitingForInstallationLock);
-                }
-                Thread.Sleep(remaining < TimeSpan.FromMilliseconds(250) ? remaining : TimeSpan.FromMilliseconds(250));
-            }
-        }
+        try { return InstallationLock.AcquireAsync(path, progress, timeout ?? InstallationLockTimeout).GetAwaiter().GetResult(); }
+        catch (InstallationLockBusyException error) { throw new DesktopInstallationBusyException(error); }
     }
 
-    private sealed class DesktopInstallationBusyException(IOException inner, string path, TimeSpan waited, string owners)
-        : IOException($"Desktop installation lock is busy after {waited.TotalSeconds:F0}s. {owners} Lock: {path}. Close other Desktop installers or wait for Desktop maintenance to finish, then retry.", inner) { }
+    private sealed class DesktopInstallationBusyException(InstallationLockBusyException inner)
+        : IOException(inner.Message, inner) { }
 
     private static void RegisterManager(string maintenance)
     {

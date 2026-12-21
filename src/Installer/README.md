@@ -136,3 +136,11 @@ Worker 与 Desktop 的 Inno Setup 安装向导复用 `tools/installer/Installati
 等待锁时显示单独的计时阶段。超时尝试通过 Windows Restart Manager 查询可能的占用进程及 PID（查询不可用时仅报告锁路径）；不自动终止进程。系统安装版不再在 WPF 启动时参与版本清理，由安装器提交后及 Worker 维护负责。
 Desktop 客户端将每次系统安装的 Inno 日志保存在 %LOCALAPPDATA%/CRSTool/DesktopVersions/Logs，失败时展示安装管理器的具体错误及日志路径。
 旧客户端仅显示 Inno 退出码 7 时，检查用户临时目录中的 Setup Log，确认实际原因；持续占用时通过 Windows 资源监视器查找 installation.lock 的持有进程，等待该操作完成后重试。
+
+### 共用安装协调与锁竞争
+
+- `InstallationLock` 为 Desktop 和 Windows Worker 共用的独占文件锁入口，默认等待 90 秒；仅重试共享冲突，支持取消、真实等待阶段与尽力识别占用进程。不会删除锁文件或结束进程。
+- Worker 在校验可信候选发行后先暂停自动清理，再等待维护锁；持锁后重新校验服务注册、事务状态及候选/基线发行。手动清理或待确认预览仍可拒绝维护。冷备与卸载同样避免持锁等待自动清理。
+- Worker 的文件复制、停机快照、校验暂存程序和旧版本清理提供实际阶段或完成文件数量；快照文件数不等于总体安装百分比。Inno Setup 分别释放管理器及 Worker 载荷。
+- `InstallationFailure` 统一两个管理器的 JSON 失败响应，保持既有字段。占用者识别不可用时仍保留锁路径及超时原因。
+- `VersionRetention` 共享旧代次删除前的范围与链接检查；产品各自依据日志、发行摘要和回滚版本规则选择候选。原有 `JsonInstallationJournal`、`WorkerUpgradeJournalStore` 和 `InstallationDiagnosticsReader` 保持既有持久格式与恢复边界。

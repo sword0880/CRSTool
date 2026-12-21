@@ -109,7 +109,7 @@ public static class UpgradeFiles
         File.Move(temporary, path);
     }
 
-    public static WorkerUpgradeRecord Snapshot(string data, WorkerUpgradeRecord record, CancellationToken ct)
+    public static WorkerUpgradeRecord Snapshot(string data, WorkerUpgradeRecord record, CancellationToken ct, CRS.Installer.Core.Diagnostics.InstallationProgress? progress = null)
     {
         var original = Inventory(data, true, ct);
         RequireEssential(original);
@@ -120,6 +120,8 @@ public static class UpgradeFiles
         if (new DriveInfo(Path.GetPathRoot(data)!).AvailableFreeSpace < checked(bytes + 64L * 1024 * 1024))
             throw new IOException("Insufficient free space for a complete snapshot.");
         Directory.CreateDirectory(dest);
+        var completed = 0;
+        progress?.ReportFiles(0, original.Count);
         foreach (var (relative, hash) in original)
         {
             ct.ThrowIfCancellationRequested();
@@ -130,6 +132,7 @@ public static class UpgradeFiles
             using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             { input.CopyTo(output); output.Flush(true); }
             if (!Equal(hash, Hash(target)) || !Equal(hash, Hash(source))) throw new IOException("Snapshot changed during copy.");
+            if (++completed % 20 == 0 || completed == original.Count) progress?.ReportFiles(completed, original.Count);
         }
         var manifest = Child(root, "snapshot.json");
         WriteNewJson(manifest, new SnapshotManifest(1, record.PreviousReleaseHash, original));
@@ -139,7 +142,7 @@ public static class UpgradeFiles
         return record;
     }
 
-    public static Dictionary<string,string> VerifySnapshot(string data, WorkerUpgradeRecord record, CancellationToken ct)
+    public static Dictionary<string,string> VerifySnapshot(string data, WorkerUpgradeRecord record, CancellationToken ct, CRS.Installer.Core.Diagnostics.InstallationProgress? progress = null)
     {
         var root = Child(data, "maintenance/" + Guid.ParseExact(record.Id, "N").ToString("N"));
         var path = Child(root, "snapshot.json");
