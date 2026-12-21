@@ -259,6 +259,11 @@ static async Task DeployAsync(string package, string digest, bool registerManage
         installed is { IsValid: true }, false, confirmed is not null);
     if (state == InstalledProgramState.New)
     {
+        // Both SCM and the program tree may have been deleted. A surviving service
+        // key is evidence of an old installation, not authorization to initialize
+        // its data under an arbitrary new release without a trusted baseline.
+        if (InstallationStateDetector.PathExists(UpgradeFiles.Child(data, "service-key.dpapi")))
+            throw new InvalidOperationException("Worker data survives but no confirmed release was found. Restore the trusted installation or upgrade journal before repair; existing data has not been changed.");
         var candidate = await verifier.VerifyAsync(package, digest);
         if (!candidate.IsValid || candidate.Manifest is not { Development: false })
             throw new InvalidDataException("First-install deployment requires a verified production release.");
