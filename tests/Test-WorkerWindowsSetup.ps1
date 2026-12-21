@@ -246,6 +246,24 @@ if ($ManagedDeployKit) {
                 Remove-Item -LiteralPath (Join-Path $program 'release.json') -Force
             }
 
+            if ($fault -eq 'missing-program-and-service') {
+                # Without the surviving trusted journal, the existing data/key
+                # must not be mistaken for a brand-new Worker installation.
+                $journalPath = Join-Path $data 'maintenance/installation.json'
+                $savedJournal = Join-Path $env:RUNNER_TEMP 'worker-repair-saved-journal.json'
+                Move-Item -LiteralPath $journalPath -Destination $savedJournal
+                try {
+                    $null = Invoke-TestSetup $SetupPath 'worker-repair-no-history.log' 7
+                    if ((Test-Path -LiteralPath $program) -or
+                        (Get-Service -Name $name -ErrorAction SilentlyContinue) -or
+                        (Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash) {
+                        throw 'Unconfirmed Worker repair changed existing data or installed a new generation.'
+                    }
+                } finally {
+                    Move-Item -LiteralPath $savedJournal -Destination $journalPath
+                }
+            }
+
             $null = Invoke-TestSetup $SetupPath "worker-repair-$fault.log" 0
             Assert-InstalledWorker $Version
             $repair = Get-Content -LiteralPath (Join-Path $data 'maintenance/installation.json') -Raw | ConvertFrom-Json
