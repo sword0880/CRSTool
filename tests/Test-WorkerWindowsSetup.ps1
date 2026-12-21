@@ -218,6 +218,46 @@ if ($ManagedDeployKit) {
     Assert-InstalledWorker $Version
     'PASS 正式部署包只使用 C# 管理器完成文件核验和重复部署。'
 
+    # Same-release repair is independent of any historical GitHub asset. Run the
+    # real Setup EXE on a disposable runner, not a mock SCM or a repair script.
+    if (-not $PreviousArchive) {
+        foreach ($fault in @('missing-program', 'damaged-payload', 'missing-service', 'missing-program-and-service')) {
+            Stop-Service -Name $name
+            $controller = Get-Service -Name $name
+            try { $controller.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(35)) }
+            finally { $controller.Dispose() }
+
+            if ($fault -in @('missing-service', 'missing-program-and-service')) {
+                & sc.exe delete $name
+                if ($LASTEXITCODE -ne 0) { throw "Failed to remove isolated SCM registration: $fault" }
+                $deadline = [DateTime]::UtcNow.AddSeconds(30)
+                do {
+                    $remaining = Get-Service -Name $name -ErrorAction SilentlyContinue
+                    if (-not $remaining) { break }
+                    $remaining.Dispose()
+                    Start-Sleep -Milliseconds 500
+                } while ([DateTime]::UtcNow -lt $deadline)
+                if ($remaining) { throw "SCM registration still exists: $fault" }
+            }
+            if ($fault -in @('missing-program', 'missing-program-and-service')) {
+                Remove-Item -LiteralPath $program -Recurse -Force
+                if (Test-Path -LiteralPath $program) { throw "Program directory still exists: $fault" }
+            } elseif ($fault -eq 'damaged-payload') {
+                Remove-Item -LiteralPath (Join-Path $program 'release.json') -Force
+            }
+
+            $null = Invoke-TestSetup $SetupPath "worker-repair-$fault.log" 0
+            Assert-InstalledWorker $Version
+            $repair = Get-Content -LiteralPath (Join-Path $data 'maintenance/installation.json') -Raw | ConvertFrom-Json
+            if (-not $repair.IsRepair -or $repair.Stage -ne 'Committed' -or
+                $repair.CandidateManifestSha256 -ne $CandidateManifestSha256 -or
+                (Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash) {
+                throw "Installer did not commit exact-release repair or preserve service key: $fault"
+            }
+            "PASS real Worker installer repairs $fault and retains service key."
+        }
+    }
+
     if ($PluginArchive) {
         $hash = (Get-FileHash -LiteralPath $PluginArchive).Hash
         & $installedManager plugin-archive $PluginArchive --archive-sha256 $hash --plugin crs.xueqiu-watch --verify-only true
