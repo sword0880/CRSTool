@@ -52,9 +52,42 @@ internal static class DesktopUpdateChecks
         await DesktopUpdateVerifierChecks.RunAsync();
         DesktopVersionRetentionChecks.Run();
         VerifyInstallerFailureDiagnostics();
+        await VerifyAutomaticInstallationAsync(selected);
         Console.WriteLine("桌面更新通过：正式版发现、限流降级、多资产校验清单、缓存复用和下载失败清理。");
     }
 
+    private static async Task VerifyAutomaticInstallationAsync(DesktopRelease release)
+    {
+        var gate = new DesktopUpdateInstallGate();
+        var machine = new DownloadedDesktopUpdate(release, new string('a', 64), null, MachineInstaller: true);
+        var portable = machine with { MachineInstaller = false };
+        if (gate.CanAttemptAutomatically(portable) || gate.TryBegin(portable, automatic: true))
+            throw new Exception("Portable Desktop must not start an unattended elevated install.");
+        if (!gate.CanAttemptAutomatically(machine) || !gate.TryBegin(machine, automatic: true))
+            throw new Exception("Verified machine update was not eligible for automatic installation.");
+        if (gate.TryBegin(machine, automatic: false) || !gate.IsInstalling)
+            throw new Exception("Concurrent machine update was not prevented.");
+        gate.End(); // A UAC cancellation or installer failure must leave a manual retry available.
+        if (gate.CanAttemptAutomatically(machine) || gate.TryBegin(machine, automatic: true))
+            throw new Exception("Automatic elevation was re-prompted after an unsuccessful attempt.");
+        if (!gate.TryBegin(machine, automatic: false))
+            throw new Exception("Manual installation retry was blocked.");
+        gate.RecordInstalled(machine, "verified-desktop.exe");
+        gate.End();
+        if (gate.InstalledUpdate is not { } installed || installed.Version != release.Version ||
+            installed.Executable != "verified-desktop.exe")
+            throw new Exception("A successful install was not retained across workspace recreation.");
+
+        var checks = 0;
+        await DesktopUpdateInstallGate.WaitForReadyAsync(() => ++checks >= 3, default, TimeSpan.FromMilliseconds(1));
+        if (checks != 3) throw new Exception("Automatic update did not wait for readiness.");
+        using var cancellation = new CancellationTokenSource();
+        var waiting = DesktopUpdateInstallGate.WaitForReadyAsync(() => false, cancellation.Token, TimeSpan.FromMilliseconds(1));
+        cancellation.Cancel();
+        try { await waiting; throw new Exception("Workspace cancellation did not stop the pending update."); }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        Console.WriteLine("PASS Desktop automatic install eligibility, UAC retry, exclusive attempt and workspace readiness.");
+    }
     private static void VerifyInstallerFailureDiagnostics()
     {
         var root = Directory.CreateTempSubdirectory("crs-desktop-install-log-");
