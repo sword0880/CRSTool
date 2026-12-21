@@ -12,14 +12,20 @@ public partial class MainWindow
     private const string CheckUpdatesText = "检查更新";
     public static readonly DependencyProperty DesktopUpdateActionTextProperty = DependencyProperty.Register(
         nameof(DesktopUpdateActionText), typeof(string), typeof(MainWindow), new PropertyMetadata(CheckUpdatesText));
+    public static readonly DependencyProperty DesktopUpdateDetailTextProperty = DependencyProperty.Register(
+        nameof(DesktopUpdateDetailText), typeof(string), typeof(MainWindow),
+        new PropertyMetadata("自动检查桌面更新。"));
     public static readonly DependencyProperty CanUseDesktopUpdateProperty = DependencyProperty.Register(
         nameof(CanUseDesktopUpdate), typeof(bool), typeof(MainWindow), new PropertyMetadata(true));
 
     public string DesktopUpdateActionText => (string)GetValue(DesktopUpdateActionTextProperty);
+    public string DesktopUpdateDetailText => (string)GetValue(DesktopUpdateDetailTextProperty);
     public bool CanUseDesktopUpdate => (bool)GetValue(CanUseDesktopUpdateProperty);
     private static readonly DesktopUpdateInstallGate desktopInstallGate = new();
     private DownloadedDesktopUpdate? readyDesktopUpdate;
     private DesktopRelease? availableDesktopUpdate;
+    private string? desktopUpdateFailure;
+    private string desktopUpdateNotice = "自动检查桌面更新。";
 
     internal async Task CheckDesktopUpdateOnStartupAsync()
     {
@@ -30,7 +36,7 @@ public partial class MainWindow
             SetValue(CanUseDesktopUpdateProperty, false);
             try
             {
-                SetDesktopUpdateStatus("等待桌面更新完成…");
+                SetDesktopUpdateStatus("更新中…", "等待已启动的管理员安装程序完成。");
                 await DesktopUpdateInstallGate.WaitForReadyAsync(() => !desktopInstallGate.IsInstalling, taskPageLifetime.Token);
                 if (desktopInstallGate.InstalledUpdate is { } installed && DataContext is ShellViewModel shell)
                 {
@@ -41,7 +47,7 @@ public partial class MainWindow
             catch (OperationCanceledException) when (taskPageLifetime.IsCancellationRequested) { return; }
             catch (Exception error)
             {
-                if (!forceClose) ShowDesktopUpdateError(this, error);
+                if (!forceClose) RecordDesktopUpdateError(error);
                 return;
             }
             finally { FinishDesktopUpdate(); }
@@ -55,6 +61,21 @@ public partial class MainWindow
     {
         if (!CanUseDesktopUpdate || forceClose || DataContext is not ShellViewModel { State.IsIdle: true }) return;
         CloseCompactNavigation();
+        if (desktopInstallGate.InstalledUpdate is { } installed && System.IO.File.Exists(installed.Executable))
+        {
+            desktopUpdateFailure = null;
+            try
+            {
+                ((App)System.Windows.Application.Current).RestartWithDesktopUpdate(installed.Executable);
+                Close();
+            }
+            catch (Exception error)
+            {
+                if (!forceClose) RecordDesktopUpdateError(error);
+                FinishDesktopUpdate();
+            }
+            return;
+        }
         if (readyDesktopUpdate is { } download)
             await InstallDesktopUpdateAsync(download, promptOwner);
         else
@@ -67,44 +88,46 @@ public partial class MainWindow
         SetValue(CanUseDesktopUpdateProperty, false);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(taskPageLifetime.Token);
         timeout.CancelAfter(TimeSpan.FromMinutes(15));
+        desktopUpdateFailure = null;
+        desktopUpdateNotice = "自动检查桌面更新。";
+        var downloading = false;
         try
         {
-            SetDesktopUpdateStatus("正在检查更新…");
+            SetDesktopUpdateStatus("检查中…", $"当前版本 {DesktopUpdateService.CurrentVersion}，正在检查正式更新。");
             var update = DesktopUpdateService.Shared;
             var check = availableDesktopUpdate is { } known ? new DesktopUpdateCheck(known) : await update.CheckAsync(timeout.Token);
             if (forceClose) return;
             if (check.ManualPage is not null)
             {
-                if (promptOwner is not null)
-                {
-                    var message = check.PublicVersion is { } version
-                        ? $"发现桌面版本 {version}，暂时无法核实安装包。请稍后重试。"
-                        : "GitHub 更新接口暂时受限，暂时无法确认是否有桌面新版。";
-                    MessageBox.Show(UpdateDialogOwner(promptOwner),message,DesktopUpdateTitle);
-                }
+                desktopUpdateFailure = check.PublicVersion is { } version
+                    ? $"发现桌面版本 {version}，暂时无法核实安装包。请稍后重试。"
+                    : "GitHub 更新接口暂时受限，无法确认是否有桌面新版。请稍后重试。";
                 return;
             }
             var release = check.Release;
             if (release is null)
             {
-                if (promptOwner is not null)
-                    MessageBox.Show(UpdateDialogOwner(promptOwner),
-                        $"当前版本 {DesktopUpdateService.CurrentVersion}，未发现可安装的正式新版。", DesktopUpdateTitle);
+                desktopUpdateNotice = $"当前版本 {DesktopUpdateService.CurrentVersion}，未发现可安装的正式新版。";
                 return;
             }
-
             availableDesktopUpdate = release;
-            SetDesktopUpdateStatus($"正在下载 {release.Version}…");
+            downloading = true;
+            SetDesktopUpdateStatus("下载中…", $"版本 {release.Version}：正在准备下载。");
+            var progress = new Progress<DesktopDownloadProgress>(value =>
+            {
+                if (downloading && !forceClose)
+                    SetDesktopUpdateStatus(value.Verifying ? "校验中…" : "下载中…", value.Describe(release.Version));
+            });
             readyDesktopUpdate = update.UsesMachineInstaller
-                ? await update.DownloadInstallerAsync(release,timeout.Token)
-                : await update.DownloadUpdateAsync(release,timeout.Token);
+                ? await update.DownloadInstallerAsync(release,timeout.Token,progress)
+                : await update.DownloadUpdateAsync(release,timeout.Token,progress);
             availableDesktopUpdate=null;
         }
         catch (Exception error)
         {
-            if (promptOwner is not null && !forceClose)ShowDesktopUpdateError(UpdateDialogOwner(promptOwner),error);
+            if (!forceClose && !taskPageLifetime.IsCancellationRequested) RecordDesktopUpdateError(error);
         }
-        finally { FinishDesktopUpdate(); }
+        finally { downloading = false; FinishDesktopUpdate(); }
         if (readyDesktopUpdate is { } download && !forceClose)
         {
             if (promptOwner is not null)
@@ -120,17 +143,18 @@ public partial class MainWindow
         if (automatic && !desktopInstallGate.CanAttemptAutomatically(download)) return;
         SetValue(CanUseDesktopUpdateProperty, false);
         var acquired = false;
+        desktopUpdateFailure = null;
         try
         {
             var release = download.Release;
             if (automatic)
             {
-                SetDesktopUpdateStatus($"等待空闲后更新 {release.Version}");
+                SetDesktopUpdateStatus("等待更新", $"版本 {release.Version} 已下载并校验，空闲后安装。");
                 await DesktopUpdateInstallGate.WaitForReadyAsync(() => IsAutomaticDesktopUpdateReady(shell), taskPageLifetime.Token);
             }
             else if (download.MachineInstaller && !shell.State.IsIdle)
             {
-                SetDesktopUpdateStatus($"等待空闲后更新 {release.Version}");
+                SetDesktopUpdateStatus("等待更新", $"版本 {release.Version} 已下载并校验，空闲后安装。");
                 await shell.State.WaitForIdleAsync(taskPageLifetime.Token);
             }
             var confirmation = $"小财牛 {release.Version} 已下载并校验。安装完成后关闭当前窗口并打开新版。";
@@ -141,7 +165,7 @@ public partial class MainWindow
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(taskPageLifetime.Token);
             timeout.CancelAfter(TimeSpan.FromMinutes(5));
 
-            SetDesktopUpdateStatus($"正在安装 {release.Version}…");
+            SetDesktopUpdateStatus("更新中…", $"版本 {release.Version}：正在安装，请按 Windows 提示完成必要的管理员授权。");
             var executable = await Task.Run(() => DesktopUpdateService.Shared.InstallAsync(download, timeout.Token));
             desktopInstallGate.RecordInstalled(download, executable);
             readyDesktopUpdate = null;
@@ -153,8 +177,7 @@ public partial class MainWindow
             }
             if (!shell.State.IsIdle)
             {
-                MessageBox.Show(UpdateDialogOwner(promptOwner),
-                    "新版已安装。请完成当前操作并关闭窗口，再从开始菜单打开“小财牛 (CRSTool)”。", DesktopUpdateTitle);
+                desktopUpdateNotice = $"版本 {release.Version} 已安装，请在当前操作结束后重启更新。";
                 return;
             }
             ((App)System.Windows.Application.Current).RestartWithDesktopUpdate(executable);
@@ -162,8 +185,8 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
+            if (!forceClose && !taskPageLifetime.IsCancellationRequested) RecordDesktopUpdateError(error);
             if(error is System.IO.InvalidDataException)readyDesktopUpdate=null;
-            if (!forceClose && !taskPageLifetime.IsCancellationRequested) ShowDesktopUpdateError(UpdateDialogOwner(promptOwner), error);
         }
         finally
         {
@@ -174,7 +197,7 @@ public partial class MainWindow
 
     private async Task RestartAfterAutomaticDesktopUpdateAsync(ShellViewModel shell, Version version, string executable)
     {
-        SetDesktopUpdateStatus($"已安装 {version}，等待空闲重启");
+        SetDesktopUpdateStatus("等待重启", $"版本 {version} 已安装，空闲后自动重启。");
         await DesktopUpdateInstallGate.WaitForReadyAsync(() => IsAutomaticDesktopUpdateReady(shell), taskPageLifetime.Token);
         if (forceClose) return;
         if (!System.IO.File.Exists(executable))
@@ -194,24 +217,42 @@ public partial class MainWindow
     private void FinishDesktopUpdate()
     {
         if (forceClose) return;
-        SetDesktopUpdateStatus(readyDesktopUpdate is { } ready ? $"安装更新 {ready.Release.Version}" :
-            availableDesktopUpdate is { } available ? $"下载安装更新 {available.Version}" : CheckUpdatesText);
+        if (desktopUpdateFailure is { } failure)
+            SetDesktopUpdateStatus("重试更新", failure);
+        else if (desktopInstallGate.InstalledUpdate is { } installed && System.IO.File.Exists(installed.Executable))
+            SetDesktopUpdateStatus("重启更新", $"版本 {installed.Version} 已安装，点击重启应用更新。");
+        else if (readyDesktopUpdate is { } ready)
+            SetDesktopUpdateStatus("安装更新", $"版本 {ready.Release.Version} 已下载并校验，点击安装。");
+        else if (availableDesktopUpdate is { } available)
+            SetDesktopUpdateStatus("下载更新", $"版本 {available.Version} 可下载，点击重试。");
+        else
+            SetDesktopUpdateStatus(CheckUpdatesText, desktopUpdateNotice);
         SetValue(CanUseDesktopUpdateProperty, true);
     }
 
-    private void SetDesktopUpdateStatus(string status)
+    private void SetDesktopUpdateStatus(string status, string detail)
     {
         SetValue(DesktopUpdateActionTextProperty, status);
+        SetValue(DesktopUpdateDetailTextProperty, detail);
         DesktopUpdateItem.Content = status;
-        DesktopUpdateItem.ToolTip = status;
+        if (DesktopUpdateItem.ToolTip is System.Windows.Controls.TextBlock tip)
+            tip.Text = detail;
+        else
+            DesktopUpdateItem.ToolTip = new System.Windows.Controls.TextBlock
+            {
+                Text = detail, TextWrapping = TextWrapping.Wrap, MaxWidth = 420
+            };
         AutomationProperties.SetName(DesktopUpdateItem, status);
+        AutomationProperties.SetHelpText(DesktopUpdateItem, detail);
     }
 
+    private void RecordDesktopUpdateError(Exception error)
+    {
+        var version = readyDesktopUpdate?.Release.Version ?? availableDesktopUpdate?.Version ?? desktopInstallGate.InstalledUpdate?.Version;
+        var context = version is null ? $"当前版本 {DesktopUpdateService.CurrentVersion}：" : $"版本 {version}：";
+        desktopUpdateFailure = context + DesktopUpdateService.DescribeFailure(error);
+    }
     private Window UpdateDialogOwner(Window preferred) =>
         preferred != this && preferred.IsVisible ? preferred : OwnedWindows.OfType<SettingsWindow>().FirstOrDefault(x => x.IsVisible) ?? (Window)this;
-
-    private static void ShowDesktopUpdateError(Window owner, Exception error) =>
-        MessageBox.Show(owner, DesktopUpdateService.DescribeFailure(error), DesktopUpdateTitle,
-            MessageBoxButton.OK, MessageBoxImage.Warning);
 
 }

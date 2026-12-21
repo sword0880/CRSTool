@@ -152,7 +152,11 @@ internal static class DesktopUpdateChecks
             using var http = new HttpClient(downloads);
             var updater = new DesktopUpdateService(http, root.FullName);
             release = release with { ArchiveBytes = expected.Length, Digest = $"sha256:{hash}" };
-            var download = await updater.DownloadUpdateAsync(release, default);
+            var progress = new RecordedProgress();
+            var download = await updater.DownloadUpdateAsync(release, default, progress);
+            if (!progress.Values.Where(x => !x.Verifying).Select(x => x.ReceivedBytes).SequenceEqual(new long[] { 0, expected.Length }) ||
+                !progress.Values[^1].Verifying)
+                throw new Exception("普通下载进度未准确反映实际下载和校验阶段。");
             var cached = Path.Combine(root.FullName, "Downloads", release.Archive);
             if (download.Publisher is not null || !File.ReadAllBytes(cached).SequenceEqual(expected) ||
                 Directory.Exists(Path.Combine(root.FullName, release.Version.ToString(3))))
@@ -217,17 +221,34 @@ internal static class DesktopUpdateChecks
             using var transport=new FakeInstallerDownload(release,bytes,hash);
             using var http=new HttpClient(transport);
             var service=new DesktopUpdateService(http,root.FullName);
-            var update=await service.DownloadInstallerAsync(release,default);
+            var progress = new RecordedProgress();
+            var update=await service.DownloadInstallerAsync(release,default,progress);
+            var transferred = progress.Values.Where(x => !x.Verifying).ToArray();
+            if (!transferred.Select(x => x.ReceivedBytes).SequenceEqual(new long[] { 0, 8*1024*1024, bytes.Length }) ||
+                transferred.Any(x => x.TotalBytes != bytes.Length) ||
+                !transferred[^1].Describe(release.Version).Contains("100%") ||
+                !progress.Values[^1].Verifying ||
+                new DesktopDownloadProgress(1024, null).Describe(release.Version).Contains('%'))
+                throw new Exception("分段下载进度、断流重试或校验阶段显示不正确。");
             var cache=Path.Combine(root.FullName,"Downloads",release.Tag,DesktopRelease.Setup);
             if(!update.MachineInstaller || transport.Ranges!=3 || !File.ReadAllBytes(cache).SequenceEqual(bytes))
                 throw new Exception("系统安装程序分段下载、断流重试或 SHA-256 校验失败。");
-            await service.DownloadInstallerAsync(release,default);
+            var cachedProgress = new RecordedProgress();
+            await service.DownloadInstallerAsync(release,default,cachedProgress);
+            if (cachedProgress.Values.Count != 1 || !cachedProgress.Values[0].Verifying)
+                throw new Exception("已下载的缓存应只报告校验阶段。");
             if(transport.Ranges!=3)throw new Exception("系统安装程序未复用已校验的缓存。");
             try { await service.DownloadInstallerAsync(release with{SetupDigest="sha256:"+new string('0',64)},default); }
             catch(InvalidDataException) { return; }
             throw new Exception("系统更新接受了与发行信息不符的安装程序摘要。");
         }
         finally {root.Delete(recursive:true);}
+    }
+
+    private sealed class RecordedProgress : IProgress<DesktopDownloadProgress>
+    {
+        internal List<DesktopDownloadProgress> Values { get; } = [];
+        public void Report(DesktopDownloadProgress value) => Values.Add(value);
     }
 
     private sealed class FakeInstallerDownload(DesktopRelease release,byte[] bytes,string hash):HttpMessageHandler

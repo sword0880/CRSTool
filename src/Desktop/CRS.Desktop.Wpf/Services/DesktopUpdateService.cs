@@ -29,6 +29,18 @@ internal sealed record DownloadedDesktopUpdate(DesktopRelease Release, string Sh
     internal string Asset=>MachineInstaller?DesktopRelease.Setup:Release.Archive;
     internal long Size=>MachineInstaller?Release.SetupBytes:Release.ArchiveBytes;
 }
+internal readonly record struct DesktopDownloadProgress(long ReceivedBytes, long? TotalBytes, bool Verifying = false)
+{
+    internal string Describe(Version version)
+    {
+        if (Verifying) return $"版本 {version}：正在校验下载文件。";
+        var received = ReceivedBytes / (1024d * 1024);
+        return TotalBytes is > 0 && ReceivedBytes <= TotalBytes.Value
+            ? $"版本 {version}：已下载 {received:F1} / {TotalBytes.Value / (1024d * 1024):F1} MB（{ReceivedBytes * 100d / TotalBytes.Value:F0}%）"
+            : $"版本 {version}：已下载 {received:F1} MB";
+    }
+}
+
 internal sealed record DesktopUpdateCheck(DesktopRelease? Release, string? ManualPage = null, Version? PublicVersion = null);
 
 internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot = null)
@@ -166,13 +178,13 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         return matches.Length == 1 && matches[0].Size > 0 && matches[0].Size <= limit ? matches[0] : null;
     }
 
-    internal async Task<DownloadedDesktopUpdate> DownloadUpdateAsync(DesktopRelease release, CancellationToken token)
-        => await DownloadUpdateAsync(release,false,token).ConfigureAwait(false);
+    internal async Task<DownloadedDesktopUpdate> DownloadUpdateAsync(DesktopRelease release, CancellationToken token, IProgress<DesktopDownloadProgress>? progress = null)
+        => await DownloadUpdateAsync(release,false,token,progress).ConfigureAwait(false);
 
-    internal Task<DownloadedDesktopUpdate> DownloadInstallerAsync(DesktopRelease release,CancellationToken token)
-        => DownloadUpdateAsync(release,true,token);
+    internal Task<DownloadedDesktopUpdate> DownloadInstallerAsync(DesktopRelease release,CancellationToken token,IProgress<DesktopDownloadProgress>? progress = null)
+        => DownloadUpdateAsync(release,true,token,progress);
 
-    private async Task<DownloadedDesktopUpdate> DownloadUpdateAsync(DesktopRelease release,bool machineInstaller,CancellationToken token)
+    private async Task<DownloadedDesktopUpdate> DownloadUpdateAsync(DesktopRelease release,bool machineInstaller,CancellationToken token,IProgress<DesktopDownloadProgress>? progress)
     {
         if (release.Version <= CurrentVersion || release.Tag != Prefix + release.Version.ToString(3) ||
             release.ArchiveBytes <= 0 || release.ArchiveBytes > MaxArchive)
@@ -212,18 +224,21 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         if (File.Exists(cached))
         {
             using var existing = OpenArchive(cached);
+            progress?.Report(new(existing.Length, download.Size > 0 ? download.Size : existing.Length, Verifying: true));
             if (await MatchesDownloadAsync(existing, download, token).ConfigureAwait(false)) return download;
         }
 
         var archivePath = Path.Combine(stage, asset);
         var limit=download.Size>0?download.Size:MaxArchive;
         if(limit>MaxArchive)throw new InvalidDataException("更新文件超过大小限制。");
+        progress?.Report(new(0, download.Size > 0 ? download.Size : null));
         if(machineInstaller && download.Size>8*1024*1024)
-            await DownloadInstallerRangesAsync(release.Asset(asset),archivePath,download.Size,token).ConfigureAwait(false);
+            await DownloadInstallerRangesAsync(release.Asset(asset),archivePath,download.Size,token,progress).ConfigureAwait(false);
         else
-            await DownloadAsync(release.Asset(asset), archivePath, limit, token).ConfigureAwait(false);
+            await DownloadAsync(release.Asset(asset), archivePath, limit, token, progress, download.Size > 0 ? download.Size : null).ConfigureAwait(false);
         using (var stream = File.OpenRead(archivePath))
         {
+            progress?.Report(new(stream.Length, download.Size > 0 ? download.Size : stream.Length, Verifying: true));
             if (!await MatchesDownloadAsync(stream, download, token).ConfigureAwait(false))
                 throw new InvalidDataException("桌面更新包长度或 SHA-256 校验失败。");
         }
@@ -355,7 +370,7 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         { /* Installer may have failed before opening the log. */ }
         return message + $"\n安装日志：{logPath}";
     }
-    private async Task DownloadInstallerRangesAsync(Uri uri,string path,long size,CancellationToken token)
+    private async Task DownloadInstallerRangesAsync(Uri uri,string path,long size,CancellationToken token,IProgress<DesktopDownloadProgress>? progress)
     {
         var buffer=new byte[8*1024*1024];
         await using var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None,81920,useAsync:true);
@@ -389,6 +404,7 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
             }
             await output.WriteAsync(buffer.AsMemory(0,length),token).ConfigureAwait(false);
             offset+=length;
+            progress?.Report(new(offset, size));
         }
     }
 
@@ -444,7 +460,7 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         return integrity.IsValid;
     }
 
-    private async Task DownloadAsync(Uri uri, string path, long maxBytes, CancellationToken token)
+    private async Task DownloadAsync(Uri uri, string path, long maxBytes, CancellationToken token, IProgress<DesktopDownloadProgress>? progress = null, long? expectedLength = null)
     {
         using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
@@ -453,14 +469,21 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
         var buffer = new byte[81920];
-        long length = 0;
+        long length = 0, lastReported = 0;
+        var total = expectedLength ?? response.Content.Headers.ContentLength;
         int read;
         while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) != 0)
         {
             length += read;
             if (length > maxBytes) throw new InvalidDataException("更新文件超过大小限制。");
             await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+            if (progress is not null && length - lastReported >= 1024 * 1024)
+            {
+                progress.Report(new(length, total));
+                lastReported = length;
+            }
         }
+        progress?.Report(new(length, total));
     }
 
     private sealed record Release([property: JsonPropertyName("tag_name")] string? Tag, bool Draft, bool Prerelease, Asset[]? Assets);

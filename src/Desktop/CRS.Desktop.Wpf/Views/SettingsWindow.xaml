@@ -63,6 +63,8 @@
   <ui:Button x:Name="AboutUpdateButton" HorizontalAlignment="Left" Click="OnCheckUpdates"
              Content="{Binding Owner.DesktopUpdateActionText, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=检查更新}"
              IsEnabled="{Binding Owner.CanUseDesktopUpdate, RelativeSource={RelativeSource AncestorType=Window}, TargetNullValue=False, FallbackValue=False}"/>
+  <TextBlock x:Name="AboutUpdateDetailText" Text="{Binding Owner.DesktopUpdateDetailText, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=自动检查桌面更新。}"
+             Margin="0,12,0,0" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}"/>
  </StackPanel>
 </settings:SettingsSectionHost>
       </Grid></Border>
