@@ -102,6 +102,7 @@ Worker 与 Desktop 的 Inno Setup 安装向导复用 `tools/installer/Installati
 
 - 向导在 `deploy` 或 `desktop-install` 命令末尾显式附加 `--progress-v1`；Worker 的 `install`、`upgrade` 命令也可选用此协议。默认 CLI 的 JSON 结果不变。
 - 阶段事件为 `CRS_PROGRESS_V1|<stage>|<elapsed-seconds>`，版本信息为 `CRS_PROGRESS_V1|Versions|<old-or-none-or-unknown>|<target>`。仅传输固定阶段枚举和规范化版本，不将原始异常、凭据或文件内容作为进度文本。每两秒重报活动阶段以更新时间，终态停止重报。
+- Desktop 在提取发行 ZIP、安装管理器、等待安装锁、展开文件、校验展开结果及清理旧版本时分别显示阶段。`CRS_PROGRESS_V1|Files|<completed>|<total>` 仅用于实际 ZIP 条目计数，不代表整个安装的完成百分比。
 - 首装、升级和已确认发行重装使用对应的实际步骤；Desktop 不虚构服务停启或数据库备份。独立插件以及诊断入口的显式恢复命令仍保留其原有 CLI 输出。
 - 进度为展示用途；持久事务日志、完整性校验、健康检查、退出码仍为最终依据。进度输出失败不得中断安装或触发回滚。
 
@@ -132,5 +133,6 @@ Worker 与 Desktop 的 Inno Setup 安装向导复用 `tools/installer/Installati
 
 桌面安装、事务恢复与版本清理共享 Desktop/maintenance/installation.lock。
 若出现 Windows 共享冲突，安装管理器最多等待 90 秒，锁释放后继续；超时保留原事务及版本，禁止删除锁文件绕过保护。
+等待锁时显示单独的计时阶段。超时尝试通过 Windows Restart Manager 查询可能的占用进程及 PID（查询不可用时仅报告锁路径）；不自动终止进程。系统安装版不再在 WPF 启动时参与版本清理，由安装器提交后及 Worker 维护负责。
 Desktop 客户端将每次系统安装的 Inno 日志保存在 %LOCALAPPDATA%/CRSTool/DesktopVersions/Logs，失败时展示安装管理器的具体错误及日志路径。
 旧客户端仅显示 Inno 退出码 7 时，检查用户临时目录中的 Setup Log，确认实际原因；持续占用时通过 Windows 资源监视器查找 installation.lock 的持有进程，等待该操作完成后重试。

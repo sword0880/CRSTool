@@ -7,11 +7,16 @@ var
   DeploymentHistoryToggle: TNewCheckBox;
   DeploymentProduct: String;
   DeploymentCurrentVersion: String;
+  DeploymentTargetVersion, DeploymentFileDetail, DeploymentLastSeconds: String;
+  DeploymentStageStarted: Integer;
 
 function DeploymentStageLabel(const Stage: String): String;
 begin
   Result := '';
   if Stage = 'Checking' then Result := '检查安装环境及事务状态'
+  else if Stage = 'WaitingForInstallationLock' then Result := '等待安装锁释放'
+  else if Stage = 'CleaningOldVersions' then Result := '清理过期版本（保留可回滚版本）'
+  else if Stage = 'VerifyingPayload' then Result := '检查已展开的程序文件'
   else if Stage = 'Verifying' then Result := '校验发行包完整性'
   else if Stage = 'StoppingService' then Result := '停止后台服务'
   else if Stage = 'BackingUp' then Result := '备份现有数据'
@@ -38,6 +43,7 @@ end;
 procedure InitializeDeploymentProgress(const Product, Version: String);
 begin
   DeploymentProduct := Product;
+  DeploymentTargetVersion := Version;
   DeploymentPage := CreateOutputMarqueeProgressPage('正在部署 ' + Product, '目标版本：' + Version);
   DeploymentHistoryToggle := TNewCheckBox.Create(DeploymentPage);
   DeploymentHistoryToggle.Parent := DeploymentPage.Surface;
@@ -64,6 +70,9 @@ begin
   DeploymentStage := '';
   DeploymentLastLabel := '解压安装文件';
   DeploymentCurrentVersion := '未确认';
+  DeploymentFileDetail := '';
+  DeploymentLastSeconds := '0';
+  DeploymentStageStarted := 0;
   DeploymentHistory.Lines.Clear();
   DeploymentHistory.Lines.Add('正在解压安装文件…');
   DeploymentPage.SetText('正在解压安装文件…', '请勿关闭安装程序。');
@@ -71,10 +80,34 @@ begin
   DeploymentPage.Animate();
 end;
 
+procedure ShowDeploymentPreparation(const LabelText: String);
+begin
+  DeploymentLastLabel := LabelText;
+  DeploymentPage.SetText(LabelText, '目标版本：' + DeploymentTargetVersion + '    请勿关闭安装程序');
+  DeploymentHistory.Lines.Add(LabelText);
+  DeploymentHistory.SelStart := Length(DeploymentHistory.Text);
+  WizardForm.Update;
+end;
+
+procedure RefreshDeploymentStage();
+var
+  Detail: String;
+begin
+  Detail := '原版本：' + DeploymentCurrentVersion + '    目标版本：' + DeploymentTargetVersion +
+    '    已用：' + DeploymentLastSeconds + ' 秒';
+  if DeploymentStage = 'WaitingForInstallationLock' then
+    Detail := '等待安装锁：' + IntToStr(StrToIntDef(DeploymentLastSeconds, 0) - DeploymentStageStarted) +
+      ' / 90 秒（等待其他安装或维护完成）'
+  else if (DeploymentStage = 'Staging') and (DeploymentFileDetail <> '') then
+    Detail := DeploymentFileDetail + '    已用：' + DeploymentLastSeconds + ' 秒';
+  DeploymentPage.SetText('正在' + DeploymentLastLabel + '…', Detail);
+  WizardForm.Update;
+end;
+
 procedure ReceiveDeploymentProgress(const Line: String; const Error, FirstLine: Boolean);
 var
   Payload, Stage, LabelText, Seconds: String;
-  Separator: Integer;
+  Separator, Completed, Total: Integer;
 begin
   if Error or (Pos('CRS_PROGRESS_V1|', Line) <> 1) then
   begin
@@ -86,6 +119,23 @@ begin
   if Separator = 0 then Exit;
   Stage := Copy(Payload, 1, Separator - 1);
   Seconds := Copy(Payload, Separator + 1, Length(Payload));
+  if Stage = 'Files' then
+  begin
+    Separator := Pos('|', Seconds);
+    if Separator = 0 then Exit;
+    Completed := StrToIntDef(Copy(Seconds, 1, Separator - 1), -1);
+    Total := StrToIntDef(Copy(Seconds, Separator + 1, Length(Seconds)), -1);
+    if (Total <= 0) or (Completed < 0) or (Completed > Total) then Exit;
+    DeploymentFileDetail := '已展开条目：' + IntToStr(Completed) + ' / ' + IntToStr(Total);
+    if Completed = Total then
+    begin
+      Log(Line);
+      DeploymentHistory.Lines.Add(DeploymentFileDetail);
+      DeploymentHistory.SelStart := Length(DeploymentHistory.Text);
+    end;
+    RefreshDeploymentStage();
+    Exit;
+  end;
   if Stage = 'Versions' then
   begin
     Separator := Pos('|', Seconds);
@@ -93,6 +143,7 @@ begin
     DeploymentCurrentVersion := Copy(Seconds, 1, Separator - 1);
     if DeploymentCurrentVersion = 'none' then DeploymentCurrentVersion := '未安装'
     else if DeploymentCurrentVersion = 'unknown' then DeploymentCurrentVersion := '未确认';
+    RefreshDeploymentStage();
     Log(Line);
     Exit;
   end;
@@ -114,18 +165,25 @@ begin
   end;
   LabelText := DeploymentStageLabel(Stage);
   if LabelText = '' then Exit;
-  DeploymentPage.SetText('正在' + LabelText + '…', '原版本：' + DeploymentCurrentVersion +
-    '    管理器已用时间：' + Seconds + ' 秒');
-  if Stage = DeploymentStage then Exit;
-  Log(Line);
-  DeploymentStage := Stage;
-  DeploymentLastLabel := LabelText;
-  DeploymentHistory.Lines.Add('[' + Seconds + ' 秒] ' + LabelText);
-  DeploymentHistory.SelStart := Length(DeploymentHistory.Text);
+  DeploymentLastSeconds := Seconds;
+  if Stage <> DeploymentStage then
+  begin
+    Log(Line);
+    DeploymentStage := Stage;
+    DeploymentLastLabel := LabelText;
+    DeploymentStageStarted := StrToIntDef(Seconds, 0);
+    DeploymentFileDetail := '';
+    DeploymentHistory.Lines.Add('[' + Seconds + ' 秒] ' + LabelText);
+    DeploymentHistory.SelStart := Length(DeploymentHistory.Text);
+  end
+  else if Stage = 'WaitingForInstallationLock' then Log(Line);
+  RefreshDeploymentStage();
 end;
 
 function DeploymentFailure(const Product: String): String;
 begin
   Result := Product + ' 部署失败。最后阶段：' + DeploymentLastLabel + #13#10 +
     '请查看安装日志：' + ExpandConstant('{log}');
+  if DeploymentStage = 'WaitingForInstallationLock' then
+    Result := Result + #13#10 + '其他安装或维护正在占用安装锁。关闭其他安装程序，等待维护结束后重试。';
 end;

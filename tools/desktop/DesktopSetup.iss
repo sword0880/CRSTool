@@ -52,8 +52,11 @@ begin
   try
     try
       InstallRoot := ExpandConstant('{#DesktopInstallRoot}');
+      ShowDeploymentPreparation('正在提取桌面发行包（1/2）…');
       ExtractTemporaryFile('Desktop.zip');
+      ShowDeploymentPreparation('正在提取安装管理器（2/2）…');
       ExtractTemporaryFile('CRS.Desktop.Installer.exe');
+      ShowDeploymentPreparation('正在启动安装管理器…');
       Args := 'desktop-install "' + ExpandConstant('{tmp}\Desktop.zip') +
         '" --archive-sha256 {#DesktopArchiveHash} --version {#DesktopVersion} --progress-v1';
       if not ExecAndLogOutput(ExpandConstant('{tmp}\CRS.Desktop.Installer.exe'),

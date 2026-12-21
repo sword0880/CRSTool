@@ -358,7 +358,16 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
                     if (type == "DesktopInstallationBusyException" ||
                         (detail.Contains("installation.lock", StringComparison.OrdinalIgnoreCase) &&
                          detail.Contains("being used by another process", StringComparison.OrdinalIgnoreCase)))
+                    {
                         message = "桌面安装暂时无法继续：安装或维护操作正在占用安装锁。请等待维护完成，关闭其他安装程序，再重试。";
+                        if (detail.Contains("Possible lock holders:", StringComparison.Ordinal))
+                        {
+                            var startOfOwners = detail.IndexOf("Possible lock holders:", StringComparison.Ordinal) + "Possible lock holders:".Length;
+                            var endOfOwners = detail.IndexOf(" Lock:", startOfOwners, StringComparison.Ordinal);
+                            if (endOfOwners > startOfOwners)
+                                message += "\n可能的占用进程：" + new string(detail[startOfOwners..endOfOwners].Where(c => !char.IsControl(c)).Take(500).ToArray());
+                        }
+                    }
                     else if (!string.IsNullOrWhiteSpace(detail))
                         message += "\n原因：" + new string(detail.Where(c => !char.IsControl(c)).Take(500).ToArray());
                     break;

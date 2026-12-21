@@ -6,7 +6,8 @@ namespace CRS.Installer.Core.Diagnostics;
 public enum InstallationProgressStage
 {
     Checking, Verifying, StoppingService, BackingUp, Staging, Activating,
-    Registering, StartingService, CheckingHealth, Finalizing, Recovering, Completed, Failed
+    Registering, StartingService, CheckingHealth, Finalizing, Recovering, Completed, Failed,
+    WaitingForInstallationLock, CleaningOldVersions, VerifyingPayload
 }
 
 /// <summary>Optional advisory progress channel; transaction journals remain authoritative.</summary>
@@ -52,6 +53,17 @@ public sealed class InstallationProgress(Action<string> write) : IDisposable
         {
             if (disposed || current is InstallationProgressStage.Completed or InstallationProgressStage.Failed) return;
             TryWrite(Prefix + "Versions|" + source + "|" + target);
+        }
+    }
+
+    public void ReportFiles(int completed, int total)
+    {
+        if (total <= 0 || completed < 0 || completed > total) return;
+        lock (gate)
+        {
+            if (disposed || current != InstallationProgressStage.Staging) return;
+            TryWrite(Prefix + "Files|" + completed.ToString(CultureInfo.InvariantCulture) + "|" +
+                total.ToString(CultureInfo.InvariantCulture));
         }
     }
 

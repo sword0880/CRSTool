@@ -24,6 +24,7 @@ var parent = Directory.CreateTempSubdirectory("CRS-DesktopInstaller-");
 try
 {
     await VerifyInstallationLockAsync(Path.Combine(parent.FullName, "lock-only"));
+    VerifyFileProgress();
     if (args is ["--lock-checks"]) return;
     {
         var fixture = CreateFixture(parent.FullName, "transient-desktop-lock");
@@ -34,7 +35,7 @@ try
         var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var progress = new InstallationProgress(line =>
         {
-            if (line.StartsWith("CRS_PROGRESS_V1|Checking|", StringComparison.Ordinal))
+            if (line.StartsWith("CRS_PROGRESS_V1|WaitingForInstallationLock|", StringComparison.Ordinal))
                 waiting.TrySetResult();
         });
         var install = Task.Run(() => DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive),
@@ -140,9 +141,10 @@ try
         var progressEvents = new List<string>();
         using var progress = new InstallationProgress(progressEvents.Add);
         DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive), version, root, programs, progress: progress);
-        Check(progressEvents.Select(line => line.Split('|')[1]).SequenceEqual(new[] {
-            "Verifying", "Versions", "Staging", "Activating", "Registering", "CheckingHealth", "Finalizing" }),
+        Check(progressEvents.Where(line => !line.StartsWith("CRS_PROGRESS_V1|Files|")).Select(line => line.Split('|')[1]).SequenceEqual(new[] {
+            "Verifying", "Versions", "Staging", "VerifyingPayload", "Activating", "Registering", "CheckingHealth", "Finalizing", "CleaningOldVersions" }),
             "Desktop progress must follow actual verified installation stages.");
+        Check(progressEvents.Contains("CRS_PROGRESS_V1|Files|0|3") && progressEvents.Contains("CRS_PROGRESS_V1|Files|3|3"), "Desktop file counts must reflect extraction.");
         Check(Read(root).Stage == InstallationStage.Committed, "Diagnostic log failure invalidated commit.");
         DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive), version, root, programs);
         Check(Read(root).Stage == InstallationStage.Committed, "Verified same-version retry failed.");
@@ -151,6 +153,22 @@ try
 
 }
 finally { parent.Delete(recursive: true); }
+
+static void VerifyFileProgress()
+{
+    var events = new List<string>();
+    using var progress = new InstallationProgress(events.Add);
+    progress.Report(InstallationProgressStage.Staging);
+    progress.ReportFiles(0, 3);
+    progress.ReportFiles(3, 3);
+    progress.ReportFiles(4, 3);
+    progress.Report(InstallationProgressStage.VerifyingPayload);
+    progress.ReportFiles(2, 3);
+    Check(events.Where(x => x.StartsWith("CRS_PROGRESS_V1|Files|")).SequenceEqual(new[] {
+        "CRS_PROGRESS_V1|Files|0|3", "CRS_PROGRESS_V1|Files|3|3" }),
+        "File progress must only report valid counts during staging.");
+    Console.WriteLine("PASS Desktop file progress and payload verification stage.");
+}
 
 static async Task VerifyInstallationLockAsync(string fixture)
 {
@@ -167,11 +185,12 @@ static async Task VerifyInstallationLockAsync(string fixture)
     {
         Check(error.GetType().Name == "DesktopInstallationBusyException" && watch.ElapsedMilliseconds >= 250,
             "Lock timeout did not wait and provide a specific diagnostic.");
+        Check(error.Message.Contains(path) && error.Message.Contains("Lock"), "Lock diagnostic must identify the actual contested resource.");
     }
     var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     using var progress = new InstallationProgress(line =>
     {
-        if (line.StartsWith("CRS_PROGRESS_V1|Checking|", StringComparison.Ordinal))
+        if (line.StartsWith("CRS_PROGRESS_V1|WaitingForInstallationLock|", StringComparison.Ordinal))
             waiting.TrySetResult();
     });
     var acquire = Task.Run(() => DesktopPackageInstaller.AcquireInstallationLock(maintenance, TimeSpan.FromSeconds(5), progress));

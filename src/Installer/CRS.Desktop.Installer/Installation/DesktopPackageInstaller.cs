@@ -73,8 +73,6 @@ internal static class DesktopPackageInstaller
             progress?.Report(InstallationProgressStage.Recovering);
             existing = RecoverInterruptedInstall(existing, root, programs, journal, log);
         }
-        if (existing is { Stage: InstallationStage.Committed } && Directory.Exists(Path.Combine(root, existing.CandidateVersion)))
-            _ = InstalledDesktopVersions.Cleanup(root, Path.Combine(root, existing.CandidateVersion));
         progress?.ReportVersions(existing is { Stage: InstallationStage.Committed } &&
             Directory.Exists(Path.Combine(root, existing.CandidateVersion)) ? existing.CandidateVersion : null, version);
 
@@ -89,7 +87,8 @@ internal static class DesktopPackageInstaller
                 var extracted = UpgradeFiles.Child(lease.Path, "files");
                 Directory.CreateDirectory(extracted);
                 progress?.Report(InstallationProgressStage.Staging);
-                ExtractVerifiedArchive(verifiedArchive, extracted);
+                ExtractVerifiedArchive(verifiedArchive, extracted, progress);
+                progress?.Report(InstallationProgressStage.VerifyingPayload);
                 VerifyDesktopPayload(target, version);
                 if (!UpgradeFiles.Same(UpgradeFiles.Inventory(extracted, live: false), UpgradeFiles.Inventory(target, live: false)))
                     throw new InvalidDataException("Installed Desktop differs from the original archive.");
@@ -111,7 +110,8 @@ internal static class DesktopPackageInstaller
             checkpoint?.Invoke("Prepared");
             progress?.Report(InstallationProgressStage.Staging);
             Directory.CreateDirectory(stage);
-            ExtractVerifiedArchive(verifiedArchive, stage);
+            ExtractVerifiedArchive(verifiedArchive, stage, progress);
+            progress?.Report(InstallationProgressStage.VerifyingPayload);
             VerifyDesktopPayload(stage, version);
             var inventory = UpgradeFiles.Inventory(stage, live: false);
             UpgradeFiles.WriteNewJson(UpgradeFiles.Child(transaction, "payload.json"),
@@ -136,6 +136,7 @@ internal static class DesktopPackageInstaller
             progress?.Report(InstallationProgressStage.Finalizing);
             record = Advance(journal, log, record, InstallationStage.Committed, "DesktopInstallCommitted");
             checkpoint?.Invoke("Committed");
+            progress?.Report(InstallationProgressStage.CleaningOldVersions);
             var removed = 0;
             try { removed = InstalledDesktopVersions.Cleanup(root, target); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -234,19 +235,19 @@ internal static class DesktopPackageInstaller
             {
                 var remaining = limit - timer.Elapsed;
                 if (remaining <= TimeSpan.Zero)
-                    throw new DesktopInstallationBusyException(error);
+                    throw new DesktopInstallationBusyException(error, path, timer.Elapsed, DesktopLockDiagnostics.DescribeOwners(path));
                 if (!waiting)
                 {
                     waiting = true;
-                    progress?.Report(InstallationProgressStage.Checking);
+                    progress?.Report(InstallationProgressStage.WaitingForInstallationLock);
                 }
                 Thread.Sleep(remaining < TimeSpan.FromMilliseconds(250) ? remaining : TimeSpan.FromMilliseconds(250));
             }
         }
     }
 
-    private sealed class DesktopInstallationBusyException(IOException inner)
-        : IOException("Desktop installation lock is busy. Close other Desktop installers or wait for Desktop maintenance to finish, then retry.", inner) { }
+    private sealed class DesktopInstallationBusyException(IOException inner, string path, TimeSpan waited, string owners)
+        : IOException($"Desktop installation lock is busy after {waited.TotalSeconds:F0}s. {owners} Lock: {path}. Close other Desktop installers or wait for Desktop maintenance to finish, then retry.", inner) { }
 
     private static void RegisterManager(string maintenance)
     {
@@ -435,7 +436,7 @@ internal static class DesktopPackageInstaller
         }
     }
 
-    private static void ExtractVerifiedArchive(Stream verifiedArchive, string stage)
+    private static void ExtractVerifiedArchive(Stream verifiedArchive, string stage, InstallationProgress? progress)
     {
         using var archive = new ZipArchive(verifiedArchive, ZipArchiveMode.Read, leaveOpen: true);
         if (archive.Entries.Count is 0 or > MaxEntries ||
@@ -444,6 +445,9 @@ internal static class DesktopPackageInstaller
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var stagePrefix = Path.GetFullPath(stage).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var completed = 0;
+        var total = archive.Entries.Count;
+        progress?.ReportFiles(completed, total);
         foreach (var entry in archive.Entries)
         {
             if (entry.FullName.Contains('\\') || Path.IsPathRooted(entry.FullName))
@@ -467,6 +471,7 @@ internal static class DesktopPackageInstaller
             if (isDirectory)
             {
                 Directory.CreateDirectory(destination);
+                if (++completed % 20 == 0 || completed == total) progress?.ReportFiles(completed, total);
                 continue;
             }
 
@@ -477,6 +482,7 @@ internal static class DesktopPackageInstaller
             output.Flush(flushToDisk: true);
             if (output.Length != entry.Length)
                 throw new InvalidDataException("桌面安装包文件展开长度不一致。");
+            if (++completed % 20 == 0 || completed == total) progress?.ReportFiles(completed, total);
         }
     }
 
@@ -488,7 +494,7 @@ internal static class DesktopPackageInstaller
             throw new InvalidDataException("桌面安装包缺少应用入口。");
         var actualVersion = FileVersionInfo.GetVersionInfo(assembly).ProductVersion?.Split('+')[0];
         if (!string.Equals(actualVersion, expectedVersion, StringComparison.Ordinal))
-            throw new InvalidDataException("桌面安装包实际版本与发行版本不一致。");
+            throw new InvalidDataException($"桌面安装包实际版本与发行版本不一致（预期 {expectedVersion}，实际 {actualVersion ?? "无法读取"}）。");
     }
 
     private static string TemporaryShortcut(string programs, Guid id) =>
