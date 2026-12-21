@@ -5,6 +5,8 @@
 
 ## 2026-12-21 发布流水线故障修复
 
+- Worker 2.0.6 已公开发布；后续针对已确认的历史开发安装基线迁移修复使用新版本 **2.0.7**，不覆盖既有发行。`WorkerVersion.props` 是目标版本来源，Windows 安装验收从该文件读取候选版本，历史 2.0.5 测试基线仍固定以验证兼容性。发布表单必须使用 `version=2.0.7`，升级来源按已核验的旧版填写（本机 2.0.5；已发布 2.0.6 需另行完成对应升级验收）。本次仅完成源版本同步及发布参数预检，不代表 2.0.7 已发布。
+
 - Desktop 1.0.9 的 [发布运行](https://github.com/sword0880/CRSTool/actions/runs/50698491251) 已通过 package、candidate 和 9 项发行资产 SHA-256 校验，最终 `gh release create` 返回 `no matches found for '-'`。修复单项模式参数被 PowerShell 展开为字符的问题；Desktop/Worker 共用发行命令，发行说明通过独立 UTF-8 临时文件传递，不纳入发行资产。
 - Worker 2.0.6 的[首次运行](https://github.com/sword0880/CRSTool/actions/runs/50698696862)和[再次运行](https://github.com/sword0880/CRSTool/actions/runs/50704567361)均输入 `upgrade_from=2.0.6`，被严格递增版本校验拒绝。正确输入为 `version=2.0.6`、`upgrade_from=2.0.5`、`include_signed_linux=false`；现将版本校验提前至构建前，并在打包时再次校验实际发行清单。
 - 新增本地回归测试覆盖版本拒绝条件、草稿/公开模式参数和资产篡改拒绝。修复不表示正式发行已完成；合并后重新触发候选或草稿验收，公开发行仍须满足放行条件。

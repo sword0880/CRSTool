@@ -1,0 +1,119 @@
+name: Prepare CRS Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: Component to prepare (other versions are unchanged)
+        type: choice
+        required: true
+        options: [desktop, worker, crs.national-team, crs.xueqiu-watch]
+      bump:
+        description: Version increment relative to the last used version
+        type: choice
+        required: true
+        default: patch
+        options: [patch, minor, major, custom]
+      custom_version:
+        description: X.Y.Z (only for custom)
+        type: string
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: crs-release-preparation
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify version planning
+        shell: pwsh
+        run: ./tests/Test-ReleaseVersionManagement.ps1
+      - name: Prepare version and open a reviewable PR
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPONENT: ${{ inputs.component }}
+          BUMP: ${{ inputs.bump }}
+          CUSTOM_VERSION: ${{ inputs.custom_version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Module ./tools/release/ReleaseVersions.psm1 -Force
+          $main = git ls-remote origin refs/heads/main
+          if ($LASTEXITCODE -ne 0 -or !$main -or ($main -split '\s+')[0] -cne $env:GITHUB_SHA) {
+            throw 'main changed since this preparation was dispatched. Start a new preparation run from current main.'
+          }
+          $profile = Get-CrsReleaseProfile $env:COMPONENT
+          $stable = '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          $used = @(git tag --list "$($profile.Tag)*" | ForEach-Object { $_.Substring($profile.Tag.Length) } | Where-Object { $_ -cmatch $stable })
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read version tags.' }
+          # A plugin may already have shipped inside a Desktop or Worker version,
+          # even when its own independent release tag has not been created.
+          if ($profile.Manifest) {
+            $hosts = @(git tag --list 'desktop-v*' 'worker-v*' | Where-Object { $_ -cmatch '^(desktop|worker)-v[0-9]+\.[0-9]+\.[0-9]+$' })
+            if ($LASTEXITCODE -ne 0) { throw 'Could not read bundled plugin baselines.' }
+            foreach ($hostTag in $hosts) {
+              $manifest = git show "${hostTag}:$($profile.Manifest)" 2>$null
+              if ($LASTEXITCODE -ne 0) { continue } # Older releases may not contain this plugin.
+              $bundled = ($manifest -join "`n" | ConvertFrom-Json).version
+              if ($bundled -cmatch $stable) { $used += $bundled }
+            }
+          }
+          $response = gh api --paginate --slurp "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect existing Releases and drafts.' }
+          $drafts = @()
+          foreach ($page in (ConvertFrom-Json -InputObject ($response -join "`n") -NoEnumerate)) {
+            foreach ($release in $page) {
+              if (!$release.tag_name.StartsWith($profile.Tag,[StringComparison]::Ordinal)) { continue }
+              $v = $release.tag_name.Substring($profile.Tag.Length)
+              if ($v -cnotmatch $stable) { continue }
+              if ($release.draft) { $drafts += $v } else { $used += $v }
+            }
+          }
+          $plan = New-CrsReleaseVersionPlan -Component $env:COMPONENT -Bump $env:BUMP -CustomVersion $env:CUSTOM_VERSION -UsedVersions $used -DraftVersions $drafts
+          "## $($plan.Component): $($plan.Current) → $($plan.Version)" >> $env:GITHUB_STEP_SUMMARY
+          if (!$plan.Changed) {
+            "Source version already prepared. Run its Publish workflow; no new version or PR was created." >> $env:GITHUB_STEP_SUMMARY
+            return
+          }
+          $branch = "release/prepare-$($plan.Component)-$($plan.Version)"
+          $open = gh pr list --repo $env:GITHUB_REPOSITORY --state open --limit 100 --json headRefName,url
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check existing preparation PR.' }
+          $existing = @(($open -join "`n" | ConvertFrom-Json) | Where-Object { $_.headRefName.StartsWith("release/prepare-$($plan.Component)-",[StringComparison]::Ordinal) })
+          if ($existing.Count) { "Existing preparation PR: $($existing.url -join ', ')" >> $env:GITHUB_STEP_SUMMARY; return }
+          git ls-remote --exit-code --heads origin "refs/heads/$branch" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            $compare = "https://github.com/$env:GITHUB_REPOSITORY/compare/main...$branch?expand=1"
+            "Preparation branch exists. Review and open PR: $compare" >> $env:GITHUB_STEP_SUMMARY
+            return
+          }
+          if ($LASTEXITCODE -ne 2) { throw 'Could not check preparation branch.' }
+          Set-CrsReleaseVersion $plan.Component $plan.Version
+          $changed = @(git diff --name-only)
+          if ($LASTEXITCODE -ne 0 -or !$changed.Count -or @($changed | Where-Object { $_ -cnotin $plan.Files }).Count) { throw 'Unexpected version preparation changes.' }
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c $branch
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create preparation branch.' }
+          git add -- @changed
+          if ($LASTEXITCODE -ne 0) { throw 'Could not stage version changes.' }
+          git commit -m "Prepare $($plan.Component) $($plan.Version)"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not commit version changes.' }
+          git push origin "HEAD:refs/heads/$branch"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not push preparation branch.' }
+          $pr = gh pr create --repo $env:GITHUB_REPOSITORY --base main --head $branch --title "Prepare $($plan.Component) $($plan.Version)" --body 'Version preparation only. Review and validate the source changes before merging. Publishing is a separate explicitly authorized workflow.'
+          if ($LASTEXITCODE -ne 0) {
+            "Branch pushed; open the PR manually if Actions PR creation is disabled: https://github.com/$env:GITHUB_REPOSITORY/compare/main...$branch?expand=1" >> $env:GITHUB_STEP_SUMMARY
+            throw 'Preparation branch was created; automatic PR creation failed. Do not bump again.'
+          }
+          "Review and merge after checks: $pr" >> $env:GITHUB_STEP_SUMMARY

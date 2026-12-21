@@ -19,6 +19,8 @@ on:
       - 'src/Core/CRS.Infrastructure/**'
       - 'src/Shared/CRS.Notifications/**'
       - 'tools/background/**'
+      - 'tools/release/**'
+      - 'tests/Test-ReleaseVersionManagement.ps1'
       - 'tools/desktop/**'
       - '.github/workflows/desktop-release.yml'
       - '.github/workflows/worker-release.yml'
@@ -154,7 +156,7 @@ jobs:
           $downloads = 'https://github.com/sword0880/CRSTool/releases/download'
           $testRoot = Join-Path $env:RUNNER_TEMP 'worker-setup-test'
           $null = New-Item -ItemType Directory -Path $testRoot
-          $workerVersion = '2.0.6'
+          $workerVersion = ([xml](Get-Content -Raw src/Worker/WorkerVersion.props)).Project.PropertyGroup.Version
           $previousVersion = '2.0.5'
           $managed = $env:INSTALLER_ENGINE -eq 'csharp'
 

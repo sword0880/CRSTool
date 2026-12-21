@@ -3,6 +3,11 @@ $ErrorActionPreference='Stop'
 if($ManagedDeployment -and -not $SelfContained){throw 'C# 部署发行必须自包含。'}
 if($HeartbeatOnly -and $MigrateNationalTeamStorage){throw '国家队存储迁移发行必须包含国家队插件。'}
 $repository=Split-Path $PSScriptRoot -Parent
+Import-Module (Join-Path $repository 'tools/release/ReleaseVersions.psm1') -Force
+if (!$HeartbeatOnly) {
+    $etfVersion=Get-CrsReleaseVersion 'crs.national-team'
+    $xueqiuVersion=Get-CrsReleaseVersion 'crs.xueqiu-watch'
+}
 $output=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path -LiteralPath $output){throw '发布目录必须不存在，以保持发行包不可变。'}
 New-Item -ItemType Directory -Path $output | Out-Null
@@ -50,20 +55,24 @@ foreach($file in Get-ChildItem -LiteralPath $package -Recurse -File){$relative=[
 @(@{id='crs.heartbeat';version='2.0.0';directory='crs.heartbeat/2.0.0';files=$hashes}) | ConvertTo-Json -Depth 8 -AsArray | Set-Content (Join-Path $output 'trusted-background-plugins.json') -Encoding utf8
 # 只在宿主可靠性隔离套件中显式选择心跳包，实际安装默认包含ETF公开采集入口。
 if(-not $HeartbeatOnly){
-    $etf=Join-Path $output 'Plugins/crs.national-team/2.0.4'
+    $etf=Join-Path $output "Plugins/crs.national-team/$etfVersion"
     & (Join-Path $PSScriptRoot 'Publish-NationalTeamPackage.ps1') -OutputDirectory $etf -Configuration $Configuration
+    if ([Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $etf 'CRS.Plugins.NationalTeam.Jobs.dll')).ProductVersion.Split('+')[0] -cne $etfVersion -or
+        (Get-Content -LiteralPath (Join-Path $etf 'plugin.json') -Raw | ConvertFrom-Json).version -cne $etfVersion) { throw 'National Team Worker assembly/manifest version mismatch.' }
     $etfHashes=@{}
     foreach($file in Get-ChildItem -LiteralPath $etf -Recurse -File){$relative=[IO.Path]::GetRelativePath($etf,$file.FullName).Replace('\','/');$etfHashes[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
     $index=@(Get-Content (Join-Path $output 'trusted-background-plugins.json') -Raw | ConvertFrom-Json -AsHashtable)
-    $index+=@{id='crs.national-team';version='2.0.4';directory='crs.national-team/2.0.4';files=$etfHashes}
-    $xueqiu=Join-Path $output 'Plugins/crs.xueqiu-watch/1.0.3'
+    $index+=@{id='crs.national-team';version=$etfVersion;directory="crs.national-team/$etfVersion";files=$etfHashes}
+    $xueqiu=Join-Path $output "Plugins/crs.xueqiu-watch/$xueqiuVersion"
     & (Join-Path $PSScriptRoot 'Publish-XueqiuWatchPackage.ps1') -OutputDirectory $xueqiu -Configuration $Configuration -BackgroundOnly
+    if ([Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $xueqiu 'CRS.Plugins.XueqiuWatch.Jobs.dll')).ProductVersion.Split('+')[0] -cne $xueqiuVersion -or
+        (Get-Content -LiteralPath (Join-Path $xueqiu 'plugin.json') -Raw | ConvertFrom-Json).version -cne $xueqiuVersion) { throw 'Xueqiu Worker assembly/manifest version mismatch.' }
     $xueqiuHashes=@{}
     foreach($file in Get-ChildItem -LiteralPath $xueqiu -Recurse -File){
         $relative=[IO.Path]::GetRelativePath($xueqiu,$file.FullName).Replace('\','/')
         $xueqiuHashes[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
     }
-    $index+=@{id='crs.xueqiu-watch';version='1.0.3';directory='crs.xueqiu-watch/1.0.3';files=$xueqiuHashes}
+    $index+=@{id='crs.xueqiu-watch';version=$xueqiuVersion;directory="crs.xueqiu-watch/$xueqiuVersion";files=$xueqiuHashes}
     ConvertTo-Json -InputObject $index -Depth 9 | Set-Content (Join-Path $output 'trusted-background-plugins.json') -Encoding utf8
 }
 # 所有生成的 Worker 运行载荷均不包含 PowerShell 维护脚本；维护由独立 C# Installer 执行。

@@ -19,6 +19,8 @@ on:
       - 'tools/background/Publish-VerifiedGitHubRelease.ps1'
       - 'tools/background/Test-WorkerReleaseVersions.ps1'
       - 'tools/background/Test-ReleaseAssetChecksums.ps1'
+      - 'tools/release/**'
+      - 'tests/Test-ReleaseVersionManagement.ps1'
       - 'tests/Test-ReleaseWorkflowInputs.ps1'
       - 'tests/Publish-Plugins.ps1'
 
@@ -42,7 +44,9 @@ jobs:
         run: ./tools/desktop/Test-DesktopPublishSymbols.ps1
       - name: Verify release command and version guards
         shell: pwsh
-        run: ./tests/Test-ReleaseWorkflowInputs.ps1
+        run: |
+          ./tests/Test-ReleaseWorkflowInputs.ps1
+          ./tests/Test-ReleaseVersionManagement.ps1
       - name: Restore locked dependencies
         run: dotnet restore CRS.sln --locked-mode -m:1
       - name: Build and verify the internal release

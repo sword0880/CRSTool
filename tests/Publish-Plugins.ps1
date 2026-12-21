@@ -2,6 +2,9 @@ param([string]$OutputDirectory = "$PSScriptRoot/../artifacts/plugin-preview", [s
     [switch]$DesktopOnly)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
+Import-Module (Join-Path $repo 'tools/release/ReleaseVersions.psm1') -Force
+$nationalVersion = Get-CrsReleaseVersion 'crs.national-team'
+$xueqiuVersion = Get-CrsReleaseVersion 'crs.xueqiu-watch'
 $destination = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force -Path $destination | Out-Null
 dotnet publish "$repo/src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj" -c $Configuration --no-restore -m:1 -p:SyncDevelopmentPlugins=false -p:DebugType=None -p:DebugSymbols=false -o $destination
@@ -10,8 +13,8 @@ if ($DesktopOnly) {
     & (Join-Path $repo 'tools/desktop/Remove-DesktopPublishSymbols.ps1') -PublishDirectory $destination
 }
 $definitions = @(
-    @{Id='crs.national-team';Version='2.0.4';PublishScript='Publish-NationalTeamPackage.ps1';DesktopProject='NationalTeam/CRS.Plugins.NationalTeamWatch'}
-    @{Id='crs.xueqiu-watch';Version='1.0.3';PublishScript='Publish-XueqiuWatchPackage.ps1';DesktopProject='XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'}
+    @{Id='crs.national-team';Version=$nationalVersion;PublishScript='Publish-NationalTeamPackage.ps1';DesktopProject='NationalTeam/CRS.Plugins.NationalTeamWatch'}
+    @{Id='crs.xueqiu-watch';Version=$xueqiuVersion;PublishScript='Publish-XueqiuWatchPackage.ps1';DesktopProject='XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'}
 )
 if ($IncludeDemo) { $definitions += @{Id='crs.demo';Version='1.0.0';DesktopProject='CRS.Plugins.Demo'} }
 $index = @()

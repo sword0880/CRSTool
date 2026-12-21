@@ -13,10 +13,10 @@ on:
           - draft
           - publish
       version:
-        description: 'Worker version in WorkerVersion.props (for example 2.0.1)'
-        required: true
+        description: 'Optional version assertion; leave blank to use the prepared source version'
+        required: false
       upgrade_from:
-        description: 'Verified OLD versions, comma-separated; strictly lower than target (e.g. target 2.0.6, from 2.0.5)'
+        description: 'Verified OLD versions, comma-separated; strictly lower than the target version'
         required: true
       include_signed_linux:
         description: 'Also publish the signed Linux package'
@@ -31,23 +31,30 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
       - name: Check the requested release and upgrade source versions
+        id: version
         shell: pwsh
         env:
-          WORKER_VERSION: ${{ inputs.version }}
+          REQUESTED_VERSION: ${{ inputs.version }}
           WORKER_UPGRADE_FROM: ${{ inputs.upgrade_from }}
         run: |
-          $version = ([xml](Get-Content -Raw src/Worker/WorkerVersion.props)).Project.PropertyGroup.Version
-          ./tools/background/Test-WorkerReleaseVersions.ps1 -ExpectedVersion $env:WORKER_VERSION `
+          Import-Module ./tools/release/ReleaseVersions.psm1 -Force
+          $version = Resolve-CrsReleaseVersion worker $env:REQUESTED_VERSION
+          ./tools/background/Test-WorkerReleaseVersions.ps1 -ExpectedVersion $version `
             -ActualVersion $version -UpgradeFromVersions ($env:WORKER_UPGRADE_FROM.Split(',').Trim())
+          "version=$version" >> $env:GITHUB_OUTPUT
       - name: Verify release command and version guards
         shell: pwsh
-        run: ./tests/Test-ReleaseWorkflowInputs.ps1
+        run: |
+          ./tests/Test-ReleaseWorkflowInputs.ps1
+          ./tests/Test-ReleaseVersionManagement.ps1
       - name: Restore
         run: dotnet restore CRS.sln --locked-mode
       - name: Build Worker package
@@ -116,6 +123,8 @@ jobs:
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.package.result == 'success' && (!inputs.include_signed_linux || needs.sign-linux.result == 'success') }}
     runs-on: windows-latest
     timeout-minutes: 20
+    outputs:
+      version: ${{ needs.package.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -134,7 +143,7 @@ jobs:
       - name: Build the unsigned Windows Worker installer and deployment ZIP
         shell: pwsh
         env:
-          WORKER_VERSION: ${{ inputs.version }}
+          WORKER_VERSION: ${{ needs.package.outputs.version }}
           WORKER_UPGRADE_FROM: ${{ inputs.upgrade_from }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -149,7 +158,7 @@ jobs:
       - name: Install and audit the exact Windows release executable
         shell: pwsh
         env:
-          WORKER_VERSION: ${{ inputs.version }}
+          WORKER_VERSION: ${{ needs.package.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
           $release = Join-Path $env:RUNNER_TEMP 'release'
@@ -165,7 +174,7 @@ jobs:
       - name: Finalize and checksum the verified Worker candidate
         shell: pwsh
         env:
-          WORKER_VERSION: ${{ inputs.version }}
+          WORKER_VERSION: ${{ needs.package.outputs.version }}
           INCLUDE_SIGNED_LINUX: ${{ inputs.include_signed_linux }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -217,7 +226,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_MODE: ${{ inputs.release_mode }}
-          WORKER_VERSION: ${{ inputs.version }}
+          WORKER_VERSION: ${{ needs.candidate.outputs.version }}
           INCLUDE_SIGNED_LINUX: ${{ inputs.include_signed_linux }}
         run: |
           $ErrorActionPreference = 'Stop'

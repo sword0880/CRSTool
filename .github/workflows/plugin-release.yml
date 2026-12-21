@@ -11,9 +11,9 @@ on:
           - crs.xueqiu-watch
         required: true
       version:
-        description: Plugin version (X.Y.Z)
+        description: Optional version assertion; blank uses the prepared plugin version
         type: string
-        required: true
+        required: false
       desktop:
         description: Target WPF release version (leave empty to skip)
         type: string
@@ -38,7 +38,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       PLUGIN_ID: ${{ inputs.plugin }}
-      PLUGIN_VERSION: ${{ inputs.version }}
+      REQUESTED_PLUGIN_VERSION: ${{ inputs.version }}
       DESKTOP_VERSION: ${{ inputs.desktop }}
       WORKER_VERSION: ${{ inputs.worker }}
       AFTER_NATIONAL_TEAM: ${{ inputs.after_national_team }}
@@ -50,6 +50,14 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Resolve prepared plugin version
+        id: version
+        shell: pwsh
+        run: |
+          Import-Module ./tools/release/ReleaseVersions.psm1 -Force
+          $version = Resolve-CrsReleaseVersion $env:PLUGIN_ID $env:REQUESTED_PLUGIN_VERSION
+          "PLUGIN_VERSION=$version" >> $env:GITHUB_ENV
+          "version=$version" >> $env:GITHUB_OUTPUT
       - name: Restore locked dependencies
         run: dotnet restore CRS.sln --locked-mode -m:1
       - name: Build and verify independent plugin assets
@@ -171,7 +179,7 @@ jobs:
           "PLUGIN_RELEASE_TAG=$tag" >> $env:GITHUB_ENV
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.plugin }}-${{ inputs.version }}
+          name: ${{ inputs.plugin }}-${{ steps.version.outputs.version }}
           path: ${{ runner.temp }}/plugin-release/distribution/
           if-no-files-found: error
       - name: Publish independent plugin release
