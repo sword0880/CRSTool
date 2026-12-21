@@ -9,7 +9,7 @@ public sealed class FirstInstallCoordinator(
     WorkerPackageVerifier verifier,
     IInstallationJournal journal,
     IFirstInstallPlatform platform,
-    InstallerLog log)
+    InstallerLog log, InstallationProgress? progress = null)
 {
     public async Task<InstallationJournalEntry> InstallAsync(
         string packageDirectory,
@@ -18,6 +18,7 @@ public sealed class FirstInstallCoordinator(
         string dataDirectory,
         CancellationToken cancellationToken = default)
     {
+        progress?.Report(InstallationProgressStage.Verifying);
         var verification = await verifier.VerifyAsync(packageDirectory, trustedManifestSha256, cancellationToken);
         if (!verification.IsValid || verification.Manifest is null)
             throw new InvalidDataException("Worker package verification failed: " + string.Join("; ", verification.Errors));
@@ -56,6 +57,8 @@ public sealed class FirstInstallCoordinator(
         if (await platform.ProgramDirectoryExistsAsync(program, cancellationToken))
             throw new InvalidOperationException("The Worker program directory already exists. First-install refuses to mix releases.");
 
+        progress?.ReportVersions(string.Empty, verification.Manifest.Version);
+
         var now = DateTimeOffset.UtcNow;
         var record = new InstallationJournalEntry(
             1, Guid.NewGuid(), "CRS.Worker.Service", string.Empty, verification.Manifest.Version,
@@ -66,6 +69,7 @@ public sealed class FirstInstallCoordinator(
         {
             await WriteLogAsync(log, "Information", "FirstInstallPrepared", record.TransactionId,
                 new Dictionary<string, object?> { ["version"] = record.CandidateVersion }, cancellationToken);
+            progress?.Report(InstallationProgressStage.Staging);
             await platform.PrepareDirectoriesAsync(program, data, cancellationToken);
             await platform.CopyVerifiedPackageAsync(verification, program, cancellationToken);
             var copied = await verifier.VerifyAsync(program, record.CandidateManifestSha256, cancellationToken);
@@ -74,15 +78,19 @@ public sealed class FirstInstallCoordinator(
             record = await AdvanceAsync(record, InstallationStage.Staged, journal, log, cancellationToken);
 
             var executable = Path.Combine(program, "CRS.Worker.Service.exe");
+            progress?.Report(InstallationProgressStage.Registering);
             await platform.RegisterServiceAsync(executable, cancellationToken);
             await platform.ApplyDirectorySecurityAsync(program, data, cancellationToken);
             await platform.VerifyServiceRegistrationAsync(executable, cancellationToken);
             record = await AdvanceAsync(record, InstallationStage.Switched, journal, log, cancellationToken);
 
             record = await AdvanceAsync(record with { NewFactsPossible = true }, InstallationStage.Starting, journal, log, cancellationToken);
+            progress?.Report(InstallationProgressStage.StartingService);
             await platform.StartServiceAsync(TimeSpan.FromSeconds(45), cancellationToken);
+            progress?.Report(InstallationProgressStage.CheckingHealth);
             await platform.WaitForHealthAsync(executable, TimeSpan.FromSeconds(45), cancellationToken);
             record = await AdvanceAsync(record, InstallationStage.Healthy, journal, log, cancellationToken);
+            progress?.Report(InstallationProgressStage.Finalizing);
             record = await AdvanceAsync(record, InstallationStage.Committed, journal, log, cancellationToken);
             await WriteLogAsync(log, "Information", "FirstInstallCommitted", record.TransactionId,
                 new Dictionary<string, object?> { ["version"] = record.CandidateVersion }, cancellationToken);
@@ -116,6 +124,7 @@ public sealed class FirstInstallCoordinator(
         string programDirectory, string dataDirectory, Guid expectedTransactionId, InstallationStage expectedStage,
         string? packageDirectory = null, string? trustedManifestSha256 = null, CancellationToken cancellationToken = default)
     {
+        progress?.Report(InstallationProgressStage.Recovering);
         var program = Path.GetFullPath(programDirectory);
         var data = Path.GetFullPath(dataDirectory);
         UpgradeFiles.RejectLinks(program);
@@ -126,6 +135,7 @@ public sealed class FirstInstallCoordinator(
             throw new InvalidOperationException("First-install recovery selection is stale; refresh diagnostics.");
         if (!CanRecover(record))
             throw new InvalidOperationException("This journal is not an unresolved Worker first-install transaction.");
+        progress?.ReportVersions(string.Empty, record.CandidateVersion);
         if (File.Exists(UpgradeFiles.Child(data, "maintenance/cold-recovery.json")))
             throw new InvalidOperationException("Cold recovery hold is active.");
         UpgradeFiles.RejectLinks(UpgradeFiles.Child(data, "maintenance/upgrade.json"));
@@ -164,6 +174,7 @@ public sealed class FirstInstallCoordinator(
         {
             if (!valid)
             {
+                progress?.Report(InstallationProgressStage.Staging);
                 // A trusted rerun may resume a pre-registration copy. Preserve the incomplete program
                 // tree rather than overlaying or deleting it. Never relocate the data directory.
                 if (programExists)
@@ -178,6 +189,7 @@ public sealed class FirstInstallCoordinator(
                 await VerifyCandidateAsync(program, record, cancellationToken);
             }
             record = await AdvanceAsync(record, InstallationStage.Staged, journal, log, cancellationToken);
+            progress?.Report(InstallationProgressStage.Registering);
             if (!serviceExists)
             {
                 await platform.RegisterServiceAsync(executable, cancellationToken);
@@ -188,9 +200,12 @@ public sealed class FirstInstallCoordinator(
             await platform.VerifyServiceRegistrationAsync(executable, cancellationToken, requireAutomatic: false);
             record = await AdvanceAsync(record, InstallationStage.Switched, journal, log, cancellationToken);
             record = await AdvanceAsync(record with { NewFactsPossible = true }, InstallationStage.Starting, journal, log, cancellationToken);
+            progress?.Report(InstallationProgressStage.StartingService);
             await platform.StartServiceAsync(TimeSpan.FromSeconds(45), cancellationToken);
+            progress?.Report(InstallationProgressStage.CheckingHealth);
             await platform.WaitForHealthAsync(executable, TimeSpan.FromSeconds(45), cancellationToken);
             record = await AdvanceAsync(record, InstallationStage.Healthy, journal, log, cancellationToken);
+            progress?.Report(InstallationProgressStage.Finalizing);
             return await AdvanceAsync(record with { FailureCode = null }, InstallationStage.Committed, journal, log, cancellationToken);
         }
         catch (Exception error)

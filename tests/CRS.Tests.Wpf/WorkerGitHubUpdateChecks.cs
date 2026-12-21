@@ -62,12 +62,59 @@ internal static class WorkerGitHubUpdateChecks
             folder.Delete();
         }
         await CheckRateLimitFallbackAsync();
+        await CheckDownloadProgressAsync();
         await GitHubPublicUpdateChecks.CheckWorkerAsync();
         await CheckUpdateServiceAsync();
         await CheckManualWindowsDeploymentAsync(digest, [WorkerGitHubReleases.DeployKit], "README.md");
         await CheckManualWindowsDeploymentAsync(digest, [WorkerGitHubReleases.WindowsSetup], "CRS-Worker-Setup-x64.exe");
         await CheckManualWindowsDeploymentAsync(digest, [WorkerGitHubReleases.DeployKit, WorkerGitHubReleases.WindowsSetup],
             "CRS-Worker-Setup-x64.exe");
+    }
+
+    private static async Task CheckDownloadProgressAsync()
+    {
+        var payload = new byte[256 * 1024 + 17];
+        var release = new WorkerGitHubRelease(new Version(2, 0, 10), "worker-v2.0.10", payload.Length,
+            Convert.ToHexString(SHA256.HashData(payload)));
+        using var http = new HttpClient(new Handler(_ =>
+            new(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) }));
+        var client = new WorkerGitHubReleases(http);
+        var folder = Directory.CreateTempSubdirectory("CRS.WorkerProgress-");
+        var path = Path.Combine(folder.FullName, "download.zip");
+        try
+        {
+            var reports = new List<WorkerDownloadProgress>();
+            await client.DownloadAsync(release, path, CancellationToken.None, reports.Add);
+            if (reports[0] != new WorkerDownloadProgress(0, payload.Length) ||
+                !reports.Any(value => value.BytesReceived > 0 && value.BytesReceived < payload.Length) ||
+                reports[^2] != new WorkerDownloadProgress(payload.Length, payload.Length) ||
+                reports[^1] != new WorkerDownloadProgress(payload.Length, payload.Length, IsVerifying: true) ||
+                reports.Any(value => value.TotalBytes != payload.Length) ||
+                reports.Zip(reports.Skip(1)).Any(pair => pair.First.BytesReceived > pair.Second.BytesReceived) ||
+                !File.ReadAllBytes(path).SequenceEqual(payload))
+                throw new InvalidOperationException("Worker download progress is not based on actual bytes.");
+            File.Delete(path);
+            var service = new WorkerUpdateService(client, () => new(true, true, true),
+                (_, _) => Task.FromResult(WorkerInstallResult.Completed), () => path);
+            var states = new List<WorkerUpdateResult>();
+            var progress = new InlineProgress<WorkerUpdateResult>(states.Add);
+            using var prepared = await service.TryPrepareAsync(release, CancellationToken.None, progress);
+            if (prepared is null || states[0].State != WorkerUpdateState.Downloading ||
+                states[^1].State != WorkerUpdateState.VerifyingDownload ||
+                states[^1].DownloadProgress?.BytesReceived != payload.Length)
+                throw new InvalidOperationException("Worker preparation did not report download and verification stages.");
+            Console.WriteLine("PASS Worker download progress: actual bytes, monotonic percentage, verification stage.");
+        }
+        finally
+        {
+            File.Delete(path);
+            folder.Delete();
+        }
+    }
+
+    private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
     }
 
     private static async Task CheckManualWindowsDeploymentAsync(string digest, string[] assets, string expectedEntry)
@@ -205,7 +252,13 @@ internal static class WorkerGitHubUpdateChecks
                     return Task.FromResult(WorkerInstallResult.Completed);
                 },
                 () => installedPath);
-            var installed = await installService.InstallAsync(available, new Version(2, 0, 0), CancellationToken.None);
+            var installationProgress = new List<WorkerUpdateResult>();
+            var installed = await installService.InstallAsync(available, new Version(2, 0, 0), CancellationToken.None,
+                new InlineProgress<WorkerUpdateResult>(installationProgress.Add));
+            if (installationProgress[0].State != WorkerUpdateState.Downloading ||
+                installationProgress[^2].State != WorkerUpdateState.VerifyingDownload ||
+                installationProgress[^1].State != WorkerUpdateState.Installing)
+                throw new InvalidOperationException("Worker retry installation did not report the expected stages.");
             if (installed.State != WorkerUpdateState.Installed || installCalls != 1 || File.Exists(installedPath))
                 throw new InvalidOperationException("安装协调或成功后的临时安装包清理失败。");
 

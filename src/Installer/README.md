@@ -96,6 +96,15 @@ Desktop、Worker 和插件复用 `CRS.Installer.Core` 的清单、事务日志�
 - 安装目录为 `%ProgramFiles%\\CRS\\Desktop\\<version>`，开始菜单快捷方式指向当前激活版本。安装成功后保留最新版本及最近一个旧版本；旧目录被占用、含链接或校验异常时跳过清理。
 - Desktop 更新由 WPF 更新流程下载并校验发布资产，再调用本机安装程序；安装程序不会自行联网查找版本。
 
+## 统一安装进度
+
+Worker 与 Desktop 的 Inno Setup 安装向导复用 `tools/installer/InstallationProgress.iss`，由 C# `InstallationProgress` 输出实际事务阶段，而不是按照预计耗时模拟百分比。界面显示目标版本、已确认的原版本、当前阶段、管理器运行时间和可折叠的阶段记录；解包期间使用动态进度条。失败时保留最后阶段、退出代码（如已获得）与 Setup 日志路径。
+
+- 向导在 `deploy` 或 `desktop-install` 命令末尾显式附加 `--progress-v1`；Worker 的 `install`、`upgrade` 命令也可选用此协议。默认 CLI 的 JSON 结果不变。
+- 阶段事件为 `CRS_PROGRESS_V1|<stage>|<elapsed-seconds>`，版本信息为 `CRS_PROGRESS_V1|Versions|<old-or-none-or-unknown>|<target>`。仅传输固定阶段枚举和规范化版本，不将原始异常、凭据或文件内容作为进度文本。每两秒重报活动阶段以更新时间，终态停止重报。
+- 首装、升级和已确认发行重装使用对应的实际步骤；Desktop 不虚构服务停启或数据库备份。独立插件以及诊断入口的显式恢复命令仍保留其原有 CLI 输出。
+- 进度为展示用途；持久事务日志、完整性校验、健康检查、退出码仍为最终依据。进度输出失败不得中断安装或触发回滚。
+
 ## 安装生命周期异常验收
 
 | 场景 | 自动化验证 |

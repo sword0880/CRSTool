@@ -32,6 +32,15 @@ Directory.CreateDirectory(root);
 var passed = 0;
 try
 {
+    if (args is ["--progress-checks"])
+    {
+        TestProgressProtocol();
+        await TestFirstInstallCommitsAsync();
+        await TestFailedFirstInstallPreservesDataAsync();
+        passed += await UpgradeExecutionChecks.RunAsync(root);
+        Console.WriteLine($"PASS: {passed} installation progress and transaction checks.");
+        return;
+    }
     if (args is ["--legacy-baseline-checks"])
     {
         passed = await UpgradeExecutionChecks.RunLegacyBaselineAsync(root);
@@ -52,6 +61,7 @@ try
     await RejectPackageSymlinkAsync();
     await RejectUnsafeJournalStateAsync();
     await TestFirstInstallCommitsAsync();
+    TestProgressProtocol();
     await TestFailedFirstInstallPreservesDataAsync();
     await TestFirstInstallResumePartialCopyAsync();
     await TestFirstInstallRepeatedCopyFailureAsync();
@@ -448,14 +458,38 @@ async Task TestFirstInstallCommitsAsync()
     var program = Path.Combine(root, "first-install-success-program");
     var journal = new JsonInstallationJournal(data);
     var platform = new FakeFirstInstallPlatform();
+    var events = new List<string>();
+    using var progress = new InstallationProgress(events.Add);
     var coordinator = new FirstInstallCoordinator(new WorkerPackageVerifier(), journal, platform,
-        new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")));
+        new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")), progress);
     var result = await coordinator.InstallAsync(package, manifestHash, program, data);
     var persisted = await journal.ReadAsync(CancellationToken.None);
     Assert(result.Stage == InstallationStage.Committed && persisted?.Stage == InstallationStage.Committed,
         "successful first install should durably commit");
     Assert(platform.Registered && platform.Started && platform.SecurityApplied && platform.HealthChecked,
         "successful first install should register, secure, start and health-check service");
+    Assert(events.Select(line => line.Split('|')[1]).SequenceEqual(new[] {
+        "Verifying", "Versions", "Staging", "Registering", "StartingService", "CheckingHealth", "Finalizing" }),
+        "first install reports actual stages in order");
+    passed++;
+}
+
+void TestProgressProtocol()
+{
+    var events = new List<string>();
+    using var reporter = new InstallationProgress(events.Add);
+    reporter.Report(InstallationProgressStage.Checking);
+    reporter.Report(InstallationProgressStage.Failed);
+    reporter.Report(InstallationProgressStage.Completed);
+    Assert(events.Count == 2 && events[0].StartsWith("CRS_PROGRESS_V1|Checking|") &&
+        events[1].StartsWith("CRS_PROGRESS_V1|Failed|") &&
+        events.All(line => long.TryParse(line.Split('|')[2], out var seconds) && seconds >= 0),
+        "progress is versioned, contains elapsed time and cannot overwrite a terminal failure");
+    using var broken = new InstallationProgress(_ => throw new IOException("closed progress pipe"));
+    broken.Report(InstallationProgressStage.Staging);
+    string[] arguments = ["status"];
+    Assert(InstallationProgress.Extract(ref arguments) is null && arguments.SequenceEqual(new[] { "status" }),
+        "legacy command output must remain unchanged");
     passed++;
 }
 

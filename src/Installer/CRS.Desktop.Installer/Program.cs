@@ -1,6 +1,8 @@
 using System.Text.Json;
 using CRS.Installer.Windows.Installation;
+using CRS.Installer.Core.Diagnostics;
 
+using var progress = InstallationProgress.Extract(ref args);
 try
 {
     var recovery = (args.Length == 1 || (args.Length == 5 && args[1] == "--transaction-id" && args[3] == "--expected-stage"))
@@ -10,6 +12,8 @@ try
     if (!recovery && (args.Length != 6 || args[0] != "desktop-install" ||
         args[2] != "--archive-sha256" || args[4] != "--version"))
         throw new ArgumentException("desktop-install <archive> --archive-sha256 <trusted-sha256> --version <x.y.z> | recover");
+    if (recovery && progress is not null) throw new ArgumentException("Progress is supported for desktop-install.");
+    progress?.Report(InstallationProgressStage.Checking);
 
     using var mutex = new Mutex(false, @"Global\CRS.DesktopWindowsDeployment");
     bool acquired;
@@ -25,14 +29,16 @@ try
         }
         else
         {
-            DesktopPackageInstaller.Install(args[1], args[3], args[5]);
+            DesktopPackageInstaller.Install(args[1], args[3], args[5], progress);
             Console.WriteLine(JsonSerializer.Serialize(new { Success = true, InstalledVersion = args[5] }));
         }
     }
     finally { mutex.ReleaseMutex(); }
+    progress?.Report(InstallationProgressStage.Completed);
 }
 catch (Exception error)
 {
+    progress?.Report(InstallationProgressStage.Failed);
     Console.Error.WriteLine(JsonSerializer.Serialize(new
     {
         Success = false,

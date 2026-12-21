@@ -17,7 +17,7 @@ internal static class DesktopPackageInstaller
     private const int MaxEntries = 10_000;
     private const string ExecutableName = "CRS.Desktop.Wpf.exe";
 
-    internal static void Install(string archivePath, string expectedSha256, string version)
+    internal static void Install(string archivePath, string expectedSha256, string version, InstallationProgress? progress = null)
     {
         EnsureAdministrator();
         if (!OperatingSystem.IsWindows() || !Environment.Is64BitOperatingSystem || !Environment.Is64BitProcess)
@@ -34,13 +34,14 @@ internal static class DesktopPackageInstaller
 
         var root = Path.GetFullPath(Path.Combine(programFiles, "CRS", "Desktop"));
         EnsureNotWindowsDirectory(root);
-        InstallAt(archivePath, expectedSha256, version, root, programs, RegisterManager);
+        InstallAt(archivePath, expectedSha256, version, root, programs, RegisterManager, progress: progress);
     }
 
     // The explicit paths and checkpoint are internal only. Production entry points always
     // supply the fixed machine directories; the linked acceptance fixture uses sandbox paths.
     internal static void InstallAt(string archivePath, string expectedSha256, string version,
-        string root, string programs, Action<string>? registerManager = null, Action<string>? checkpoint = null)
+        string root, string programs, Action<string>? registerManager = null, Action<string>? checkpoint = null,
+        InstallationProgress? progress = null)
     {
         if (!IsVersion(version) || !IsSha256(expectedSha256))
             throw new ArgumentException("Invalid Desktop package identity.");
@@ -48,6 +49,7 @@ internal static class DesktopPackageInstaller
         var archiveInfo = new FileInfo(archivePath);
         if (!archiveInfo.Exists || archiveInfo.Length is <= 0 or > MaxArchiveBytes)
             throw new InvalidDataException("Desktop package is missing or exceeds size limits.");
+        progress?.Report(InstallationProgressStage.Verifying);
         using var verifiedArchive = OpenVerifiedArchive(archivePath, expectedSha256);
         UpgradeFiles.RejectLinks(root);
         UpgradeFiles.RejectLinks(programs);
@@ -67,9 +69,14 @@ internal static class DesktopPackageInstaller
         var log = new InstallerLog(Path.Combine(maintenance, "installer.jsonl"));
         var existing = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
         if (existing is not null && existing.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
+        {
+            progress?.Report(InstallationProgressStage.Recovering);
             existing = RecoverInterruptedInstall(existing, root, programs, journal, log);
+        }
         if (existing is { Stage: InstallationStage.Committed } && Directory.Exists(Path.Combine(root, existing.CandidateVersion)))
             _ = InstalledDesktopVersions.Cleanup(root, Path.Combine(root, existing.CandidateVersion));
+        progress?.ReportVersions(existing is { Stage: InstallationStage.Committed } &&
+            Directory.Exists(Path.Combine(root, existing.CandidateVersion)) ? existing.CandidateVersion : null, version);
 
         if (Directory.Exists(target) || File.Exists(target))
         {
@@ -81,11 +88,14 @@ internal static class DesktopPackageInstaller
                 using var lease = OwnedStagingDirectory.Create(UpgradeFiles.Child(maintenance, "repair-leases"));
                 var extracted = UpgradeFiles.Child(lease.Path, "files");
                 Directory.CreateDirectory(extracted);
+                progress?.Report(InstallationProgressStage.Staging);
                 ExtractVerifiedArchive(verifiedArchive, extracted);
                 VerifyDesktopPayload(target, version);
                 if (!UpgradeFiles.Same(UpgradeFiles.Inventory(extracted, live: false), UpgradeFiles.Inventory(target, live: false)))
                     throw new InvalidDataException("Installed Desktop differs from the original archive.");
+                progress?.Report(InstallationProgressStage.Registering);
                 UpdateStartMenuShortcut(Path.Combine(target, ExecutableName), programs);
+                progress?.Report(InstallationProgressStage.Finalizing);
                 return;
             }
             throw new IOException($"桌面版本 {version} 已存在。请从开始菜单打开已安装版本。");
@@ -99,6 +109,7 @@ internal static class DesktopPackageInstaller
         try
         {
             checkpoint?.Invoke("Prepared");
+            progress?.Report(InstallationProgressStage.Staging);
             Directory.CreateDirectory(stage);
             ExtractVerifiedArchive(verifiedArchive, stage);
             VerifyDesktopPayload(stage, version);
@@ -107,18 +118,22 @@ internal static class DesktopPackageInstaller
                 new PayloadReceipt(1, record.TransactionId, record.CandidateVersion, record.CandidateManifestSha256, inventory));
             record = Advance(journal, log, record, InstallationStage.Staged, "DesktopPayloadVerified");
             checkpoint?.Invoke("Staged");
+            progress?.Report(InstallationProgressStage.Activating);
 
             // 包文件和程序版本通过校验后，再同卷移动到正式版本目录。
             Directory.Move(stage, target);
             checkpoint?.Invoke("CandidateMoved");
             record = Advance(journal, log, record, InstallationStage.Switched, "DesktopVersionActivated");
             checkpoint?.Invoke("Switched");
+            progress?.Report(InstallationProgressStage.Registering);
             UpdateStartMenuShortcut(Path.Combine(target, ExecutableName), programs, record.TransactionId, checkpoint);
             checkpoint?.Invoke("ShortcutSwitched");
+            progress?.Report(InstallationProgressStage.CheckingHealth);
             if (TryShortcutPointsTo(Path.Combine(programs, "小财牛 (CRSTool).lnk"), Path.Combine(target, ExecutableName)) != true)
                 throw new InvalidOperationException("Desktop shortcut activation could not be verified.");
             record = Advance(journal, log, record, InstallationStage.Healthy, "DesktopShortcutVerified");
             checkpoint?.Invoke("Healthy");
+            progress?.Report(InstallationProgressStage.Finalizing);
             record = Advance(journal, log, record, InstallationStage.Committed, "DesktopInstallCommitted");
             checkpoint?.Invoke("Committed");
             var removed = 0;
@@ -142,6 +157,7 @@ internal static class DesktopPackageInstaller
             if (current.Stage == InstallationStage.Committed) return;
             try
             {
+                progress?.Report(InstallationProgressStage.Recovering);
                 var reconciled = RecoverInterruptedInstall(current, root, programs, journal, log);
                 if (reconciled.Stage == InstallationStage.Committed) return;
             }

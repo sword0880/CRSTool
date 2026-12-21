@@ -36,28 +36,46 @@ FinishedHeadingLabel=小财牛安装完成
 FinishedLabel=勾选下方选项即可启动小财牛。也可以从 Windows 开始菜单打开「小财牛 (CRSTool)」。
 
 [Code]
+#include "..\installer\InstallationProgress.iss"
+
+procedure InitializeWizard();
+begin
+  InitializeDeploymentProgress('小财牛 Desktop', '{#DesktopVersion}');
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Args, InstallRoot: String;
-  ExitCode, I: Integer;
-  Output: TExecOutput;
+  ExitCode: Integer;
 begin
-  InstallRoot := ExpandConstant('{#DesktopInstallRoot}');
-  ExtractTemporaryFile('Desktop.zip');
-  ExtractTemporaryFile('CRS.Desktop.Installer.exe');
-  Args := 'desktop-install "' + ExpandConstant('{tmp}\Desktop.zip') +
-    '" --archive-sha256 {#DesktopArchiveHash} --version {#DesktopVersion}';
-  if not ExecAndCaptureOutput(ExpandConstant('{tmp}\CRS.Desktop.Installer.exe'),
-      Args, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ExitCode, Output) then
-    Result := '无法启动 C# 桌面安装管理器。'
-  else if (ExitCode <> 0) or Output.Error then
-  begin
-    Result := '小财牛安装失败。请检查 .NET 10 Desktop Runtime（x64）和当前账户的目录权限。';
-    for I := 0 to GetArrayLength(Output.StdErr) - 1 do
-      Log(Output.StdErr[I]);
-  end
-  else if not FileExists(InstallRoot + '\{#DesktopVersion}\CRS.Desktop.Wpf.exe') then
-    Result := '未能在目标目录核实已安装的桌面程序。'
-  else
-    Log('Desktop installed in ' + InstallRoot + '\{#DesktopVersion}');
+  BeginDeploymentProgress();
+  try
+    try
+      InstallRoot := ExpandConstant('{#DesktopInstallRoot}');
+      ExtractTemporaryFile('Desktop.zip');
+      ExtractTemporaryFile('CRS.Desktop.Installer.exe');
+      Args := 'desktop-install "' + ExpandConstant('{tmp}\Desktop.zip') +
+        '" --archive-sha256 {#DesktopArchiveHash} --version {#DesktopVersion} --progress-v1';
+      if not ExecAndLogOutput(ExpandConstant('{tmp}\CRS.Desktop.Installer.exe'),
+          Args, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ExitCode, @ReceiveDeploymentProgress) then
+        Result := DeploymentFailure('小财牛')
+      else if ExitCode <> 0 then
+      begin
+        Log(Format('CRS Desktop deployment exited with code %d.', [ExitCode]));
+        Result := DeploymentFailure('小财牛') + #13#10 + '退出代码：' + IntToStr(ExitCode);
+      end
+      else if not FileExists(InstallRoot + '\{#DesktopVersion}\CRS.Desktop.Wpf.exe') then
+        Result := '未在目标目录发现已安装的桌面程序。日志：' + ExpandConstant('{log}')
+      else
+      begin
+        Result := '';
+        Log('Desktop installed in ' + InstallRoot + '\{#DesktopVersion}');
+      end;
+    except
+      Log(GetExceptionMessage);
+      Result := DeploymentFailure('小财牛');
+    end;
+  finally
+    DeploymentPage.Hide();
+  end;
 end;

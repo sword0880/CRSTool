@@ -13,6 +13,12 @@ public partial class BackgroundServiceViewModel
     private Version? installedWorkerVersion;
     private DateTimeOffset? lastGitHubCheck;
     private Uri githubReleasePage = WorkerUpdateService.DefaultReleasePage;
+    private long workerUpdateProgressGeneration;
+
+    [ObservableProperty] private bool workerUpdateProgressVisible;
+    [ObservableProperty] private bool workerUpdateProgressIndeterminate;
+    [ObservableProperty] private double workerUpdateProgressPercent;
+    [ObservableProperty] private string workerUpdateProgressText = string.Empty;
 
     [ObservableProperty] private string gitHubUpdateStatus = "尚未检查 GitHub 发行。";
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CheckWorkerUpdatesCommand)),
@@ -70,8 +76,12 @@ public partial class BackgroundServiceViewModel
         if (preparedUpdate?.Release != release)
         {
             Interlocked.Exchange(ref preparedUpdate, null)?.Dispose();
-            GitHubUpdateStatus = $"正在下载后台 {release.Version}……";
-            var prepared = await updateService.TryPrepareAsync(release, lifetime);
+            var progress = BeginWorkerUpdateProgress();
+            ShowWorkerUpdateProgress(new(WorkerUpdateState.Downloading, $"正在下载后台 {release.Version}……",
+                DownloadProgress: new(0, release.Bytes)));
+            PreparedWorkerUpdate? prepared;
+            try { prepared = await updateService.TryPrepareAsync(release, lifetime, progress); }
+            finally { EndWorkerUpdateProgress(); }
             Interlocked.Exchange(ref preparedUpdate, prepared)?.Dispose();
             if (lifetime.IsCancellationRequested)
             {
@@ -117,8 +127,10 @@ public partial class BackgroundServiceViewModel
             if (!readiness.CanInstall) return;
 
             using var prepared = Interlocked.Exchange(ref preparedUpdate, null);
-            var progress = new Progress<WorkerUpdateResult>(ApplyUpdateResult);
-            var result = await updateService.InstallAsync(readiness, installedWorkerVersion, lifetime, progress, prepared);
+            var progress = BeginWorkerUpdateProgress();
+            WorkerUpdateResult result;
+            try { result = await updateService.InstallAsync(readiness, installedWorkerVersion, lifetime, progress, prepared); }
+            finally { EndWorkerUpdateProgress(); }
             ApplyUpdateResult(result);
 
             if (result.State == WorkerUpdateState.Installed)
@@ -134,6 +146,46 @@ public partial class BackgroundServiceViewModel
         {
             IsInstallingWorkerUpdate = false;
         }
+    }
+
+    private IProgress<WorkerUpdateResult> BeginWorkerUpdateProgress()
+    {
+        var generation = Interlocked.Increment(ref workerUpdateProgressGeneration);
+        return new Progress<WorkerUpdateResult>(value =>
+        {
+            if (generation == Volatile.Read(ref workerUpdateProgressGeneration) && !lifetime.IsCancellationRequested)
+                ShowWorkerUpdateProgress(value);
+        });
+    }
+
+    private void ShowWorkerUpdateProgress(WorkerUpdateResult result)
+    {
+        // Transient progress must not replace the last installable release or retry state.
+        GitHubUpdateStatus = result.Message;
+        WorkerUpdateProgressIndeterminate = result.State != WorkerUpdateState.Downloading ||
+            result.DownloadProgress is not { TotalBytes: > 0 };
+        if (result.DownloadProgress is { TotalBytes: > 0 } bytes)
+        {
+            WorkerUpdateProgressPercent = Math.Clamp(100d * bytes.BytesReceived / bytes.TotalBytes, 0, 100);
+            WorkerUpdateProgressText = bytes.IsVerifying
+                ? $"已下载 {bytes.TotalBytes / 1_000_000d:0.0} MB"
+                : $"{Math.Floor(WorkerUpdateProgressPercent):0}%  ·  {bytes.BytesReceived / 1_000_000d:0.0} / {bytes.TotalBytes / 1_000_000d:0.0} MB";
+        }
+        else
+        {
+            WorkerUpdateProgressPercent = 0;
+            WorkerUpdateProgressText = string.Empty;
+        }
+        WorkerUpdateProgressVisible = true;
+    }
+
+    private void EndWorkerUpdateProgress()
+    {
+        Interlocked.Increment(ref workerUpdateProgressGeneration);
+        WorkerUpdateProgressVisible = false;
+        WorkerUpdateProgressText = string.Empty;
+        WorkerUpdateProgressPercent = 0;
+        WorkerUpdateProgressIndeterminate = false;
     }
 
     private void ApplyUpdateResult(WorkerUpdateResult result)

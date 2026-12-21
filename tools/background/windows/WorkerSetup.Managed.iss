@@ -36,38 +36,38 @@ FinishedHeadingLabel=CRS Worker 部署完成
 FinishedLabel=Windows 服务已运行，Worker 健康检查已通过。
 
 [Code]
-var
-  Progress: TOutputMarqueeProgressWizardPage;
+#include "..\..\installer\InstallationProgress.iss"
 
 procedure InitializeWizard();
 begin
-  Progress := CreateOutputMarqueeProgressPage('正在部署 CRS Worker', '请等待部署完成。');
+  InitializeDeploymentProgress('CRS Worker', '{#WorkerVersion}');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
-  Result := '部署失败。安装日志位于 ' + ExpandConstant('{log}');
-  Progress.Show();
+  BeginDeploymentProgress();
   try
-    Progress.Animate();
     try
       ExtractTemporaryFiles('{tmp}\*');
       if ExecAndLogOutput(ExpandConstant('{tmp}\manager\CRS.Installer.Windows.exe'),
-        'deploy ' + AddQuotes(ExpandConstant('{tmp}\worker')) + ' --manifest-sha256 {#WorkerManifestHash} --register-manager true',
-        ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code, nil) then
+        'deploy ' + AddQuotes(ExpandConstant('{tmp}\worker')) + ' --manifest-sha256 {#WorkerManifestHash} --register-manager true --progress-v1',
+        ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code, @ReceiveDeploymentProgress) then
       begin
         Log(Format('CRS Worker deployment exited with code %d.', [Code]));
-        if Code = 0 then
-          Result := '';
+        if Code = 0 then Result := '' else Result := DeploymentFailure('CRS Worker') + #13#10 + '退出代码：' + IntToStr(Code);
       end
       else
+      begin
         Log(Format('Unable to start CRS Worker installer manager (error %d).', [Code]));
+        Result := DeploymentFailure('CRS Worker');
+      end;
     except
       Log(GetExceptionMessage);
+      Result := DeploymentFailure('CRS Worker');
     end;
   finally
-    Progress.Hide();
+    DeploymentPage.Hide();
   end;
 end;

@@ -37,6 +37,13 @@ internal static class WorkerStatusPreview
                     model.InstallationTransactions.Add(new("Desktop", "CRS.Desktop.Wpf", "preview", "1.0.8", "1.0.9",
                         "Staged", false, null, DateTimeOffset.UtcNow, ["DesktopRecover"]));
                     var page=new BackgroundServicePage(model);
+                    if (sample.Name == "running")
+                    {
+                        model.GitHubUpdateStatus = "正在下载后台 2.0.7……";
+                        model.WorkerUpdateProgressVisible = true;
+                        model.WorkerUpdateProgressPercent = 42;
+                        model.WorkerUpdateProgressText = "42%  ·  52.5 / 125.0 MB";
+                    }
                     page.ShowServiceStatus();
                     foreach(var width in new[]{760d,960d,1180d})
                     {
@@ -46,6 +53,14 @@ internal static class WorkerStatusPreview
                         if(page.ActualWidth<=0||page.ActualHeight<=0)
                             throw new InvalidOperationException("服务状态页布局失败。");
                         var labels=Descendants(page).OfType<TextBlock>().ToArray();
+                        var updateProgress = Descendants(page).OfType<ProgressBar>().Single(x =>
+                            System.Windows.Automation.AutomationProperties.GetName(x) == "后台更新进度");
+                        var progressPanel = (StackPanel)VisualTreeHelper.GetParent(updateProgress);
+                        if (sample.Name == "running" ? progressPanel.Visibility != Visibility.Visible ||
+                            updateProgress.Value != 42 || updateProgress.IsIndeterminate ||
+                            !labels.Any(x => x.Text == model.WorkerUpdateProgressText && x.Visibility == Visibility.Visible)
+                            : progressPanel.Visibility != Visibility.Collapsed)
+                            throw new InvalidOperationException($"Worker update progress visibility or value is incorrect: {sample.Name}, {width}");
                         if(!Descendants(page).OfType<Button>().Any(x=>Equals(x.Content,"打开恢复工具") && x.Visibility==Visibility.Visible))
                             throw new InvalidOperationException($"安装事务恢复按钮未显示：{sample.Name}, {width}");
                         if(!labels.Any(x=>x.Text=="安装与更新管理" && x.Visibility==Visibility.Visible))

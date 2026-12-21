@@ -21,9 +21,8 @@ try {
     $installer = Join-Path $installerOutput 'CRS.Desktop.Installer.exe'
     if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'C# 桌面安装管理器未生成。' }
     $iss = Join-Path $PSScriptRoot 'DesktopSetup.iss'
-    [IO.File]::Copy($iss, (Join-Path $stage 'DesktopSetup.iss'))
     & $InnoCompilerPath "/DDesktopVersion=$Version" "/DDesktopArchive=$archive" "/DDesktopArchiveHash=$digest" `
-        "/DSetupOutput=$stage" "/DDesktopInstallerExecutable=$installer" (Join-Path $stage 'DesktopSetup.iss')
+        "/DSetupOutput=$stage" "/DDesktopInstallerExecutable=$installer" $iss
     $setup = Join-Path $stage 'CRS-Desktop-Setup-x64.exe'
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $setup -PathType Leaf)) { throw 'Inno Setup 未生成桌面安装程序。' }
     [IO.File]::Copy($setup, $asset)

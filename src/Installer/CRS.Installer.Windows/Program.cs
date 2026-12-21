@@ -7,26 +7,32 @@ using CRS.Installer.Core.Diagnostics;
 using CRS.Installer.Windows.Installation;
 using CRS.Installer.Windows.Services;
 
+using var progress = InstallationProgress.Extract(ref args);
 try
 {
     var options = ParseArgs(args);
+    if (progress is not null && options.Command is not ("deploy" or "install" or "upgrade"))
+        throw new ArgumentException("Progress is supported for deploy, install and upgrade.");
+    progress?.Report(InstallationProgressStage.Checking);
     switch (options.Command)
     {
         case "status": await ShowStatusAsync(options); break;
         case "diagnostics": await ShowDiagnosticsAsync(); break;
         case "verify": await VerifyPackageAsync(options); break;
-        case "install": await InstallAsync(options); break;
+        case "install": await InstallAsync(options, progress); break;
         case "recover-first-install": RecoverFirstInstall(options); break;
-        case "deploy": Deploy(options); break;
+        case "deploy": Deploy(options, progress); break;
         case "deploy-archive": case "upgrade-signed": case "plugin-archive": DeployArchive(options); break;
         case "uninstall": case "cold-enter": case "cold-resume": Maintain(options); break;
-        case "upgrade": case "recover": case "recover-plugin": await UpgradeOrRecoverAsync(options); break;
+        case "upgrade": case "recover": case "recover-plugin": await UpgradeOrRecoverAsync(options, progress); break;
         case "help": case "--help": case "-h": PrintHelp(); break;
         default: PrintHelp(); Environment.ExitCode = 2; break;
     }
+    if (Environment.ExitCode == 0) progress?.Report(InstallationProgressStage.Completed);
 }
 catch (Exception ex)
 {
+    progress?.Report(InstallationProgressStage.Failed);
     WriteJson(new { Success = false, Error = ex.Message, ExceptionType = ex.GetType().Name,
         NativeErrorCode = (ex as System.ComponentModel.Win32Exception)?.NativeErrorCode });
     if (Environment.ExitCode == 0) Environment.ExitCode = 1;
@@ -68,7 +74,7 @@ static async Task ShowDiagnosticsAsync()
     });
 }
 
-static async Task InstallAsync(Arguments options)
+static async Task InstallAsync(Arguments options, InstallationProgress? progress = null)
 {
     if (!OperatingSystem.IsWindows())
         throw new PlatformNotSupportedException("Worker installation requires Windows.");
@@ -86,13 +92,13 @@ static async Task InstallAsync(Arguments options)
     var journal = new JsonInstallationJournal(data);
     var log = new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl"));
     var coordinator = new FirstInstallCoordinator(new WorkerPackageVerifier(), journal,
-        new WindowsFirstInstallPlatform(), log);
+        new WindowsFirstInstallPlatform(), log, progress);
     var result = await coordinator.InstallAsync(package, expectedHash, program, data);
     WriteJson(new { Success = true, ReadOnly = false, Transaction = result });
 }
 
 
-static void Deploy(Arguments options)
+static void Deploy(Arguments options, InstallationProgress? progress)
 {
     using var identity = WindowsIdentity.GetCurrent();
     if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
@@ -103,7 +109,7 @@ static void Deploy(Arguments options)
         throw new ArgumentException("部署需要可信清单摘要，--register-manager 只接受 true。");
     RunWithDeploymentMutex(() =>
     {
-        DeployAsync(options.Positionals.Single(), digest, registerManager is not null).GetAwaiter().GetResult();
+        DeployAsync(options.Positionals.Single(), digest, registerManager is not null, progress).GetAwaiter().GetResult();
     });
 }
 
@@ -204,7 +210,7 @@ static async Task DeployArchiveAsync(Arguments options)
     Environment.ExitCode = 0;
 }
 
-static async Task DeployAsync(string package, string digest, bool registerManager = false)
+static async Task DeployAsync(string package, string digest, bool registerManager = false, InstallationProgress? progress = null)
 {
     var services = new WindowsServiceManager();
     var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
@@ -216,6 +222,7 @@ static async Task DeployAsync(string package, string digest, bool registerManage
     if (!services.Exists() || first is { Stage: not (InstallationStage.Committed or InstallationStage.RolledBack) })
     {
         // Retain the independent installer before a first-install attempt can fail.
+        progress?.Report(InstallationProgressStage.Verifying);
         var verified = await verifier.VerifyAsync(package, digest);
         if (!verified.IsValid || verified.Manifest is not { Development: false })
             throw new InvalidDataException("First-install deployment requires a verified production release.");
@@ -226,12 +233,12 @@ static async Task DeployAsync(string package, string digest, bool registerManage
         if (first is { Stage: not (InstallationStage.Committed or InstallationStage.RolledBack) })
         {
             var coordinator = new FirstInstallCoordinator(verifier, firstJournal, platform,
-                new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")));
+                new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")), progress);
             var recovered = await coordinator.RecoverAsync(program, data, first.TransactionId, first.Stage, package, digest);
             WriteJson(new { Success = true, Action = "FirstInstallRecovered", Transaction = recovered });
         }
         else
-            await InstallAsync(new Arguments("install", new Dictionary<string, string> { ["--manifest-sha256"] = digest }, [package]));
+            await InstallAsync(new Arguments("install", new Dictionary<string, string> { ["--manifest-sha256"] = digest }, [package]), progress);
         return;
     }
 
@@ -249,24 +256,29 @@ static async Task DeployAsync(string package, string digest, bool registerManage
         var activeDigest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(manifest)));
         if (string.Equals(activeDigest, digest, StringComparison.OrdinalIgnoreCase))
         {
+            progress?.Report(InstallationProgressStage.Verifying);
             var confirmedDigest = upgrade?.Stage == "RolledBack" ? upgrade.PreviousReleaseHash : upgrade?.CandidateReleaseHash;
             var candidate = await verifier.VerifyAsync(package, digest);
             var active = await verifier.VerifyAsync(program, digest);
             if (!candidate.IsValid || candidate.Manifest is not { Development: false } || !active.IsValid ||
                 (confirmedDigest is not null && !string.Equals(confirmedDigest, digest, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("The repeated deployment does not match a verified, confirmed Worker release.");
+            progress?.ReportVersions(candidate.Manifest.Version, candidate.Manifest.Version);
             services.VerifyRegistration(executable);
             using var controller = new ServiceController(WindowsServiceManager.DefaultServiceName);
             if (controller.Status != ServiceControllerStatus.Running)
                 throw new InvalidOperationException("The installed Worker service is stopped.");
+            progress?.Report(InstallationProgressStage.CheckingHealth);
             await platform.WaitForHealthAsync(executable, TimeSpan.FromSeconds(45), CancellationToken.None);
+            progress?.Report(InstallationProgressStage.Finalizing);
             if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
             WriteJson(new { Success = true, Action = "AlreadyInstalled", ManifestSha256 = activeDigest });
             return;
         }
     }
-    var result = await new UpgradeCoordinator(new WindowsUpgradePlatform(), verifier)
+    var result = await new UpgradeCoordinator(new WindowsUpgradePlatform(), verifier, progress: progress)
         .UpgradeAsync(package, digest, program, data, TimeSpan.FromSeconds(420));
+    progress?.Report(InstallationProgressStage.Finalizing);
     if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
     WriteJson(new { Success = true, Action = "Upgraded", Transaction = result });
 }
@@ -293,7 +305,7 @@ static void RecoverFirstInstall(Arguments options)
     });
 }
 
-static async Task UpgradeOrRecoverAsync(Arguments options)
+static async Task UpgradeOrRecoverAsync(Arguments options, InstallationProgress? progress)
 {
     var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
     var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
@@ -328,7 +340,7 @@ static async Task UpgradeOrRecoverAsync(Arguments options)
         installerLog.WriteAsync("Information", "WorkerUpgrade" + stage, transactionId,
             new Dictionary<string, object?> { ["stage"] = stage, ["candidateVersion"] = record?.CandidateVersion },
             CancellationToken.None).GetAwaiter().GetResult();
-    });
+    }, progress: progress);
     var result = recovery
         ? await coordinator.RecoverAsync(program, data, action, timeout,
             expectedTransactionId: options.Get("--transaction-id"), expectedStage: options.Get("--expected-stage"), expectedPluginId: recoveryPlugin)

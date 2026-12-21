@@ -1,4 +1,5 @@
 using CRS.Installer.Core.Abstractions;
+using CRS.Installer.Core.Diagnostics;
 using CRS.Installer.Core.Packages;
 using CRS.Installer.Core.Transactions;
 using System.Text.Json;
@@ -70,10 +71,12 @@ internal static class UpgradeExecutionChecks
             var newHash = Package(candidate, "2.0.5", "new");
             var store = new WorkerUpgradeJournalStore(data);
             var platform = new FakePlatform(store) { FailHealth = fault == "HealthFailure", FailStageWrite = fault == "StageWriteFailure" };
+            var progressEvents = new List<string>();
+            using var progress = new InstallationProgress(progressEvents.Add);
             var coordinator = new UpgradeCoordinator(platform, new WorkerPackageVerifier(), stage =>
             {
                 if (fault == stage || (fault == "LiveChanged" && stage == "Staged")) throw new IOException("Injected " + stage);
-            });
+            }, progress: progress);
             var timeout = TimeSpan.FromMinutes(5);
             if (fault == "ColdHold")
             {
@@ -102,6 +105,9 @@ internal static class UpgradeExecutionChecks
             if (fault == "")
             {
                 var finished = await coordinator.UpgradeAsync(candidate, newHash, program, data, timeout);
+                Check(progressEvents.Select(line => line.Split('|')[1]).SequenceEqual(new[] {
+                    "Checking", "Verifying", "Versions", "StoppingService", "BackingUp", "Staging", "Activating", "CheckingHealth", "Finalizing" }),
+                    "Worker upgrade progress must follow real transaction stages.");
                 Check(finished.Stage == "Committed" && finished.NewFactsPossible, "成功升级应提交。");
                 var layout = UpgradeFiles.Paths(program, finished);
                 Check(finished.ProgramLayout == 1 &&

@@ -1,11 +1,12 @@
 using CRS.Installer.Core.Abstractions;
 using CRS.Installer.Core.Packages;
+using CRS.Installer.Core.Diagnostics;
 
 namespace CRS.Installer.Core.Transactions;
 
 /// <summary>安装管理器独占维护锁并提交事务。Worker 写入 Starting 和 Healthy，恢复时保留现有数据。</summary>
 public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageVerifier verifier, Action<string>? checkpoint = null,
-    Action<PackageVerificationResult, WorkerUpgradeRecord?>? verifyPrevious = null)
+    Action<PackageVerificationResult, WorkerUpgradeRecord?>? verifyPrevious = null, InstallationProgress? progress = null)
 {
     private static string Executable(string program) => UpgradeFiles.Child(program, "CRS.Worker.Service.exe");
     private static FileStream Lock(string data, string name) =>
@@ -37,6 +38,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
     public async Task<WorkerUpgradeRecord> UpgradeAsync(string source, string digest, string program, string data,
         TimeSpan timeout, string? pluginId = null, CancellationToken ct = default)
     {
+        progress?.Report(InstallationProgressStage.Checking);
         CheckTimeout(timeout);
         program = Path.GetFullPath(program); data = Path.GetFullPath(data); source = Path.GetFullPath(source);
         UpgradeFiles.RejectLinks(program); UpgradeFiles.RejectLinks(data); UpgradeFiles.RejectLinks(source);
@@ -49,6 +51,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         var journal = new WorkerUpgradeJournalStore(data);
         var existing = await journal.ReadAsync(ct);
         Require(existing is null || Terminal(existing), "An unresolved upgrade exists.");
+        progress?.Report(InstallationProgressStage.Verifying);
         var candidate = await Verify(source, digest, ct, role: "candidate");
         var previousHash = existing is null ? UpgradeFiles.Hash(UpgradeFiles.Child(program, "release.json")) : ActiveHash(existing);
         // Legacy local deployments used development manifests. Only a full upgrade from
@@ -65,6 +68,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         }
         verifyPrevious?.Invoke(previous, existing);
         ReleaseUpgradePolicy.Check(previous, candidate, pluginId);
+        progress?.ReportVersions(previous.Manifest.Version, candidate.Manifest!.Version);
         var migrationTime = ReleaseUpgradePolicy.MigrationBudget(candidate);
         var programLayout = ReleaseUpgradePolicy.ProgramLayout(candidate);
         await platform.PauseCleanupAsync(program, ct);
@@ -90,20 +94,24 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         try
         {
             checkpoint?.Invoke("Prepared");
+            progress?.Report(InstallationProgressStage.StoppingService);
             await platform.DisableAndStopAsync(ct);
             using (Lock(data, "owner.lock"))
             {
                 checkpoint?.Invoke("Stopped");
+                progress?.Report(InstallationProgressStage.BackingUp);
                 record = UpgradeFiles.Snapshot(data, record, ct);
                 checkpoint?.Invoke("BackupCopied");
                 record = await machine.AdvanceAsync(record, "BackedUp", ct);
                 checkpoint?.Invoke("BackedUp");
                 var paths = UpgradeFiles.Paths(program, record);
+                progress?.Report(InstallationProgressStage.Staging);
                 await platform.StageAsync(candidate, paths.Stage, paths.Active, ct);
                 var staged = await Verify(paths.Stage, record.CandidateReleaseHash, ct);
                 ReleaseUpgradePolicy.Check(previous, staged, pluginId);
                 record = await machine.AdvanceAsync(record, "Staged", ct);
                 checkpoint?.Invoke("Staged");
+                progress?.Report(InstallationProgressStage.Activating);
                 UpgradeFiles.VerifySnapshot(data, record, ct);
                 await Verify(paths.Active, record.PreviousReleaseHash, ct, allowDevelopment: previous.Manifest.Development);
                 Directory.Move(paths.Active, paths.Previous);
@@ -233,6 +241,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         string program, string data, TimeSpan timeout, string expected, CancellationToken ct)
     {
         // Worker 持有数据租约核对快照后，在打开数据库前写入 Starting。
+        progress?.Report(InstallationProgressStage.CheckingHealth);
         await platform.EnableStartAndWaitHealthyAsync(program, timeout, ct);
         var current = await journal.ReadAsync(ct) ?? throw new InvalidDataException("Worker did not persist health.");
         Require(current.Id == record.Id && current.Stage == expected && current.ProgramLayout == record.ProgramLayout &&
@@ -244,6 +253,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
             Require(current.NewFactsPossible, "Worker did not record the data-open boundary.");
             ReleaseUpgradePolicy.VerifyReceipt(data, current, active);
             checkpoint?.Invoke("CandidateHealthy");
+            progress?.Report(InstallationProgressStage.Finalizing);
             current = await new WorkerUpgradeStateMachine(journal).AdvanceAsync(current, "Committed", ct);
             checkpoint?.Invoke("Committed");
             // 清理只处理旧程序，保留维护快照、失败候选和暂存现场。

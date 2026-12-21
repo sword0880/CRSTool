@@ -87,6 +87,17 @@
      </Expander>
      <Border Height="1" Background="{DynamicResource BrandBorderSubtleBrush}" Margin="0,12"/>
      <TextBlock Text="{Binding GitHubUpdateStatus}" Style="{DynamicResource UiBodyText}" AutomationProperties.LiveSetting="Polite"/>
+     <StackPanel Margin="0,8,0,0"
+                 Visibility="{Binding WorkerUpdateProgressVisible, Converter={StaticResource WorkerBooleanVisibility}}">
+      <ProgressBar Height="6" Minimum="0" Maximum="100" Value="{Binding WorkerUpdateProgressPercent, Mode=OneWay}"
+                   IsIndeterminate="{Binding WorkerUpdateProgressIndeterminate}" Foreground="{DynamicResource BrandAccentBrush}"
+                   Background="{DynamicResource BrandBorderBrush}" AutomationProperties.Name="后台更新进度"/>
+      <TextBlock Text="{Binding WorkerUpdateProgressText}" HorizontalAlignment="Right" Margin="0,4,0,0">
+       <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource UiHintText}"><Style.Triggers>
+        <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+       </Style.Triggers></Style></TextBlock.Style>
+      </TextBlock>
+     </StackPanel>
      <WrapPanel Margin="0,10,0,0">
       <Button Content="检查 Worker 更新" Command="{Binding CheckWorkerUpdatesCommand}" Style="{DynamicResource UiSecondaryButton}" Margin="0,0,8,4"/>
       <Button Content="安装更新" Command="{Binding InstallWorkerUpdateCommand}" Style="{DynamicResource UiPrimaryButton}" Margin="0,0,8,4"

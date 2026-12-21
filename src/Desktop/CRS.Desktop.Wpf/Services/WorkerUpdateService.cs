@@ -26,6 +26,7 @@ internal enum WorkerUpdateState
     InstallerUnavailable,
     PublisherNotTrusted,
     Downloading,
+    VerifyingDownload,
     Installing,
     Installed,
     InstallationVerified,
@@ -44,7 +45,8 @@ internal sealed record WorkerUpdateResult(
     WorkerGitHubCheck? Check = null,
     WorkerGitHubRelease? Release = null,
     Uri? ReleasePage = null,
-    bool CanInstall = false);
+    bool CanInstall = false,
+    WorkerDownloadProgress? DownloadProgress = null);
 
 /// <summary>更新环境快照；单元测试可注入确定性环境，生产环境始终读取本机真实状态。</summary>
 internal sealed record WorkerUpdateEnvironment(bool SupportsPackage, bool HasInstaller, bool HasTrustedPublisher);
@@ -208,7 +210,8 @@ internal sealed class WorkerUpdateService
             check, release, releasePage, CanInstall: true);
     }
 
-    internal async Task<PreparedWorkerUpdate> PrepareAsync(WorkerGitHubRelease release, CancellationToken token)
+    internal async Task<PreparedWorkerUpdate> PrepareAsync(WorkerGitHubRelease release, CancellationToken token,
+        IProgress<WorkerUpdateResult>? progress = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(downloadTimeout);
@@ -218,7 +221,8 @@ internal sealed class WorkerUpdateService
             : createTemporaryPackagePath();
         try
         {
-            await github.DownloadAsync(release, path, deadline.Token).ConfigureAwait(false);
+            await github.DownloadAsync(release, path, deadline.Token,
+                value => ReportDownload(progress, release, null, value)).ConfigureAwait(false);
             return new(release, path, lease);
         }
         catch
@@ -229,9 +233,10 @@ internal sealed class WorkerUpdateService
         }
     }
 
-    internal async Task<PreparedWorkerUpdate?> TryPrepareAsync(WorkerGitHubRelease release, CancellationToken token)
+    internal async Task<PreparedWorkerUpdate?> TryPrepareAsync(WorkerGitHubRelease release, CancellationToken token,
+        IProgress<WorkerUpdateResult>? progress = null)
     {
-        try { return await PrepareAsync(release, token).ConfigureAwait(false); }
+        try { return await PrepareAsync(release, token, progress).ConfigureAwait(false); }
         catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException
             or UnauthorizedAccessException or System.Security.SecurityException or OperationCanceledException)
         {
@@ -282,9 +287,8 @@ internal sealed class WorkerUpdateService
                     packagePath = release.UsesSetup ? Path.Combine(Path.GetTempPath(), $"CRS-Worker-{Guid.NewGuid():N}.exe") :
                         createTemporaryPackagePath();
                 }
-                progress?.Report(new(WorkerUpdateState.Downloading, $"正在下载后台 {release.Version}……",
-                    check, release, release.Page));
-                await github.DownloadAsync(release, packagePath, deadline.Token).ConfigureAwait(false);
+                await github.DownloadAsync(release, packagePath, deadline.Token,
+                    value => ReportDownload(progress, release, check, value)).ConfigureAwait(false);
             }
             deadline.Token.ThrowIfCancellationRequested();
 
@@ -347,6 +351,12 @@ internal sealed class WorkerUpdateService
                 DeleteTemporaryPackage(packagePath);
         }
     }
+
+    private static void ReportDownload(IProgress<WorkerUpdateResult>? progress, WorkerGitHubRelease release,
+        WorkerGitHubCheck? check, WorkerDownloadProgress value) => progress?.Report(new(
+            value.IsVerifying ? WorkerUpdateState.VerifyingDownload : WorkerUpdateState.Downloading,
+            value.IsVerifying ? $"正在校验后台 {release.Version} 安装包……" : $"正在下载后台 {release.Version}……",
+            check, release, release.Page, DownloadProgress: value));
 
     /// <summary>安装程序结束后，以后台健康快照确认版本和运行状态。</summary>
     internal WorkerUpdateResult VerifyInstallation(

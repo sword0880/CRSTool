@@ -8,6 +8,7 @@ using System.Text.Json.Serialization;
 using System.Xml;
 using System.Xml.Linq;
 using CRS.Common.Integrity;
+using System.Diagnostics;
 
 namespace CRS.DesktopClient.Services;
 
@@ -25,6 +26,8 @@ internal sealed record WorkerGitHubPublication(Version Version, string Tag, bool
 
 internal sealed record WorkerGitHubCheck(WorkerGitHubPublication? Stable, WorkerGitHubPublication? Preview,
     WorkerGitHubRelease? Installable, bool FromPublicFeed);
+
+internal sealed record WorkerDownloadProgress(long BytesReceived, long TotalBytes, bool IsVerifying = false);
 
 internal sealed class WorkerGitHubReleases(HttpClient http)
 {
@@ -179,13 +182,15 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
         return tags;
     }
 
-    internal Task DownloadAsync(WorkerGitHubRelease release, string path, CancellationToken token) =>
+    internal Task DownloadAsync(WorkerGitHubRelease release, string path, CancellationToken token,
+        Action<WorkerDownloadProgress>? progress = null) =>
         DownloadAssetAsync(http, $"{ReleasesPage}/download/{release.Tag}/{(release.UsesSetup ? WindowsSetup : Asset)}",
-            release.Bytes, release.UsesSetup ? MaxSetupBytes : MaxPackageBytes, release.Sha256, path, token);
+            release.Bytes, release.UsesSetup ? MaxSetupBytes : MaxPackageBytes, release.Sha256, path, token, progress);
 
     internal static async Task DownloadAssetAsync(HttpClient http, string url, long bytes, long limit, string sha256,
-        string path, CancellationToken token)
+        string path, CancellationToken token, Action<WorkerDownloadProgress>? progress = null)
     {
+        progress?.Invoke(new(0, bytes));
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.ParseAdd("application/octet-stream");
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
@@ -202,6 +207,8 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
             64 * 1024, FileOptions.Asynchronous);
         var buffer = new byte[64 * 1024];
         long total = 0;
+        var lastReport = Stopwatch.StartNew();
+        long reported = 0;
         while (true)
         {
             var count = await input.ReadAsync(buffer, token).ConfigureAwait(false);
@@ -211,7 +218,16 @@ internal sealed class WorkerGitHubReleases(HttpClient http)
                 throw new InvalidDataException("GitHub 安装包超出发行大小。");
             hash.AppendData(buffer.AsSpan(0, count));
             await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+            // Report actual written bytes, not an estimate. Throttle dispatcher traffic.
+            if (progress is not null && (reported == 0 || total == bytes || lastReport.ElapsedMilliseconds >= 200))
+            {
+                progress(new(total, bytes));
+                reported = total;
+                lastReport.Restart();
+            }
         }
+        if (total == bytes)
+            progress?.Invoke(new(total, bytes, IsVerifying: true));
         if (total != bytes || !Convert.ToHexString(hash.GetHashAndReset()).Equals(sha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("GitHub 安装包下载不完整或校验失败。");
     }

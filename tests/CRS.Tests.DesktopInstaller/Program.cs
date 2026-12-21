@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using CRS.Installer.Core.Diagnostics;
 using CRS.Installer.Core.Transactions;
 using CRS.Installer.Windows.Installation;
 
@@ -103,7 +104,12 @@ try
             Reject(() => DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive), version, root, programs));
         Check(!File.Exists(Path.Combine(maintenance, "desktop-installation.json")), "Rejected install created a transaction.");
         Directory.CreateDirectory(Path.Combine(maintenance, "installer.jsonl"));
-        DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive), version, root, programs);
+        var progressEvents = new List<string>();
+        using var progress = new InstallationProgress(progressEvents.Add);
+        DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive), version, root, programs, progress: progress);
+        Check(progressEvents.Select(line => line.Split('|')[1]).SequenceEqual(new[] {
+            "Verifying", "Versions", "Staging", "Activating", "Registering", "CheckingHealth", "Finalizing" }),
+            "Desktop progress must follow actual verified installation stages.");
         Check(Read(root).Stage == InstallationStage.Committed, "Diagnostic log failure invalidated commit.");
         DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive), version, root, programs);
         Check(Read(root).Stage == InstallationStage.Committed, "Verified same-version retry failed.");
