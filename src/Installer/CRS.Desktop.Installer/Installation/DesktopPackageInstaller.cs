@@ -16,6 +16,7 @@ internal static class DesktopPackageInstaller
     private const long MaxExpandedBytes = 2L * 1024 * 1024 * 1024;
     private const int MaxEntries = 10_000;
     private const string ExecutableName = "CRS.Desktop.Wpf.exe";
+    private static readonly TimeSpan InstallationLockTimeout = TimeSpan.FromSeconds(90);
 
     internal static void Install(string archivePath, string expectedSha256, string version, InstallationProgress? progress = null)
     {
@@ -41,7 +42,7 @@ internal static class DesktopPackageInstaller
     // supply the fixed machine directories; the linked acceptance fixture uses sandbox paths.
     internal static void InstallAt(string archivePath, string expectedSha256, string version,
         string root, string programs, Action<string>? registerManager = null, Action<string>? checkpoint = null,
-        InstallationProgress? progress = null)
+        InstallationProgress? progress = null, TimeSpan? lockTimeout = null)
     {
         if (!IsVersion(version) || !IsSha256(expectedSha256))
             throw new ArgumentException("Invalid Desktop package identity.");
@@ -62,8 +63,7 @@ internal static class DesktopPackageInstaller
         var maintenance = Path.Combine(root, "maintenance");
         Directory.CreateDirectory(maintenance);
         EnsureDirectoryPathNotReparsePoint(maintenance);
-        using var operation = new FileStream(UpgradeFiles.Child(maintenance, "installation.lock"),
-            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        using var operation = AcquireInstallationLock(maintenance, lockTimeout, progress);
         registerManager?.Invoke(maintenance);
         var journal = new JsonInstallationJournal(root, "desktop-installation.json");
         var log = new InstallerLog(Path.Combine(maintenance, "installer.jsonl"));
@@ -192,7 +192,7 @@ internal static class DesktopPackageInstaller
     }
 
     internal static InstallationJournalEntry? RecoverAt(string root, string programs, Guid? expectedTransactionId = null,
-        string? expectedStage = null, Action<string>? checkpoint = null)
+        string? expectedStage = null, Action<string>? checkpoint = null, TimeSpan? lockTimeout = null)
     {
         UpgradeFiles.RejectLinks(programs);
         if (!Directory.Exists(root)) return null;
@@ -200,8 +200,7 @@ internal static class DesktopPackageInstaller
         var maintenance = Path.Combine(root, "maintenance");
         if (!Directory.Exists(maintenance)) return null;
         EnsureDirectoryPathNotReparsePoint(maintenance);
-        using var operation = new FileStream(UpgradeFiles.Child(maintenance, "installation.lock"),
-            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        using var operation = AcquireInstallationLock(maintenance, lockTimeout);
         var journal = new JsonInstallationJournal(root, "desktop-installation.json");
         var record = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
         if (expectedTransactionId is not null && record?.TransactionId != expectedTransactionId ||
@@ -213,6 +212,41 @@ internal static class DesktopPackageInstaller
         var recovered = RecoverInterruptedInstall(record, root, programs, journal, log, checkpoint);
         return recovered;
     }
+
+    // Desktop cleanup, recovery and installation share this kernel-enforced file lock.
+    // Wait only for transient sharing/lock violations; never delete the lock file or
+    // retry permission, integrity or other unrelated IO errors.
+    internal static FileStream AcquireInstallationLock(string maintenance,
+        TimeSpan? timeout = null, InstallationProgress? progress = null)
+    {
+        var path = UpgradeFiles.Child(maintenance, "installation.lock");
+        var limit = timeout ?? InstallationLockTimeout;
+        var timer = Stopwatch.StartNew();
+        var waiting = false;
+        while (true)
+        {
+            UpgradeFiles.RejectLinks(path);
+            try
+            {
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException error) when ((error.HResult & 0xFFFF) is 32 or 33)
+            {
+                var remaining = limit - timer.Elapsed;
+                if (remaining <= TimeSpan.Zero)
+                    throw new DesktopInstallationBusyException(error);
+                if (!waiting)
+                {
+                    waiting = true;
+                    progress?.Report(InstallationProgressStage.Checking);
+                }
+                Thread.Sleep(remaining < TimeSpan.FromMilliseconds(250) ? remaining : TimeSpan.FromMilliseconds(250));
+            }
+        }
+    }
+
+    private sealed class DesktopInstallationBusyException(IOException inner)
+        : IOException("Desktop installation lock is busy. Close other Desktop installers or wait for Desktop maintenance to finish, then retry.", inner) { }
 
     private static void RegisterManager(string maintenance)
     {

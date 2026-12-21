@@ -127,3 +127,10 @@ Worker 与 Desktop 的 Inno Setup 安装向导复用 `tools/installer/Installati
 - `WorkerMaintenance.psm1`、`WorkerUpgradeTransaction.psm1`：暂留历史事务日志/行为兼容测试及构建辅助，不作为管理员维护入口，也不进入正式 Worker ZIP、部署 ZIP或安装器载荷。
 
 正式 Worker 生产维护入口仅为 `CRS.Installer.Windows.exe`；Desktop 正式安装入口为 `CRS-Desktop-Setup-x64.exe` 内的 C# Desktop Installer。
+
+### Desktop 安装锁冲突
+
+桌面安装、事务恢复与版本清理共享 Desktop/maintenance/installation.lock。
+若出现 Windows 共享冲突，安装管理器最多等待 90 秒，锁释放后继续；超时保留原事务及版本，禁止删除锁文件绕过保护。
+Desktop 客户端将每次系统安装的 Inno 日志保存在 %LOCALAPPDATA%/CRSTool/DesktopVersions/Logs，失败时展示安装管理器的具体错误及日志路径。
+旧客户端仅显示 Inno 退出码 7 时，检查用户临时目录中的 Setup Log，确认实际原因；持续占用时通过 Windows 资源监视器查找 installation.lock 的持有进程，等待该操作完成后重试。

@@ -296,14 +296,16 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         if(!await MatchesDownloadAsync(installer,download,token).ConfigureAwait(false))
             throw new InvalidDataException("缓存中的安装程序校验失败，请重新下载。");
         token.ThrowIfCancellationRequested();
+        var logDirectory = Directory.CreateDirectory(Path.Combine(UpdateRoot(), "Logs")).FullName;
+        var logPath = Path.Combine(logDirectory, $"desktop-install-{download.Release.Version}-{Guid.NewGuid():N}.log");
         using var process=Process.Start(new ProcessStartInfo(path)
         {
             UseShellExecute=true,
             Verb="runas",
-            Arguments="/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"
+            Arguments=$"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG=\"{logPath}\""
         }) ?? throw new InvalidOperationException("无法启动桌面安装程序。");
         await process.WaitForExitAsync().ConfigureAwait(false);
-        if(process.ExitCode!=0)throw new InvalidOperationException($"桌面安装未完成，安装程序退出代码 {process.ExitCode}。");
+        if(process.ExitCode!=0)throw new InvalidOperationException(DescribeInstallerFailure(process.ExitCode, logPath));
         var version=download.Release.Version.ToString(3);
         var executable=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"CRS","Desktop",version,DesktopRelease.Executable);
         var assembly=Path.ChangeExtension(executable,".dll");
@@ -316,6 +318,43 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         return executable;
     }
 
+    internal static string DescribeInstallerFailure(int exitCode, string logPath)
+    {
+        var message = $"桌面安装未完成，安装程序退出代码 {exitCode}。";
+        try
+        {
+            // Inno Setup returns its wrapper exit code; the child manager records the
+            // operation-specific JSON error in the same per-attempt log.
+            using var stream = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            stream.Seek(Math.Max(0, stream.Length - 64 * 1024), SeekOrigin.Begin);
+            using var reader = new StreamReader(stream);
+            foreach (var line in reader.ReadToEnd().Split('\n').Reverse())
+            {
+                var start = line.IndexOf("{\"Success\":false,", StringComparison.Ordinal);
+                if (start < 0) continue;
+                try
+                {
+                    using var document = JsonDocument.Parse(line[start..].Trim());
+                    var root = document.RootElement;
+                    if (!root.TryGetProperty("Error", out var error) || error.ValueKind != JsonValueKind.String) continue;
+                    var detail = error.GetString() ?? string.Empty;
+                    var type = root.TryGetProperty("ExceptionType", out var kind) && kind.ValueKind == JsonValueKind.String
+                        ? kind.GetString() : null;
+                    if (type == "DesktopInstallationBusyException" ||
+                        (detail.Contains("installation.lock", StringComparison.OrdinalIgnoreCase) &&
+                         detail.Contains("being used by another process", StringComparison.OrdinalIgnoreCase)))
+                        message = "桌面安装暂时无法继续：安装或维护操作正在占用安装锁。请等待维护完成，关闭其他安装程序，再重试。";
+                    else if (!string.IsNullOrWhiteSpace(detail))
+                        message += "\n原因：" + new string(detail.Where(c => !char.IsControl(c)).Take(500).ToArray());
+                    break;
+                }
+                catch (JsonException) { /* Ignore unrelated or truncated log lines. */ }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { /* Installer may have failed before opening the log. */ }
+        return message + $"\n安装日志：{logPath}";
+    }
     private async Task DownloadInstallerRangesAsync(Uri uri,string path,long size,CancellationToken token)
     {
         var buffer=new byte[8*1024*1024];

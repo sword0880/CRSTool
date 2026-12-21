@@ -23,6 +23,39 @@ if (args.Length == 3 && args[0] is "--install-child" or "--recover-child")
 var parent = Directory.CreateTempSubdirectory("CRS-DesktopInstaller-");
 try
 {
+    await VerifyInstallationLockAsync(Path.Combine(parent.FullName, "lock-only"));
+    if (args is ["--lock-checks"]) return;
+    {
+        var fixture = CreateFixture(parent.FullName, "transient-desktop-lock");
+        var (root, programs, archive) = Paths(fixture);
+        var maintenance = Directory.CreateDirectory(Path.Combine(root, "maintenance")).FullName;
+        var lockPath = Path.Combine(maintenance, "installation.lock");
+        using var hold = new FileStream(lockPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var progress = new InstallationProgress(line =>
+        {
+            if (line.StartsWith("CRS_PROGRESS_V1|Checking|", StringComparison.Ordinal))
+                waiting.TrySetResult();
+        });
+        var install = Task.Run(() => DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive),
+            version, root, programs, progress: progress, lockTimeout: TimeSpan.FromSeconds(5)));
+        try
+        {
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Check(!install.IsCompleted, "Installer did not wait for the active maintenance lock.");
+            Check(!File.Exists(Path.Combine(maintenance, "desktop-installation.json")), "Lock wait started an installation transaction.");
+        }
+        finally { hold.Dispose(); }
+        await install;
+        Check(Read(root).Stage == InstallationStage.Committed, "Installer did not recover from transient lock contention.");
+        using (var recoveryHold = new FileStream(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var committed = Read(root);
+            Reject(() => DesktopPackageInstaller.RecoverAt(root, programs, lockTimeout: TimeSpan.FromMilliseconds(300)));
+            Check(Read(root) == committed, "Lock timeout modified committed journal.");
+        }
+        Console.WriteLine("PASS Desktop waits for maintenance, retries safely and times out without changing the journal.");
+    }
     foreach (var boundary in new[] { "Prepared", "Staged", "CandidateMoved", "Switched", "ShortcutPrepared", "ShortcutSwitched", "Healthy", "Committed" })
     {
         var fixture = CreateFixture(parent.FullName, boundary);
@@ -101,7 +134,7 @@ try
         Reject(() => DesktopPackageInstaller.InstallAt(archive, new string('0', 64), version, root, programs));
         var maintenance = Directory.CreateDirectory(Path.Combine(root, "maintenance")).FullName;
         using (var hold = new FileStream(Path.Combine(maintenance, "installation.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
-            Reject(() => DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive), version, root, programs));
+            Reject(() => DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive), version, root, programs, lockTimeout: TimeSpan.FromMilliseconds(300)));
         Check(!File.Exists(Path.Combine(maintenance, "desktop-installation.json")), "Rejected install created a transaction.");
         Directory.CreateDirectory(Path.Combine(maintenance, "installer.jsonl"));
         var progressEvents = new List<string>();
@@ -115,9 +148,47 @@ try
         Check(Read(root).Stage == InstallationStage.Committed, "Verified same-version retry failed.");
         Console.WriteLine("PASS Desktop integrity, maintenance lock, diagnostic failure and committed retry.");
     }
+
 }
 finally { parent.Delete(recursive: true); }
 
+static async Task VerifyInstallationLockAsync(string fixture)
+{
+    var maintenance = Directory.CreateDirectory(fixture).FullName;
+    var path = Path.Combine(maintenance, "installation.lock");
+    using var owner = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+    var watch = Stopwatch.StartNew();
+    try
+    {
+        using var unexpected = DesktopPackageInstaller.AcquireInstallationLock(maintenance, TimeSpan.FromMilliseconds(300));
+        throw new Exception("Exclusive lock was bypassed.");
+    }
+    catch (IOException error)
+    {
+        Check(error.GetType().Name == "DesktopInstallationBusyException" && watch.ElapsedMilliseconds >= 250,
+            "Lock timeout did not wait and provide a specific diagnostic.");
+    }
+    var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var progress = new InstallationProgress(line =>
+    {
+        if (line.StartsWith("CRS_PROGRESS_V1|Checking|", StringComparison.Ordinal))
+            waiting.TrySetResult();
+    });
+    var acquire = Task.Run(() => DesktopPackageInstaller.AcquireInstallationLock(maintenance, TimeSpan.FromSeconds(5), progress));
+    try
+    {
+        await waiting.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Check(!acquire.IsCompleted, "Lock acquisition did not wait for the owner.");
+    }
+    finally { owner.Dispose(); }
+    using var acquired = await acquire;
+    Reject(() =>
+    {
+        using var competing = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    });
+    Check(File.Exists(path), "Lock file was removed instead of acquiring it.");
+    Console.WriteLine("PASS Windows maintenance lock timeout, release, retry and exclusive ownership.");
+}
 static (string Root, string Programs, string Archive) Paths(string fixture) =>
     (Path.Combine(fixture, "Desktop"), Path.Combine(fixture, "StartMenu"), Path.Combine(fixture, "desktop.zip"));
 

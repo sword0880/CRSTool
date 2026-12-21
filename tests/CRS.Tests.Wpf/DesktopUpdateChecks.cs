@@ -51,9 +51,32 @@ internal static class DesktopUpdateChecks
         await VerifyMachineDownloadAsync(selected);
         await DesktopUpdateVerifierChecks.RunAsync();
         DesktopVersionRetentionChecks.Run();
+        VerifyInstallerFailureDiagnostics();
         Console.WriteLine("桌面更新通过：正式版发现、限流降级、多资产校验清单、缓存复用和下载失败清理。");
     }
 
+    private static void VerifyInstallerFailureDiagnostics()
+    {
+        var root = Directory.CreateTempSubdirectory("crs-desktop-install-log-");
+        try
+        {
+            var log = Path.Combine(root.FullName, "setup.log");
+            File.WriteAllText(log, "2026-12-21 13:33:28   {\"Success\":false,\"Error\":\"The process cannot access installation.lock because it is being used by another process.\",\"ExceptionType\":\"IOException\"}\n");
+            var message = DesktopUpdateService.DescribeInstallerFailure(7, log);
+            if (!message.Contains("安装锁") || !message.Contains(log))
+                throw new Exception("Desktop updater did not surface legacy lock contention and log path.");
+            File.WriteAllText(log, "{\"Success\":false,\"Error\":\"Desktop installation lock is busy.\",\"ExceptionType\":\"DesktopInstallationBusyException\"}\n");
+            if (!DesktopUpdateService.DescribeInstallerFailure(7, log).Contains("安装锁"))
+                throw new Exception("Desktop updater did not classify the new lock timeout.");
+            File.WriteAllText(log, "{\"Success\":false,\"Error\":\"Invalid archive.\",\"ExceptionType\":\"InvalidDataException\"}\n");
+            if (!DesktopUpdateService.DescribeInstallerFailure(7, log).Contains("Invalid archive."))
+                throw new Exception("Desktop updater lost the underlying manager error.");
+            File.Delete(log);
+            if (!DesktopUpdateService.DescribeInstallerFailure(7, log).Contains("7"))
+                throw new Exception("Missing installation log hid the original exit code.");
+        }
+        finally { root.Delete(recursive: true); }
+    }
     private static async Task VerifyRateLimitFallbackAsync(Version current, string next, string newer, string newest)
     {
         const string page = "https://github.com/sword0880/CRSTool/releases";
