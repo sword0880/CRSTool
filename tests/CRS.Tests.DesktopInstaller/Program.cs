@@ -160,6 +160,25 @@ try
             "Original Desktop archive should restore the missing version.");
         Console.WriteLine("PASS Desktop committed missing version requires original archive.");
     }
+    {
+        var fixture = CreateFixture(parent.FullName, "committed-corrupt-version");
+        var (root, programs, archive) = Paths(fixture);
+        var digest = UpgradeFiles.Hash(archive);
+        DesktopPackageInstaller.InstallAt(archive, digest, version, root, programs);
+        var damagedFile = Path.Combine(root, version, "plugin.dat");
+        File.AppendAllText(damagedFile, "corruption");
+        DesktopPackageInstaller.InstallAt(archive, digest, version, root, programs);
+        var repaired = Read(root);
+        var evidence = Path.Combine(UpgradeFiles.TransactionProgramRoot(root, repaired.TransactionId), "damaged-installed", "plugin.dat");
+        Check(repaired.Stage == InstallationStage.Committed && File.Exists(Path.Combine(root, version, executable)),
+            "Same trusted Desktop archive did not repair a corrupted installed payload.");
+        Check(File.Exists(evidence) && File.ReadAllText(evidence).EndsWith("corruption", StringComparison.Ordinal),
+            "Damaged Desktop payload was not preserved as transaction evidence.");
+        Check(DesktopPackageInstaller.TryShortcutPointsTo(Path.Combine(programs, shortcutName),
+            Path.Combine(root, version, executable)) == true, "Repair did not restore the Start Menu shortcut.");
+        Console.WriteLine("PASS Desktop same-release repair restores corrupted files and preserves evidence.");
+    }
+
     foreach (var fault in new[] { "tampered", "missing", "missing-receipt", "unactivated-tampered" })
     {
         var fixture = CreateFixture(parent.FullName, fault);
