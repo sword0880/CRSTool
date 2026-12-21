@@ -195,7 +195,9 @@ jobs:
           compression-level: 0
 
   publish:
-    if: github.ref == 'refs/heads/main' && (inputs.release_mode == 'draft' || inputs.release_mode == 'publish')
+    # Optional Linux jobs can be skipped even when the verified Windows candidate succeeds.
+    # Override the implicit success() check, but never publish a failed/skipped candidate.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.candidate.result == 'success' && (inputs.release_mode == 'draft' || inputs.release_mode == 'publish') }}
     needs: candidate
     runs-on: windows-latest
     environment: worker-release
