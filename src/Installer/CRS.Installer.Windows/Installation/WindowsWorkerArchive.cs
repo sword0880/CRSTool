@@ -30,6 +30,24 @@ internal sealed class WindowsWorkerArchive : IDisposable
 
     internal string Package => UpgradeFiles.Child(stage, "package");
 
+    internal async Task<PackageVerificationResult> CopyRepairBaselineAsync(PackageVerificationResult installed)
+    {
+        var copy = UpgradeFiles.Child(stage, "local-baseline");
+        Directory.CreateDirectory(copy);
+        await new WindowsFirstInstallPlatform().CopyVerifiedPackageAsync(installed, copy, CancellationToken.None);
+        var verified = await verifier.VerifyAsync(copy, installed.ManifestSha256);
+        if (!verified.IsValid || verified.Manifest is not { Development: false })
+            throw new InvalidDataException("Local repair baseline changed during copying.");
+        return verified;
+    }
+
+    internal async Task<PackageVerificationResult> DownloadRepairBaselineAsync(string version, string digest)
+    {
+        using var client = new HttpClient();
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("CRS-Worker-Installer/1.0");
+        return await WorkerRepairPackageSource.DownloadAsync(client, version, digest, stage);
+    }
+
     internal static string ReadPublisher()
     {
         using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
@@ -115,6 +133,7 @@ internal sealed class WindowsWorkerArchive : IDisposable
             Directory.Delete(stage, recursive: true);
         }
         catch (IOException) { Console.Error.WriteLine("无法清理 Worker 私有暂存目录。"); }
+        catch (InvalidDataException) { Console.Error.WriteLine("Unverified repair archive staging left for diagnosis."); }
         catch (UnauthorizedAccessException) { Console.Error.WriteLine("无法清理 Worker 私有暂存目录。"); }
     }
 }

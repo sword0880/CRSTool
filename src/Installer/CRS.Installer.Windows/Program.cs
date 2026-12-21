@@ -218,26 +218,78 @@ static async Task DeployAsync(string package, string digest, bool registerManage
     var verifier = new WorkerPackageVerifier();
     var firstJournal = new JsonInstallationJournal(data);
     var first = await firstJournal.ReadAsync(default);
-    if (!services.Exists() || first is { Stage: not (InstallationStage.Committed or InstallationStage.RolledBack) })
+    var serviceExists = services.Exists();
+    if (first is { Stage: not (InstallationStage.Committed or InstallationStage.RolledBack) })
     {
-        // Retain the independent installer before a first-install attempt can fail.
         progress?.Report(InstallationProgressStage.Verifying);
         var verified = await verifier.VerifyAsync(package, digest);
         if (!verified.IsValid || verified.Manifest is not { Development: false })
-            throw new InvalidDataException("First-install deployment requires a verified production release.");
-        if (first is { Stage: not (InstallationStage.Committed or InstallationStage.RolledBack) } &&
-            (!FirstInstallCoordinator.CanRecover(first) || !UpgradeFiles.Equal(first.CandidateManifestSha256, digest)))
-            throw new InvalidOperationException("Unresolved first-install requires the original trusted release.");
-        if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
-        if (first is { Stage: not (InstallationStage.Committed or InstallationStage.RolledBack) })
+            throw new InvalidDataException("Worker recovery requires a verified production release.");
+        if (first.IsRepair && FirstInstallCoordinator.CanRecover(first) &&
+            !UpgradeFiles.Equal(first.CandidateManifestSha256, digest))
         {
-            var coordinator = new FirstInstallCoordinator(verifier, firstJournal, platform,
+            var repairCoordinator = new FirstInstallCoordinator(verifier, firstJournal, platform,
                 new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")), progress);
-            var recovered = await coordinator.RecoverAsync(program, data, first.TransactionId, first.Stage, package, digest);
-            WriteJson(new { Success = true, Action = "FirstInstallRecovered", Transaction = recovered });
+            // Before any download, reject conflicting upgrade or cold holds; recovery rechecks under its lease.
+            var pendingUpgrade = await new WorkerUpgradeJournalStore(data).ReadAsync();
+            if (pendingUpgrade is { Stage: not ("Committed" or "RolledBack") } ||
+                InstallationStateDetector.PathExists(UpgradeFiles.Child(data, "maintenance/cold-recovery.json")))
+                throw new InvalidOperationException("An unresolved Worker maintenance operation requires recovery.");
+            await RepairThenUpgradeAsync(package, digest, verified, first.CandidateVersion, first.CandidateManifestSha256,
+                program, data, registerManager, progress, baseline => repairCoordinator.RecoverAsync(program, data,
+                    first.TransactionId, first.Stage, baseline.PackageDirectory, baseline.ManifestSha256));
+            return;
         }
-        else
-            await InstallAsync(new Arguments("install", new Dictionary<string, string> { ["--manifest-sha256"] = digest }, [package]), progress);
+        if (!FirstInstallCoordinator.CanRecover(first) || !UpgradeFiles.Equal(first.CandidateManifestSha256, digest))
+            throw new InvalidOperationException($"Unresolved Worker installation/repair requires the original trusted release {first.CandidateVersion}.");
+        if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
+        var coordinator = new FirstInstallCoordinator(verifier, firstJournal, platform,
+            new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")), progress);
+        var recovered = await coordinator.RecoverAsync(program, data, first.TransactionId, first.Stage, package, digest);
+        WriteJson(new { Success = true, Action = first.IsRepair ? "InstallationRepairRecovered" : "FirstInstallRecovered", Transaction = recovered });
+        return;
+    }
+
+    var upgradeJournal = await new WorkerUpgradeJournalStore(data).ReadAsync();
+    var confirmed = InstallationRepairCoordinator.ConfirmedRelease(first, upgradeJournal);
+    var programExists = InstallationStateDetector.PathExists(program);
+    progress?.Report(InstallationProgressStage.Verifying);
+    var installed = programExists ? await verifier.VerifyAsync(program, confirmed?.Digest) : null;
+    var state = InstallationStateDetector.Classify(serviceExists, programExists,
+        installed is { IsValid: true }, false, confirmed is not null);
+    if (state == InstalledProgramState.New)
+    {
+        var candidate = await verifier.VerifyAsync(package, digest);
+        if (!candidate.IsValid || candidate.Manifest is not { Development: false })
+            throw new InvalidDataException("First-install deployment requires a verified production release.");
+        if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
+        await InstallAsync(new Arguments("install", new Dictionary<string, string> { ["--manifest-sha256"] = digest }, [package]), progress);
+        return;
+    }
+    // A stopped service on the identical generation may be repaired, not mistaken for a healthy no-op.
+    if (state == InstalledProgramState.Healthy && UpgradeFiles.Equal(installed!.ManifestSha256, digest))
+    {
+        using var controller = new ServiceController(WindowsServiceManager.DefaultServiceName);
+        if (controller.Status != ServiceControllerStatus.Running) state = InstalledProgramState.RepairRequired;
+    }
+    if (state == InstalledProgramState.RepairRequired)
+    {
+        var coordinator = new FirstInstallCoordinator(verifier, firstJournal, platform,
+            new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")), progress);
+        if (confirmed is { } previous && !UpgradeFiles.Equal(previous.Digest, digest))
+        {
+            var candidate = await verifier.VerifyAsync(package, digest);
+            if (InstallationStateDetector.PathExists(UpgradeFiles.Child(data, "maintenance/cold-recovery.json")))
+                throw new InvalidOperationException("Cold recovery hold is active.");
+            if (serviceExists) services.VerifyRegistration(UpgradeFiles.Child(program, "CRS.Worker.Service.exe"), requireAutomatic: false);
+            await RepairThenUpgradeAsync(package, digest, candidate, previous.Version, previous.Digest, program, data,
+                registerManager, progress, baseline => coordinator.RepairAsync(baseline.PackageDirectory,
+                    baseline.ManifestSha256, program, data));
+            return;
+        }
+        var repaired = await coordinator.RepairAsync(package, digest, program, data);
+        if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
+        WriteJson(new { Success = true, Action = "InstallationRepaired", Transaction = repaired });
         return;
     }
 
@@ -297,6 +349,39 @@ static async Task DeployAsync(string package, string digest, bool registerManage
     progress?.Report(InstallationProgressStage.Finalizing);
     if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
     WriteJson(new { Success = true, Action = "Upgraded", Transaction = result });
+}
+
+static async Task RepairThenUpgradeAsync(string package, string digest, PackageVerificationResult candidate,
+    string previousVersion, string previousDigest, string program, string data, bool registerManager,
+    InstallationProgress? progress, Func<PackageVerificationResult, Task<InstallationJournalEntry>> repair)
+{
+    if (!candidate.IsValid || candidate.Manifest is not { Development: false } manifest ||
+        Version.Parse(manifest.Version) <= Version.Parse(previousVersion) ||
+        !manifest.UpgradeFromVersions.Contains(previousVersion, StringComparer.Ordinal))
+        throw new InvalidDataException($"Worker repair needs the original verified {previousVersion} release; the supplied package does not support upgrading from it.");
+    progress?.ReportVersions(previousVersion, manifest.Version);
+    using var archive = new WindowsWorkerArchive();
+    var installed = await new WorkerPackageVerifier().VerifyAsync(program, previousDigest);
+    PackageVerificationResult baseline;
+    if (installed is { IsValid: true, Manifest: { Development: false } } &&
+        installed.Manifest.Version == previousVersion)
+    {
+        // Missing SCM registration with a complete old payload can be repaired entirely offline.
+        progress?.Report(InstallationProgressStage.VerifyingPayload);
+        baseline = await archive.CopyRepairBaselineAsync(installed);
+    }
+    else
+    {
+        progress?.Report(InstallationProgressStage.DownloadingRepairBaseline);
+        baseline = await archive.DownloadRepairBaselineAsync(previousVersion, previousDigest);
+    }
+    ReleaseUpgradePolicy.Check(baseline, candidate, null);
+    await repair(baseline);
+    // The exact old generation is now healthy; normal upgrade still takes a snapshot and enforces migration gates.
+    var result = await new UpgradeCoordinator(new WindowsUpgradePlatform(progress), new WorkerPackageVerifier(), progress: progress)
+        .UpgradeAsync(package, digest, program, data, TimeSpan.FromSeconds(420));
+    if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
+    WriteJson(new { Success = true, Action = "InstallationRepairedAndUpgraded", Transaction = result });
 }
 
 static void RecoverFirstInstall(Arguments options)

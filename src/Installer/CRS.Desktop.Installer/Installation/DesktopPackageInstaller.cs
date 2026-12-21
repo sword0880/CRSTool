@@ -76,7 +76,10 @@ internal static class DesktopPackageInstaller
         progress?.ReportVersions(existing is { Stage: InstallationStage.Committed } &&
             Directory.Exists(Path.Combine(root, existing.CandidateVersion)) ? existing.CandidateVersion : null, version);
 
-        if (Directory.Exists(target) || File.Exists(target))
+        if (existing is { Stage: InstallationStage.Committed } && existing.CandidateVersion == version &&
+            !UpgradeFiles.Equal(existing.CandidateManifestSha256, expectedSha256))
+            throw new InvalidDataException("Desktop repair does not match the committed archive.");
+        if (InstallationStateDetector.PathExists(target))
         {
             if (existing is { Stage: InstallationStage.Committed } && existing.CandidateVersion == version && Directory.Exists(target))
             {

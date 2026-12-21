@@ -45,6 +45,8 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         var relative = Path.GetRelativePath(program, source);
         Require(relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
             Path.IsPathRooted(relative), "Candidate must be outside the active directory.");
+        if (!InstallationStateDetector.PathExists(UpgradeFiles.Child(program, "release.json")))
+            throw new InvalidOperationException("Worker installed program or release manifest is missing. Use deploy with the original verified release to repair it before upgrading.");
         await platform.ValidateRegistrationAsync(program, true, ct);
         ColdGate(data);
         var firstBeforePause = await new JsonInstallationJournal(data).ReadAsync(ct);

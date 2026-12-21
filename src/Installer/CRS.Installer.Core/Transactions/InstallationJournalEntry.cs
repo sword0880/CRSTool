@@ -16,4 +16,8 @@ public sealed record InstallationJournalEntry(
     bool NewFactsPossible,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    string? FailureCode = null);
+    string? FailureCode = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsRepair { get; init; }
+}

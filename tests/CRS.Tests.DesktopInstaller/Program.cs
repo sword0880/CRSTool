@@ -138,6 +138,28 @@ try
         Console.WriteLine("PASS Desktop repeated recovery: " + recoverBoundary);
     }
 
+    {
+        var fixture = CreateFixture(parent.FullName, "committed-missing-version");
+        var (root, programs, archive) = Paths(fixture);
+        var digest = UpgradeFiles.Hash(archive);
+        DesktopPackageInstaller.InstallAt(archive, digest, version, root, programs);
+        var committed = Read(root);
+        Directory.Move(Path.Combine(root, version), Path.Combine(fixture, "removed-version"));
+        var otherArchive = Path.Combine(fixture, "different.zip");
+        File.Copy(archive, otherArchive);
+        using (var zip = ZipFile.Open(otherArchive, ZipArchiveMode.Update))
+        {
+            zip.GetEntry("plugin.dat")?.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry("plugin.dat").Open());
+            writer.Write("different payload");
+        }
+        Reject(() => DesktopPackageInstaller.InstallAt(otherArchive, UpgradeFiles.Hash(otherArchive), version, root, programs));
+        Check(Read(root) == committed && !Directory.Exists(Path.Combine(root, version)), "Different archive must not replace a committed missing Desktop version.");
+        DesktopPackageInstaller.InstallAt(archive, digest, version, root, programs);
+        Check(Read(root).Stage == InstallationStage.Committed && File.Exists(Path.Combine(root, version, executable)),
+            "Original Desktop archive should restore the missing version.");
+        Console.WriteLine("PASS Desktop committed missing version requires original archive.");
+    }
     foreach (var fault in new[] { "tampered", "missing", "missing-receipt", "unactivated-tampered" })
     {
         var fixture = CreateFixture(parent.FullName, fault);

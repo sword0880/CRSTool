@@ -34,6 +34,8 @@ begin
     if DeploymentProduct = 'CRS Worker' then Result := '启动或检查后台服务健康状态' else Result := '确认桌面程序和快捷方式';
   end
   else if Stage = 'Finalizing' then Result := '提交事务并完成安装'
+  else if Stage = 'DownloadingRepairBaseline' then Result := '下载原版本以修复安装'
+  else if Stage = 'RepairingInstallation' then Result := '修复不完整的安装（保留原有数据）'
   else if Stage = 'Recovering' then Result := '处理未完成的安装事务';
 end;
 

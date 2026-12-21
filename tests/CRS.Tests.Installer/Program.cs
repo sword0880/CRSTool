@@ -53,6 +53,13 @@ try
         Console.WriteLine("PASS shared installation lock contention, release, cancellation and timeout.");
         return;
     }
+    if (args is ["--repair-checks"])
+    {
+        await TestWorkerRepairAsync();
+        await TestRepairDownloadAsync();
+        Console.WriteLine($"PASS: {passed} Worker repair checks.");
+        return;
+    }
     if (args is ["--progress-checks"])
     {
         TestProgressProtocol();
@@ -84,6 +91,8 @@ try
     await TestFirstInstallCommitsAsync();
     TestProgressProtocol();
     await TestFailedFirstInstallPreservesDataAsync();
+    await TestWorkerRepairAsync();
+    await TestRepairDownloadAsync();
     await TestFirstInstallResumePartialCopyAsync();
     await TestFirstInstallRepeatedCopyFailureAsync();
     await TestFirstInstallUnavailableDiagnosticLogAsync();
@@ -471,6 +480,122 @@ async Task RejectUnsafeJournalStateAsync()
 }
 
 
+async Task TestRepairDownloadAsync()
+{
+    var package = await CreatePackageAsync();
+    var digest = HashFile(Path.Combine(package, "release.json"));
+    var zip = Path.Combine(root, "repair-download-fixture.zip");
+    ZipFile.CreateFromDirectory(package, zip);
+    var bytes = await File.ReadAllBytesAsync(zip);
+    foreach (var scenario in new[] { "Exact", "Fallback", "WrongManifest", "Unavailable" })
+    {
+        var staging = Directory.CreateDirectory(Path.Combine(root, "repair-download-" + scenario)).FullName;
+        var requested = new List<string>();
+        using var client = new HttpClient(new TestRepairDownloadHandler(uri =>
+        {
+            requested.Add(uri.AbsoluteUri);
+            if (scenario == "Unavailable" || scenario == "Fallback" && uri.AbsolutePath.EndsWith("-unsigned.zip"))
+                return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+        }));
+        PackageVerificationResult? result = null;
+        try { result = await WorkerRepairPackageSource.DownloadAsync(client, "2.0.5",
+            scenario == "WrongManifest" ? new string('F', 64) : digest, staging); }
+        catch (InvalidOperationException) when (scenario is "WrongManifest" or "Unavailable") { }
+        Assert((result is { IsValid: true }) == (scenario is "Exact" or "Fallback"),
+            "Repair download must use the exact confirmed manifest.");
+        Assert(requested.Count == (scenario == "Exact" ? 1 : 2) &&
+            requested.All(x => x.StartsWith("https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.5/")),
+            "Only the recorded release assets may be fetched.");
+        Console.WriteLine("PASS Worker repair download: " + scenario);
+        passed++;
+    }
+}
+async Task TestWorkerRepairAsync()
+{
+    foreach (var fault in new[] { "Missing", "Damaged", "MissingService", "WrongDigest", "DifferentRelease", "ColdHold",
+        "UnresolvedUpgrade", "WrongService", "InterruptedCopy", "NoConfirmedRelease", "UpgradeBaseline" })
+    {
+        var package = await CreatePackageAsync();
+        var digest = HashFile(Path.Combine(package, "release.json"));
+        var program = Path.Combine(root, "repair-program-" + fault);
+        var data = Path.Combine(root, "repair-data-" + fault);
+        var journal = new JsonInstallationJournal(data);
+        var platform = new FakeFirstInstallPlatform();
+        var events = new List<string>();
+        using var progress = new InstallationProgress(events.Add);
+        var coordinator = new FirstInstallCoordinator(new WorkerPackageVerifier(), journal, platform,
+            new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")), progress);
+        var original = await coordinator.InstallAsync(package, digest, program, data);
+        var db = Path.Combine(data, "scheduler-config.db");
+        var key = Path.Combine(data, "service-key.dpapi");
+        File.WriteAllText(db, "database evidence");
+        File.WriteAllText(key, "key evidence");
+        // Rename the test fixture rather than deleting any installation directory.
+        if (fault == "Damaged")
+            File.WriteAllText(Path.Combine(program, "CRS.Worker.Service.exe"), "damaged");
+        else if (fault == "MissingService")
+            platform.ForgetRegistration();
+        else
+            Directory.Move(program, program + "-deleted-fixture");
+        if (fault == "ColdHold") File.WriteAllText(Path.Combine(data, "maintenance", "cold-recovery.json"), "{}");
+        if (fault == "WrongService") platform.FailRegistrationValidation = true;
+        if (fault == "NoConfirmedRelease") File.Delete(Path.Combine(data, "maintenance", "installation.json"));
+        if (fault is "UnresolvedUpgrade" or "UpgradeBaseline")
+        {
+            var upgrade = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"), new string('A', 64), digest,
+                "2.0.4", "2.0.5", fault == "UpgradeBaseline" ? "Committed" : "Prepared",
+                fault == "UpgradeBaseline", DateTimeOffset.UtcNow, fault == "UpgradeBaseline" ? new string('B',64) : null);
+            await new WorkerUpgradeJournalStore(data).WriteAsync(upgrade);
+        }
+        if (fault == "InterruptedCopy") platform.FailCopy = true;
+        var state = InstallationStateDetector.Classify(platform.Registered, InstallationStateDetector.PathExists(program),
+            (await new WorkerPackageVerifier().VerifyAsync(program, digest)).IsValid, false, true);
+        Assert(state == InstalledProgramState.RepairRequired, "Damaged installation must be classified as repair.");
+        if (fault is "WrongDigest" or "DifferentRelease" or "ColdHold" or "UnresolvedUpgrade" or "WrongService" or "NoConfirmedRelease" or "InterruptedCopy")
+        {
+            var rejected = false;
+            var suppliedDigest = digest;
+            if (fault == "DifferentRelease")
+            {
+                var manifest = Path.Combine(package, "release.json");
+                File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("2.0.5", "2.0.6"));
+                suppliedDigest = HashFile(manifest);
+                Assert((await new WorkerPackageVerifier().VerifyAsync(package, suppliedDigest)).IsValid, "Different release must itself be valid.");
+            }
+            try { await coordinator.RepairAsync(package, fault == "WrongDigest" ? new string('0',64) : suppliedDigest, program, data); }
+            catch (Exception error) when (error is IOException or InvalidOperationException or InvalidDataException) { rejected = true; }
+            Assert(rejected, "Repair should reject or preserve failed transaction: " + fault);
+            var current = await journal.ReadAsync(default);
+            if (fault == "InterruptedCopy")
+            {
+                Assert(current is { IsRepair: true, Stage: InstallationStage.NeedsManualRepair } && platform.StoppedAndDisabled,
+                    "Interrupted repair must retain a retryable journal and quiesce the service.");
+                platform.FailCopy = false;
+                current = await coordinator.RecoverAsync(program, data, current!.TransactionId, current.Stage, package, digest);
+                Assert(current.Stage == InstallationStage.Committed, "Repair restart must converge.");
+            }
+            else
+                Assert(!platform.RecoveredExisting && (fault == "NoConfirmedRelease" ? current is null : current == original),
+                    "Rejected repair must not mutate service or install journal.");
+        }
+        else
+        {
+            var repaired = await coordinator.RepairAsync(package, digest, program, data);
+            Assert(repaired.IsRepair && repaired.Stage == InstallationStage.Committed && repaired.TransactionId != original.TransactionId,
+                "Repair must create and commit a new transaction.");
+            Assert(platform.Registered && platform.HealthChecked &&
+                (await new WorkerPackageVerifier().VerifyAsync(program, digest)).IsValid, "Repair must restore verified program and service.");
+            if (fault == "Damaged")
+                Assert(Directory.EnumerateDirectories(UpgradeFiles.TransactionProgramRoot(program, repaired.TransactionId),
+                    "incomplete-*").Any(), "Damaged program evidence must be preserved.");
+            Assert(events.Any(x => x.Contains("|RepairingInstallation|")), "Repair progress missing.");
+        }
+        Assert(File.ReadAllText(db) == "database evidence" && File.ReadAllText(key) == "key evidence", "Repair modified user data.");
+        Console.WriteLine("PASS Worker repair: " + fault);
+        passed++;
+    }
+}
 async Task TestFirstInstallCommitsAsync()
 {
     var package = await CreatePackageAsync();
@@ -828,6 +953,7 @@ sealed class FakeFirstInstallPlatform : IFirstInstallPlatform
     public bool FailCopy { get; set; }
     public bool FailRegistrationValidation { get; set; }
     public bool RecoveredExisting { get; private set; }
+    public void ForgetRegistration() => Registered = false;
 
     public Task<IAsyncDisposable> AcquireMaintenanceLockAsync(string dataDirectory, CancellationToken cancellationToken) =>
         Task.FromResult<IAsyncDisposable>(new TestAsyncLock());
@@ -873,8 +999,11 @@ sealed class FakeFirstInstallPlatform : IFirstInstallPlatform
         return Task.CompletedTask;
     }
 
-    public Task VerifyServiceRegistrationAsync(string executablePath, CancellationToken cancellationToken, bool requireAutomatic = true) =>
-        Task.CompletedTask;
+    public Task VerifyServiceRegistrationAsync(string executablePath, CancellationToken cancellationToken, bool requireAutomatic = true)
+    {
+        if (FailRegistrationValidation) throw new InvalidOperationException("Unexpected service registration");
+        return Task.CompletedTask;
+    }
 
     public Task PrepareExistingServiceForRecoveryAsync(string executablePath, CancellationToken cancellationToken)
     {
@@ -905,5 +1034,14 @@ sealed class FakeFirstInstallPlatform : IFirstInstallPlatform
     private sealed class TestAsyncLock : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
+
+sealed class TestRepairDownloadHandler(Func<Uri, HttpResponseMessage> response) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(response(request.RequestUri!));
     }
 }
