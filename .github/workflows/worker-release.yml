@@ -27,8 +27,27 @@ permissions:
   contents: read
 
 jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main' && (inputs.release_mode == 'draft' || inputs.release_mode == 'publish')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check release version before building Windows or Linux
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ inputs.release_mode }}
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: ./tools/release/Test-ReleaseAvailability.ps1 -Component worker -RequestedVersion $env:REQUESTED_VERSION -Mode $env:RELEASE_MODE -Repository $env:GITHUB_REPOSITORY
+
   package:
-    if: github.ref == 'refs/heads/main'
+    needs: preflight
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (inputs.release_mode == 'candidate' || needs.preflight.result == 'success') }}
     runs-on: windows-latest
     timeout-minutes: 30
     outputs:
@@ -85,11 +104,13 @@ jobs:
           retention-days: 2
 
   linux:
-    if: github.ref == 'refs/heads/main' && inputs.include_signed_linux
+    needs: preflight
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.include_signed_linux && (inputs.release_mode == 'candidate' || needs.preflight.result == 'success') }}
     uses: ./.github/workflows/worker-linux-checks.yml
 
   sign-linux:
     needs: linux
+    if: ${{ !cancelled() && needs.linux.result == 'success' }}
     runs-on: ubuntu-24.04
     environment: worker-release
     timeout-minutes: 10
@@ -244,6 +265,7 @@ jobs:
           if ($env:INCLUDE_SIGNED_LINUX -eq 'true') {
             $notes += "`n`nLinux x64 安装前须核对签名回执和独立取得的发布者指纹。"
           }
+          ./tools/release/Test-ReleaseAvailability.ps1 -Component worker -RequestedVersion $env:WORKER_VERSION -Mode $env:RELEASE_MODE -Repository $env:GITHUB_REPOSITORY
           ./tools/background/Publish-VerifiedGitHubRelease.ps1 -ReleaseDirectory $release `
             -Tag $tag -Repository $env:GITHUB_REPOSITORY -Commit $env:GITHUB_SHA `
             -Title "CRS Worker $env:WORKER_VERSION" -Notes $notes -Mode $env:RELEASE_MODE -Latest

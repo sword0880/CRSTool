@@ -15,4 +15,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify version preparation and release input guards
         shell: pwsh
-        run: ./tests/Test-ReleaseVersionManagement.ps1
+        run: |
+          ./tests/Test-ReleaseVersionManagement.ps1
+          ./tests/Test-ReleaseAvailability.ps1

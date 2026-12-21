@@ -28,8 +28,26 @@ permissions:
   contents: read
 
 jobs:
+  preflight:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.release_mode == 'draft' || inputs.release_mode == 'publish')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check release version before building
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ inputs.release_mode }}
+        run: ./tools/release/Test-ReleaseAvailability.ps1 -Component desktop -Mode $env:RELEASE_MODE -Repository $env:GITHUB_REPOSITORY
+
   package:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    needs: preflight
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && (inputs.release_mode == 'candidate' || needs.preflight.result == 'success'))) }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -113,6 +131,7 @@ jobs:
 
   candidate:
     needs: package
+    if: ${{ !cancelled() && needs.package.result == 'success' }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -215,7 +234,7 @@ jobs:
           compression-level: 0
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.release_mode == 'draft' || inputs.release_mode == 'publish')
+    if: ${{ !cancelled() && needs.candidate.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.release_mode == 'draft' || inputs.release_mode == 'publish') }}
     needs: candidate
     runs-on: windows-latest
     environment: worker-release
@@ -260,6 +279,7 @@ jobs:
           桌面支持辅助核算和资料核对。独立业务金额签认、公开分发许可审核和目标电脑验收状态见[发布验收记录](https://github.com/sword0880/CRSTool/blob/main/docs/validation/RELEASE_ACCEPTANCE.md)。
           '@
           $notes = $notes.Replace('{WORKER_VERSION}', $workerVersion).Replace('{DESKTOP_VERSION}', $version)
+          ./tools/release/Test-ReleaseAvailability.ps1 -Component desktop -RequestedVersion $version -Mode $env:RELEASE_MODE -Repository $env:GITHUB_REPOSITORY
           ./tools/background/Publish-VerifiedGitHubRelease.ps1 -ReleaseDirectory $release `
             -Tag "desktop-v$version" -Repository $env:GITHUB_REPOSITORY -Commit $env:GITHUB_SHA `
             -Title "小财牛桌面版 $version（无签名）" -Notes $notes -Mode $env:RELEASE_MODE

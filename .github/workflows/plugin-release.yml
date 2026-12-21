@@ -28,7 +28,26 @@ permissions:
   contents: read
 
 jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check independent plugin release version before building
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLUGIN_ID: ${{ inputs.plugin }}
+          REQUESTED_PLUGIN_VERSION: ${{ inputs.version }}
+        run: ./tools/release/Test-ReleaseAvailability.ps1 -Component $env:PLUGIN_ID -RequestedVersion $env:REQUESTED_PLUGIN_VERSION -Mode publish -Repository $env:GITHUB_REPOSITORY
+
   release:
+    needs: preflight
     if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 25
@@ -188,5 +207,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $root = Join-Path $env:RUNNER_TEMP 'plugin-release'
           $assets = @(Get-ChildItem -LiteralPath (Join-Path $root 'distribution') -File | Select-Object -ExpandProperty FullName)
+          ./tools/release/Test-ReleaseAvailability.ps1 -Component $env:PLUGIN_ID -RequestedVersion $env:PLUGIN_VERSION -Mode publish -Repository $env:GITHUB_REPOSITORY
           gh release create $env:PLUGIN_RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "$env:PLUGIN_ID $env:PLUGIN_VERSION" --notes-file (Join-Path $root 'release-notes.txt') --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'GitHub did not publish the plugin release. Verified files are available in the workflow artifact.' }
