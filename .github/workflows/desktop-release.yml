@@ -42,7 +42,7 @@ jobs:
       commit: ${{ steps.prepare.outputs.commit }}
       version: ${{ steps.prepare.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: Check release version before building
@@ -59,11 +59,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.preflight.outputs.commit || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Verify native debug symbol pruning does not hide forbidden scripts
@@ -110,7 +110,7 @@ jobs:
           $notices = Join-Path $env:RUNNER_TEMP 'acceptance/licenses'
           Copy-Item -LiteralPath $notices -Destination (Join-Path $package 'ThirdPartyNotices') -Recurse
           ./tools/desktop/Test-DesktopPackage.ps1 -DesktopDirectory $package
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: desktop-package
           path: ${{ runner.temp }}/desktop
@@ -130,7 +130,7 @@ jobs:
             dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --desktop-plugin-package-checks (Join-Path $package 'Plugins') $archive $version
             if ($LASTEXITCODE -ne 0) { throw "First-install plugin verification failed for $id." }
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: first-install-plugins
           path: |
@@ -144,20 +144,20 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.preflight.outputs.commit || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         env:
           DOTNET_INSTALL_DIR: 'C:\Program Files\dotnet'
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: desktop-package
           path: ${{ runner.temp }}/desktop
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: first-install-plugins
           path: ${{ runner.temp }}/desktop-plugins
@@ -235,7 +235,7 @@ jobs:
             "$hash  $($_.Name)"
           } | Set-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt') -Encoding ascii
           ./tools/background/Test-ReleaseAssetChecksums.ps1 -ReleaseDirectory $release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: desktop-windows-candidate
           path: ${{ runner.temp }}/desktop-release
@@ -252,11 +252,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.preflight.outputs.commit || github.sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: desktop-windows-candidate
           path: ${{ runner.temp }}/desktop-release

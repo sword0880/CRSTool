@@ -9,8 +9,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Static design and plugin boundary checks
@@ -291,7 +291,7 @@ jobs:
         run: dotnet run --project tests/Plugin/CRS.Tests.PluginRecovery -c Release --no-build -- --workspace-visual-preview "$env:GITHUB_WORKSPACE/artifacts/ui-preview/compact-workspace"
       - name: Upload screenshots for review
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: wpf-ui-synthetic-previews
           path: artifacts/ui-preview/

@@ -41,7 +41,7 @@ jobs:
       commit: ${{ steps.prepare.outputs.commit }}
       version: ${{ steps.prepare.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: Check release version before building Windows or Linux
@@ -61,10 +61,10 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.preflight.outputs.commit || github.sha }}
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Check the requested release and upgrade source versions
@@ -97,7 +97,7 @@ jobs:
         run: |
           dotnet publish src/Installer/CRS.Installer.Windows -c Release -r win-x64 --self-contained -o (Join-Path $env:RUNNER_TEMP 'worker-manager') -p:NuGetLockFilePath=obj/installer-win-x64.publish.lock.json
           if ($LASTEXITCODE -ne 0) { throw 'C# 安装管理器发布失败。' }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: worker-manager
           path: ${{ runner.temp }}/worker-manager
@@ -106,7 +106,7 @@ jobs:
       - name: Verify Worker release package and signature checks
         shell: pwsh
         run: ./tests/Test-WorkerGitHubRelease.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: worker-package
           path: ${{ runner.temp }}/worker
@@ -127,11 +127,11 @@ jobs:
     environment: worker-release
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.preflight.outputs.commit || github.sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: crs-worker-trial-linux-x64
           path: ${{ runner.temp }}/unsigned-linux-candidate
@@ -144,7 +144,7 @@ jobs:
           WORKER_RELEASE_PFX_PASSWORD: ${{ secrets.WORKER_RELEASE_PFX_PASSWORD }}
           EXPECTED_PUBLISHER: ${{ vars.WORKER_LINUX_PUBLISHER_SHA256 }}
           TRUSTED_CA_PEM: ${{ vars.WORKER_LINUX_TRUSTED_CA_PEM }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: crs-worker-signed-linux-x64
           path: ${{ runner.temp }}/signed-linux-candidate
@@ -160,18 +160,18 @@ jobs:
     outputs:
       version: ${{ needs.package.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.preflight.outputs.commit || github.sha }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: worker-package
           path: ${{ runner.temp }}/worker
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: worker-manager
           path: ${{ runner.temp }}/worker-manager
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         if: inputs.include_signed_linux
         with:
           name: crs-worker-signed-linux-x64
@@ -231,7 +231,7 @@ jobs:
             "$hash  $($_.Name)"
           } | Set-Content -LiteralPath $hashes -Encoding ascii
           ./tools/background/Test-ReleaseAssetChecksums.ps1 -ReleaseDirectory $release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: worker-release-candidate
           path: ${{ runner.temp }}/release
@@ -250,11 +250,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.preflight.outputs.commit || github.sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: worker-release-candidate
           path: ${{ runner.temp }}/release

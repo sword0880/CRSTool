@@ -17,10 +17,10 @@ jobs:
     environment: worker-release
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: crs-worker-trial-linux-x64
           path: ${{ runner.temp }}/unsigned-linux-candidate
@@ -33,7 +33,7 @@ jobs:
           WORKER_RELEASE_PFX_PASSWORD: ${{ secrets.WORKER_RELEASE_PFX_PASSWORD }}
           EXPECTED_PUBLISHER: ${{ vars.WORKER_LINUX_PUBLISHER_SHA256 }}
           TRUSTED_CA_PEM: ${{ vars.WORKER_LINUX_TRUSTED_CA_PEM }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: crs-worker-signed-linux-x64
           path: ${{ runner.temp }}/signed-linux-candidate

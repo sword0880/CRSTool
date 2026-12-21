@@ -45,8 +45,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Restore Worker recovery tests
@@ -117,7 +117,7 @@ jobs:
         deployment: [fresh, upgrade]
         engine: [csharp]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Parse Windows installer and packaging scripts before building
         shell: pwsh
         run: |
@@ -141,7 +141,7 @@ jobs:
           )
           if ($failures.Count) { throw ($failures -join [Environment]::NewLine) }
           "PASS parsed $($paths.Count) build and installer acceptance scripts."
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Restore release projects
@@ -229,14 +229,14 @@ jobs:
             }
           }
           ./tests/Test-WorkerWindowsSetup.ps1 @test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: success() && matrix.deployment == 'fresh'
         with:
           name: worker-windows-setup-${{ matrix.engine }}-tested
           path: ${{ runner.temp }}/worker-setup-test/candidate/CRS-Worker-Setup-x64.exe
           if-no-files-found: error
           compression-level: 0
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: worker-setup-${{ matrix.engine }}-${{ matrix.deployment }}-logs

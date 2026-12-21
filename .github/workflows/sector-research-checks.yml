@@ -27,8 +27,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Check sector domain boundaries with synthetic evidence
@@ -44,7 +44,7 @@ jobs:
       # 国证真实原件仅保留本地研究证据；未确认再分发许可，不上传原件或在CI联网补取。
       - name: Build index evidence checks without downloading source files
         run: dotnet build tests/Plugin/CRS.Tests.IndexResearch -c Release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: sector-research-synthetic

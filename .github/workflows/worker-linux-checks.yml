@@ -46,10 +46,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_commit || github.sha }}
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Restore Windows Worker and source fixtures
@@ -66,7 +66,7 @@ jobs:
           $fixture = Join-Path $env:RUNNER_TEMP 'crs-windows-handoff'
           & ./tests/CRS.Tests.Background/bin/Release/net10.0-windows/CRS.Tests.Background.exe --export-windows-handoff-fixture $package $fixture
           if ($LASTEXITCODE -ne 0) { throw 'Windows synthetic cold recovery export failed.' }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: crs-windows-synthetic-handoff
           path: |
@@ -82,10 +82,10 @@ jobs:
       release_sha256: ${{ steps.archive.outputs.release_sha256 }}
       archive_sha256: ${{ steps.archive.outputs.archive_sha256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_commit || github.sha }}
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Publish Linux Worker and background plugins
@@ -104,7 +104,7 @@ jobs:
           printf 'release_sha256=%s\narchive_sha256=%s\n' "${release%% *}" "${archive%% *}" >> "$GITHUB_OUTPUT"
           printf 'Linux x64 trial candidate for `%s`\n\n- Archive SHA256 `%s`\n- Release manifest SHA256 `%s`\n' \
             "$(git rev-parse HEAD)" "${archive%% *}" "${release%% *}" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: crs-worker-trial-linux-x64
           path: ${{ runner.temp }}/crs-worker-trial-linux-x64.tar.gz
@@ -124,13 +124,13 @@ jobs:
     env:
       TZ: UTC
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_commit || github.sha }}
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: crs-worker-trial-linux-x64
           path: ${{ runner.temp }}/crs-linux-download
@@ -187,7 +187,7 @@ jobs:
         env:
           INSTALLATION: ${{ matrix.installation }}
         run: bash tests/Test-LinuxWorkerTrialService.sh "$RUNNER_TEMP/crs-linux-trial" "$(cat "$RUNNER_TEMP/crs-linux-trial.sha256")" "--$INSTALLATION"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         if: matrix.installation == 'restore' || matrix.installation == 'restore-online'
         with:
           name: crs-windows-synthetic-handoff

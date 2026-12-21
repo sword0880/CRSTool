@@ -42,7 +42,7 @@ jobs:
       commit: ${{ steps.prepare.outputs.commit }}
       version: ${{ steps.prepare.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: Check independent plugin release version before building
@@ -70,12 +70,12 @@ jobs:
       WORKER_VERSION: ${{ inputs.worker }}
       AFTER_NATIONAL_TEAM: ${{ inputs.after_national_team }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.preflight.outputs.commit || github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Resolve prepared plugin version
@@ -205,7 +205,7 @@ jobs:
           Copy-Item -LiteralPath $assets -Destination $distribution.FullName
           $notes | Set-Content -LiteralPath (Join-Path $root 'release-notes.txt') -Encoding utf8
           "PLUGIN_RELEASE_TAG=$tag" >> $env:GITHUB_ENV
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ inputs.plugin }}-${{ steps.version.outputs.version }}
           path: ${{ runner.temp }}/plugin-release/distribution/
