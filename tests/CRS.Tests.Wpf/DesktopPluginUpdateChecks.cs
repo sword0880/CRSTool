@@ -7,6 +7,8 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Threading;
 using CRS.DesktopClient.Services;
 using CRS.PluginHost;
 using CRS.Worker.Ipc;
@@ -191,7 +193,7 @@ internal static class DesktopPluginUpdateChecks
         Console.WriteLine("PASS Xueqiu plugin update: host-specific discovery, SHA-256, activation, rollback and isolated orphan recovery.");
 
         await RunInChildAsync("--desktop-plugin-hot-swap-failure-probe", bundled);
-        await RunHotSwapSequenceAsync(bundled, Path.Combine(storage, "real-hot-swap-sequence"));
+        await RunInChildAsync("--desktop-plugin-hot-swap-success-probe", bundled);
     }
 
     internal static async Task RunHotSwapFailureAsync(string storage, string bundled)
@@ -237,7 +239,7 @@ internal static class DesktopPluginUpdateChecks
         var channels = new[] { DesktopPluginChannel.Xueqiu, DesktopPluginChannel.NationalTeam };
         var stores = channels.ToDictionary(channel => channel.Id, channel => Store(storage, channel), StringComparer.Ordinal);
         await using var runtime = new PluginRuntime(bundled, storage,
-            validatePage: (_, _) => Task.CompletedTask,
+            validatePage: ValidateHostedPageAsync,
             hostVersion: Host,
             desktopUpdates: stores);
         await runtime.StartAsync();
@@ -288,6 +290,30 @@ internal static class DesktopPluginUpdateChecks
             }
             Console.WriteLine($"PASS {channel.Id}: two successive in-process generations activated; peer plugin remained running.");
         }
+    }
+
+    private static async Task ValidateHostedPageAsync(HostedPage page, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var view = page.Contribution.CreateView();
+        var window = new Window
+        {
+            Width = 1200,
+            Height = 800,
+            Content = view,
+            ShowInTaskbar = false,
+            WindowStyle = WindowStyle.None
+        };
+        try
+        {
+            window.Show();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            token.ThrowIfCancellationRequested();
+            window.UpdateLayout();
+            if (view.ActualWidth <= 0 || view.ActualHeight <= 0)
+                throw new InvalidOperationException("WPF candidate page did not produce a measurable view: " + page.Route);
+        }
+        finally { window.Close(); }
     }
 
     private static string CreateStaleLease(string root, string channel)
