@@ -257,7 +257,7 @@ internal static class DesktopPluginUpdateChecks
                 var candidateVersion = new Version(current.Major, current.Minor, current.Build + 1);
                 // Append a valid PE overlay on each successive candidate to force byte-distinct
                 // private assemblies while preserving the CLR identity; the ALC, not renaming, isolates them.
-                var bytes = MakeArchive(packageDirectory, candidateVersion, changedEntry: true, channel: channel);
+                var bytes = MakeArchive(packageDirectory, candidateVersion, changedEntry: true, channel: channel, overlayByte: (byte)(0x5a + generation));
                 using var http = new HttpClient(new FakeGitHub(candidateVersion, bytes, channel));
                 var service = new DesktopPluginReleaseService(http, Host);
                 await StageAsync(service, current, store);
@@ -351,7 +351,7 @@ internal static class DesktopPluginUpdateChecks
             throw new Exception($"Expected plugin {expected}, got {status.Version} ({status.State}, {status.Error}).");
     }
 
-    private static byte[] MakeArchive(string source, Version version, bool badSharedHash = false, bool changedEntry = false, DesktopPluginChannel? channel = null)
+    private static byte[] MakeArchive(string source, Version version, bool badSharedHash = false, bool changedEntry = false, DesktopPluginChannel? channel = null, byte overlayByte = 0x5a)
     {
         using var output = new MemoryStream();
         using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
@@ -364,7 +364,7 @@ internal static class DesktopPluginUpdateChecks
                     using var entry = zip.CreateEntry(name).Open();
                     using var sourceFile = File.OpenRead(file);
                     sourceFile.CopyTo(entry);
-                    entry.WriteByte(0x5a); // valid PE overlay changes bytes but not assembly identity
+                    entry.WriteByte(overlayByte); // valid PE overlay changes bytes but not assembly identity
                 }
                 else if (name != "plugin.json") zip.CreateEntryFromFile(file, name);
             }
