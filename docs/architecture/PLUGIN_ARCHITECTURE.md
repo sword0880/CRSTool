@@ -231,6 +231,8 @@ public sealed record PluginPageContribution(
 
 **2026-12-22 实施增量：统一桌面插件更新通道注册。** `DesktopPluginChannelRegistry` 是桌面业务插件更新通道的唯一注册入口；Desktop 组合根只消费注册表，不再维护重复的插件列表。每个通道仍保留独立 TagPrefix、AssetName、Schema 和版本事务。注册表当前收录国家队与观点追踪；新增官方业务插件时，必须在此注册并补齐唯一性/完整性测试。该注册表统一的是更新生命周期入口，不代表所有插件都自动具备热切换资格。
 
+
+**2026-12-22 第二阶段：统一热切换宿主契约与准入策略。** `IPluginHotSwapHost` 是 Desktop Shell 调用热切换的宿主级接口，具体实现由 `PluginRuntime` 持有；业务插件不直接加载/卸载程序集、不写版本选择记录、不执行回滚。所有插件共用 `PluginHotSwapPolicy`，统一检查 side-by-side 模式、页面验证器、存储事务、原生依赖稳定性、仅 navigation 能力、Schema 不变、候选版本递增和进程内代次上限。任一条件不满足即要求重启，不允许插件绕过宿主策略。
 热切换继续采用显式 `HotSwapMode=side-by-side-v1`、同Schema、独立程序集发行代次、稳定原生依赖、页面验证及空闲门禁；不满足任一条件的插件必须回退到重启更新。WPF旧程序集不会被宣称已卸载，进程内热切换次数上限仍然有效。
 
 ## 5. 发行可信性、部署方式与生命周期
