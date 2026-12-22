@@ -230,7 +230,7 @@ public sealed class WindowsServiceManager
             if (state == WorkerServiceRegistrationState.Missing)
                 return;
             if (elapsed.Elapsed >= timeout)
-                throw new TimeoutException($"SCM deletion timed out after {timeout.TotalSeconds}s for '{serviceName}'; last state={state}. Stop the service and release all outstanding service handles before retrying.");
+                throw new System.TimeoutException($"SCM deletion timed out after {timeout.TotalSeconds}s for '{serviceName}'; last state={state}. Stop the service and release all outstanding service handles before retrying.");
             Thread.Sleep(250);
         }
     }
