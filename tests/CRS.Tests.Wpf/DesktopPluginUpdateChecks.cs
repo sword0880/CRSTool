@@ -228,6 +228,10 @@ internal static class DesktopPluginUpdateChecks
 
             await CheckStartupAsync(bundled, caseRoot, Store(caseRoot), phase == "healthy" ? candidate : current);
             var journal = ReadPluginJournal(caseRoot);
+            var projected = Store(caseRoot).ReadLatestTransaction();
+            if (projected?.Stage != journal?.Stage || projected?.CandidateVersion != candidate.ToString(3) ||
+                projected.UpdatedAt == default)
+                throw new Exception("Management recovery status does not match the durable journal after process termination.");
             if (phase == "starting" && journal?.Stage != InstallationStage.RolledBack)
                 throw new Exception("Hard process termination after BeginHotSwap must recover to RolledBack.");
             if (phase == "healthy" && journal?.Stage != InstallationStage.Committed)
@@ -368,6 +372,7 @@ internal static class DesktopPluginUpdateChecks
         if (runtime.Statuses.Count != 2 || runtime.Statuses.Any(status => status.State != PluginState.Started))
             throw new Exception("Both business plugins must be running before hot-swap integration.");
 
+        var visitedViews = new List<WeakReference>();
         foreach (var channel in channels)
         {
             var packageDirectory = PackageVerifier.Resolve(bundled, directories[channel.Id]);
@@ -430,13 +435,56 @@ internal static class DesktopPluginUpdateChecks
                     throw new Exception($"Hot-swap {channel.Id} retained an old page contribution.");
                 foreach (var page in newPages)
                     for (var visit = 0; visit < 3; visit++)
-                        await ValidateHostedPageAsync(page, default);
+                        visitedViews.Add(await VisitHostedPageAsync(page));
                 current = candidateVersion;
                 activeHash = candidateHash;
                 activeIdentity = candidateIdentity;
             }
-            Console.WriteLine($"PASS {channel.Id}: two separately compiled CLR generations activated with real WPF page validation; peer plugin remained running.");
+            Console.WriteLine($"PASS {channel.Id}: two separately compiled CLR generations activated with real WPF page validation and repeated Loaded/Unloaded; peer plugin remained running.");
         }
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        // Diagnostic only: WPF and asynchronous page work can retain temporary references.
+        // No claim of unloading the non-collectible plugin assembly context.
+        Console.WriteLine($"DIAGNOSTIC visited WPF views still reachable: {visitedViews.Count(view => view.IsAlive)}/{visitedViews.Count}; managed bytes {GC.GetTotalMemory(false)}.");
+    }
+
+    private static async Task<WeakReference> VisitHostedPageAsync(HostedPage page)
+    {
+        var view = page.Contribution.CreateView();
+        var loaded = 0;
+        var unloaded = 0;
+        view.Loaded += OnLoaded;
+        view.Unloaded += OnUnloaded;
+        var window = new Window
+        {
+            Width = 1200, Height = 800, ShowActivated = false, ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -12000, Top = -12000,
+            Content = view
+        };
+        try
+        {
+            window.Show();
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            if (!view.IsLoaded || loaded != 1)
+                throw new InvalidOperationException("Plugin view did not receive Loaded from a real WPF window: " + page.Route);
+            window.Content = null;
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            if (view.IsLoaded || unloaded != 1)
+                throw new InvalidOperationException("Plugin view did not receive Unloaded after navigation away: " + page.Route);
+            return new WeakReference(view);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            view.Loaded -= OnLoaded;
+            view.Unloaded -= OnUnloaded;
+        }
+        void OnLoaded(object sender, RoutedEventArgs args) => loaded++;
+        void OnUnloaded(object sender, RoutedEventArgs args) => unloaded++;
     }
 
     private static Version ReadArchiveVersion(byte[] bytes)
