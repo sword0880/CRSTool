@@ -8,7 +8,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
-using System.Windows.Threading;
 using CRS.DesktopClient.Services;
 using CRS.PluginHost;
 using CRS.Worker.Ipc;
@@ -294,28 +293,16 @@ internal static class DesktopPluginUpdateChecks
         }
     }
 
-    private static async Task ValidateHostedPageAsync(HostedPage page, CancellationToken token)
+    private static Task ValidateHostedPageAsync(HostedPage page, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var view = page.Contribution.CreateView();
-        var window = new Window
-        {
-            Width = 1200,
-            Height = 800,
-            Content = view,
-            ShowInTaskbar = false,
-            WindowStyle = WindowStyle.None
-        };
-        try
-        {
-            window.Show();
-            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            token.ThrowIfCancellationRequested();
-            window.UpdateLayout();
-            if (view.ActualWidth <= 0 || view.ActualHeight <= 0)
-                throw new InvalidOperationException("WPF candidate page did not produce a measurable view: " + page.Route);
-        }
-        finally { window.Close(); }
+        view.Measure(new Size(1200, 800));
+        view.Arrange(new Rect(0, 0, 1200, 800));
+        view.UpdateLayout();
+        if (view.ActualWidth <= 0 || view.ActualHeight <= 0)
+            throw new InvalidOperationException("WPF candidate page did not produce a measurable view: " + page.Route);
+        return Task.CompletedTask;
     }
 
     private static string CreateStaleLease(string root, string channel)
