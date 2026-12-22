@@ -231,7 +231,7 @@ internal static class DesktopPluginUpdateChecks
         Console.WriteLine("PASS candidate page validation failure: candidate cleaned, old plugin/routes retained, update journal rolled back.");
     }
 
-    private static async Task RunHotSwapSequenceAsync(string bundled, string storage)
+    internal static async Task RunHotSwapSequenceAsync(string bundled, string storage)
     {
         using var trusted = JsonDocument.Parse(File.ReadAllText(Path.Combine(bundled, "trusted-plugins.json")));
         var directories = trusted.RootElement.EnumerateArray().ToDictionary(
