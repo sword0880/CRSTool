@@ -55,15 +55,36 @@ public sealed class WorkerPackageVerifier
                 !TryGetString(root, "version", out var version) || !Version.TryParse(version, out _) ||
                 !TryGetBoolean(root, "development", out var development) ||
                 !TryGetInt32(root, "maintenanceFormat", out var maintenanceFormat) || maintenanceFormat != 1 ||
-                !root.TryGetProperty("upgradeFromVersions", out var upgrades) || upgrades.ValueKind != JsonValueKind.Array ||
                 !root.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Object)
                 return Invalid("Release manifest schema or required fields are invalid.", manifestHash);
 
-            var upgradeVersions = upgrades.EnumerateArray()
-                .Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() : null)
-                .ToArray();
+            var hasList = root.TryGetProperty("upgradeFromVersions", out var upgrades);
+            var hasMinimum = root.TryGetProperty("minimumUpgradeFromVersion", out var minimumProperty);
+            if ((!hasList && !hasMinimum) || (hasList && upgrades.ValueKind != JsonValueKind.Array))
+                return Invalid("Worker upgrade compatibility metadata is missing or invalid.", manifestHash);
+            var upgradeVersions = hasList ? upgrades.EnumerateArray()
+                .Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() : null).ToArray() : Array.Empty<string?>();
             if (upgradeVersions.Any(x => string.IsNullOrWhiteSpace(x) || !Version.TryParse(x, out _)))
                 return Invalid("upgradeFromVersions contains an invalid version.", manifestHash);
+
+            string? minimumVersion = null;
+            if (hasMinimum)
+            {
+                minimumVersion = minimumProperty.ValueKind == JsonValueKind.String ? minimumProperty.GetString() : null;
+                if (!Version.TryParse(minimumVersion, out var minimum) || !Version.TryParse(version, out var target) ||
+                    minimum.Build < 0 || minimum.Revision >= 0 || target.Build < 0 || target.Revision >= 0 ||
+                    minimumVersion != minimum.ToString(3) || version != target.ToString(3) ||
+                    minimum.Major != target.Major || minimum.Minor != target.Minor || minimum >= target ||
+                    target.Build - minimum.Build > 1000)
+                    return Invalid("minimumUpgradeFromVersion must be an earlier patch in the same Worker release series.", manifestHash);
+                // During transition, legacy consumers receive the complete equivalent list.
+                // Reject conflicting declarations instead of silently broadening compatibility.
+                if (hasList && (upgradeVersions.Length != target.Build - minimum.Build ||
+                    !upgradeVersions.ToHashSet(StringComparer.Ordinal).SetEquals(
+                        Enumerable.Range(minimum.Build, target.Build - minimum.Build)
+                            .Select(patch => new Version(target.Major, target.Minor, patch).ToString(3)))))
+                    return Invalid("Worker upgrade compatibility list conflicts with minimumUpgradeFromVersion.", manifestHash);
+            }
 
             if (files.EnumerateObject().Count() is < 1 or > MaximumFiles)
                 return Invalid("Release file inventory is empty or exceeds the entry limit.", manifestHash);
@@ -112,7 +133,7 @@ public sealed class WorkerPackageVerifier
                 return Invalid("The release is missing the Worker executable or trusted plugin index.", manifestHash);
 
             manifest = new WorkerReleaseManifest(format, product, version, development, maintenanceFormat,
-                upgradeVersions.Select(x => x!).ToArray(), inventory);
+                upgradeVersions.Select(x => x!).ToArray(), inventory) { MinimumUpgradeFromVersion = minimumVersion };
             return new PackageVerificationResult(true, fullRoot, manifest, manifestHash, verified, errors);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or
