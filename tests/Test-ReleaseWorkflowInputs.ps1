@@ -15,7 +15,14 @@ foreach ($case in @(
     catch { $rejected = $_.Exception.Message.Contains($case.Error) }
     if (!$rejected) { throw "Worker release guard failed: $($case.Error)" }
 }
-Write-Host 'PASS Worker release version guards.'
+& $validate -ExpectedVersion '2.0.11' -ActualVersion '2.0.11' -MinimumUpgradeFromVersion '2.0.5'
+foreach ($minimum in @('2.0.11','2.0.12','1.0.5','2.1.0','invalid')) {
+    $rejected = $false
+    try { & $validate -ExpectedVersion '2.0.11' -ActualVersion '2.0.11' -MinimumUpgradeFromVersion $minimum }
+    catch { $rejected = $_.Exception.Message -match 'minimumUpgradeFromVersion' }
+    if (!$rejected) { throw "Invalid minimum upgrade version accepted: $minimum" }
+}
+Write-Host 'PASS Worker release version and minimum compatibility guards.'
 
 # Substitute gh in this local test: no network calls or Release modifications.
 $root = Join-Path ([IO.Path]::GetTempPath()) ('CRS.ReleaseInputs-'+[guid]::NewGuid().ToString('N'))
