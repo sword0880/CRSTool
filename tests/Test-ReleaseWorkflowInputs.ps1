@@ -37,6 +37,20 @@ if ($buildIndex -lt 0 -or $auditIndex -le $buildIndex -or
 }
 Write-Host 'PASS Worker release candidate supplies the real Windows acceptance helper.'
 
+# A new dispatch can wait behind another publication which pushes a version commit.
+# Resolve the branch only after the shared concurrency slot is acquired; never silently
+# switch an explicit rerun to different source. All build jobs use the preflight SHA.
+foreach ($component in 'worker','desktop','plugin') {
+    $yaml = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) ".github/workflows/$component-release.yml") -Raw
+    $preflight = [regex]::Match($yaml, '(?ms)^  preflight:\s*\r?\n(?<body>.*?)^  (?:package|release):').Groups['body'].Value
+    if (!$preflight.Contains('ref: ${{ github.run_attempt == 1 && ''refs/heads/main'' || github.sha }}') -or
+        !$preflight.Contains('fetch-depth: 0') -or
+        !$yaml.Contains('ref: ${{ needs.preflight.outputs.commit || github.sha }}')) {
+        throw "$component release must refresh main for new queued dispatches and pin the prepared source for builds."
+    }
+}
+Write-Host 'PASS queued release checkout and prepared commit pinning.'
+
 # Substitute gh in this local test: no network calls or Release modifications.
 $root = Join-Path ([IO.Path]::GetTempPath()) ('CRS.ReleaseInputs-'+[guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $root

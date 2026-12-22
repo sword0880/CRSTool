@@ -1,4 +1,45 @@
 { Shared CRS installer progress wizard; include only in [Code]. }
+{ Inno Setup 6 uses a 32-bit setup process, even in 64-bit install mode. }
+type
+  TDeploymentSecurity = record
+    Length, Descriptor, InheritHandle: LongWord;
+  end;
+  TDeploymentStartup = record
+    Size, Reserved, Desktop, Title: LongWord;
+    X, Y, XSize, YSize, XCount, YCount, Fill, Flags: LongWord;
+    ShowWindow, Reserved2Size: Word;
+    Reserved2, StdInput, StdOutput, StdError: LongWord;
+  end;
+  TDeploymentProcess = record
+    ProcessHandle, ThreadHandle, ProcessId, ThreadId: LongWord;
+  end;
+  TDeploymentMessage = record
+    Window, MessageId, WParam, LParam, Time: LongWord;
+    X, Y: Integer;
+    PrivateData: LongWord;
+  end;
+
+function DeploymentCreateFile(Name: String; Access, Share: LongWord;
+  var Security: TDeploymentSecurity; Creation, Flags, Template: LongWord): LongWord;
+  external 'CreateFileW@kernel32.dll stdcall';
+function DeploymentCreateProcess(Application, CommandLine: String;
+  ProcessSecurity, ThreadSecurity: LongWord; InheritHandles: Boolean;
+  Flags, Environment: LongWord; WorkingDirectory: String;
+  var Startup: TDeploymentStartup; var Process: TDeploymentProcess): Boolean;
+  external 'CreateProcessW@kernel32.dll stdcall';
+function DeploymentCloseHandle(Handle: LongWord): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+function DeploymentWait(Handle, Milliseconds: LongWord): LongWord;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function DeploymentExitCode(Handle: LongWord; var Code: Integer): Boolean;
+  external 'GetExitCodeProcess@kernel32.dll stdcall';
+function DeploymentPeekMessage(var Msg: TDeploymentMessage; Window, First, Last, Remove: LongWord): Boolean;
+  external 'PeekMessageW@user32.dll stdcall';
+function DeploymentTranslateMessage(var Msg: TDeploymentMessage): Boolean;
+  external 'TranslateMessage@user32.dll stdcall';
+function DeploymentDispatchMessage(var Msg: TDeploymentMessage): LongWord;
+  external 'DispatchMessageW@user32.dll stdcall';
+
 var
   DeploymentPage: TOutputMarqueeProgressWizardPage;
   DeploymentHistory: TNewMemo;
@@ -9,6 +50,7 @@ var
   DeploymentCurrentVersion: String;
   DeploymentTargetVersion, DeploymentFileDetail, DeploymentLastSeconds: String;
   DeploymentStageStarted: Integer;
+  DeploymentActive: Boolean;
 
 function DeploymentStageLabel(const Stage: String): String;
 begin
@@ -71,6 +113,7 @@ end;
 
 procedure BeginDeploymentProgress();
 begin
+  DeploymentActive := True;
   DeploymentStage := '';
   DeploymentLastLabel := '解压安装文件';
   DeploymentCurrentVersion := '未确认';
@@ -82,6 +125,22 @@ begin
   DeploymentPage.SetText('正在解压安装文件…', '请勿关闭安装程序。');
   DeploymentPage.Show();
   DeploymentPage.Animate();
+end;
+
+procedure EndDeploymentProgress();
+begin
+  DeploymentActive := False;
+  DeploymentPage.Hide();
+end;
+
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  { Dragging, minimizing and viewing history are allowed, cancellation is not. }
+  if DeploymentActive then
+  begin
+    Cancel := False;
+    Confirm := False;
+  end;
 end;
 
 procedure ShowDeploymentPreparation(const LabelText: String);
@@ -194,4 +253,115 @@ begin
     '请查看安装日志：' + ExpandConstant('{log}');
   if DeploymentStage = 'WaitingForInstallationLock' then
     Result := Result + #13#10 + '其他安装或维护正在占用安装锁。关闭其他安装程序，等待维护结束后重试。';
+end;
+
+procedure PumpDeploymentMessages();
+var
+  Msg: TDeploymentMessage;
+  Count: Integer;
+begin
+  Count := 0;
+  while (Count < 100) and DeploymentPeekMessage(Msg, 0, 0, 0, 1) do
+  begin
+    DeploymentTranslateMessage(Msg);
+    DeploymentDispatchMessage(Msg);
+    Count := Count + 1;
+  end;
+end;
+
+procedure ReadDeploymentOutput(const Path: String; var Offset: Integer; const Finished: Boolean);
+var
+  Raw, Pending: AnsiString;
+  Line: String;
+  Separator: Integer;
+begin
+  if not LoadStringFromLockedFile(Path, Raw) then Exit;
+  Pending := Copy(Raw, Offset + 1, Length(Raw));
+  Separator := Pos(#10, Pending);
+  while Separator > 0 do
+  begin
+    Line := Trim(UTF8Decode(Copy(Pending, 1, Separator - 1)));
+    ReceiveDeploymentProgress(Line, False, Offset = 0);
+    Offset := Offset + Separator;
+    Delete(Pending, 1, Separator);
+    Separator := Pos(#10, Pending);
+  end;
+  if Finished and (Length(Pending) > 0) then
+  begin
+    ReceiveDeploymentProgress(UTF8Decode(Pending), False, Offset = 0);
+    Offset := Offset + Length(Pending);
+  end;
+end;
+
+function RunDeploymentManager(const Filename, Args, WorkingDirectory: String; var Code: Integer): Boolean;
+var
+  Security: TDeploymentSecurity;
+  Startup: TDeploymentStartup;
+  Process: TDeploymentProcess;
+  OutputHandle, InputHandle, WaitResult: LongWord;
+  OutputPath: String;
+  Offset: Integer;
+begin
+  Result := False;
+  Code := 0;
+  Offset := 0;
+  OutputPath := ExpandConstant('{tmp}\deployment-output.log');
+  Security.Length := 12;
+  Security.Descriptor := 0;
+  Security.InheritHandle := 1;
+  { GENERIC_WRITE, FILE_SHARE_READ/WRITE, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL }
+  OutputHandle := DeploymentCreateFile(OutputPath, $40000000, 3, Security, 2, $80, 0);
+  if OutputHandle = $FFFFFFFF then
+  begin
+    Code := DLLGetLastError();
+    Exit;
+  end;
+  try
+    InputHandle := DeploymentCreateFile('NUL', $80000000, 3, Security, 3, $80, 0);
+    if InputHandle = $FFFFFFFF then
+    begin
+      Code := DLLGetLastError();
+      Exit;
+    end;
+    try
+      Startup.Size := 68;
+      Startup.Flags := $100; { STARTF_USESTDHANDLES }
+      Startup.StdInput := InputHandle;
+      Startup.StdOutput := OutputHandle;
+      Startup.StdError := OutputHandle;
+      { CREATE_NO_WINDOW; direct execution, no shell or external script. }
+      Result := DeploymentCreateProcess(Filename, AddQuotes(Filename) + ' ' + Args,
+        0, 0, True, $08000000, 0, WorkingDirectory, Startup, Process);
+      if not Result then Code := DLLGetLastError();
+    finally
+      DeploymentCloseHandle(InputHandle);
+    end;
+  finally
+    DeploymentCloseHandle(OutputHandle);
+  end;
+  if not Result then Exit;
+  DeploymentCloseHandle(Process.ThreadHandle);
+  try
+    repeat
+      PumpDeploymentMessages();
+      try
+        ReadDeploymentOutput(OutputPath, Offset, False);
+      except
+        { Progress is advisory; never abandon a running installation transaction. }
+        Log('Unable to refresh deployment output: ' + GetExceptionMessage);
+      end;
+      WaitResult := DeploymentWait(Process.ProcessHandle, 50);
+    until WaitResult <> 258; { WAIT_TIMEOUT }
+    if WaitResult <> 0 then
+      RaiseException('Could not wait for deployment manager: ' + IntToStr(DLLGetLastError()));
+    if not DeploymentExitCode(Process.ProcessHandle, Code) then
+      RaiseException('Could not read deployment exit code: ' + IntToStr(DLLGetLastError()));
+    try
+      ReadDeploymentOutput(OutputPath, Offset, True);
+    except
+      Log('Unable to read final deployment output: ' + GetExceptionMessage);
+    end;
+  finally
+    DeploymentCloseHandle(Process.ProcessHandle);
+  end;
 end;

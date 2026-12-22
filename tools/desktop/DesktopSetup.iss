@@ -59,8 +59,8 @@ begin
       ShowDeploymentPreparation('正在启动安装管理器…');
       Args := 'desktop-install "' + ExpandConstant('{tmp}\Desktop.zip') +
         '" --archive-sha256 {#DesktopArchiveHash} --version {#DesktopVersion} --progress-v1';
-      if not ExecAndLogOutput(ExpandConstant('{tmp}\CRS.Desktop.Installer.exe'),
-          Args, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ExitCode, @ReceiveDeploymentProgress) then
+      if not RunDeploymentManager(ExpandConstant('{tmp}\CRS.Desktop.Installer.exe'),
+          Args, ExpandConstant('{tmp}'), ExitCode) then
         Result := DeploymentFailure('小财牛')
       else if ExitCode <> 0 then
       begin
@@ -79,6 +79,6 @@ begin
       Result := DeploymentFailure('小财牛');
     end;
   finally
-    DeploymentPage.Hide();
+    EndDeploymentProgress();
   end;
 end;

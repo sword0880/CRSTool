@@ -41,9 +41,9 @@ internal sealed class AuthorEditor : WatchEditor
     private int matchedCount;
     private int scopeCount;
     private bool bindingFilters;
-    private readonly TextBox search = new() { MinHeight = 30, MaxLength = 120, MinWidth = 160, ToolTip = "搜索作者名称或账号 ID" };
-    private readonly ComboBox group = new() { Width = 125, Height = 30, DisplayMemberPath = nameof(GroupChoice.Label), Margin = new(6, 0, 0, 0) };
-    private readonly ComboBox tracking = new() { Width = 105, Height = 30, Margin = new(6, 0, 0, 0) };
+    private readonly TextBox search = new() { Height = 36, MaxLength = 120, MinWidth = 160, FontSize = 13, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "搜索作者名称或账号 ID" };
+    private readonly ComboBox group = new() { Height = 36, FontSize = 13, VerticalContentAlignment = VerticalAlignment.Center, DisplayMemberPath = nameof(GroupChoice.Label) };
+    private readonly ComboBox tracking = new() { Height = 36, FontSize = 13, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly TextBlock pageText = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 8, 0) };
     private readonly Button previous;
     private readonly Button next;
@@ -119,12 +119,27 @@ internal sealed class AuthorEditor : WatchEditor
         DockPanel.SetDock(summary, Dock.Left);
         toolbar.Children.Add(summary);
 
-        var filters = new DockPanel { Margin = new(0, 0, 0, 8) };
-        DockPanel.SetDock(tracking, Dock.Right);
-        DockPanel.SetDock(group, Dock.Right);
-        filters.Children.Add(tracking);
-        filters.Children.Add(group);
-        filters.Children.Add(new StackPanel { Children = { new TextBlock { Text = "作者名称或账号 ID" }, search } });
+        var filters = new Grid { Margin = new(0, 0, 0, 12) };
+        filters.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        filters.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+        filters.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
+        filters.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        filters.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        void AddFilter(string label, Control field, int column)
+        {
+            var gap = column == 0 ? 0 : 8;
+            var caption = new TextBlock { Text = label, Margin = new(gap, 0, 0, 5) };
+            caption.SetResourceReference(StyleProperty, "UiHintText");
+            Grid.SetColumn(caption, column);
+            filters.Children.Add(caption);
+            field.Margin = new(gap, 0, 0, 0);
+            Grid.SetColumn(field, column);
+            Grid.SetRow(field, 1);
+            filters.Children.Add(field);
+        }
+        AddFilter("作者名称或账号 ID", search, 0);
+        AddFilter("作者分组", group, 1);
+        AddFilter("跟踪状态", tracking, 2);
         list.SetResourceReference(StyleProperty, "UiDenseDataGrid");
         VirtualizingPanel.SetIsVirtualizing(list, true);
         VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
@@ -372,19 +387,19 @@ internal sealed class AuthorEditor : WatchEditor
         var summary=$"工作表「{preview.Sheet}」\n可导入 {preview.Authors.Length} 位，重复 {preview.Duplicates} 行，无效 {preview.InvalidRows} 行。";
         if(preview.Issues.Length>0)summary+="\n\n"+string.Join("\n",preview.Issues);
         if(preview.Authors.Length==0){MessageBox.Show(this,summary,"导入观察名单");return;}
-        var available=WatchProtocol.MaximumAuthors-existing.Count;
-        if(preview.Authors.Length>available)
-            throw new ArgumentException($"观察名单还可新增 {Math.Max(0,available)} 位作者，本次有 {preview.Authors.Length} 位。请缩减 Excel 后重试。");
         if(MessageBox.Show(this,summary+"\n\n导入后启用跟踪，已有作者保留。是否继续？","导入观察名单",
                 MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
 
         var saved=0;
         try
         {
+            ShowStatus($"正在导入作者：0 / {preview.Authors.Length}");
             foreach(var author in preview.Authors)
             {
                 await client.SaveAsync(new("author-save",Author:author),lifetime);
                 saved++;
+                if (saved % 25 == 0 || saved == preview.Authors.Length)
+                    ShowStatus($"正在导入作者：{saved} / {preview.Authors.Length}");
             }
             scope.SelectedIndex=0;
             await RefreshAsync(preview.Authors[0].Account);

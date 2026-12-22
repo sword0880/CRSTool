@@ -1,11 +1,14 @@
 using CRS.Plugins.XueqiuWatch.Core;
 using CRS.Plugins.XueqiuWatch.Wpf;
+using NPOI.XSSF.UserModel;
+using System.IO;
 
 internal static class XueqiuAuthorListChecks
 {
     internal static void Run()
     {
-        foreach (var size in new[] { 800, 2000, 801 })
+        CheckLargeExcelImport();
+        foreach (var size in new[] { 800, 2000, 801, 2101 })
         {
             var authors = Enumerable.Range(1, size).Select(i => new Author($"{i:D8}", $"作者{i:D4}", Active: i % 2 == 0) { Group = i % 4 == 0 ? "测试组" : null }).Reverse().ToArray();
             var rows = AuthorListFilter.Filter(authors, false, "", null, null);
@@ -24,6 +27,32 @@ internal static class XueqiuAuthorListChecks
         if (AuthorListFilter.Filter([archived], false, "", null, null).Length != 0 ||
             AuthorListFilter.Filter([archived], true, "", null, null).Length != 1 || AuthorListFilter.PageCount(0) != 1)
             throw new Exception("作者归档或空列表状态错误。");
-        Console.WriteLine("作者名单回归通过：800/801/2000 位分页、搜索、组合筛选、归档与空列表。");
+        Console.WriteLine("作者名单回归通过：800/801/2000/2101 位分页、搜索、组合筛选、归档与空列表。");
+    }
+
+    private static void CheckLargeExcelImport()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"CRS.AuthorImport-{Guid.NewGuid():N}.xlsx");
+        const int count = 2101;
+        try
+        {
+            using (var workbook = new XSSFWorkbook())
+            {
+                var sheet = workbook.CreateSheet("authors");
+                sheet.CreateRow(0).CreateCell(0).SetCellValue("account");
+                for (var i = 1; i <= count; i++)
+                    sheet.CreateRow(i).CreateCell(0).SetCellValue((9000000000L + i).ToString());
+                sheet.CreateRow(count + 1).CreateCell(0).SetCellValue("9000000001");
+                sheet.CreateRow(count + 2).CreateCell(0).SetCellValue("invalid");
+                using var stream = File.Create(path);
+                workbook.Write(stream);
+            }
+            var preview = AuthorExcelImport.Read(path, new HashSet<string> { "9000000002" }, CancellationToken.None);
+            if (preview.Authors.Length != count - 1 || preview.Duplicates != 2 || preview.InvalidRows != 1 ||
+                preview.Authors[^1].Account != (9000000000L + count).ToString())
+                throw new Exception("Excel large author preview lost rows or changed deduplication.");
+            Console.WriteLine("PASS 2101-row Excel author preview with duplicates and invalid rows.");
+        }
+        finally { File.Delete(path); }
     }
 }

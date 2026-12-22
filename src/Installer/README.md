@@ -101,6 +101,7 @@ Desktop、Worker 和插件复用 `CRS.Installer.Core` 的清单、事务日志�
 Worker 与 Desktop 的 Inno Setup 安装向导复用 `tools/installer/InstallationProgress.iss`，由 C# `InstallationProgress` 输出实际事务阶段，而不是按照预计耗时模拟百分比。界面显示目标版本、已确认的原版本、当前阶段、管理器运行时间和可折叠的阶段记录；解包期间使用动态进度条。失败时保留最后阶段、退出代码（如已获得）与 Setup 日志路径。
 
 - 向导在 `deploy` 或 `desktop-install` 命令末尾显式附加 `--progress-v1`；Worker 的 `install`、`upgrade` 命令也可选用此协议。默认 CLI 的 JSON 结果不变。
+- 两个向导共用后台进程等待器，直接启动 C# 安装管理器，持续响应窗口消息并从私有临时目录读取进度输出，不经过 PowerShell 或命令行中介。事务执行期间可移动窗口、查看阶段记录，但不可取消安装；最终以管理器退出码和原有安装校验为准。
 - 阶段事件为 `CRS_PROGRESS_V1|<stage>|<elapsed-seconds>`，版本信息为 `CRS_PROGRESS_V1|Versions|<old-or-none-or-unknown>|<target>`。仅传输固定阶段枚举和规范化版本，不将原始异常、凭据或文件内容作为进度文本。每两秒重报活动阶段以更新时间，终态停止重报。
 - Desktop 在提取发行 ZIP、安装管理器、等待安装锁、展开文件、校验展开结果及清理旧版本时分别显示阶段。`CRS_PROGRESS_V1|Files|<completed>|<total>` 仅用于实际 ZIP 条目计数，不代表整个安装的完成百分比。
 - 首装、升级和已确认发行重装使用对应的实际步骤；Desktop 不虚构服务停启或数据库备份。独立插件以及诊断入口的显式恢复命令仍保留其原有 CLI 输出。

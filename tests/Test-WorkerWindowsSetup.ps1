@@ -114,6 +114,13 @@ function Invoke-TestSetup([string]$Path, [string]$LogName, [int]$ExpectedExitCod
             if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 100 | Out-Host }
             throw "安装程序返回 $($process.ExitCode)，预期 $ExpectedExitCode。安装日志：$log"
         }
+        if ($ExpectedExitCode -eq 0 -and $Path -eq $SetupPath) {
+            $output = Get-Content -LiteralPath $log -Raw
+            if ($output -notmatch 'CRS_PROGRESS_V1\|Checking\|\d+' -or
+                $output -notmatch 'CRS_PROGRESS_V1\|Completed\|\d+') {
+                throw "Setup did not relay the manager's progress protocol: $log"
+            }
+        }
     } finally { $process.Dispose() }
     return $log
 }

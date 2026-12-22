@@ -155,8 +155,6 @@ internal sealed partial class WatchStore : IDisposable
         var old = existing is null ? null : WatchProtocol.Decode<Author>(existing);
         if (input.Revision != (old?.Revision ?? 0))
             throw new ArgumentException("此账号已存在或刚刚被修改，请刷新观察名单。");
-        if (old is null && Convert.ToInt32(Scalar("SELECT count(*) FROM authors", transaction)) >= WatchProtocol.MaximumAuthors)
-            throw new ArgumentException("观察名单已达到支持的账号数量。");
 
         var name = WatchInput.Text(input.Name, 40, true);
         var note = WatchInput.Text(input.Note, 80);

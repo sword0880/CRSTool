@@ -44,6 +44,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          # New queued releases resolve main when they acquire the release slot.
+          # Reruns retain the original commit and reject obsolete source.
+          ref: ${{ github.run_attempt == 1 && 'refs/heads/main' || github.sha }}
           fetch-depth: 0
       - name: Check release version before building
         id: prepare

@@ -136,9 +136,9 @@ begin
       ShowDeploymentPreparation('正在提取 Worker 发行文件（2/2）…');
       ExtractTemporaryFiles('{tmp}\worker\*');
       ShowDeploymentPreparation('正在启动安装管理器…');
-      if ExecAndLogOutput(ExpandConstant('{tmp}\manager\CRS.Installer.Windows.exe'),
+      if RunDeploymentManager(ExpandConstant('{tmp}\manager\CRS.Installer.Windows.exe'),
         'deploy ' + AddQuotes(ExpandConstant('{tmp}\worker')) + ' --manifest-sha256 {#WorkerManifestHash} --register-manager true' + RepairOption + ' --progress-v1',
-        ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code, @ReceiveDeploymentProgress) then
+        ExpandConstant('{sys}'), Code) then
       begin
         Log(Format('CRS Worker deployment exited with code %d.', [Code]));
         if Code = 0 then Result := '' else Result := DeploymentFailure('CRS Worker') + #13#10 + '退出代码：' + IntToStr(Code);
@@ -153,6 +153,6 @@ begin
       Result := DeploymentFailure('CRS Worker');
     end;
   finally
-    DeploymentPage.Hide();
+    EndDeploymentProgress();
   end;
 end;

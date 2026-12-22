@@ -33,7 +33,7 @@
 - 作者可添加、编辑、暂停、恢复或移出。恢复作者会重新启用采集，并继续尚未完成的最近 30 天历史回补。
 - 观察名单每页 200 位，按名称排序；支持名称/账号 ID 搜索、分组和跟踪状态筛选，当前页可用 Ctrl/Shift 多选，通过更多菜单批量分组、暂停、启用、移出或恢复。跨页不会隐式保留选择，操作前会确认人数。
 - 标的跟踪和最近消息统一使用搜索式作者选择窗口，可按分组找人；股票原帖统计默认仅显示前 5 位作者，其余通过全部作者入口搜索选择。
-- 观察名单支持最多 2000 位作者（包括已移出的历史作者）；Worker 以最多 50 位作者为一页传输目录和采集状态，热门股票的完整作者统计单独按 200 位分页。超过旧客户端单帧容量时返回升级提示，不截断名单或提高全局 IPC 上限。
+- 观察名单和 Excel 导入不再限制作者数量；Excel 仍保留文件大小及行数解析安全边界，读取首个工作表全部有效行，重复、无效行单独统计；Worker 以最多 50 位作者为一页传输目录和采集状态，热门股票的完整作者统计单独按 200 位分页。超过旧客户端单帧容量时返回升级提示，不截断名单或提高全局 IPC 上限。
 - 启用作者超过 54 位时，采用到期优先调度：重点 1 小时、普通 4 小时、低活跃 12 小时为目标到期间隔；续采和历史回补优先在 5 分钟批次后继续，按到期时点排序并持久化队列。实际完成时间受上游额度与退避限制，不保证目标时效。小名单保持原有采集行为。
 - 作者详情及批量管理支持调整采集优先级，旧版作者缺省为普通。升级桌面插件后使用分页通信。
 - 尚未配置 Cookie 或 Worker 遇到 HTTP 错误时显示「雪球登录」。可以在入口中更新本机 Cookie，下一轮任务读取新的配置，并遵守上游退避时间。
@@ -48,11 +48,11 @@ Core 定义观点和采集协议；WPF 负责交互；Jobs 管理独立 SQLCiphe
 
 - `CRS.Tests.Background --xueqiu-private-data <候选包目录>`
 - `CRS.Tests.Background --xueqiu-timeline`
-- `CRS.Tests.Background --xueqiu-large-authors`（2000 位作者容量、IPC 分页、800 位股票作者统计、优先级与兼容性）
+- `CRS.Tests.Background --xueqiu-large-authors`（2101 位作者保存、IPC 分页、800 位股票作者统计、优先级与兼容性）
 - `CRS.Tests.Background --xueqiu-backfill`
 - `CRS.Tests.Background --xueqiu-original-page-fixture`
 
-桌面加载使用 `CRS.Tests.PluginHost --load-probe`。作者列表分页和筛选回归使用 `CRS.Tests.Wpf --xueqiu-author-list-checks`（800/801/2000 位模拟作者）。
+桌面加载使用 `CRS.Tests.PluginHost --load-probe`。作者列表分页和筛选回归使用 `CRS.Tests.Wpf --xueqiu-author-list-checks`（800/801/2000/2101 位模拟作者和 2101 行 Excel 导入预览）。
 
 
 ### 雪球 API 状态隔离

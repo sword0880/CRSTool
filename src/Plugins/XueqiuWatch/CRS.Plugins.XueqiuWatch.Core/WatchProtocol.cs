@@ -194,7 +194,6 @@ public static class WatchProtocol
     public const int VisibilityStocksPerPage = 200;
     public const int OpinionsPerPage = 6;
     public const int DetailRowsPerPage = 20;
-    public const int MaximumAuthors = 2000;
     public const int AuthorDirectoryPageSize = 50;
     public const int MentionAuthorPageSize = 200;
 

@@ -64,7 +64,7 @@ internal sealed partial class WorkerWatchClient
             authors.AddRange(page.Authors);
             coverage.AddRange(page.Coverage);
             if (page.NextOffset is null) break;
-            if (page.NextOffset <= offset || page.NextOffset > 100_000) throw new InvalidDataException("作者分页游标异常。");
+            if (page.NextOffset <= offset) throw new InvalidDataException("作者分页游标异常。");
             offset = page.NextOffset.Value;
         } while (true);
         return new(authors.DistinctBy(a => a.Account).ToArray(), coverage.DistinctBy(a => a.Account).ToArray(), null);
@@ -73,13 +73,13 @@ internal sealed partial class WorkerWatchClient
     internal async Task<AuthorMentionCount[]> ReadMentionAuthorsAsync(ReviewFilter filter, CancellationToken token)
     {
         var result = new List<AuthorMentionCount>();
-        for (var offset = 0; offset <= WatchProtocol.MaximumAuthors;)
+        for (var offset = 0;;)
         {
             var page = (await AskAsync(new("mention-authors", filter with { Offset = offset }), token)).Mentions
                 ?? throw new InvalidDataException("缺少作者发言统计。");
             var rows = page.AuthorCounts ?? [];
             result.AddRange(rows);
-            offset += rows.Length;
+            offset = checked(offset + rows.Length);
             if (rows.Length == 0 || offset >= page.AuthorCountTotal) break;
         }
         return result.DistinctBy(a => a.Account).OrderByDescending(a => a.Count).ThenBy(a => a.Account, StringComparer.Ordinal).ToArray();

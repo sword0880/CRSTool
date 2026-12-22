@@ -14,7 +14,7 @@ $head = git rev-parse HEAD
 if ($LASTEXITCODE -ne 0 -or $head -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot resolve checked-out commit.' }
 $main = git ls-remote origin refs/heads/main
 if ($LASTEXITCODE -ne 0 -or !$main -or ($main -split '\s+')[0] -cne $head) {
-    throw 'main has changed since dispatch. Run a new release workflow from current main (do not rerun an obsolete dispatch).'
+    throw 'Checked-out source is no longer current main. Dispatch a new release workflow (do not rerun an obsolete dispatch).'
 }
 $dirty = @(git status --porcelain)
 if ($LASTEXITCODE -ne 0 -or $dirty.Count) { throw 'Release preparation requires a clean checkout.' }

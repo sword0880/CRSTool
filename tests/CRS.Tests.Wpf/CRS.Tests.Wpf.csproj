@@ -4,5 +4,6 @@
  <ItemGroup>
   <ProjectReference Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Core/CRS.Plugins.XueqiuWatch.Core.csproj"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/AuthorListFilter.cs" Link="AuthorListFilter.cs"/>
+  <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/Editors/AuthorExcelImport.cs" Link="AuthorExcelImport.cs"/>
  </ItemGroup>
 </Project>
