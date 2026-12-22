@@ -247,7 +247,7 @@ public partial class App : System.Windows.Application
     private IReadOnlyDictionary<string, CRS.PluginHost.DesktopPluginUpdateStore>? desktopPluginUpdates;
 
     internal IReadOnlyDictionary<string, CRS.PluginHost.DesktopPluginUpdateStore> GetDesktopPluginUpdates(string storage) =>
-        desktopPluginUpdates ??= new[] { CRS.PluginHost.DesktopPluginChannel.NationalTeam, CRS.PluginHost.DesktopPluginChannel.Xueqiu }
+        desktopPluginUpdates ??= CRS.PluginHost.DesktopPluginChannelRegistry.All
             .ToDictionary(channel => channel.Id, channel => new CRS.PluginHost.DesktopPluginUpdateStore(storage,
                 DesktopUpdateService.CurrentVersion, typeof(App).Module.ModuleVersionId, CRS.Worker.Ipc.WorkerProtocol.Version, channel));
 
