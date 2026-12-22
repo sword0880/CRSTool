@@ -197,7 +197,7 @@ public partial class MainWindow
         foreach (var item in items) item.IsEnabled = false;
         try
         {
-            var result = await plugins.TryHotSwapAsync(id, Idle, token);
+            var result = await (pluginHotSwapHost ?? plugins).TryHotSwapAsync(id, Idle, token);
             if (!forceClose && result.State is PluginHotSwapState.Activated or PluginHotSwapState.RequiresRestart &&
                 (result.State == PluginHotSwapState.Activated || plugins.Statuses.Any(status => status.Id == id && status.State == PluginState.Failed)))
                 RefreshPluginNavigation(id);
