@@ -88,7 +88,8 @@ try{
     Assert-LocalServiceDirectory $data $true
     $source=New-Candidate '2.0.1'
     $binary='"'+(Join-Path $program 'CRS.Worker.Service.exe')+'" --console --data "'+$data+'" --plugins "'+(Join-Path $program 'Plugins')+'" --pipe "'+$pipe+'"'
-    if(Get-Service -Name $name -ErrorAction SilentlyContinue){throw '测试服务名称发生冲突。'}
+    $existingService=Get-Service -Name $name -ErrorAction SilentlyContinue
+    if($existingService){try{throw '测试服务名称发生冲突。'}finally{$existingService.Dispose()}}
     New-Service -Name $name -DisplayName $name -BinaryPathName $binary -StartupType Automatic -Credential ([PSCredential]::new('NT AUTHORITY\LocalService',[Security.SecureString]::new())) | Out-Null
     $created=$true
     $probe={$null=Invoke-BoundedTestProcess -Name 'health-probe' -Arguments @($assembly,'--isolated-health-probe',$pipe) -AllowNonZero;return $script:LastTestExitCode -eq 0}.GetNewClosure()
