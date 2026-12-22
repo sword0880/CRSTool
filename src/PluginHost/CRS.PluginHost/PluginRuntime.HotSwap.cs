@@ -28,6 +28,9 @@ public sealed partial class PluginRuntime
             var old = sessions.SingleOrDefault(item => item.Status.Id == id);
             if (old is null || old.Status.State != PluginState.Started)
                 return Restart("插件当前未处于可热切换的运行状态。");
+            var pageValidator = validatePage;
+            if (pageValidator is null)
+                return Restart("宿主未配置页面验证器，候选版本需要重启后应用。");
             var layout = new PluginStorageLayout(storageRoot, id);
             var hasStorageTransaction = layout.Coordinator.Read() is not null || layout.Coordinator.Active() is not null;
             int attempts;
@@ -75,7 +78,7 @@ public sealed partial class PluginRuntime
                     pages.Select(p => p.RouteKey).Distinct(StringComparer.Ordinal).Count() != pages.Count)
                     throw new InvalidDataException("候选导航路由无效。");
                 var hosted = pages.Select(p => new HostedPage(id, p)).ToArray();
-                foreach (var page in hosted) await validatePage(page, linked.Token);
+                foreach (var page in hosted) await pageValidator(page, linked.Token);
                 linked.Token.ThrowIfCancellationRequested();
                 if (!canSwitch()) throw new InvalidOperationException("候选验证期间插件已不再空闲。");
                 // Do not expose candidate routes or commit until old UI work is cancelled and stopped.
