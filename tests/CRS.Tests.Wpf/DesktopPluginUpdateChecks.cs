@@ -249,10 +249,15 @@ internal static class DesktopPluginUpdateChecks
             var packageDirectory = PackageVerifier.Resolve(bundled, directories[channel.Id]);
             var current = Version.Parse(directories[channel.Id].Split('/')[1]);
             var store = stores[channel.Id];
+            var activeEntry = Path.Combine(packageDirectory, channel.EntryAssembly);
+            var activeHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(activeEntry)));
+            var activeIdentity = System.Reflection.AssemblyName.GetAssemblyName(activeEntry).FullName;
             for (var generation = 1; generation <= 2; generation++)
             {
                 var candidateVersion = new Version(current.Major, current.Minor, current.Build + 1);
-                var bytes = MakeArchive(packageDirectory, candidateVersion, channel: channel);
+                // Append a valid PE overlay on each successive candidate to force byte-distinct
+                // private assemblies while preserving the CLR identity; the ALC, not renaming, isolates them.
+                var bytes = MakeArchive(packageDirectory, candidateVersion, changedEntry: true, channel: channel);
                 using var http = new HttpClient(new FakeGitHub(candidateVersion, bytes, channel));
                 var service = new DesktopPluginReleaseService(http, Host);
                 await StageAsync(service, current, store);
@@ -260,6 +265,12 @@ internal static class DesktopPluginUpdateChecks
                 var manifest = store.VerifyPendingForHotSwap(pending);
                 if (manifest.HotSwapMode != "side-by-side-v1" || manifest.EntryAssembly != channel.EntryAssembly)
                     throw new Exception($"Candidate {channel.Id} is not configured for stable-name side-by-side loading.");
+                var candidateEntry = PackageVerifier.Resolve(store.PackageRoot, Path.Combine(pending.Directory, channel.EntryAssembly));
+                var candidateBytes = File.ReadAllBytes(candidateEntry);
+                var candidateHash = Convert.ToHexString(SHA256.HashData(candidateBytes));
+                var candidateIdentity = System.Reflection.AssemblyName.GetAssemblyName(candidateEntry).FullName;
+                if (candidateHash == activeHash || candidateIdentity != activeIdentity)
+                    throw new Exception($"Candidate {channel.Id} must be byte-distinct while retaining the stable CLR assembly identity.");
 
                 var result = await runtime.TryHotSwapAsync(channel.Id, () => true);
                 if (result.State != PluginHotSwapState.Activated)
@@ -272,6 +283,8 @@ internal static class DesktopPluginUpdateChecks
                 if (other.State != PluginState.Started)
                     throw new Exception($"Updating {channel.Id} affected the other business plugin.");
                 current = candidateVersion;
+                activeHash = candidateHash;
+                activeEntry = candidateEntry;
             }
             Console.WriteLine($"PASS {channel.Id}: two successive in-process generations activated; peer plugin remained running.");
         }
