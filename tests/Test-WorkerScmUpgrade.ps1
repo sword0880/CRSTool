@@ -16,6 +16,46 @@ if(-not (Test-Path -LiteralPath $assembly)){throw '请先构建Release后台测�
 $created=$false;$script:passed=0
 $formal=Get-CimInstance Win32_Service -Filter "Name='CRSBackgroundService'"
 function Check([bool]$Value,[string]$Label){if(-not $Value){throw $Label};$script:passed++;Write-Output "PASS SCM：$Label"}
+
+function Invoke-BoundedTestProcess([string]$Name,[string[]]$Arguments){
+    $timeoutSeconds=120
+    $logDirectory=Join-Path $root 'logs'
+    New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+    $safeName=$Name -replace '[^a-zA-Z0-9_.-]','_'
+    $logPath=Join-Path $logDirectory ($safeName+'.log')
+    $start=[Diagnostics.ProcessStartInfo]::new()
+    $start.FileName='dotnet'
+    $start.WorkingDirectory=$RepositoryRoot
+    $start.UseShellExecute=$false
+    $start.CreateNoWindow=$true
+    $start.RedirectStandardOutput=$true
+    $start.RedirectStandardError=$true
+    foreach($argument in $Arguments){$start.ArgumentList.Add([string]$argument)}
+    $process=[Diagnostics.Process]::new()
+    $process.StartInfo=$start
+    $stdout='';$stderr=''
+    try{
+        if(-not $process.Start()){throw "无法启动测试子进程：$Name"}
+        $stdoutTask=$process.StandardOutput.ReadToEndAsync()
+        $stderrTask=$process.StandardError.ReadToEndAsync()
+        if(-not $process.WaitForExit($timeoutSeconds*1000)){
+            try{$process.Kill($true)}catch{}
+            $process.WaitForExit()
+            $stdout=$stdoutTask.GetAwaiter().GetResult()
+            $stderr=$stderrTask.GetAwaiter().GetResult()
+            @("TIMEOUT after $timeoutSeconds seconds","ExitCode: timeout","STDOUT:",$stdout,"STDERR:",$stderr) |
+                Set-Content -LiteralPath $logPath -Encoding UTF8
+            throw "测试子进程超时（$timeoutSeconds 秒），已终止进程树。日志：$logPath"
+        }
+        $stdout=$stdoutTask.GetAwaiter().GetResult()
+        $stderr=$stderrTask.GetAwaiter().GetResult()
+        $script:LastTestExitCode=$process.ExitCode
+        @("ExitCode: $($process.ExitCode)","STDOUT:",$stdout,"STDERR:",$stderr) |
+            Set-Content -LiteralPath $logPath -Encoding UTF8
+        if($stdout){$stdout -split "`r?`n" | Where-Object {$_ -ne ''}}
+        if($process.ExitCode -ne 0){throw "测试子进程失败（ExitCode=$($process.ExitCode)）：$Name。日志：$logPath"}
+    }finally{$process.Dispose()}
+}
 function Assert-LocalServiceDirectory([string]$Path,[bool]$Writable){
     # 只配置新建测试树；程序只读，数据允许LocalService；不改正式ProgramData或ProgramFiles。
     New-Item -ItemType Directory -Path $Path -Force | Out-Null
@@ -39,7 +79,7 @@ function New-Candidate([string]$Version){
     return $target
 }
 function Assert-Fact([string]$Id){
-    & dotnet $assembly --isolated-fact-read $pipe $Id
+    $null=Invoke-BoundedTestProcess -Name ('fact-read-'+$Id) -Arguments @($assembly,'--isolated-fact-read',$pipe,$Id)
     if($LASTEXITCODE -ne 0){throw '服务升级/恢复后丢失已提交测试事实。'}
 }
 try{
@@ -51,7 +91,7 @@ try{
     if(Get-Service -Name $name -ErrorAction SilentlyContinue){throw '测试服务名称发生冲突。'}
     New-Service -Name $name -DisplayName $name -BinaryPathName $binary -StartupType Automatic -Credential ([PSCredential]::new('NT AUTHORITY\LocalService',[Security.SecureString]::new())) | Out-Null
     $created=$true
-    $probe={& dotnet $assembly --isolated-health-probe $pipe;return $LASTEXITCODE -eq 0}.GetNewClosure()
+    $probe={$null=Invoke-BoundedTestProcess -Name 'health-probe' -Arguments @($assembly,'--isolated-health-probe',$pipe);return $script:LastTestExitCode -eq 0}.GetNewClosure()
     $service=New-WorkerServiceOperations $name $program $probe
     & $service.Start
     $deadline=[DateTime]::UtcNow.AddSeconds(35)
@@ -60,7 +100,7 @@ try{
     Check ($registered.State -eq 'Running' -and $registered.StartName -eq 'NT AUTHORITY\LocalService' -and $registered.PathName -eq $binary) '真实SCM以LocalService启动独立Worker，无正式端点或数据目录复用'
     $keyHash=(Get-FileHash (Join-Path $data 'service-key.dpapi')).Hash
     Start-Sleep -Milliseconds 2200
-    $oldFact=(& dotnet $assembly --isolated-fact-create $pipe | Select-Object -Last 1)
+    $oldFact=(Invoke-BoundedTestProcess -Name 'fact-create-baseline' -Arguments @($assembly,'--isolated-fact-create',$pipe) | Select-Object -Last 1)
     if($LASTEXITCODE -ne 0 -or $oldFact -notmatch '^[a-fA-F0-9]{32}$'){throw 'SCM基线事实创建失败。'}
     $hit=@{Value=$false}
     $failBeforeStart={param($point) if($point -eq 'PreviousMoved'){$hit.Value=$true;throw 'synthetic-before-candidate-start'}}.GetNewClosure()
@@ -78,7 +118,7 @@ try{
     $failAfterOpen={param($point) if($point -eq 'CandidateHealthy'){
         $afterOpen.Hit=$true
         Start-Sleep -Milliseconds 2200
-        $afterOpen.Fact=(& dotnet $assembly --isolated-fact-create $pipe | Select-Object -Last 1)
+        $afterOpen.Fact=(Invoke-BoundedTestProcess -Name 'fact-create-after-candidate' -Arguments @($assembly,'--isolated-fact-create',$pipe) | Select-Object -Last 1)
         if($LASTEXITCODE -ne 0){throw '候选事实创建失败。'}
         throw 'synthetic-after-candidate-write'
     }}.GetNewClosure()
