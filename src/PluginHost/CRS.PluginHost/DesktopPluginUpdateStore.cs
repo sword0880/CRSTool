@@ -44,7 +44,9 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         }
     }
     internal TrustedPackage? PendingForHotSwap() => restartRequired ? null : Read().Pending;
-    internal PluginManifest VerifyPendingForHotSwap(TrustedPackage package) => Verify(root, package, activating: true);
+    // A candidate's private assemblies are intentionally isolated in a new AssemblyLoadContext.
+    // Package hashes and host-owned shared binaries are still verified by Verify(..., false).
+    internal PluginManifest VerifyPendingForHotSwap(TrustedPackage package) => Verify(root, package, activating: false);
     internal void BeginHotSwap(TrustedPackage package)
     {
         using var fileLock = AcquireSelectionLock();
