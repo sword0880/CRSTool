@@ -10,19 +10,6 @@ on:
           - crs.national-team
           - crs.xueqiu-watch
         required: true
-      version:
-        description: Optional exact version assertion; blank increments automatically
-        type: string
-        required: false
-      desktop:
-        description: Target WPF release version (leave empty to skip)
-        type: string
-      worker:
-        description: Target Windows Worker release version (leave empty to skip)
-        type: string
-      after_national_team:
-        description: Also build Xueqiu for this already-installed National Team plugin version
-        type: string
 
 permissions:
   contents: read
@@ -51,7 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PLUGIN_ID: ${{ inputs.plugin }}
-          REQUESTED_PLUGIN_VERSION: ${{ inputs.version }}
+          REQUESTED_PLUGIN_VERSION: ''
         run: ./tools/release/Prepare-PublishVersion.ps1 -Component $env:PLUGIN_ID -RequestedVersion $env:REQUESTED_PLUGIN_VERSION -Mode publish -Repository $env:GITHUB_REPOSITORY
 
   release:
@@ -66,9 +53,6 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PLUGIN_ID: ${{ inputs.plugin }}
       REQUESTED_PLUGIN_VERSION: ${{ needs.preflight.outputs.version }}
-      DESKTOP_VERSION: ${{ inputs.desktop }}
-      WORKER_VERSION: ${{ inputs.worker }}
-      AFTER_NATIONAL_TEAM: ${{ inputs.after_national_team }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -86,6 +70,31 @@ jobs:
           $version = Resolve-CrsReleaseVersion $env:PLUGIN_ID $env:REQUESTED_PLUGIN_VERSION
           "PLUGIN_VERSION=$version" >> $env:GITHUB_ENV
           "version=$version" >> $env:GITHUB_OUTPUT
+          $response = gh api --paginate --slurp "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect published host releases.' }
+          $pages = ConvertFrom-Json -InputObject ($response -join "`n") -NoEnumerate -AsHashtable
+          if ($pages -isnot [array]) { throw 'Unexpected GitHub releases response.' }
+          $releases = @($pages | ForEach-Object { $_ })
+          function Get-LatestHostVersion([string]$Prefix) {
+            $candidates = @(
+              foreach ($release in $releases) {
+                if (!$release.draft -and !$release.prerelease -and $release.tag_name -match ("^" + [regex]::Escape($Prefix) + "(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")) {
+                  [pscustomobject]@{ Version=$release.tag_name.Substring($Prefix.Length); Tag=$release.tag_name }
+                }
+              }
+            ) | Sort-Object { [version]$_.Version } -Descending
+            if (!$candidates.Count) { throw "No published stable release found for $Prefix." }
+            $candidates[0]
+          }
+          $desktop = Get-LatestHostVersion 'desktop-v'
+          $worker = Get-LatestHostVersion 'worker-v'
+          "DESKTOP_VERSION=$($desktop.Version)" >> $env:GITHUB_ENV
+          "WORKER_VERSION=$($worker.Version)" >> $env:GITHUB_ENV
+          "Desktop baseline: $($desktop.Tag)" | Write-Host
+          "Worker baseline: $($worker.Tag)" | Write-Host
+          if ($env:GITHUB_STEP_SUMMARY) {
+            "### Automatically selected plugin host baselines`n- Desktop: $($desktop.Tag)`n- Worker: $($worker.Tag)" >> $env:GITHUB_STEP_SUMMARY
+          }
       - name: Restore locked dependencies
         run: dotnet restore CRS.sln --locked-mode -m:1
       - name: Build and verify independent plugin assets
@@ -93,14 +102,11 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $versionPattern = '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$'
-          if ($env:PLUGIN_VERSION -cnotmatch $versionPattern -or (!$env:DESKTOP_VERSION -and !$env:WORKER_VERSION)) {
-            throw 'A plugin version and at least one host version are required.'
+          if ($env:PLUGIN_VERSION -cnotmatch $versionPattern -or !$env:DESKTOP_VERSION -or !$env:WORKER_VERSION) {
+            throw 'Plugin version and automatically selected Desktop/Worker baselines are required.'
           }
-          foreach ($version in $env:DESKTOP_VERSION, $env:WORKER_VERSION, $env:AFTER_NATIONAL_TEAM) {
-            if ($version -and $version -cnotmatch $versionPattern) { throw 'Invalid host version.' }
-          }
-          if ($env:AFTER_NATIONAL_TEAM -and (!$env:WORKER_VERSION -or $env:PLUGIN_ID -ne 'crs.xueqiu-watch')) {
-            throw 'The combined installation baseline applies to a Xueqiu Windows Worker release.'
+          foreach ($version in $env:DESKTOP_VERSION, $env:WORKER_VERSION) {
+            if ($version -cnotmatch $versionPattern) { throw 'Invalid host baseline version.' }
           }
           Import-Module ./tools/background/WorkerMaintenance.psm1 -Force
           . ./tools/background/WorkerReleaseArchive.ps1
@@ -136,7 +142,7 @@ jobs:
             throw "No supported baseline asset in $Tag."
           }
 
-          if ($env:DESKTOP_VERSION) {
+          {
             $zip = Get-VerifiedReleaseAsset "desktop-v$env:DESKTOP_VERSION" @("CRS.Desktop.Wpf-$env:DESKTOP_VERSION-win-x64.zip")
             $desktop = Join-Path $root 'desktop'
             Expand-VerifiedArchive $zip $desktop (Get-FileHash -LiteralPath $zip).Hash
@@ -144,7 +150,7 @@ jobs:
             ./tools/desktop/New-DesktopPluginRelease.ps1 -PluginId $env:PLUGIN_ID -DesktopDirectory $desktop -PluginVersion $env:PLUGIN_VERSION -OutputDirectory $output
             $outputs += $output
           }
-          if ($env:WORKER_VERSION) {
+          {
             if ($env:PLUGIN_ID -eq 'crs.xueqiu-watch' -and $env:WORKER_VERSION -eq '2.0.3') {
               # The installed Worker 2.0.3 recovery tools support Xueqiu schema v22.
               # This code-only package must not introduce the later v23 migration.
@@ -167,22 +173,6 @@ jobs:
             Expand-VerifiedArchive $archive $delta (Get-FileHash -LiteralPath $archive).Hash
             Merge-WorkerPluginDelta $worker $delta (Join-Path $root 'worker-candidate') $env:PLUGIN_ID
             $outputs += $output
-            if ($env:AFTER_NATIONAL_TEAM) {
-              $shortHash = $workerHash.Substring(0,12).ToLowerInvariant()
-              $name = "CRS.NationalTeam.Worker-$env:AFTER_NATIONAL_TEAM-worker-$env:WORKER_VERSION-$shortHash-win-x64.zip"
-              $archive = Get-VerifiedReleaseAsset "plugin-national-team-v$env:AFTER_NATIONAL_TEAM" @($name)
-              $nationalDelta = Join-Path $root 'national-team-delta'
-              Expand-VerifiedArchive $archive $nationalDelta (Get-FileHash -LiteralPath $archive).Hash
-              $combined = Join-Path $root 'worker-with-national-team'
-              $baseline = Merge-WorkerPluginDelta $worker $nationalDelta $combined 'crs.national-team'
-              $output = Join-Path $root 'worker-after-national-team-assets'
-              ./tools/background/New-WorkerPluginRelease.ps1 -PluginId $env:PLUGIN_ID -BaselineDirectory $combined -BaselineManifestSha256 $baseline.ManifestSha256 -PluginVersion $env:PLUGIN_VERSION -OutputDirectory $output
-              $archive = (Get-ChildItem -LiteralPath $output -Filter '*.zip' -File).FullName
-              $delta = Join-Path $root 'worker-after-national-team-delta'
-              Expand-VerifiedArchive $archive $delta (Get-FileHash -LiteralPath $archive).Hash
-              Merge-WorkerPluginDelta $combined $delta (Join-Path $root 'worker-with-both-candidate') $env:PLUGIN_ID
-              $outputs += $output
-            }
           }
 
           $assets = @(foreach ($dir in $outputs) {
@@ -195,9 +185,6 @@ jobs:
           $lines | Set-Content -LiteralPath $checksums -Encoding ascii
           $assets += $checksums
           $notes = "$env:PLUGIN_ID $env:PLUGIN_VERSION 独立更新包。桌面插件在小财牛的插件管理中更新。Windows Worker 插件用 C# 安装管理器的 plugin-archive 命令，要求与包声明的基线发行一致。请核对 SHA256SUMS.txt。"
-          if ($env:AFTER_NATIONAL_TEAM) {
-            $notes += " To update both Worker plugins, install National Team $env:AFTER_NATIONAL_TEAM first. Choose the Xueqiu archive whose fingerprint prefix matches the installed release.json."
-          }
           if ($env:PLUGIN_ID -eq 'crs.xueqiu-watch' -and $env:WORKER_VERSION -eq '2.0.3') {
             $notes += " The Worker 2.0.3 package retains Xueqiu database schema v22. The newer author archive and single-author initialization require a later Worker release."
           }
