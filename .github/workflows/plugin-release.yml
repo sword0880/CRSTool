@@ -142,7 +142,7 @@ jobs:
             throw "No supported baseline asset in $Tag."
           }
 
-          {
+          if ($env:DESKTOP_VERSION) {
             $zip = Get-VerifiedReleaseAsset "desktop-v$env:DESKTOP_VERSION" @("CRS.Desktop.Wpf-$env:DESKTOP_VERSION-win-x64.zip")
             $desktop = Join-Path $root 'desktop'
             Expand-VerifiedArchive $zip $desktop (Get-FileHash -LiteralPath $zip).Hash
@@ -150,7 +150,7 @@ jobs:
             ./tools/desktop/New-DesktopPluginRelease.ps1 -PluginId $env:PLUGIN_ID -DesktopDirectory $desktop -PluginVersion $env:PLUGIN_VERSION -OutputDirectory $output
             $outputs += $output
           }
-          {
+          if ($env:WORKER_VERSION) {
             if ($env:PLUGIN_ID -eq 'crs.xueqiu-watch' -and $env:WORKER_VERSION -eq '2.0.3') {
               # The installed Worker 2.0.3 recovery tools support Xueqiu schema v22.
               # This code-only package must not introduce the later v23 migration.
