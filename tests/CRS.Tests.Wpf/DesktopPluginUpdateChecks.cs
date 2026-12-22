@@ -337,6 +337,10 @@ internal static class DesktopPluginUpdateChecks
             var packageDirectory = PackageVerifier.Resolve(bundled, directories[channel.Id]);
             var current = Version.Parse(directories[channel.Id].Split('/')[1]);
             var store = stores[channel.Id];
+            var expectedRoutes = runtime.Pages.Where(page => page.PluginId == channel.Id)
+                .Select(page => page.Route).Order(StringComparer.Ordinal).ToArray();
+            if (expectedRoutes.Length == 0 || expectedRoutes.Distinct(StringComparer.Ordinal).Count() != expectedRoutes.Length)
+                throw new Exception($"Initial WPF page set for {channel.Id} is empty or contains duplicate routes.");
             var archives = channel.Id == DesktopPluginChannel.Xueqiu.Id
                 ? new[] { xueqiuFirstArchive, xueqiuSecondArchive }
                 : new[] { nationalFirstArchive, nationalSecondArchive };
@@ -378,6 +382,11 @@ internal static class DesktopPluginUpdateChecks
                 var other = runtime.Statuses.Single(status => status.Id != channel.Id);
                 if (other.State != PluginState.Started)
                     throw new Exception($"Updating {channel.Id} affected the other business plugin.");
+                var actualRoutes = runtime.Pages.Where(page => page.PluginId == channel.Id)
+                    .Select(page => page.Route).Order(StringComparer.Ordinal).ToArray();
+                if (!actualRoutes.SequenceEqual(expectedRoutes, StringComparer.Ordinal) ||
+                    actualRoutes.Distinct(StringComparer.Ordinal).Count() != actualRoutes.Length)
+                    throw new Exception($"Hot-swap {channel.Id} left stale, missing or duplicate WPF navigation pages.");
                 current = candidateVersion;
                 activeHash = candidateHash;
                 activeIdentity = candidateIdentity;
