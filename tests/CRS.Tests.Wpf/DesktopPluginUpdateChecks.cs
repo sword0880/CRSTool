@@ -229,7 +229,7 @@ internal static class DesktopPluginUpdateChecks
             await CheckStartupAsync(bundled, caseRoot, Store(caseRoot), phase == "healthy" ? candidate : current);
             var journal = ReadPluginJournal(caseRoot);
             var projected = Store(caseRoot).ReadLatestTransaction();
-            if (projected?.Stage != journal?.Stage || projected?.CandidateVersion != candidate.ToString(3) ||
+            if (projected is null || journal is null || projected.Stage != journal.Stage || projected.CandidateVersion != candidate.ToString(3) ||
                 projected.UpdatedAt == default)
                 throw new Exception("Management recovery status does not match the durable journal after process termination.");
             if (phase == "starting" && journal?.Stage != InstallationStage.RolledBack)
