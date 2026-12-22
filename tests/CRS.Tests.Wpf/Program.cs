@@ -64,6 +64,9 @@ static int RunHotSwapOnSta(Func<Task> run)
    var app=new System.Windows.Application {ShutdownMode=System.Windows.ShutdownMode.OnExplicitShutdown};
    app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ThemesDictionary {Theme=Wpf.Ui.Appearance.ApplicationTheme.Light});
    app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
+   // Match production App.xaml; business views rely on the shared CRS resource keys.
+   app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary {Source=new Uri("pack://application:,,,/CRS.Desktop.Wpf;component/Styles/BrandPalette.xaml")});
+   app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary {Source=new Uri("pack://application:,,,/CRS.Desktop.Wpf;component/Styles/SharedStyles.xaml")});
    app.Startup+=async (_,_) =>
    {
     try {await run();app.Shutdown(0);}
