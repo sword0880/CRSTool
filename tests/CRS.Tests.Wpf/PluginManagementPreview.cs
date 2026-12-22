@@ -60,7 +60,30 @@ internal static class PluginManagementPreview
                     if (actual != selection)
                         throw new InvalidOperationException($"插件选中行底色为 {actual}，应为 {selection}。行选中状态：{row.IsSelected}，行背景：{row.Background}。");
                 }
-                Console.WriteLine("PASS 插件管理：80行合成状态、只读与禁排序、行回收、整行选择、保存回调及三种宽度截图");
+                var live = new PluginStatus("test.live", "热更新插件") { Version = "1.0.0", State = PluginState.Started };
+                var notice = "1.0.1 等待应用";
+                var livePage = new PluginManagementPage([live], (_, _) => {}, _ => true, readUpdateNotice: _ => notice);
+                var liveGrid = (DataGrid)livePage.FindName("PluginTable");
+                liveGrid.SelectedIndex = 0;
+                var rowNotifications = new List<string?>();
+                var overviewNotifications = new List<string?>();
+                livePage.Rows[0].PropertyChanged += (_, e) => rowNotifications.Add(e.PropertyName);
+                livePage.PropertyChanged += (_, e) => overviewNotifications.Add(e.PropertyName);
+                live.Version = "1.0.1";
+                live.State = PluginState.Failed;
+                live.RecoveryMessage = "需重启恢复";
+                notice = "最近更新：1.0.1 · 已回滚 · 需重启 WPF";
+                livePage.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                try
+                {
+                    if (livePage.Rows[0].Version != "1.0.1" || livePage.Running != 0 || livePage.Failed != 1 ||
+                        !rowNotifications.Contains(nameof(PluginManagementRow.Version)) ||
+                        !overviewNotifications.Contains(nameof(PluginManagementPage.Failed)) ||
+                        ((TextBlock)livePage.FindName("PluginUpdateNotice")).Text != notice)
+                        throw new InvalidOperationException("热更新后管理页没有同步版本、异常统计或恢复记录。");
+                }
+                finally { livePage.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent)); }
+                Console.WriteLine("PASS 插件管理：80行合成状态、三种宽度截图、热更新运行状态与恢复记录同步");
             }
             catch(Exception error){failure=error;}
         });
