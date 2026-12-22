@@ -48,6 +48,13 @@ internal sealed class WindowsWorkerArchive : IDisposable
         return await WorkerRepairPackageSource.DownloadAsync(client, version, digest, stage);
     }
 
+    internal async Task<PackageVerificationResult> DownloadAdministratorConfirmedBaselineAsync(string version)
+    {
+        using var client = new HttpClient();
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("CRS-Worker-Installer/1.0");
+        return await WorkerRepairPackageSource.DownloadAdministratorConfirmedAsync(client, version, stage);
+    }
+
     internal static string ReadPublisher()
     {
         using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);

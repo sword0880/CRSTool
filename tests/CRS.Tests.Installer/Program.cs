@@ -487,22 +487,27 @@ async Task TestRepairDownloadAsync()
     var zip = Path.Combine(root, "repair-download-fixture.zip");
     ZipFile.CreateFromDirectory(package, zip);
     var bytes = await File.ReadAllBytesAsync(zip);
-    foreach (var scenario in new[] { "Exact", "Fallback", "WrongManifest", "Unavailable" })
+    foreach (var scenario in new[] { "Exact", "Fallback", "WrongManifest", "Unavailable", "ConfirmedVersion", "WrongPublishedChecksum" })
     {
         var staging = Directory.CreateDirectory(Path.Combine(root, "repair-download-" + scenario)).FullName;
         var requested = new List<string>();
         using var client = new HttpClient(new TestRepairDownloadHandler(uri =>
         {
             requested.Add(uri.AbsoluteUri);
+            if (uri.AbsolutePath.EndsWith("SHA256SUMS.txt"))
+                return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(
+                    (scenario == "WrongPublishedChecksum" ? new string('0', 64) : HashFile(zip)) + "  CRS.Worker.Service-win-x64-unsigned.zip\n") };
             if (scenario == "Unavailable" || scenario == "Fallback" && uri.AbsolutePath.EndsWith("-unsigned.zip"))
                 return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
         }));
         PackageVerificationResult? result = null;
-        try { result = await WorkerRepairPackageSource.DownloadAsync(client, "2.0.5",
-            scenario == "WrongManifest" ? new string('F', 64) : digest, staging); }
-        catch (InvalidOperationException) when (scenario is "WrongManifest" or "Unavailable") { }
-        Assert((result is { IsValid: true }) == (scenario is "Exact" or "Fallback"),
+        try { result = scenario is "ConfirmedVersion" or "WrongPublishedChecksum"
+            ? await WorkerRepairPackageSource.DownloadAdministratorConfirmedAsync(client, "2.0.5", staging)
+            : await WorkerRepairPackageSource.DownloadAsync(client, "2.0.5",
+                scenario == "WrongManifest" ? new string('F', 64) : digest, staging); }
+        catch (InvalidOperationException) when (scenario is "WrongManifest" or "Unavailable" or "WrongPublishedChecksum") { }
+        Assert((result is { IsValid: true }) == (scenario is "Exact" or "Fallback" or "ConfirmedVersion"),
             "Repair download must use the exact confirmed manifest.");
         Assert(requested.Count == (scenario == "Exact" ? 1 : 2) &&
             requested.All(x => x.StartsWith("https://github.com/sword0880/CRSTool/releases/download/worker-v2.0.5/")),
@@ -515,7 +520,8 @@ async Task TestWorkerRepairAsync()
 {
     foreach (var fault in new[] { "Missing", "Damaged", "MissingService", "MissingProgramAndService", "WrongDigest", "DifferentRelease", "ColdHold",
         "UnresolvedUpgrade", "WrongService", "InterruptedCopy", "NoConfirmedRelease", "UpgradeBaseline",
-        "MissingJournalDamaged", "MissingJournalService", "MissingJournalDifferentRelease", "MissingJournalDamagedManifest", "EmptyInstallDirectory" })
+        "MissingJournalDamaged", "MissingJournalService", "MissingJournalDifferentRelease", "MissingJournalDamagedManifest", "EmptyInstallDirectory",
+        "ConfirmedOriginalVersion", "ConfirmedOriginalMissingService", "DisasterRecovery", "DisasterProbeFailed" })
     {
         var package = await CreatePackageAsync();
         var digest = HashFile(Path.Combine(package, "release.json"));
@@ -541,10 +547,10 @@ async Task TestWorkerRepairAsync()
             platform.ForgetRegistration();
         else
             Directory.Move(program, program + "-deleted-fixture");
-        if (fault == "MissingProgramAndService") platform.ForgetRegistration();
+        if (fault is "MissingProgramAndService" or "ConfirmedOriginalMissingService") platform.ForgetRegistration();
         if (fault == "ColdHold") File.WriteAllText(Path.Combine(data, "maintenance", "cold-recovery.json"), "{}");
         if (fault == "WrongService") platform.FailRegistrationValidation = true;
-        if (fault == "NoConfirmedRelease" || fault.StartsWith("MissingJournal", StringComparison.Ordinal))
+        if (fault == "NoConfirmedRelease" || fault.StartsWith("MissingJournal", StringComparison.Ordinal) || fault.StartsWith("ConfirmedOriginal", StringComparison.Ordinal) || fault.StartsWith("Disaster", StringComparison.Ordinal))
             File.Delete(Path.Combine(data, "maintenance", "installation.json"));
         if (fault == "EmptyInstallDirectory")
         {
@@ -592,9 +598,23 @@ async Task TestWorkerRepairAsync()
                 Assert(!platform.RecoveredExisting && (fault == "NoConfirmedRelease" || fault.StartsWith("MissingJournal", StringComparison.Ordinal) ? current is null : current == original),
                     "Rejected repair must not mutate service or install journal.");
         }
+        else if (fault == "DisasterProbeFailed")
+        {
+            platform.FailRetainedDataProbe = true;
+            try { await coordinator.RepairAsync(package, digest, program, data, disasterRecovery: true); throw new Exception("Probe failure was ignored."); }
+            catch (InvalidDataException) { }
+            var failed = await journal.ReadAsync(default);
+            Assert(failed is { IsDisasterRecovery: true, NewFactsPossible: false, Stage: InstallationStage.NeedsManualRepair } &&
+                platform.StoppedAndDisabled && platform.RetainedDataProbed, "Failed preflight must preserve backup and block live startup.");
+            platform.FailRetainedDataProbe = false;
+            var recovered = await coordinator.RecoverAsync(program, data, failed!.TransactionId, failed.Stage, package, digest);
+            Assert(recovered.Stage == InstallationStage.Committed, "Disaster recovery retry must converge.");
+        }
         else
         {
-            var repaired = await coordinator.RepairAsync(package, digest, program, data);
+            var explicitRecovery = fault.StartsWith("ConfirmedOriginal", StringComparison.Ordinal);
+            var disasterRecovery = fault == "DisasterRecovery";
+            var repaired = await coordinator.RepairAsync(package, digest, program, data, administratorConfirmedOriginalRelease: explicitRecovery, disasterRecovery: disasterRecovery);
             Assert(repaired.IsRepair && repaired.Stage == InstallationStage.Committed && repaired.TransactionId != original.TransactionId,
                 "Repair must create and commit a new transaction.");
             Assert(platform.Registered && platform.HealthChecked &&
@@ -603,6 +623,16 @@ async Task TestWorkerRepairAsync()
                 Assert(Directory.EnumerateDirectories(UpgradeFiles.TransactionProgramRoot(program, repaired.TransactionId),
                     "incomplete-*").Any(), "Damaged program evidence must be preserved.");
             Assert(events.Any(x => x.Contains("|RepairingInstallation|")), "Repair progress missing.");
+            if (explicitRecovery || disasterRecovery)
+            {
+                Assert(repaired.RepairBackupManifestSha256 is { Length: 64 }, "Explicit recovery must record its verified backup.");
+                var backup = Path.Combine(data, "maintenance", repaired.TransactionId.ToString("N"), "snapshot");
+                Assert(File.ReadAllText(Path.Combine(backup, "scheduler-config.db")) == "database evidence" &&
+                    File.ReadAllText(Path.Combine(backup, "service-key.dpapi")) == "key evidence", "Explicit recovery backup is incomplete.");
+            }
+            if (disasterRecovery)
+                Assert(repaired.IsDisasterRecovery && repaired.PreviousVersion == "" && repaired.PreviousManifestSha256 == "" &&
+                    platform.RetainedDataProbed, "Disaster recovery must not claim a known prior version or skip preflight.");
         }
         if (fault != "EmptyInstallDirectory")
             Assert(File.ReadAllText(db) == "database evidence" && File.ReadAllText(key) == "key evidence", "Repair modified user data.");
@@ -965,6 +995,18 @@ sealed class FakeFirstInstallPlatform : IFirstInstallPlatform
     public bool StoppedAndDisabled { get; private set; }
     public bool FailHealth { get; set; }
     public bool FailCopy { get; set; }
+    public bool FailRetainedDataProbe { get; set; }
+    public bool RetainedDataProbed { get; private set; }
+
+    public Task ValidateRetainedDataAsync(string dataDirectory, Guid transactionId, CancellationToken cancellationToken)
+    {
+        RetainedDataProbed = true;
+        var probe = Path.Combine(dataDirectory, "maintenance", transactionId.ToString("N"), "probe", "scheduler-config.db");
+        if (File.ReadAllText(probe) != "database evidence") throw new InvalidDataException("Probe must use verified clone.");
+        File.WriteAllText(probe, "simulated candidate migration on clone");
+        if (FailRetainedDataProbe) throw new InvalidDataException("Simulated incompatible retained database.");
+        return Task.CompletedTask;
+    }
     public bool FailRegistrationValidation { get; set; }
     public bool RecoveredExisting { get; private set; }
     public void ForgetRegistration() => Registered = false;

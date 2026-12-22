@@ -121,7 +121,8 @@ public sealed class FirstInstallCoordinator(
     }
 
     public async Task<InstallationJournalEntry> RepairAsync(string packageDirectory, string trustedManifestSha256,
-        string programDirectory, string dataDirectory, CancellationToken cancellationToken = default)
+        string programDirectory, string dataDirectory, CancellationToken cancellationToken = default,
+        bool administratorConfirmedOriginalRelease = false, bool disasterRecovery = false)
     {
         progress?.Report(InstallationProgressStage.Verifying);
         var source = await verifier.VerifyAsync(packageDirectory, trustedManifestSha256, cancellationToken);
@@ -139,10 +140,30 @@ public sealed class FirstInstallCoordinator(
         var previous = await journal.ReadAsync(cancellationToken);
         var upgrade = await new WorkerUpgradeJournalStore(data).ReadAsync(cancellationToken);
         progress?.Report(InstallationProgressStage.RepairingInstallation);
-        var record = InstallationRepairCoordinator.BeginWorkerRepair(previous, upgrade, source, program, data);
+        if ((administratorConfirmedOriginalRelease || disasterRecovery) && (previous is not null || upgrade is not null ||
+            InstallationStateDetector.PathExists(program) || !InstallationRepairCoordinator.HasRetainedData(data)))
+            throw new InvalidOperationException("Explicit original-version recovery is only available when the program and both journals are missing and data remains.");
+        if (disasterRecovery && ReleaseUpgradePolicy.MigrationBudget(source) != TimeSpan.Zero)
+            throw new InvalidDataException("This release requires explicit storage migration plans. Unknown-baseline recovery cannot safely skip them.");
+        var record = InstallationRepairCoordinator.BeginWorkerRepair(previous, upgrade, source, program, data,
+            administratorConfirmedOriginalRelease || disasterRecovery);
+        if (disasterRecovery)
+            record = record with { IsDisasterRecovery = true, PreviousVersion = "", PreviousManifestSha256 = "" };
         if (await platform.ServiceExistsAsync(cancellationToken))
             await platform.VerifyServiceRegistrationAsync(UpgradeFiles.Child(program, "CRS.Worker.Service.exe"),
                 cancellationToken, requireAutomatic: false);
+        if (administratorConfirmedOriginalRelease || disasterRecovery)
+        {
+            // Preserve the full original data before any executable is copied or started.
+            // The service cannot be allowed to write while the snapshot is being taken.
+            if (await platform.ServiceExistsAsync(cancellationToken))
+                await platform.StopAndDisableServiceAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            using var owner = new FileStream(UpgradeFiles.Child(data, "owner.lock"), FileMode.OpenOrCreate,
+                FileAccess.ReadWrite, FileShare.None);
+            progress?.Report(InstallationProgressStage.BackingUp);
+            var snapshot = UpgradeFiles.Snapshot(data, RepairSnapshotRecord(record), cancellationToken, progress);
+            record = record with { RepairBackupManifestSha256 = snapshot.BackupManifestHash };
+        }
         await journal.WriteAsync(record, cancellationToken);
         await WriteLogAsync(log, "Information", "WorkerRepairPrepared", record.TransactionId,
             new Dictionary<string, object?> { ["version"] = record.CandidateVersion }, cancellationToken);
@@ -173,6 +194,8 @@ public sealed class FirstInstallCoordinator(
             throw new InvalidOperationException("First-install recovery selection is stale; refresh diagnostics.");
         if (!CanRecover(record))
             throw new InvalidOperationException("This journal is not an unresolved Worker first-install transaction.");
+        if (record.RepairBackupManifestSha256 is not null)
+            UpgradeFiles.VerifySnapshot(data, RepairSnapshotRecord(record), cancellationToken);
         if (record.IsRepair) progress?.Report(InstallationProgressStage.RepairingInstallation);
         progress?.ReportVersions(record.IsRepair ? record.PreviousVersion : string.Empty, record.CandidateVersion);
         if (InstallationStateDetector.PathExists(UpgradeFiles.Child(data, "maintenance/cold-recovery.json")))
@@ -245,6 +268,18 @@ public sealed class FirstInstallCoordinator(
             await VerifyCandidateAsync(program, record, cancellationToken);
             await platform.VerifyServiceRegistrationAsync(executable, cancellationToken, requireAutomatic: false);
             record = await AdvanceAsync(record, InstallationStage.Switched, journal, log, cancellationToken);
+            if (record.IsDisasterRecovery && !record.NewFactsPossible)
+            {
+                // The service opens only a disposable clone of the verified backup while
+                // the journal is Switched; no scheduler or live database is started.
+                PrepareRecoveryProbe(data, record, cancellationToken);
+                await platform.ApplyDirectorySecurityAsync(program, data, cancellationToken);
+                owner?.Dispose();
+                await platform.ValidateRetainedDataAsync(data, record.TransactionId, cancellationToken);
+                if (!UpgradeFiles.Same(UpgradeFiles.VerifySnapshot(data, RepairSnapshotRecord(record), cancellationToken),
+                    UpgradeFiles.Inventory(data, live: true, cancellationToken)))
+                    throw new InvalidDataException("Retained data changed during the compatibility probe; live startup is blocked.");
+            }
             record = await AdvanceAsync(record with { NewFactsPossible = true }, InstallationStage.Starting, journal, log, cancellationToken);
             owner?.Dispose();
             progress?.Report(InstallationProgressStage.StartingService);
@@ -274,9 +309,39 @@ public sealed class FirstInstallCoordinator(
         }
     }
 
+    private static WorkerUpgradeRecord RepairSnapshotRecord(InstallationJournalEntry record) => new(1,
+        record.TransactionId.ToString("N"), record.IsDisasterRecovery ? record.CandidateManifestSha256 : record.PreviousManifestSha256, record.CandidateManifestSha256,
+        record.IsDisasterRecovery ? record.CandidateVersion : record.PreviousVersion, record.CandidateVersion, "Prepared", false, record.UpdatedAt, record.RepairBackupManifestSha256);
+
+    private static void PrepareRecoveryProbe(string data, InstallationJournalEntry record, CancellationToken ct)
+    {
+        var root = UpgradeFiles.Child(data, "maintenance/" + record.TransactionId.ToString("N"));
+        var inventory = UpgradeFiles.VerifySnapshot(data, RepairSnapshotRecord(record), ct);
+        if (!UpgradeFiles.Same(inventory, UpgradeFiles.Inventory(data, live: true, ct)))
+            throw new InvalidDataException("Retained data changed after the recovery backup; no live data was opened.");
+        var probe = UpgradeFiles.Child(root, "probe");
+        if (Directory.Exists(probe))
+        {
+            _ = UpgradeFiles.Inventory(probe, live: false, ct);
+            Directory.Move(probe, UpgradeFiles.Child(root, "probe-previous-" + Guid.NewGuid().ToString("N")));
+        }
+        Directory.CreateDirectory(probe);
+        foreach (var (relative, hash) in inventory)
+        {
+            ct.ThrowIfCancellationRequested();
+            var target = UpgradeFiles.Child(probe, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(UpgradeFiles.Child(root, "snapshot/" + relative), target);
+            if (!UpgradeFiles.Equal(hash, UpgradeFiles.Hash(target))) throw new IOException("Recovery probe copy differs from backup.");
+        }
+        var receipt = UpgradeFiles.Child(root, "probe-result.json");
+        if (File.Exists(receipt)) File.Move(receipt, UpgradeFiles.Child(root, "probe-result-previous-" + Guid.NewGuid().ToString("N") + ".json"));
+    }
+
     public static bool CanRecover(InstallationJournalEntry record) =>
         record.Product == "CRS.Worker.Service" &&
-        (record.IsRepair ? record.PreviousVersion == record.CandidateVersion &&
+        (record.IsDisasterRecovery ? record.IsRepair && record.RepairBackupManifestSha256 is not null &&
+            record.PreviousVersion == "" && record.PreviousManifestSha256 == "" : record.IsRepair ? record.PreviousVersion == record.CandidateVersion &&
             UpgradeFiles.Equal(record.PreviousManifestSha256, record.CandidateManifestSha256) :
             string.IsNullOrEmpty(record.PreviousVersion) && string.IsNullOrEmpty(record.PreviousManifestSha256)) &&
         record.Stage is InstallationStage.Prepared or InstallationStage.Staged or InstallationStage.Switched

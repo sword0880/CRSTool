@@ -56,7 +56,7 @@ public static class InstallationRepairCoordinator
 
     public static InstallationJournalEntry BeginWorkerRepair(InstallationJournalEntry? installation,
         WorkerUpgradeRecord? upgrade, PackageVerificationResult candidate,
-        string program, string data)
+        string program, string data, bool administratorConfirmedOriginalRelease = false)
     {
         var confirmed = ConfirmedRelease(installation, upgrade);
         if (!candidate.IsValid || candidate.Manifest is not { Development: false } manifest)
@@ -72,8 +72,10 @@ public static class InstallationRepairCoordinator
             var emptyInstallation = installation is null && upgrade is null &&
                 !HasRetainedData(data) && (!InstallationStateDetector.PathExists(program) ||
                     Directory.Exists(program) && !Directory.EnumerateFileSystemEntries(program).Any());
-            if (!manifestMatches && !emptyInstallation)
-                throw new InvalidOperationException("Worker repair cannot identify the previous release: no confirmed journal or matching installed release.json. Existing data has not been changed. Restore the original release manifest or installation/upgrade journal and rerun its trusted setup.");
+            var explicitRecovery = administratorConfirmedOriginalRelease && installation is null && upgrade is null &&
+                !InstallationStateDetector.PathExists(program) && HasRetainedData(data);
+            if (!manifestMatches && !emptyInstallation && !explicitRecovery)
+                throw new InvalidOperationException("Worker repair cannot identify the previous release. Existing data has not been changed. Confirm the original Worker version with --repair-from-version, or restore the original installation/upgrade journal.");
             confirmed = (manifest.Version, candidate.ManifestSha256);
         }
         if (manifest.Version != confirmed.Value.Version ||

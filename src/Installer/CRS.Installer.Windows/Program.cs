@@ -103,12 +103,15 @@ static void Deploy(Arguments options, InstallationProgress? progress)
     if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
         throw new UnauthorizedAccessException("Run from an elevated Administrator session.");
     var registerManager = options.Get("--register-manager");
-    if (options.Get("--manifest-sha256") is not { } digest || options.Values.Count != (registerManager is null ? 1 : 2) ||
+    var repairFromVersion = options.Get("--repair-from-version");
+    var recoverRetainedData = options.Get("--recover-retained-data");
+    if (options.Get("--manifest-sha256") is not { } digest || options.Values.Count != 1 + (registerManager is null ? 0 : 1) + (repairFromVersion is null ? 0 : 1) + (recoverRetainedData is null ? 0 : 1) ||
+        (recoverRetainedData is not null && (recoverRetainedData != "true" || repairFromVersion is not null)) ||
         (registerManager is not null && registerManager != "true"))
         throw new ArgumentException("部署需要可信清单摘要，--register-manager 只接受 true。");
     RunWithDeploymentMutex(() =>
     {
-        DeployAsync(options.Positionals.Single(), digest, registerManager is not null, progress).GetAwaiter().GetResult();
+        DeployAsync(options.Positionals.Single(), digest, registerManager is not null, progress, repairFromVersion, recoverRetainedData is not null).GetAwaiter().GetResult();
     });
 }
 
@@ -209,7 +212,8 @@ static async Task DeployArchiveAsync(Arguments options)
     Environment.ExitCode = 0;
 }
 
-static async Task DeployAsync(string package, string digest, bool registerManager = false, InstallationProgress? progress = null)
+static async Task DeployAsync(string package, string digest, bool registerManager = false, InstallationProgress? progress = null,
+    string? repairFromVersion = null, bool recoverRetainedData = false)
 {
     var services = new WindowsServiceManager();
     var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
@@ -257,13 +261,63 @@ static async Task DeployAsync(string package, string digest, bool registerManage
     var installed = programExists ? await verifier.VerifyAsync(program, confirmed?.Digest) : null;
     var state = InstallationStateDetector.Classify(serviceExists, programExists,
         installed is { IsValid: true }, false, confirmed is not null);
+    if (recoverRetainedData && first is null && upgradeJournal is null && !programExists &&
+        InstallationRepairCoordinator.HasRetainedData(data))
+    {
+        var coordinator = new FirstInstallCoordinator(verifier, firstJournal, platform,
+            new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")), progress);
+        var recovered = await coordinator.RepairAsync(package, digest, program, data, disasterRecovery: true);
+        if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
+        WriteJson(new { Success = true, Action = "RetainedDataDisasterRecovery", Transaction = recovered });
+        return;
+    }
+    if (repairFromVersion is not null && first is null && upgradeJournal is null && !programExists &&
+        InstallationRepairCoordinator.HasRetainedData(data))
+    {
+        if (!Version.TryParse(repairFromVersion, out var originalVersion) || originalVersion.Build < 0 ||
+            originalVersion.Revision >= 0 || originalVersion.ToString(3) != repairFromVersion)
+            throw new InvalidDataException("Confirm the original Worker version in major.minor.patch format.");
+        if (InstallationStateDetector.PathExists(UpgradeFiles.Child(data, "maintenance/cold-recovery.json")))
+            throw new InvalidOperationException("Cold recovery hold is active.");
+        if (serviceExists) services.VerifyRegistration(UpgradeFiles.Child(program, "CRS.Worker.Service.exe"), requireAutomatic: false);
+        var candidate = await verifier.VerifyAsync(package, digest);
+        if (!candidate.IsValid || candidate.Manifest is not { Development: false } manifest ||
+            originalVersion > Version.Parse(manifest.Version))
+            throw new InvalidDataException("Recovery requires a verified setup at or above the confirmed original version.");
+        var coordinator = new FirstInstallCoordinator(verifier, firstJournal, platform,
+            new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")), progress);
+        using var archive = new WindowsWorkerArchive();
+        var baseline = candidate;
+        if (repairFromVersion != manifest.Version)
+        {
+            progress?.ReportVersions(repairFromVersion, manifest.Version);
+            progress?.Report(InstallationProgressStage.DownloadingRepairBaseline);
+            baseline = await archive.DownloadAdministratorConfirmedBaselineAsync(repairFromVersion);
+            ReleaseUpgradePolicy.Check(baseline, candidate, null);
+        }
+        var repaired = await coordinator.RepairAsync(baseline.PackageDirectory, baseline.ManifestSha256,
+            program, data, administratorConfirmedOriginalRelease: true);
+        if (repairFromVersion != manifest.Version)
+        {
+            var repairedUpgrade = await new UpgradeCoordinator(new WindowsUpgradePlatform(progress), verifier, progress: progress)
+                .UpgradeAsync(package, digest, program, data, TimeSpan.FromSeconds(420));
+            if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
+            WriteJson(new { Success = true, Action = "InstallationRepairedAndUpgraded", Transaction = repairedUpgrade });
+        }
+        else
+        {
+            if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
+            WriteJson(new { Success = true, Action = "InstallationRepaired", Transaction = repaired });
+        }
+        return;
+    }
     if (state == InstalledProgramState.New)
     {
         // Both SCM and the program tree may have been deleted. A surviving service
         // key is evidence of an old installation, not authorization to initialize
         // its data under an arbitrary new release without a trusted baseline.
         if (InstallationRepairCoordinator.HasRetainedData(data))
-            throw new InvalidOperationException("Worker data survives but no confirmed release was found. Restore the trusted installation or upgrade journal before repair; existing data has not been changed.");
+            throw new InvalidOperationException("Worker data survives but no confirmed release was found. Confirm the original Worker version with --repair-from-version or restore the trusted installation/upgrade journal; existing data has not been changed.");
         var candidate = await verifier.VerifyAsync(package, digest);
         if (!candidate.IsValid || candidate.Manifest is not { Development: false })
             throw new InvalidDataException("First-install deployment requires a verified production release.");
@@ -475,7 +529,7 @@ CRS Installer Windows
   CRS.Installer.Windows.exe status
   CRS.Installer.Windows.exe verify <package-directory> --manifest-sha256 <trusted-sha256>
   CRS.Installer.Windows.exe install <package-directory> --manifest-sha256 <trusted-sha256>
-  CRS.Installer.Windows.exe deploy <package-directory> --manifest-sha256 <trusted-sha256>
+  CRS.Installer.Windows.exe deploy <package-directory> --manifest-sha256 <trusted-sha256> [--repair-from-version <original-version> | --recover-retained-data true]
   CRS.Installer.Windows.exe deploy-archive <archive> --archive-sha256 <trusted-sha256> [--verify-only true | --register-manager true]
   CRS.Installer.Windows.exe upgrade-signed <archive> --archive-sha256 <trusted-sha256> --version <version> --desktop-protocol <number>
   CRS.Installer.Windows.exe plugin-archive <archive> --archive-sha256 <trusted-sha256> --plugin <id> [--verify-only true]

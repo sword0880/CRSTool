@@ -38,15 +38,93 @@ FinishedLabel=Windows 服务已运行，Worker 健康检查已通过。
 [Code]
 #include "..\..\installer\InstallationProgress.iss"
 
+var
+  RepairModePage: TInputOptionWizardPage;
+  RepairVersionPage: TInputQueryWizardPage;
+
+function NeedsOriginalVersion(): Boolean;
+begin
+  Result := (not DirExists(ExpandConstant('{autopf}\CRS\Background'))) and
+    FileExists(ExpandConstant('{commonappdata}\CRS\Background\scheduler-config.db')) and
+    (not FileExists(ExpandConstant('{commonappdata}\CRS\Background\maintenance\installation.json'))) and
+    (not FileExists(ExpandConstant('{commonappdata}\CRS\Background\maintenance\upgrade.json')));
+end;
+
+function ValidOriginalVersion(const Value: String): Boolean;
+var
+  I, Dots, Digits: Integer;
+begin
+  Result := False;
+  Dots := 0;
+  Digits := 0;
+  for I := 1 to Length(Value) do
+    if Value[I] = '.' then
+    begin
+      if Digits = 0 then Exit;
+      Dots := Dots + 1;
+      Digits := 0;
+    end
+    else if (Value[I] >= '0') and (Value[I] <= '9') then
+      Digits := Digits + 1
+    else Exit;
+  Result := (Dots = 2) and (Digits > 0) and (Length(Value) <= 32);
+end;
+
 procedure InitializeWizard();
 begin
   InitializeDeploymentProgress('CRS Worker', '{#WorkerVersion}');
+  RepairModePage := CreateInputOptionPage(wpWelcome, '恢复 Worker 安装',
+    '检测到原有数据仍在，但程序和安装记录缺失',
+    '请选择恢复方式。两种方式都会保留原有数据。', True, False);
+  RepairModePage.Add('原版本发行包仍可使用：先恢复原版本，再升级');
+  RepairModePage.Add('原版本发行包已删除：使用新版安装包备份并验证数据后恢复');
+  RepairModePage.SelectedValueIndex := 0;
+  if ExpandConstant('{param:RepairFromVersion|}') = 'recover' then RepairModePage.SelectedValueIndex := 1;
+  RepairVersionPage := CreateInputQueryPage(RepairModePage.ID, '确认原 Worker 版本',
+    '请输入删除程序目录前的版本号', '安装器将下载并验证对应的原版本发行包。');
+  RepairVersionPage.Add('原版本号（例如 2.0.9）：', False);
+  RepairVersionPage.Values[0] := ExpandConstant('{param:RepairFromVersion|}');
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := ((PageID = RepairModePage.ID) and not NeedsOriginalVersion()) or
+    ((PageID = RepairVersionPage.ID) and (not NeedsOriginalVersion() or (RepairModePage.SelectedValueIndex = 1)));
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = RepairModePage.ID) and (RepairModePage.SelectedValueIndex = 1) then
+  begin
+    Result := MsgBox('确认原发行包不可用？将备份数据并验证新版程序能否打开数据副本，验证成功才恢复运行。', mbConfirmation, MB_YESNO) = IDYES;
+  end
+  else if (CurPageID = RepairVersionPage.ID) and not ValidOriginalVersion(Trim(RepairVersionPage.Values[0])) then
+  begin
+    MsgBox('请输入准确的原 Worker 版本，例如 2.0.9。', mbError, MB_OK);
+    Result := False;
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
+  RepairOption, OriginalVersion: String;
 begin
+  RepairOption := '';
+  if NeedsOriginalVersion() then
+  begin
+    OriginalVersion := Trim(RepairVersionPage.Values[0]);
+    if RepairModePage.SelectedValueIndex = 1 then
+      RepairOption := ' --recover-retained-data true'
+    else if not ValidOriginalVersion(OriginalVersion) then
+    begin
+      Result := '缺少原 Worker 版本，原有数据未被修改。请确认删除程序目录前的版本后重新安装。';
+      Exit;
+    end
+    else
+      RepairOption := ' --repair-from-version ' + AddQuotes(OriginalVersion);
+  end;
   BeginDeploymentProgress();
   try
     try
@@ -56,7 +134,7 @@ begin
       ExtractTemporaryFiles('{tmp}\worker\*');
       ShowDeploymentPreparation('正在启动安装管理器…');
       if ExecAndLogOutput(ExpandConstant('{tmp}\manager\CRS.Installer.Windows.exe'),
-        'deploy ' + AddQuotes(ExpandConstant('{tmp}\worker')) + ' --manifest-sha256 {#WorkerManifestHash} --register-manager true --progress-v1',
+        'deploy ' + AddQuotes(ExpandConstant('{tmp}\worker')) + ' --manifest-sha256 {#WorkerManifestHash} --register-manager true' + RepairOption + ' --progress-v1',
         ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code, @ReceiveDeploymentProgress) then
       begin
         Log(Format('CRS Worker deployment exited with code %d.', [Code]));

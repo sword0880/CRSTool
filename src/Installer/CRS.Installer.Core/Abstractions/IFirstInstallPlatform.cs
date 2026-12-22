@@ -16,5 +16,6 @@ public interface IFirstInstallPlatform
     Task PrepareExistingServiceForRecoveryAsync(string executablePath, CancellationToken cancellationToken);
     Task StartServiceAsync(TimeSpan timeout, CancellationToken cancellationToken);
     Task WaitForHealthAsync(string executablePath, TimeSpan timeout, CancellationToken cancellationToken);
+    Task ValidateRetainedDataAsync(string dataDirectory, Guid transactionId, CancellationToken cancellationToken);
     Task StopAndDisableServiceAsync(TimeSpan timeout, CancellationToken cancellationToken);
 }

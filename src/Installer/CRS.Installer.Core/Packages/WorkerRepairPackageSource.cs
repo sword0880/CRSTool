@@ -11,17 +11,54 @@ public static class WorkerRepairPackageSource
 
     public static async Task<PackageVerificationResult> DownloadAsync(HttpClient client, string version, string manifestDigest,
         string protectedDirectory, CancellationToken cancellationToken = default)
+        => await DownloadCoreAsync(client, version, manifestDigest, protectedDirectory, cancellationToken);
+
+    // With no retained fingerprint, the administrator must explicitly identify the
+    // original version. Trust only its published checksum, never the downloaded ZIP's self-hash.
+    public static Task<PackageVerificationResult> DownloadAdministratorConfirmedAsync(HttpClient client, string version,
+        string protectedDirectory, CancellationToken cancellationToken = default)
+        => DownloadCoreAsync(client, version, null, protectedDirectory, cancellationToken);
+
+    private static async Task<PackageVerificationResult> DownloadCoreAsync(HttpClient client, string version, string? manifestDigest,
+        string protectedDirectory, CancellationToken cancellationToken)
     {
         if (!Version.TryParse(version, out var parsed) || parsed.Build < 0 || parsed.Revision >= 0 ||
-            parsed.ToString(3) != version || manifestDigest.Length != 64 || !manifestDigest.All(char.IsAsciiHexDigit))
+            parsed.ToString(3) != version || (manifestDigest is not null &&
+                (manifestDigest.Length != 64 || !manifestDigest.All(char.IsAsciiHexDigit))))
             throw new InvalidDataException("Confirmed Worker release identity is invalid.");
         UpgradeFiles.RejectLinks(protectedDirectory);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromMinutes(4));
         var token = deadline.Token;
+        Dictionary<string, string>? checksums = null;
+        if (manifestDigest is null)
+        {
+            using var response = await client.GetAsync(ReleaseRoot + "worker-v" + version + "/SHA256SUMS.txt",
+                HttpCompletionOption.ResponseHeadersRead, token);
+            response.EnsureSuccessStatusCode();
+            using var input = await response.Content.ReadAsStreamAsync(token);
+            var buffer = new byte[65537];
+            var length = 0;
+            while (length < buffer.Length)
+            {
+                var count = await input.ReadAsync(buffer.AsMemory(length), token);
+                if (count == 0) break;
+                length += count;
+            }
+            if (length >= buffer.Length) throw new InvalidDataException("Published checksum file exceeds size limit.");
+            checksums = new(StringComparer.Ordinal);
+            foreach (var line in System.Text.Encoding.UTF8.GetString(buffer, 0, length).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var fields = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length != 2 || fields[0].Length != 64 || !fields[0].All(char.IsAsciiHexDigit) ||
+                    !checksums.TryAdd(fields[1], fields[0]))
+                    throw new InvalidDataException("Published checksum file is invalid.");
+            }
+        }
         Exception? last = null;
         foreach (var asset in new[] { "CRS.Worker.Service-win-x64-unsigned.zip", "CRS.Worker.Service-win-x64.zip" })
         {
+            if (checksums is not null && !checksums.ContainsKey(asset)) continue;
             var archive = UpgradeFiles.Child(protectedDirectory, asset);
             var destination = UpgradeFiles.Child(protectedDirectory, asset + ".extracted");
             try
@@ -45,7 +82,7 @@ public static class WorkerRepairPackageSource
                         await output.WriteAsync(buffer.AsMemory(0, count), token);
                     }
                 }
-                await WorkerArchive.ExtractAsync(archive, UpgradeFiles.Hash(archive), destination, token);
+                await WorkerArchive.ExtractAsync(archive, checksums is null ? UpgradeFiles.Hash(archive) : checksums[asset], destination, token);
                 var verified = await new WorkerPackageVerifier().VerifyAsync(destination, manifestDigest, token);
                 if (verified.IsValid && verified.Manifest is { Development: false } && verified.Manifest.Version == version)
                     return verified;

@@ -94,6 +94,8 @@ namespace CRS.Worker.Service
                 // 权限检查仍先于租约、密钥和数据库打开，独占租约持续覆盖整个服务会话。
                 StorageSecurity.Prepare(locations.Data,locations.Console,stoppingToken);
                 using var ownership=new FileStream(Path.Combine(locations.Data,"owner.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+                if (!locations.Console && await RetainedDataRecoveryProbe.TryRunAsync(locations.Data, AppContext.BaseDirectory,
+                    locations.Plugins, locations.Trust, stoppingToken)) return;
                 if (WindowsRecoveryMode.Read(locations.Data, AppContext.BaseDirectory) is { } recovery)
                 {
                     // 普通调度、插件和业务管道尚未打开。备份会按维护顺序重新取得两个租约。

@@ -173,6 +173,39 @@ public sealed class WindowsFirstInstallPlatform(InstallationProgress? progress =
         throw new TimeoutException("Worker application health did not become ready before the installation deadline.", lastError);
     }
 
+    public async Task ValidateRetainedDataAsync(string dataDirectory, Guid transactionId, CancellationToken cancellationToken)
+    {
+        var receipt = UpgradeFiles.Child(dataDirectory, "maintenance/" + transactionId.ToString("N") + "/probe-result.json");
+        var journal = await new JsonInstallationJournal(dataDirectory).ReadAsync(cancellationToken);
+        if (journal is not { IsDisasterRecovery: true, Stage: InstallationStage.Switched, NewFactsPossible: false } ||
+            journal.TransactionId != transactionId || File.Exists(receipt))
+            throw new InvalidOperationException("Retained data probe transaction is not ready.");
+        try
+        {
+            progress?.Report(InstallationProgressStage.CheckingHealth);
+            await StartServiceAsync(TimeSpan.FromSeconds(45), cancellationToken);
+            var deadline = DateTime.UtcNow.AddMinutes(3);
+            while (DateTime.UtcNow < deadline)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (File.Exists(receipt))
+                {
+                    if (new FileInfo(receipt).Length > 16384) throw new InvalidDataException("Invalid retained-data probe receipt.");
+                    using var doc = System.Text.Json.JsonDocument.Parse(await File.ReadAllBytesAsync(receipt, cancellationToken));
+                    var result = doc.RootElement;
+                    if (result.GetProperty("TransactionId").GetGuid() != transactionId ||
+                        !UpgradeFiles.Equal(result.GetProperty("ManifestSha256").GetString(), journal.CandidateManifestSha256) ||
+                        !result.GetProperty("Success").GetBoolean())
+                        throw new InvalidDataException("Retained data compatibility probe failed; original data has not been opened. See " + receipt);
+                    return;
+                }
+                await Task.Delay(500, cancellationToken);
+            }
+            throw new TimeoutException("Retained data compatibility probe timed out; original data has not been opened.");
+        }
+        finally { await StopAndDisableServiceAsync(TimeSpan.FromSeconds(30), CancellationToken.None); }
+    }
+
     public Task StopAndDisableServiceAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
