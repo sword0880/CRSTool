@@ -168,7 +168,7 @@ public partial class MainWindow : FluentWindow
     {
         // 展示与操作统一使用宿主状态，不按具体插件编写分支。
         var management = new PluginManagementPage(plugins!.Statuses,plugins.SetEnabledForNextStart,plugins.IsEnabledForNextStart,
-            desktopPluginUpdates is null ? null : UpdateDesktopPluginAsync, PluginUpdateAction, id => pluginUpdateNotices.GetValueOrDefault(id));
+            desktopPluginUpdates is null ? null : UpdateDesktopPluginAsync, PluginUpdateAction, ReadPluginUpdateNotice);
         if (desktopPluginUpdates is not null) management.SetCatalog(ReadPluginCatalogAsync,InstallCatalogPluginAsync);
         ShowHostedPage(management);
     }
