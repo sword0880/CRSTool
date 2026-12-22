@@ -131,3 +131,8 @@ RestorePrevious在候选移往failed之后或旧程序移回活动目录之后�
 - 在干净Windows主机、不同DPAPI状态及实际LocalService/SID下恢复，查询原有事实与审核证据，再验证调度。
 
 已完成隔离文件事务、真实SQLCipher/DPAPI及测试自有Worker进程的阶段阻断/强杀检查。`tests/Test-WorkerScmUpgrade.ps1`另外用唯一命名LocalService测试服务复用生产事务模块，10项检查覆盖切换失败恢复、成功提交、新心跳事实后拒绝回退、RetryCandidate、ResumeConfirmed和篡改指纹拒绝；测试服务已移除，正式服务状态/路径/进程未改变。两份测试发行来自同一构建，仅版本清单不同，不能当作真实旧新Schema升级证据。安装/卸载/重装全生命周期、全部真实插件库迁移、硬断电/磁盘满和生产签名成功路径尚未完成，ARCH-002仍未关闭；ARCH-005跨机恢复包和干净机器演练也未完成。
+
+
+### Windows Worker 发行兼容范围
+
+正式发布工作流不再接收手工 `upgrade_from`。目标版本及最低可升级版本取自 `src/Worker/WorkerVersion.props`，自动生成发行清单兼容范围及旧工具兼容列表。当前政策限于同一 major.minor 补丁系列，跨系列必须重新评估迁移与兼容策略。旧发行包仍遵循原清单，不重新修改已发布的摘要或资产。2.0.10 遗漏 2.0.9 的原包不能用于该升级；以通过验收的新发行替代。
