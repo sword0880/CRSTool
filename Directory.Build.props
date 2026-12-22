@@ -12,7 +12,11 @@
     <!-- 对传递引用也固定集中声明版本，避免重新拉入旧 SkiaSharp 和易混淆的原生 SQLite。 -->
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
-  <!-- Side-by-side hot swap isolates identical assembly identities in separate AssemblyLoadContexts; WPF/BAML assembly names remain stable. -->
+  <!-- Keep version-specific intermediate outputs to prevent cross-generation build contamination, but keep the CLR/BAML assembly name stable for WPF XAML compilation. -->
+  <PropertyGroup Condition="'$(DesktopPluginHotSwap)' == 'true' And '$(DesktopPluginVersion)' != '' And $(MSBuildProjectName.StartsWith('CRS.Plugins.'))">
+    <RootNamespace>$(MSBuildProjectName)</RootNamespace>
+    <IntermediateOutputPath>obj/hot-$(DesktopPluginVersion)/$(Configuration)/</IntermediateOutputPath>
+  </PropertyGroup>
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'CRS.Tests.Infrastructure' Or '$(MSBuildProjectName)' == 'CRS.Tests.Verification'">
     <Compile Include="$(MSBuildThisFileDirectory)tests/TestStores.cs" Link="TestStores.cs" />
   </ItemGroup>
