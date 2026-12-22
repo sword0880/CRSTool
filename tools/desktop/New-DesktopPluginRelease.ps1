@@ -34,12 +34,18 @@ $project = if ($PluginId -eq 'crs.national-team') {
 } else {
     Join-Path $repository 'src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'
 }
-$entryAssembly = (Split-Path $project -Leaf) + '.dll'
+$entryName = Split-Path $project -Leaf
+$hotSwap = $false
+$capability = Join-Path $desktop 'desktop-plugin-hot-swap.json'
+if (Test-Path -LiteralPath $capability -PathType Leaf) {
+    $hotSwap = (Get-Content -LiteralPath $capability -Raw | ConvertFrom-Json).mode -ceq 'side-by-side-v1'
+}
+$entryAssembly = if ($hotSwap) { "$entryName.g$($PluginVersion.Replace('.', '_')).dll" } else { "$entryName.dll" }
 $tempRoot = [IO.Directory]::CreateTempSubdirectory('crs-desktop-plugin-').FullName
 $stage = Join-Path $tempRoot 'publish'
 $build = Join-Path $tempRoot 'build'
 try {
-    dotnet publish $project -c Release --no-restore -m:1 -o $stage -p:DisableTransitiveProjectReferences=true "-p:DesktopPluginVersion=$PluginVersion" "-p:DesktopPluginHostDirectory=$desktop" "-p:PluginReleaseCommonDirectory=$desktop" "-p:DesktopPluginOutput=$build" "-p:WindowsSdkPackageVersion=$windowsSdkVersion"
+    dotnet publish $project -c Release --no-restore -m:1 -o $stage -p:DisableTransitiveProjectReferences=true "-p:DesktopPluginVersion=$PluginVersion" "-p:DesktopPluginHotSwap=$($hotSwap.ToString().ToLowerInvariant())" "-p:DesktopPluginHostDirectory=$desktop" "-p:PluginReleaseCommonDirectory=$desktop" "-p:DesktopPluginOutput=$build" "-p:WindowsSdkPackageVersion=$windowsSdkVersion"
     if ($LASTEXITCODE -ne 0) { throw '桌面插件构建失败。' }
 
     $entry = Join-Path $stage $entryAssembly
@@ -52,6 +58,11 @@ try {
     $manifest.minHostVersion = $desktopVersion
     $manifest.maxHostVersion = $desktopVersion
     $manifest.workerProtocol = 2
+if ($hotSwap) {
+    $manifest.hotSwapMode = 'side-by-side-v1'
+    $manifest.entryAssembly = $entryAssembly
+    $manifest.files = @($entryAssembly, [IO.Path]::ChangeExtension($entryAssembly, '.deps.json'))
+}
     foreach ($key in 'backgroundEntry','hostContract','storageMigrationEntry') { $null = $manifest.Remove($key) }
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $pluginManifest -Encoding utf8
 

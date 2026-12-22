@@ -12,14 +12,15 @@ public partial class MainWindow
     private IReadOnlyDictionary<string, DesktopPluginUpdateStore>? desktopPluginUpdates;
     private bool checkingPluginUpdate;
     private readonly Dictionary<string,string> pluginUpdateNotices = new();
+    private readonly HashSet<string> restartOnlyPlugins = new(StringComparer.Ordinal);
 
     private string? PluginUpdateAction(string id)
     {
         if (desktopPluginUpdates?.GetValueOrDefault(id) is not { } updates) return null;
         try
         {
-            if (updates.RestartRequired || updates.PendingVersion is not null)
-                return "重启 WPF";
+            if (updates.RestartRequired || restartOnlyPlugins.Contains(id)) return "重启 WPF";
+            if (updates.PendingVersion is not null) return updates.PendingSupportsHotSwap ? "应用更新" : "重启 WPF";
             if (updates.HasUnresolvedTransaction) return "重启恢复插件";
         }
         catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
@@ -34,14 +35,18 @@ public partial class MainWindow
         var token = taskPageLifetime.Token;
         try
         {
+            var nextCheck = DateTimeOffset.MinValue;
             while (!token.IsCancellationRequested && !forceClose)
             {
+                var checkReleases = DateTimeOffset.UtcNow >= nextCheck;
                 foreach (var id in desktopPluginUpdates.Keys)
                 {
                     token.ThrowIfCancellationRequested();
-                    await CheckAndRememberPluginUpdateAsync(id, interactive: false);
+                    if (checkReleases || desktopPluginUpdates[id].PendingVersion is not null && !restartOnlyPlugins.Contains(id))
+                        await CheckAndRememberPluginUpdateAsync(id, interactive: false);
                 }
-                await Task.Delay(TimeSpan.FromHours(1), token);
+                if (checkReleases) nextCheck = DateTimeOffset.UtcNow.AddHours(1);
+                await Task.Delay(TimeSpan.FromSeconds(30), token);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -69,7 +74,7 @@ public partial class MainWindow
     private PluginCatalogRow CreateCatalogRow(DesktopPluginListing item,Version? worker)
     {
         var store=desktopPluginUpdates![item.Channel.Id];
-        if(store.PendingVersion is { } pending)return new(item,$"{pending} 已下载，等待重启。","重启 WPF",true,true);
+        if(store.PendingVersion is { } pending)return new(item,$"{pending} 已下载，等待应用。",PluginUpdateAction(item.Channel.Id) ?? "应用更新",true,true);
         if(store.RestartRequired || store.HasUnresolvedTransaction)return new(item,"需重启以恢复插件版本。","重启 WPF",true,true);
         var installed=InstalledPluginVersion(item.Channel.Id);
         if(installed>=item.Release.Version)return new(item,$"已安装 {installed.ToString(3)}。","已安装",false);
@@ -132,6 +137,13 @@ public partial class MainWindow
         {
             if (store.RestartRequired || store.PendingVersion is not null || store.HasUnresolvedTransaction)
             {
+                if (store.PendingVersion is not null && store.PendingSupportsHotSwap && !restartOnlyPlugins.Contains(id) && !store.RestartRequired)
+                {
+                    var hot = await TryApplyHotPluginAsync(id, timeout.Token);
+                    if (hot.State != PluginHotSwapState.RequiresRestart) return hot.Message;
+                    restartOnlyPlugins.Add(id);
+                    return hot.Message;
+                }
                 if (!interactive) return "";
                 if (plugins?.IsEnabledForNextStart(id)==false)
                     return $"请先启用{store.Channel.Name}，再重启 WPF 应用更新。";
@@ -156,6 +168,13 @@ public partial class MainWindow
             if (worker < listing.MinimumWorkerVersion) return $"当前 Worker {worker}，请先升级后台服务至 {listing.MinimumWorkerVersion} 或更高版本。";
             var release = listing.Release;
             await service.DownloadAndStageAsync(release, current, store, timeout.Token);
+            restartOnlyPlugins.Remove(id);
+            if (store.PendingSupportsHotSwap)
+            {
+                var hot = await TryApplyHotPluginAsync(id, timeout.Token);
+                if (hot.State == PluginHotSwapState.RequiresRestart) restartOnlyPlugins.Add(id);
+                return hot.Message;
+            }
             return $"{store.Channel.Name} {release.Version} 已下载，重启 WPF 后生效。";
         }
         catch (OperationCanceledException) when (taskPageLifetime.IsCancellationRequested) { return ""; }
@@ -166,5 +185,28 @@ public partial class MainWindow
                 : DesktopUpdateService.DescribeFailure(error);
         }
         finally { checkingPluginUpdate = false; }
+    }
+    private async Task<PluginHotSwapResult> TryApplyHotPluginAsync(string id, CancellationToken token)
+    {
+        bool Idle() => !forceClose && activeHostedPluginId != id &&
+            DataContext is ShellViewModel { State.IsIdle: true } && !OwnedWindows.Cast<System.Windows.Window>().Any(window => window.IsVisible);
+        if (plugins is null || !Idle()) return new(PluginHotSwapState.Deferred, "新版已下载，离开插件页面并完成当前操作后自动应用。");
+        hotSwitchingPluginId = id;
+        CloseCompactNavigation();
+        var items = pluginItems.Where(item => item.Tag is string route && route.StartsWith(id + ":", StringComparison.Ordinal)).ToArray();
+        foreach (var item in items) item.IsEnabled = false;
+        try
+        {
+            var result = await plugins.TryHotSwapAsync(id, Idle, token);
+            if (!forceClose && result.State is PluginHotSwapState.Activated or PluginHotSwapState.RequiresRestart &&
+                (result.State == PluginHotSwapState.Activated || plugins.Statuses.Any(status => status.Id == id && status.State == PluginState.Failed)))
+                RefreshPluginNavigation(id);
+            return result;
+        }
+        finally
+        {
+            hotSwitchingPluginId = null;
+            foreach (var item in items) item.IsEnabled = true;
+        }
     }
 }

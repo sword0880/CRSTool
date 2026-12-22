@@ -18,6 +18,8 @@ public partial class MainWindow : FluentWindow
     private Task? pluginStartup;
     private System.Windows.UIElement? builtInContent;
     private readonly List<NavigationViewItem> pluginItems = [];
+    private string? activeHostedPluginId;
+    private string? hotSwitchingPluginId;
     private readonly PageProvider pageProvider;
     private static readonly Dictionary<string,IReadOnlySet<string>> startupEnablement=[];
     public event Action? DatabaseManagementRequested;
@@ -76,17 +78,17 @@ public partial class MainWindow : FluentWindow
         };
     }
     /// <summary>扩展页与内置页互斥显示；隐藏原内容但保留布局，避免收窄侧栏露出旧页面。</summary>
-    private void ShowHostedPage(System.Windows.UIElement page)
+    private void ShowHostedPage(System.Windows.UIElement page, string? pluginId = null)
     {
         Navigation.ApplyTemplate();
         builtInContent??=FindNavigationContent(Navigation)??throw new InvalidOperationException("导航内容容器未初始化。");
         builtInContent.Visibility=System.Windows.Visibility.Hidden;
-        ClearPluginHeader();PluginContent.Content=page;SetPluginHeader(page);
+        ClearPluginHeader();PluginContent.Content=page;SetPluginHeader(page);activeHostedPluginId=pluginId;
         PluginSurface.Visibility=System.Windows.Visibility.Visible;
     }
     private void HidePlugin()
     {
-        ClearPluginHeader();PluginContent.Content=null;PluginSurface.Visibility=System.Windows.Visibility.Collapsed;
+        ClearPluginHeader();PluginContent.Content=null;PluginSurface.Visibility=System.Windows.Visibility.Collapsed;activeHostedPluginId=null;
         if(builtInContent is not null)builtInContent.Visibility=System.Windows.Visibility.Visible;
     }
     /// <summary>按公开控件类型定位内容区，不依赖主题模板的私有字段和元素名称。</summary>
@@ -114,35 +116,52 @@ public partial class MainWindow : FluentWindow
             plugins=new(root,storage,enablement,ValidatePluginPageAsync,DesktopUpdateService.CurrentVersion,desktopPluginUpdates);
             await plugins.StartAsync();
             if(forceClose) {await plugins.DisposeAsync();return;}
-            foreach(var page in plugins.Pages)
-            {
-                // 复合工作台内的兼容直达路由继续注册，但不在侧栏重复堆积入口。
-                if(!page.Contribution.ShowInNavigation)continue;
-                // 研究工作台是一级入口，其余可见插件页面保留在扩展工具中。
-                var research = page.Route == MarketResearchRoute;
-                var item = research ? CreateMenuItem("市场研究", SymbolRegular.Search24)
-                    : CreateMenuItem(page.Contribution.Title, SymbolRegular.Apps24);
-                item.Tag = page.Route;
-                item.ToolTip = page.Contribution.Title;
-                item.Click+=(_,_)=>
-                {
-                    try {Dispatcher.VerifyAccess();PluginUiResources.Validate(System.Windows.Application.Current.Resources);OpenNavigationGroup(research ? null : ExtensionsGroup);ShowHostedPage(page.Contribution.CreateView());}
-                    catch(Exception error) {HidePlugin();System.Windows.MessageBox.Show(this,"插件页面无法打开；类别："+error.GetType().Name,"插件状态");}
-                };
-                RegisterNavigationLeaf(item);pluginItems.Add(item);
-                if (research) Navigation.MenuItems.Insert(Navigation.MenuItems.IndexOf(ExtensionsGroup), item);
-                else
-                {
-                    ExtensionsGroup.MenuItems.Add(item);
-                    ExtensionsGroup.Visibility = System.Windows.Visibility.Visible;
-                }
-            }
+            foreach(var page in plugins.Pages) RegisterHostedPluginNavigation(page);
             var management=CreateMenuItem("插件管理",SymbolRegular.Settings24);management.ToolTip="插件启停在下次启动时生效";
             management.Click+=(_,_)=>{OpenNavigationGroup(TasksGroup);ShowPluginManagement();};RegisterNavigationLeaf(management);pluginItems.Add(management);TasksGroup.MenuItems.Add(management);
             _ = MonitorDesktopPluginUpdatesAsync();
         }
         catch(Exception error) {System.Windows.MessageBox.Show(this,"插件宿主不可用，现有工作区可继续使用；类别："+error.GetType().Name,"插件状态");}
     }
+    private void RegisterHostedPluginNavigation(CRS.PluginHost.HostedPage page)
+    {
+        if (!page.Contribution.ShowInNavigation) return;
+        var route = page.Route;
+        var pluginId = page.PluginId;
+        var research = route == MarketResearchRoute;
+        var item = research ? CreateMenuItem("市场研究", SymbolRegular.Search24) : CreateMenuItem(page.Contribution.Title, SymbolRegular.Apps24);
+        item.Tag = route; item.ToolTip = page.Contribution.Title;
+        item.Click += (_, _) =>
+        {
+            if (hotSwitchingPluginId == pluginId || forceClose) return;
+            try
+            {
+                Dispatcher.VerifyAccess(); PluginUiResources.Validate(System.Windows.Application.Current.Resources);
+                // Resolve by route, never retain a delegate or page from the previous session.
+                var current = plugins?.Pages.SingleOrDefault(p => p.Route == route);
+                if (current is null) return;
+                OpenNavigationGroup(research ? null : ExtensionsGroup);
+                ShowHostedPage(current.Contribution.CreateView(), pluginId);
+            }
+            catch (Exception error) { HidePlugin(); System.Windows.MessageBox.Show(this,"插件页面无法打开；类别："+error.GetType().Name,"插件状态"); }
+        };
+        RegisterNavigationLeaf(item); pluginItems.Add(item);
+        if (research) Navigation.MenuItems.Insert(Navigation.MenuItems.IndexOf(ExtensionsGroup), item);
+        else { ExtensionsGroup.MenuItems.Add(item); ExtensionsGroup.Visibility = System.Windows.Visibility.Visible; }
+    }
+
+    private void RefreshPluginNavigation(string id)
+    {
+        CloseCompactNavigation();
+        foreach (var item in pluginItems.Where(item => item.Tag is string route && route.StartsWith(id + ":", StringComparison.Ordinal)).ToArray())
+        {
+            if (ReferenceEquals(activeNavigationItem, item)) activeNavigationItem = null;
+            Navigation.MenuItems.Remove(item); ExtensionsGroup.MenuItems.Remove(item); pluginItems.Remove(item);
+        }
+        foreach (var page in plugins!.Pages.Where(page => page.PluginId == id)) RegisterHostedPluginNavigation(page);
+        ExtensionsGroup.Visibility = ExtensionsGroup.MenuItems.Count == 0 ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
+    }
+
     private void ShowPluginManagement()
     {
         // 展示与操作统一使用宿主状态，不按具体插件编写分支。

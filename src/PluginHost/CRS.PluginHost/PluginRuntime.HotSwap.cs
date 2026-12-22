@@ -1,0 +1,158 @@
+using System.IO;
+using System.Reflection;
+using CRS.Plugin.Abstractions;
+using CRS.Plugin.Wpf;
+
+namespace CRS.PluginHost;
+
+public enum PluginHotSwapState { Activated, Deferred, RequiresRestart, Failed, NoPending }
+public sealed record PluginHotSwapResult(PluginHotSwapState State, string Message);
+
+public sealed partial class PluginRuntime
+{
+    private readonly SemaphoreSlim hotSwapGate = new(1);
+    // WPF may retain BAML/type caches. Do not claim unloading; cap generations even across lock/unlock.
+    private static readonly Dictionary<string, int> HotSwapAttempts = new(StringComparer.Ordinal);
+    private const int MaxHotSwapsPerProcess = 2;
+
+    public async Task<PluginHotSwapResult> TryHotSwapAsync(string id, Func<bool> canSwitch, CancellationToken token = default)
+    {
+        if (stopped || cancelled || startup is not { IsCompletedSuccessfully: true }) return Deferred("插件宿主尚未就绪。");
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, runtimeLifetime.Token);
+        await hotSwapGate.WaitAsync(linked.Token);
+        try
+        {
+            if (stopped || cancelled || !canSwitch() || !IsEnabledForNextStart(id)) return Deferred("等待离开当前插件页面并完成操作。");
+            if (desktopUpdates?.GetValueOrDefault(id) is not { } store || store.PendingForHotSwap() is not { } pending)
+                return new(PluginHotSwapState.NoPending, "没有等待激活的插件版本。");
+            var old = sessions.SingleOrDefault(item => item.Status.Id == id);
+            if (old is null || old.Status.State != PluginState.Started || !store.PendingSupportsHotSwap ||
+                old.Manifest.RequestedCapabilities is not ["navigation"] || validatePage is null)
+                return Restart("该版本需要重启 WPF 后应用。");
+            var layout = new PluginStorageLayout(storageRoot, id);
+            if (layout.Coordinator.Read() is not null || layout.Coordinator.Active() is not null)
+                return Restart("存在存储版本事务，需要重启后受控应用。");
+            lock (HotSwapAttempts)
+                if (HotSwapAttempts.GetValueOrDefault(id) >= MaxHotSwapsPerProcess)
+                    return Restart("当前进程的热切换次数已达上限，请重启 WPF 释放旧程序集。");
+            PluginManifest manifest;
+            try
+            {
+                manifest = await Task.Run(() => store.VerifyPendingForHotSwap(pending), linked.Token);
+                if (Version.Parse(manifest.Version) <= Version.Parse(old.Manifest.Version) ||
+                    manifest.SchemaVersion != old.Manifest.SchemaVersion || manifest.HotSwapMode != "side-by-side-v1" ||
+                    !StableNativeDependencies(old, pending, store.PackageRoot))
+                    return Restart("候选版本包含不适合热切换的依赖或数据契约，请重启 WPF。");
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            { return Restart("候选程序集需要在新进程中核验：" + error.Message); }
+            // The user may navigate while package hashing runs. The shell disables the target menu
+            // during the switch, and this second guard protects other callers as well.
+            if (!canSwitch() || linked.IsCancellationRequested) return Deferred("等待插件空闲后热切换。");
+            lock (HotSwapAttempts) HotSwapAttempts[id] = HotSwapAttempts.GetValueOrDefault(id) + 1;
+            VerifiedPluginLoad? candidateLoad = null;
+            IPluginSession? candidateSession = null;
+            PublicHttpGateway? candidateHttp = null;
+            CancellationTokenSource? candidateLifetime = null;
+            var began = false;
+            var oldStopping = false;
+            try
+            {
+                store.BeginHotSwap(pending); began = true;
+                candidateLoad = new(store.PackageRoot, pending, manifest);
+                candidateLifetime = CancellationTokenSource.CreateLinkedTokenSource(runtimeLifetime.Token);
+                candidateHttp = new();
+                candidateSession = candidateLoad.Entry.CreateSession(new PluginContext(id, new PluginJobs(candidateLifetime.Token),
+                    layout.Paths(manifest.Version, "legacy", candidateLifetime.Token), candidateHttp,
+                    new Diagnostics((_, _) => { }), manifest.RequestedCapabilities));
+                await candidateSession.StartAsync(candidateLifetime.Token).AsTask().WaitAsync(TimeSpan.FromSeconds(15), linked.Token);
+                if (candidateSession is not IPluginWpfSession wpf) throw new InvalidDataException("候选缺少 WPF 会话。");
+                var pages = wpf.GetPages();
+                if (pages.Count == 0 || pages.Any(p => string.IsNullOrWhiteSpace(p.RouteKey) || p.RouteKey.Contains(':')) ||
+                    pages.Select(p => p.RouteKey).Distinct(StringComparer.Ordinal).Count() != pages.Count)
+                    throw new InvalidDataException("候选导航路由无效。");
+                var hosted = pages.Select(p => new HostedPage(id, p)).ToArray();
+                foreach (var page in hosted) await validatePage(page, linked.Token);
+                linked.Token.ThrowIfCancellationRequested();
+                if (!canSwitch()) throw new InvalidOperationException("候选验证期间插件已不再空闲。");
+                // Do not expose candidate routes or commit until old UI work is cancelled and stopped.
+                oldStopping = true;
+                old.Lifetime.Cancel();
+                using (var stopTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+                {
+                    await old.Session.StopAsync(stopTimeout.Token).AsTask().WaitAsync(stopTimeout.Token);
+                    await old.Session.DisposeAsync().AsTask().WaitAsync(stopTimeout.Token);
+                }
+                store.Confirm(pending);
+                var replacement = new Running(candidateSession, candidateLifetime, candidateHttp, old.Status, candidateLoad,
+                    old.Lease, pending, manifest, store.PackageRoot);
+                sessions[sessions.IndexOf(old)] = replacement;
+                Pages.RemoveAll(page => page.PluginId == id);
+                if (!cancelled) Pages.AddRange(hosted);
+                old.Status.Version = manifest.Version;
+                old.Status.State = PluginState.Started; old.Status.Error = null; old.Status.Failure = null;
+                old.Status.RecoveryMessage = $"{manifest.Version} 已热更新。";
+                // Transfer the single storage lease to the replacement; the old CLR assembly stays resident.
+                candidateSession = null; candidateLifetime = null; candidateHttp = null; candidateLoad = null;
+                old.Http.Dispose(); old.Lifetime.Dispose(); old.Load.Dispose();
+                return new(PluginHotSwapState.Activated, old.Status.RecoveryMessage);
+            }
+            catch (Exception error)
+            {
+                // A pre-commit candidate failure does not stop or unregister the old session.
+                var safe = !oldStopping;
+                if (began)
+                {
+                    try { store.Reject(pending, canLoadPreviousInThisProcess: safe); }
+                    catch { safe = false; store.RequireRestart(); }
+                }
+                else { safe = false; store.RequireRestart(); }
+                if (!safe)
+                {
+                    Pages.RemoveAll(page => page.PluginId == id);
+                    old.Status.State = PluginState.Failed; old.Status.Error = error.GetType().Name;
+                    old.Status.RecoveryMessage = "热切换未完成，请重启 WPF 执行恢复。";
+                    return Restart(old.Status.RecoveryMessage);
+                }
+                old.Status.RecoveryMessage = "候选启动失败，已保留旧版本：" + error.GetType().Name;
+                return new(PluginHotSwapState.Failed, old.Status.RecoveryMessage);
+            }
+            finally
+            {
+                candidateLifetime?.Cancel();
+                if (candidateSession is not null)
+                {
+                    try
+                    {
+                        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                        await candidateSession.StopAsync(timeout.Token).AsTask().WaitAsync(timeout.Token);
+                        await candidateSession.DisposeAsync().AsTask().WaitAsync(timeout.Token);
+                    }
+                    catch { store.RequireRestart(); }
+                }
+                candidateHttp?.Dispose(); candidateLifetime?.Dispose(); candidateLoad?.Dispose();
+            }
+
+            PluginHotSwapResult Restart(string message) => new(PluginHotSwapState.RequiresRestart, message);
+        }
+        finally { hotSwapGate.Release(); }
+        static PluginHotSwapResult Deferred(string message) => new(PluginHotSwapState.Deferred, message);
+    }
+
+    private static bool StableNativeDependencies(Running old, TrustedPackage candidate, string root)
+    {
+        // A process-global native module may still be in use. Changed or newly introduced native
+        // code is not eligible for this in-process path. Managed dependencies are checked separately.
+        var directory = PackageVerifier.Resolve(root, candidate.Directory);
+        foreach (var (relative, hash) in candidate.Sha256)
+        {
+            if (!relative.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && !relative.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+            var path = PackageVerifier.Resolve(directory, relative);
+            try { _ = AssemblyName.GetAssemblyName(path); continue; }
+            catch (BadImageFormatException) { }
+            if (old.Package.Sha256.TryGetValue(relative, out var previous) && string.Equals(previous, hash, StringComparison.OrdinalIgnoreCase)) continue;
+            return false;
+        }
+        return true;
+    }
+}

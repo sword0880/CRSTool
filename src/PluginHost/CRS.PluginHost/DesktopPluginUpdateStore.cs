@@ -34,6 +34,30 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         TrustedPackage? Pending = null, TrustedPackage? Starting = null, string? Rejected = null);
 
     public string? PendingVersion => Read().Pending is { } package ? VersionName(package) : null;
+    public bool PendingSupportsHotSwap
+    {
+        get
+        {
+            if (restartRequired || Read().Pending is not { } package) return false;
+            var manifest = JsonSerializer.Deserialize<PluginManifest>(File.ReadAllText(PackageVerifier.Resolve(PackageVerifier.Resolve(root, package.Directory), "plugin.json")), PackageVerifier.Json);
+            return manifest?.HotSwapMode == "side-by-side-v1";
+        }
+    }
+    internal TrustedPackage? PendingForHotSwap() => restartRequired ? null : Read().Pending;
+    internal PluginManifest VerifyPendingForHotSwap(TrustedPackage package) => Verify(root, package, activating: true);
+    internal void BeginHotSwap(TrustedPackage package)
+    {
+        using var fileLock = AcquireSelectionLock();
+        var state = Read();
+        if (restartRequired || state.Starting is not null || state.Pending?.Directory != package.Directory ||
+            ReadTransaction() is not { Stage: InstallationStage.Staged })
+            throw new InvalidOperationException("插件候选事务已变化，不能热切换。");
+        Write(state with { Pending = null, Starting = package });
+        selected = package;
+        selectedThisProcess = true;
+        AdvanceTransactionFor(package, InstallationStage.Switched, "PluginHotSwapStarting");
+    }
+    internal void RequireRestart() => restartRequired = true;
     internal bool HasSelectionForThisProcess()
     {
         if (selectedThisProcess) return selected is not null || restartRequired;
@@ -191,7 +215,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         if (manifest.Id != channel.Id || manifest.SchemaVersion != channel.Schema || manifest.WorkerProtocol != workerProtocol ||
             manifest.MinHostVersion != expectedHost || manifest.MaxHostVersion != expectedHost ||
             manifest.RequestedCapabilities.Length != 1 || manifest.RequestedCapabilities[0] != "navigation" ||
-            manifest.EntryAssembly != channel.EntryAssembly)
+            !ValidEntryAssembly(manifest))
             throw new InvalidDataException("此更新包需要不同的插件接口、Worker 协议或数据结构。");
 
         const string hostManifest = "desktop-host.json";
@@ -223,7 +247,26 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
             if (!SHA256.HashData(original).SequenceEqual(SHA256.HashData(candidate)))
                 throw new InvalidDataException("插件包包含与宿主不兼容的共享组件：" + Path.GetFileName(file));
         }
+        if (manifest.HotSwapMode == "side-by-side-v1")
+        {
+            var suffix = GenerationSuffix(manifest.Version);
+            foreach (var file in Directory.EnumerateFiles(packageDirectory, "CRS.Plugins*.dll", SearchOption.AllDirectories))
+            {
+                var identity = System.Reflection.AssemblyName.GetAssemblyName(file);
+                if (identity.Name is not { } name || !name.EndsWith(suffix, StringComparison.Ordinal) || Path.GetFileName(file) != name + ".dll")
+                    throw new InvalidDataException("候选业务程序集未绑定独立发行代次。");
+            }
+        }
         return manifest;
+    }
+
+    internal static string GenerationSuffix(string version) => ".g" + version.Replace('.', '_');
+    private bool ValidEntryAssembly(PluginManifest manifest)
+    {
+        if (manifest.HotSwapMode is null) return manifest.EntryAssembly == channel.EntryAssembly;
+        return manifest.HotSwapMode == "side-by-side-v1" && Version.TryParse(manifest.Version, out var version) &&
+            version.Build >= 0 && version.Revision < 0 && version.ToString(3) == manifest.Version &&
+            manifest.EntryAssembly == Path.GetFileNameWithoutExtension(channel.EntryAssembly) + GenerationSuffix(manifest.Version) + ".dll";
     }
 
     private Selection RecoverUnselectedTransaction(Selection state, out string? recovery)

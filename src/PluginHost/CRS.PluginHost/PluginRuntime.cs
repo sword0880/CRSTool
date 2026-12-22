@@ -19,12 +19,12 @@ public sealed class PluginStatus(string id,string name)
 public sealed record HostedPage(string PluginId,PluginPageContribution Contribution)
 {public string Route=>PluginId+":"+Contribution.RouteKey;}
 /// <summary>官方插件默认上下文宿主，按日志选择成对的代码与数据库代次。</summary>
-public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnlySet<string>? disabledAtStartup=null,
+public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,IReadOnlySet<string>? disabledAtStartup=null,
     Func<HostedPage,CancellationToken,Task>? validatePage=null,Version? hostVersion=null,
     IReadOnlyDictionary<string,DesktopPluginUpdateStore>? desktopUpdates=null):IAsyncDisposable
 {
     private readonly Version currentHostVersion=hostVersion??new(1,0,0);
-    private sealed record Running(IPluginSession Session,CancellationTokenSource Lifetime,PublicHttpGateway Http,PluginStatus Status,VerifiedPluginLoad Load,IDisposable Lease);
+    private sealed record Running(IPluginSession Session,CancellationTokenSource Lifetime,PublicHttpGateway Http,PluginStatus Status,VerifiedPluginLoad Load,IDisposable Lease,TrustedPackage Package,PluginManifest Manifest,string PackageRoot);
     private readonly List<Running> sessions=[];
     public List<PluginStatus> Statuses {get;}=[];
     public List<HostedPage> Pages {get;}=[];
@@ -171,7 +171,7 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
             // 存储核验、会话启动和导航注册全部成功，才允许确认候选版本。
             if(candidateStarting && await coordinator.RecoverAsync(participant!,true,token)!=UpgradeStage.Committed)throw new InvalidDataException("候选启动确认失败。");
             if(desktopPackage is not null)desktopUpdate!.Confirm(desktopPackage);
-            sessions.Add(new(session,lifetime,http,status,load,lease));status.State=PluginState.Started;
+            sessions.Add(new(session,lifetime,http,status,load,lease,selected.Package,selected.Manifest,packageRoot));status.State=PluginState.Started;
             session=null;lifetime=null;http=null;load=null;lease=null;
         }
         catch(Exception error)
@@ -216,6 +216,7 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
     public async ValueTask DisposeAsync()
     {
         if(stopped)return;stopped=true;Cancel();if(startup is not null){try{await startup;}catch(Exception){ /* 启动失败仍继续清理。 */ }}
+        await hotSwapGate.WaitAsync();
         foreach(var item in sessions.AsEnumerable().Reverse())
         {
             item.Status.State=PluginState.Stopping;
@@ -228,6 +229,6 @@ public sealed class PluginRuntime(string releaseRoot,string storageRoot,IReadOnl
             catch(Exception error){item.Status.State=PluginState.Failed;item.Status.Error=error.GetType().Name;}
             finally{item.Http.Dispose();item.Lifetime.Dispose();item.Load.Dispose();item.Lease.Dispose();}
         }
-        sessions.Clear();runtimeLifetime.Dispose();
+        sessions.Clear();runtimeLifetime.Dispose();hotSwapGate.Release();
     }
 }

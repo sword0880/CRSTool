@@ -11,7 +11,7 @@ namespace CRS.PluginHost;
 public sealed record PluginManifest(string Id, string DisplayName, string Version, string ContractApi,
     string MinHostVersion, int SchemaVersion, string EntryAssembly, string EntryType, string[] RequestedCapabilities, string[] Files,
     string RuntimeTarget="net10.0-windows10.0.19041.0",string MinOsVersion="10.0.19041.0",string? MaxHostVersion=null,
-    int? WorkerProtocol=null);
+    int? WorkerProtocol=null, string? HotSwapMode=null);
 // 此索引属于经过验证的宿主发行包，不能相信插件自行提供的哈希声明。
 public sealed record TrustedPackage(string Directory, Dictionary<string, string> Sha256);
 /// <summary>在执行插件前核验路径、完整文件清单、哈希、版本及共享程序集冲突。</summary>
