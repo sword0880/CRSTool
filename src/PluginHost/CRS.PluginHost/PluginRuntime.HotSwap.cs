@@ -14,6 +14,9 @@ public sealed partial class PluginRuntime
     // WPF may retain BAML/type caches. Do not claim unloading; cap generations even across lock/unlock.
     private static readonly Dictionary<string, int> HotSwapAttempts = new(StringComparer.Ordinal);
     private const int MaxHotSwapsPerProcess = 2;
+    // Internal acceptance seam: production always calls the old plugin's real StopAsync.
+    internal Func<IPluginSession, CancellationToken, Task> StopOldForHotSwapAsync { get; set; } =
+        static (session, token) => session.StopAsync(token).AsTask();
 
     public async Task<PluginHotSwapResult> TryHotSwapAsync(string id, Func<bool> canSwitch, CancellationToken token = default)
     {
@@ -86,12 +89,12 @@ public sealed partial class PluginRuntime
                 old.Lifetime.Cancel();
                 using (var stopTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
                 {
-                    await old.Session.StopAsync(stopTimeout.Token).AsTask().WaitAsync(stopTimeout.Token);
+                    await StopOldForHotSwapAsync(old.Session, stopTimeout.Token).WaitAsync(stopTimeout.Token);
                     await old.Session.DisposeAsync().AsTask().WaitAsync(stopTimeout.Token);
                 }
-                store.Confirm(pending);
                 var replacement = new Running(candidateSession, candidateLifetime, candidateHttp, old.Status, candidateLoad,
                     old.Lease, pending, manifest, store.PackageRoot);
+                store.Confirm(pending);
                 sessions[sessions.IndexOf(old)] = replacement;
                 Pages.RemoveAll(page => page.PluginId == id);
                 if (!cancelled) Pages.AddRange(hosted);
@@ -100,7 +103,13 @@ public sealed partial class PluginRuntime
                 old.Status.RecoveryMessage = $"{manifest.Version} 已热更新。";
                 // Transfer the single storage lease to the replacement; the old CLR assembly stays resident.
                 candidateSession = null; candidateLifetime = null; candidateHttp = null; candidateLoad = null;
-                old.Http.Dispose(); old.Lifetime.Dispose(); old.Load.Dispose();
+                // The selection is committed and the replacement owns the lease. A later
+                // wrapper-cleanup failure must never reject an already committed generation.
+                try { old.Http.Dispose(); } catch { store.RequireRestart(); }
+                try { old.Lifetime.Dispose(); } catch { store.RequireRestart(); }
+                try { old.Load.Dispose(); } catch { store.RequireRestart(); }
+                if (store.RestartRequired)
+                    old.Status.RecoveryMessage += " 旧版本资源清理异常，建议重启 WPF。";
                 return new(PluginHotSwapState.Activated, old.Status.RecoveryMessage);
             }
             catch (Exception error)
@@ -109,7 +118,8 @@ public sealed partial class PluginRuntime
                 // generation is safe to keep. If candidate cleanup fails, both generations may
                 // still own work/resources, so persist restart-required recovery instead.
                 var candidateCleanupSucceeded = true;
-                candidateLifetime?.Cancel();
+                try { candidateLifetime?.Cancel(); }
+                catch { candidateCleanupSucceeded = false; }
                 if (candidateSession is not null)
                 {
                     try
@@ -141,18 +151,10 @@ public sealed partial class PluginRuntime
             }
             finally
             {
-                candidateLifetime?.Cancel();
-                if (candidateSession is not null)
-                {
-                    try
-                    {
-                        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                        await candidateSession.StopAsync(timeout.Token).AsTask().WaitAsync(timeout.Token);
-                        await candidateSession.DisposeAsync().AsTask().WaitAsync(timeout.Token);
-                    }
-                    catch { store.RequireRestart(); }
-                }
-                candidateHttp?.Dispose(); candidateLifetime?.Dispose(); candidateLoad?.Dispose();
+                // A timed-out stop may still be running; do not invoke StopAsync again.
+                try { candidateHttp?.Dispose(); } catch { store.RequireRestart(); }
+                try { candidateLifetime?.Dispose(); } catch { store.RequireRestart(); }
+                try { candidateLoad?.Dispose(); } catch { store.RequireRestart(); }
             }
 
             PluginHotSwapResult Restart(string message) => new(PluginHotSwapState.RequiresRestart, message);
