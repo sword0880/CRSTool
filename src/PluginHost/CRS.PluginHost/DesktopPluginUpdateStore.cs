@@ -182,7 +182,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
     internal PluginManifest VerifySelected(TrustedPackage package) => Verify(root, package, activating: true);
     internal string PackageRoot => root;
 
-    internal void Confirm(TrustedPackage package)
+    internal void Confirm(TrustedPackage package, Action? afterHealthy = null)
     {
         using var fileLock = AcquireSelectionLock();
         var state = Read();
@@ -190,6 +190,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         {
             Write(state with { Active = package, Previous = state.Active, Starting = null, Rejected = null });
             AdvanceTransactionFor(package, InstallationStage.Healthy, "PluginUpdateHealthy");
+            afterHealthy?.Invoke(); // Internal checkpoint for hard-termination acceptance.
             AdvanceTransactionFor(package, InstallationStage.Committed, "PluginUpdateCommitted");
         }
     }
