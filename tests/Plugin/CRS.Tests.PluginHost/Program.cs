@@ -60,6 +60,12 @@ internal static class Program
       "Common policy rejects changed native dependencies");
   Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest, true, true, false, true, 2, 2).IsEligible,
       "Common policy enforces the per-process generation cap");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest, true, false, false, true, 0, 2).IsEligible,
+      "Common policy requires the host page validator");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest with { HotSwapMode = null }, true, true, false, true, 0, 2).IsEligible,
+      "Common policy rejects candidates without explicit hot-swap mode");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest with { Version = "0.9.0" }, true, true, false, true, 0, 2).IsEligible,
+      "Common policy rejects a candidate that is not newer");
   var channels = DesktopPluginChannelRegistry.All;
   Check(channels.Count == 2, "All first-party desktop plugins are registered centrally");
   Check(channels.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count() == channels.Count,
