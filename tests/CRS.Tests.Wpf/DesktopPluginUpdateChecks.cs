@@ -190,7 +190,41 @@ internal static class DesktopPluginUpdateChecks
             throw new Exception("Interrupted plugin recovery affected another channel.");
         Console.WriteLine("PASS Xueqiu plugin update: host-specific discovery, SHA-256, activation, rollback and isolated orphan recovery.");
 
+        await RunInChildAsync("--desktop-plugin-hot-swap-failure-probe", bundled);
         await RunHotSwapSequenceAsync(bundled, Path.Combine(storage, "real-hot-swap-sequence"));
+    }
+
+    internal static async Task RunHotSwapFailureAsync(string storage, string bundled)
+    {
+        using var trusted = JsonDocument.Parse(File.ReadAllText(Path.Combine(bundled, "trusted-plugins.json")));
+        var directory = trusted.RootElement.EnumerateArray()
+            .Select(entry => entry.GetProperty("Directory").GetString()!)
+            .Single(path => path.StartsWith(DesktopPluginChannel.Xueqiu.Id + "/", StringComparison.Ordinal));
+        var source = PackageVerifier.Resolve(bundled, directory);
+        var current = Version.Parse(directory.Split('/')[1]);
+        var candidate = new Version(current.Major, current.Minor, current.Build + 1);
+        var store = Store(storage);
+        var failCandidatePage = false;
+        await using var runtime = new PluginRuntime(bundled, storage,
+            validatePage: (_, _) => failCandidatePage
+                ? Task.FromException(new InvalidOperationException("Synthetic candidate page validation failure."))
+                : Task.CompletedTask,
+            hostVersion: Host,
+            desktopUpdates: new Dictionary<string, DesktopPluginUpdateStore> { [store.Channel.Id] = store });
+        await runtime.StartAsync();
+        var original = runtime.Statuses.Single(status => status.Id == store.Channel.Id);
+        if (original.State != PluginState.Started) throw new Exception("Old Xueqiu plugin did not start before failure injection.");
+        failCandidatePage = true;
+        using var http = new HttpClient(new FakeGitHub(candidate, MakeArchive(source, candidate)));
+        await StageAsync(new DesktopPluginReleaseService(http, Host), current, store);
+        var result = await runtime.TryHotSwapAsync(store.Channel.Id, () => true);
+        var active = runtime.Statuses.Single(status => status.Id == store.Channel.Id);
+        if (result.State != PluginHotSwapState.Failed || active.State != PluginState.Started ||
+            active.Version != current.ToString(3) || store.RestartRequired || store.PendingVersion is not null ||
+            ReadPluginJournal(storage)?.Stage != InstallationStage.RolledBack ||
+            !runtime.Pages.Any(page => page.PluginId == store.Channel.Id))
+            throw new Exception($"Candidate page failure did not safely preserve the old plugin: {result.State} {result.Message}");
+        Console.WriteLine("PASS candidate page validation failure: candidate cleaned, old plugin/routes retained, update journal rolled back.");
     }
 
     private static async Task RunHotSwapSequenceAsync(string bundled, string storage)
