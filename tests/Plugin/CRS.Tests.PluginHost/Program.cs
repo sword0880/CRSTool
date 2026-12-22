@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using CRS.PluginHost;
+using CRS.Plugin.Abstractions;
 // 真实STA/WPF验证：两个包由通用清单加载，测试项目不引用业务插件实现。
 internal static class Program
 {
@@ -36,6 +37,18 @@ internal static class Program
    await probe.StartAsync();
    foreach(var status in probe.Statuses)Console.WriteLine($"{status.Id}: {status.State};version={status.Version};error={status.Error};detail={status.Failure}");
    Check(probe.Statuses.Count>0&&probe.Statuses.All(x=>x.State==PluginState.Started),"可信包经真实宿主加载并启动");
+   var trustedIndex=Path.Combine(Path.GetFullPath(pluginDirectory),"trusted-plugins.json");
+   var trustedPackages=JsonSerializer.Deserialize<TrustedPackage[]>(await File.ReadAllTextAsync(trustedIndex),PackageVerifier.Json)??[];
+   foreach(var package in trustedPackages)
+   {
+    var manifest=PackageVerifier.Verify(Path.GetFullPath(pluginDirectory),package,new Version(1,0,0));
+    using var generationA=new VerifiedPluginLoad(Path.GetFullPath(pluginDirectory),package,manifest,sideBySide:true);
+    using var generationB=new VerifiedPluginLoad(Path.GetFullPath(pluginDirectory),package,manifest,sideBySide:true);
+    Check(generationA.Entry is ICrsPluginEntry&&generationB.Entry is ICrsPluginEntry,
+        "Isolated plugin generations retain the shared entry contract: "+manifest.Id);
+    Check(generationA.Entry.GetType()!=generationB.Entry.GetType(),
+        "Two identical plugin assembly identities coexist in separate generations: "+manifest.Id);
+   }
    foreach(var page in probe.Pages)
    {
     var view=page.Contribution.CreateView();view.Measure(new Size(1200,800));view.Arrange(new Rect(0,0,1200,800));view.UpdateLayout();
