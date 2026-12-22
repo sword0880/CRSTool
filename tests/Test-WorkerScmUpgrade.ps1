@@ -17,7 +17,7 @@ $created=$false;$script:passed=0
 $formal=Get-CimInstance Win32_Service -Filter "Name='CRSBackgroundService'"
 function Check([bool]$Value,[string]$Label){if(-not $Value){throw $Label};$script:passed++;Write-Output "PASS SCM：$Label"}
 
-function Invoke-BoundedTestProcess([string]$Name,[string[]]$Arguments){
+function Invoke-BoundedTestProcess([string]$Name,[string[]]$Arguments,[switch]$AllowNonZero){
     $timeoutSeconds=120
     $logDirectory=Join-Path $root 'logs'
     New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
@@ -53,7 +53,7 @@ function Invoke-BoundedTestProcess([string]$Name,[string[]]$Arguments){
         @("ExitCode: $($process.ExitCode)","STDOUT:",$stdout,"STDERR:",$stderr) |
             Set-Content -LiteralPath $logPath -Encoding UTF8
         if($stdout){$stdout -split "`r?`n" | Where-Object {$_ -ne ''}}
-        if($process.ExitCode -ne 0){throw "测试子进程失败（ExitCode=$($process.ExitCode)）：$Name。日志：$logPath"}
+        if($process.ExitCode -ne 0 -and -not $AllowNonZero){throw "测试子进程失败（ExitCode=$($process.ExitCode)）：$Name。日志：$logPath"}
     }finally{$process.Dispose()}
 }
 function Assert-LocalServiceDirectory([string]$Path,[bool]$Writable){
@@ -91,7 +91,7 @@ try{
     if(Get-Service -Name $name -ErrorAction SilentlyContinue){throw '测试服务名称发生冲突。'}
     New-Service -Name $name -DisplayName $name -BinaryPathName $binary -StartupType Automatic -Credential ([PSCredential]::new('NT AUTHORITY\LocalService',[Security.SecureString]::new())) | Out-Null
     $created=$true
-    $probe={$null=Invoke-BoundedTestProcess -Name 'health-probe' -Arguments @($assembly,'--isolated-health-probe',$pipe);return $script:LastTestExitCode -eq 0}.GetNewClosure()
+    $probe={$null=Invoke-BoundedTestProcess -Name 'health-probe' -Arguments @($assembly,'--isolated-health-probe',$pipe) -AllowNonZero;return $script:LastTestExitCode -eq 0}.GetNewClosure()
     $service=New-WorkerServiceOperations $name $program $probe
     & $service.Start
     $deadline=[DateTime]::UtcNow.AddSeconds(35)
