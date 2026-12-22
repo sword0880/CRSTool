@@ -208,9 +208,11 @@ internal static class DesktopPluginUpdateChecks
         var store = Store(storage);
         var failCandidatePage = false;
         await using var runtime = new PluginRuntime(bundled, storage,
-            validatePage: (_, _) => failCandidatePage
-                ? Task.FromException(new InvalidOperationException("Synthetic candidate page validation failure."))
-                : Task.CompletedTask,
+            validatePage: async (page, token) =>
+            {
+                if (failCandidatePage) throw new InvalidOperationException("Synthetic candidate page validation failure.");
+                await ValidateHostedPageAsync(page, token);
+            },
             hostVersion: Host,
             desktopUpdates: new Dictionary<string, DesktopPluginUpdateStore> { [store.Channel.Id] = store });
         await runtime.StartAsync();
