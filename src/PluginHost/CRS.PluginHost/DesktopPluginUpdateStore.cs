@@ -247,26 +247,23 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
             if (!SHA256.HashData(original).SequenceEqual(SHA256.HashData(candidate)))
                 throw new InvalidDataException("插件包包含与宿主不兼容的共享组件：" + Path.GetFileName(file));
         }
-        if (manifest.HotSwapMode == "side-by-side-v1")
-        {
-            var suffix = GenerationSuffix(manifest.Version);
-            foreach (var file in Directory.EnumerateFiles(packageDirectory, "CRS.Plugins*.dll", SearchOption.AllDirectories))
-            {
-                var identity = System.Reflection.AssemblyName.GetAssemblyName(file);
-                if (identity.Name is not { } name || !name.EndsWith(suffix, StringComparison.Ordinal) || Path.GetFileName(file) != name + ".dll")
-                    throw new InvalidDataException("候选业务程序集未绑定独立发行代次。");
-            }
-        }
+        if (manifest.HotSwapMode == "side-by-side-v1" &&
+            (!Version.TryParse(manifest.Version, out var generationVersion) ||
+             generationVersion.Build < 0 || generationVersion.Revision >= 0 ||
+             generationVersion.ToString(3) != manifest.Version))
+            throw new InvalidDataException("候选插件发行版本无效。");
         return manifest;
     }
 
-    internal static string GenerationSuffix(string version) => ".g" + version.Replace('.', '_');
     private bool ValidEntryAssembly(PluginManifest manifest)
     {
-        if (manifest.HotSwapMode is null) return manifest.EntryAssembly == channel.EntryAssembly;
-        return manifest.HotSwapMode == "side-by-side-v1" && Version.TryParse(manifest.Version, out var version) &&
-            version.Build >= 0 && version.Revision < 0 && version.ToString(3) == manifest.Version &&
-            manifest.EntryAssembly == Path.GetFileNameWithoutExtension(channel.EntryAssembly) + GenerationSuffix(manifest.Version) + ".dll";
+        // The same assembly identity is safe in isolated AssemblyLoadContexts; changing the
+        // assembly name breaks WPF XAML compilation and is not required for side-by-side loading.
+        return manifest.HotSwapMode is null or "side-by-side-v1" &&
+            manifest.EntryAssembly == channel.EntryAssembly &&
+            (manifest.HotSwapMode is null ||
+             (Version.TryParse(manifest.Version, out var version) && version.Build >= 0 &&
+              version.Revision < 0 && version.ToString(3) == manifest.Version));
     }
 
     private Selection RecoverUnselectedTransaction(Selection state, out string? recovery)
