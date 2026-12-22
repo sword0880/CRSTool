@@ -24,6 +24,19 @@ foreach ($minimum in @('2.0.11','2.0.12','1.0.5','2.1.0','invalid')) {
 }
 Write-Host 'PASS Worker release version and minimum compatibility guards.'
 
+# The workflow that actually publishes the Windows EXE must supply the same
+# real database acceptance helper as the Worker recovery CI, not just its package.
+$workflowPath = Join-Path (Split-Path -Parent $PSScriptRoot) '.github/workflows/worker-release.yml'
+$workflow = Get-Content -LiteralPath $workflowPath -Raw
+$candidate = [regex]::Match($workflow, '(?ms)^  candidate:\s*\r?\n(?<body>.*?)^  publish:').Groups['body'].Value
+$buildIndex = $candidate.IndexOf('dotnet build tests/CRS.Tests.Background/CRS.Tests.Background.csproj')
+$auditIndex = $candidate.IndexOf('./tests/Test-WorkerWindowsSetup.ps1')
+if ($buildIndex -lt 0 -or $auditIndex -le $buildIndex -or
+    $candidate.Substring($auditIndex) -notmatch '-AcceptanceAssembly\s+\(Join-Path\s+\$PWD\s+''tests/CRS.Tests.Background/bin/Release/net10.0-windows/CRS.Tests.Background.dll''\)') {
+    throw 'Worker release candidate must build and supply the real Windows acceptance helper before auditing the EXE.'
+}
+Write-Host 'PASS Worker release candidate supplies the real Windows acceptance helper.'
+
 # Substitute gh in this local test: no network calls or Release modifications.
 $root = Join-Path ([IO.Path]::GetTempPath()) ('CRS.ReleaseInputs-'+[guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $root

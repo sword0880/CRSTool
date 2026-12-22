@@ -20,6 +20,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($PluginArchive -and -not $ExpectedPluginVersion) { throw 'PluginArchive requires ExpectedPluginVersion.' }
+# Both the release audit and upgrade CI exercise real database facts. Fail before
+# touching SCM or the filesystem rather than invoking dotnet with an empty DLL path.
+if ($PreviousArchive -or $ManagedDeployKit) {
+    if (-not $AcceptanceAssembly -or -not (Test-Path -LiteralPath $AcceptanceAssembly -PathType Leaf)) {
+        throw 'Windows Worker acceptance requires a built CRS.Tests.Background.dll via -AcceptanceAssembly.'
+    }
+    $AcceptanceAssembly = (Resolve-Path -LiteralPath $AcceptanceAssembly).Path
+}
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw '此测试需要隔离的 GitHub 托管 Windows Runner。'
 }
@@ -111,8 +119,11 @@ function Invoke-TestSetup([string]$Path, [string]$LogName, [int]$ExpectedExitCod
 }
 
 function Invoke-Acceptance([string[]]$Arguments) {
+    if (-not $AcceptanceAssembly -or -not (Test-Path -LiteralPath $AcceptanceAssembly -PathType Leaf)) {
+        throw 'Windows Worker acceptance helper DLL is missing; build CRS.Tests.Background and pass -AcceptanceAssembly.'
+    }
     & dotnet $AcceptanceAssembly @Arguments
-    if ($LASTEXITCODE -ne 0) { throw 'Windows Installer acceptance helper failed.' }
+    if ($LASTEXITCODE -ne 0) { throw "Windows Installer acceptance helper failed (exit $LASTEXITCODE): $($Arguments[0])" }
 }
 
 if ($PreviousArchive) {
