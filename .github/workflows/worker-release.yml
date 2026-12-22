@@ -15,9 +15,6 @@ on:
       version:
         description: 'Optional exact version assertion; leave blank for automatic patch increment'
         required: false
-      upgrade_from:
-        description: 'Verified OLD versions, comma-separated; strictly lower than the target version'
-        required: true
       include_signed_linux:
         description: 'Also publish the signed Linux package'
         type: boolean
@@ -72,12 +69,13 @@ jobs:
         shell: pwsh
         env:
           REQUESTED_VERSION: ${{ needs.preflight.outputs.version || inputs.version }}
-          WORKER_UPGRADE_FROM: ${{ inputs.upgrade_from }}
         run: |
           Import-Module ./tools/release/ReleaseVersions.psm1 -Force
           $version = Resolve-CrsReleaseVersion worker $env:REQUESTED_VERSION
+          $minimum = ([xml](Get-Content -Raw src/Worker/WorkerVersion.props)).Project.PropertyGroup.MinimumUpgradeFromVersion
           ./tools/background/Test-WorkerReleaseVersions.ps1 -ExpectedVersion $version `
-            -ActualVersion $version -UpgradeFromVersions ($env:WORKER_UPGRADE_FROM.Split(',').Trim())
+            -ActualVersion $version -MinimumUpgradeFromVersion $minimum
+          Write-Host "Worker compatibility: $minimum up to (excluding) $version"
           "version=$version" >> $env:GITHUB_OUTPUT
       - name: Verify release command and version guards
         shell: pwsh
@@ -180,12 +178,12 @@ jobs:
         shell: pwsh
         env:
           WORKER_VERSION: ${{ needs.package.outputs.version }}
-          WORKER_UPGRADE_FROM: ${{ inputs.upgrade_from }}
         run: |
           $ErrorActionPreference = 'Stop'
           $release = Join-Path $env:RUNNER_TEMP 'release'
+          $minimum = ([xml](Get-Content -Raw src/Worker/WorkerVersion.props)).Project.PropertyGroup.MinimumUpgradeFromVersion
           $archive = ./tools/background/New-WorkerGitHubRelease.ps1 -PackageDirectory (Join-Path $env:RUNNER_TEMP 'worker') `
-            -ExpectedVersion $env:WORKER_VERSION -UpgradeFromVersions ($env:WORKER_UPGRADE_FROM.Split(',').Trim()) -OutputDirectory $release
+            -ExpectedVersion $env:WORKER_VERSION -MinimumUpgradeFromVersion $minimum -OutputDirectory $release
           $license = Join-Path $release 'Mihomo-LICENSE.txt'
           Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.34/LICENSE' -OutFile $license
           ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $archive -Version $env:WORKER_VERSION `
