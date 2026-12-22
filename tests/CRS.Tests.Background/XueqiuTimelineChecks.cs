@@ -21,6 +21,7 @@ internal static class XueqiuTimelineChecks
         await RunRemovalDuringActiveScanStopsNextPageAsync();
         await RunEndpointPauseAsync();
         await RunTimelineBatchAsync();
+        await RunConfiguredFrequencyAsync();
         await RunIncrementalContinuationAsync();
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
         var token = deadline.Token;
@@ -579,6 +580,53 @@ internal static class XueqiuTimelineChecks
             change.CommandText = "UPDATE timeline_batch SET resume=0 WHERE id=1";
             Check(change.ExecuteNonQuery() == 1, "测试时钟推进到下一批");
         }
+    }
+
+    internal static async Task RunConfiguredFrequencyAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var token = deadline.Token;
+        var context = new FixtureContext(Path.Combine(Path.GetTempPath(), "CRS.XueqiuFrequency", Guid.NewGuid().ToString("N")));
+        var api = new EmptyTimelineFixture();
+        await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
+        await session.StartAsync(token);
+        async Task<WatchReply> Ask(WatchRequest request) => WatchProtocol.Decode<WatchReply>(
+            await ((IBackgroundPrivateDataSession)session).AccessPrivateDataAsync(WatchProtocol.Encode(request), token));
+        var defaults = (await Ask(new("collection-frequency"))).Frequency;
+        Check(defaults == new CollectionFrequency(15, 60, 90, 5), "collection frequency defaults");
+        var configured = new CollectionFrequency(10, 20, 30, 7);
+        var write = new WatchRequest("collection-frequency-save", ChangeId: Guid.NewGuid()) { Frequency = configured };
+        Check((await Ask(write)).Error is null && (await Ask(write)).Error is null, "frequency save is idempotent");
+        Check((await Ask(write with { ChangeId = Guid.NewGuid() })).Error is not null, "stale revision rejected");
+        Check((await Ask(new("collection-frequency-save", ChangeId: Guid.NewGuid())
+            { Frequency = configured with { ContinueMinutes = 1, Revision = 1 } })).Error is not null, "invalid frequency rejected");
+        var author = (await Ask(new("authors"))).Authors!.Single();
+        Check((await Ask(new("author-save", Author: author with { Priority = AuthorPriority.High }, ChangeId: Guid.NewGuid()))).Error is null,
+            "configured high priority author");
+        await session.StopAsync(token);
+        await session.StartAsync(token);
+        Check((await Ask(new("collection-frequency"))).Frequency == configured with { Revision = 1 }, "frequency persisted after reopening");
+
+        var first = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
+        Check(first is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 7 } && api.Accounts.Count == 1, "configured small list uses priority scheduling");
+        var second = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
+        Check(second is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 7 } && api.Accounts.Count == 1,
+            "eligible time prevents premature small list collection");
+        using (var database = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(context.DataDirectory, "opinions.db"), Password = Convert.ToHexString(context.OpenDataKey()), Pooling = false
+        }.ToString()))
+        {
+            database.Open();
+            using var command = database.CreateCommand();
+            command.CommandText = "UPDATE author_timeline SET observed=$old WHERE account=$account";
+            command.Parameters.AddWithValue("$old", WatchProtocol.BeijingNow.AddMinutes(-11).ToUnixTimeSeconds());
+            command.Parameters.AddWithValue("$account", Primary);
+            Check(command.ExecuteNonQuery() == 1, "advance fixture past configured interval");
+        }
+        var third = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
+        Check(third is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 7 } && api.Accounts.Count == 2,
+            "saved high priority interval applies to later collection");
     }
 
     private sealed class EmptyTimelineFixture : IAuthorTimelineReader, IOriginalPageReader

@@ -99,6 +99,10 @@ public sealed record WatchRequest(string Operation, ReviewFilter? Filter = null,
     public StockVisibilityChange? StockVisibility { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WatchLoginInput? Login { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CollectionFrequency? Frequency { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CollectionMonitorFilter? MonitorFilter { get; init; }
 }
 
 public sealed class WatchLoginInput
@@ -146,6 +150,10 @@ public sealed record WatchReply(WatchOverview? Overview = null, OpinionDetail? D
     public WatchLoginStatus? Login { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WatchBrowserSession? BrowserSession { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CollectionFrequency? Frequency { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CollectionMonitorPage? Monitor { get; init; }
 }
 
 public sealed record PostLead(string Account, string Url, DateTimeOffset FirstSeen, string Title = "",

@@ -1,62 +1,88 @@
-<UserControl x:Class="CRS.Plugins.XueqiuWatch.Wpf.LeadCoverageDetails"
- x:ClassModifier="internal"
- xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
- <Border Style="{DynamicResource UiSurfaceCard}" Padding="10,4" Margin="0,0,0,6">
-  <DockPanel>
-   <Button DockPanel.Dock="Bottom" Content="设置作者" Click="ConfigureAuthors" HorizontalAlignment="Right"
-           Style="{DynamicResource UiGhostButton}" FontSize="13" MinHeight="26" Padding="8,2" Margin="0,3,0,0"/>
-   <TextBlock x:Name="Empty" Text="暂无作者采集记录" DockPanel.Dock="Top"
-              Style="{DynamicResource UiHintText}" Margin="4,8"/>
-   <ScrollViewer MaxHeight="168" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-    <ItemsControl x:Name="Authors" AutomationProperties.Name="作者采集状态明细">
-     <ItemsControl.ItemTemplate>
-      <DataTemplate>
-       <Border BorderBrush="{DynamicResource BrandBorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="4,4">
-        <Grid>
-         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
-         </Grid.ColumnDefinitions>
-         <TextBlock Text="{Binding Author}" FontSize="13" TextTrimming="CharacterEllipsis" ToolTip="{Binding Author}"
-                    VerticalAlignment="Center" Margin="0,0,12,0"/>
-         <Border Grid.Column="1" CornerRadius="9" Padding="7,2" Margin="0,0,16,0" ToolTip="{Binding Status}">
-          <Border.Style>
-           <Style TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource BrandStatusInfoSurfaceBrush}"/>
-            <Style.Triggers>
-             <DataTrigger Binding="{Binding Tone}" Value="Success">
-              <Setter Property="Background" Value="{DynamicResource BrandStatusSuccessSurfaceBrush}"/>
-             </DataTrigger>
-             <DataTrigger Binding="{Binding Tone}" Value="Warning">
-              <Setter Property="Background" Value="{DynamicResource BrandStatusWarningSurfaceBrush}"/>
-             </DataTrigger>
-            </Style.Triggers>
-           </Style>
-          </Border.Style>
-          <TextBlock Text="{Binding Status}">
-           <TextBlock.Style>
-            <Style TargetType="TextBlock" BasedOn="{StaticResource UiHintText}">
-             <Setter Property="Foreground" Value="{DynamicResource BrandStatusInfoBrush}"/>
-             <Style.Triggers>
-              <DataTrigger Binding="{Binding Tone}" Value="Success">
-               <Setter Property="Foreground" Value="{DynamicResource BrandStatusSuccessBrush}"/>
-              </DataTrigger>
-              <DataTrigger Binding="{Binding Tone}" Value="Warning">
-               <Setter Property="Foreground" Value="{DynamicResource BrandStatusWarningBrush}"/>
-              </DataTrigger>
-             </Style.Triggers>
-            </Style>
-           </TextBlock.Style>
-          </TextBlock>
-         </Border>
-         <TextBlock Grid.Column="2" Text="{Binding SucceededTime}" MinWidth="108" TextAlignment="Right"
-                    Style="{DynamicResource UiHintText}" VerticalAlignment="Center" ToolTip="最近成功采集（北京时间）"/>
-        </Grid>
-       </Border>
-      </DataTemplate>
-     </ItemsControl.ItemTemplate>
-    </ItemsControl>
-   </ScrollViewer>
+<Window x:Class="CRS.Plugins.XueqiuWatch.Wpf.LeadCoverageDetails" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="雪球采集状态" Width="1060" Height="690" MinWidth="780" MinHeight="480" ShowInTaskbar="False"
+ WindowStartupLocation="CenterOwner" Background="{DynamicResource BrandCanvasBrush}">
+ <Grid Margin="18">
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+   <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <DockPanel Margin="0,0,0,12">
+   <Button x:Name="RefreshButton" DockPanel.Dock="Right" Content="刷新" Click="RefreshClicked" MinWidth="76" Height="32" Style="{DynamicResource UiGhostButton}"/>
+   <StackPanel>
+    <TextBlock Text="采集状态" FontSize="20" FontWeight="SemiBold"/>
+    <TextBlock x:Name="Snapshot" Text="正在读取后台状态…" Style="{DynamicResource UiHintText}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+   </StackPanel>
   </DockPanel>
- </Border>
-</UserControl>
+  <Border Grid.Row="1" Style="{DynamicResource UiSurfaceCard}" Padding="10" Margin="0,0,0,12">
+   <WrapPanel x:Name="SummaryTiles"/>
+  </Border>
+  <StackPanel Grid.Row="2" Margin="0,0,0,10">
+   <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="140"/><ColumnDefinition Width="136"/><ColumnDefinition Width="100"/></Grid.ColumnDefinitions>
+    <StackPanel Margin="0,0,10,0">
+     <TextBlock Text="作者名称或账号 ID" Style="{DynamicResource UiHintText}" Margin="0,0,0,4"/>
+     <TextBox x:Name="SearchBox" Height="34" MaxLength="100" VerticalContentAlignment="Center" TextChanged="SearchChanged" AutomationProperties.Name="搜索作者名称或账号 ID"/>
+    </StackPanel>
+    <StackPanel Grid.Column="1" Margin="0,0,10,0">
+     <TextBlock Text="采集状态" Style="{DynamicResource UiHintText}" Margin="0,0,0,4"/>
+     <ComboBox x:Name="StateFilter" Height="34" DisplayMemberPath="Label" SelectionChanged="FilterChanged" AutomationProperties.Name="筛选采集状态"/>
+    </StackPanel>
+    <StackPanel Grid.Column="2" Margin="0,0,10,0">
+     <TextBlock Text="优先级" Style="{DynamicResource UiHintText}" Margin="0,0,0,4"/>
+     <ComboBox x:Name="PriorityFilter" Height="34" DisplayMemberPath="Label" SelectionChanged="FilterChanged" AutomationProperties.Name="筛选优先级"/>
+    </StackPanel>
+    <StackPanel Grid.Column="3">
+     <TextBlock Text="每页人数" Style="{DynamicResource UiHintText}" Margin="0,0,0,4"/>
+     <ComboBox x:Name="PageSizeFilter" Height="34" SelectionChanged="FilterChanged" AutomationProperties.Name="每页人数"/>
+    </StackPanel>
+   </Grid>
+   <TextBlock x:Name="Notice" TextWrapping="Wrap" Style="{DynamicResource UiHintText}" Margin="0,8,0,0"/>
+  </StackPanel>
+  <Border Grid.Row="3" Style="{DynamicResource UiSurfaceCard}" Padding="4">
+   <DataGrid x:Name="Authors" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+     CanUserSortColumns="False" CanUserReorderColumns="False" SelectionMode="Single" SelectionChanged="AuthorSelected"
+     HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeight="38" EnableRowVirtualization="True" EnableColumnVirtualization="True"
+     VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AutomationProperties.Name="作者采集状态明细">
+    <DataGrid.Columns>
+     <DataGridTemplateColumn Header="作者" Width="2*" MinWidth="140">
+      <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel VerticalAlignment="Center" Margin="7,0">
+       <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+       <TextBlock Text="{Binding Account}" FontSize="11" Style="{DynamicResource UiHintText}"/>
+      </StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
+     </DataGridTemplateColumn>
+     <DataGridTextColumn Header="优先级" Binding="{Binding PriorityLabel}" Width="76"/>
+     <DataGridTemplateColumn Header="状态" Width="104">
+      <DataGridTemplateColumn.CellTemplate><DataTemplate>
+       <Border HorizontalAlignment="Left" VerticalAlignment="Center" CornerRadius="8" Padding="7,3" Margin="4,0">
+        <Border.Style><Style TargetType="Border">
+         <Setter Property="Background" Value="{DynamicResource BrandStatusInfoSurfaceBrush}"/>
+         <Style.Triggers>
+          <DataTrigger Binding="{Binding State}" Value="Normal"><Setter Property="Background" Value="{DynamicResource BrandStatusSuccessSurfaceBrush}"/></DataTrigger>
+          <DataTrigger Binding="{Binding State}" Value="Abnormal"><Setter Property="Background" Value="{DynamicResource BrandStatusWarningSurfaceBrush}"/></DataTrigger>
+          <DataTrigger Binding="{Binding State}" Value="Delayed"><Setter Property="Background" Value="{DynamicResource BrandStatusWarningSurfaceBrush}"/></DataTrigger>
+         </Style.Triggers>
+        </Style></Border.Style>
+        <TextBlock Text="{Binding StateLabel}" FontSize="12"/>
+       </Border>
+      </DataTemplate></DataGridTemplateColumn.CellTemplate>
+     </DataGridTemplateColumn>
+     <DataGridTextColumn Header="今日条数" Binding="{Binding TodayCount}" Width="72"/>
+     <DataGridTextColumn Header="最近成功" Binding="{Binding SucceededTime}" Width="130"/>
+     <DataGridTextColumn Header="最近尝试" Binding="{Binding AttemptTime}" Width="130"/>
+     <DataGridTextColumn Header="预计最早到期" Binding="{Binding EligibleTime}" Width="140"/>
+    </DataGrid.Columns>
+   </DataGrid>
+  </Border>
+  <DockPanel Grid.Row="4" Margin="0,10,0,0">
+   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+    <Button x:Name="PreviousButton" Content="上一页" Click="PreviousClicked" Margin="0,0,8,0" MinWidth="76" IsEnabled="False"/>
+    <Button x:Name="NextButton" Content="下一页" Click="NextClicked" MinWidth="76" IsEnabled="False"/>
+   </StackPanel>
+   <TextBlock x:Name="PageText" VerticalAlignment="Center" Style="{DynamicResource UiHintText}"/>
+  </DockPanel>
+  <Border Grid.Row="5" Style="{DynamicResource UiSurfaceCard}" Padding="10" Margin="0,10,0,0">
+   <TextBlock x:Name="Details" Text="选择作者，查看最近采集结果和重试信息。" TextWrapping="Wrap" Style="{DynamicResource UiHintText}" MinHeight="36"/>
+  </Border>
+ </Grid>
+</Window>

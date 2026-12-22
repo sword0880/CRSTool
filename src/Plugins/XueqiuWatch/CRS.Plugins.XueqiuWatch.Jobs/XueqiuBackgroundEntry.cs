@@ -52,6 +52,7 @@ public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginE
     {
         private readonly SemaphoreSlim gate = new(1);
         private WatchStore? store;
+        private string? runningTimelineAccount;
 
         public IReadOnlyList<BackgroundJobDescriptor> DescribeJobs() =>
             [new(WatchProtocol.LeadJobId, "发现雪球发言线索", "0 15 9 * * ?", "China Standard Time", false)
@@ -76,7 +77,7 @@ public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginE
             {
                 var request = WatchProtocol.Decode<WatchRequest>(payload);
                 var current = store ?? throw new InvalidOperationException("观点追踪尚未启动。");
-                var reply = current.Access(request, payload, token);
+                var reply = current.Access(request, payload, token, Volatile.Read(ref runningTimelineAccount));
                 var encoded = request.Operation is "overview" or "stock-visibility" or "hidden-stocks"
                     ? EncodeStockPage(reply) : WatchProtocol.Encode(reply);
                 return FitsPrivateFrame(encoded) ? encoded : WatchProtocol.Encode(new WatchReply(Error: "响应超过通信容量，请升级观点追踪桌面插件以使用分页读取。"));

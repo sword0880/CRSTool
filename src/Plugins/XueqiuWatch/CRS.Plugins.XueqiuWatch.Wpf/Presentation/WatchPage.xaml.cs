@@ -446,11 +446,27 @@ public partial class WatchPage : UserControl
 
     private async void ManageAuthors(object sender, RoutedEventArgs e) => await RunAsync(EditAuthorsAsync);
 
-    private async void ConfigureBrowser(object sender, RoutedEventArgs e) => await RunAsync(() =>
+    private void ConfigureBrowser(object sender, RoutedEventArgs e)
     {
-        new BrowserSettingsEditor(Window.GetWindow(this), lifetime).ShowDialog();
-        return Task.CompletedTask;
-    });
+        if (sender is not Button anchor) return;
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        var collection = new MenuItem { Header = "后台采集频率" };
+        collection.Click += async (_, _) => await RunAsync(async () =>
+        {
+            var reply = await client.AskAsync(new("collection-frequency"), lifetime);
+            var frequency = reply.Frequency ?? throw new InvalidOperationException("请先升级 Worker 的雪球观点追踪插件。");
+            new CollectionFrequencyEditor(Window.GetWindow(this), client, frequency, lifetime).ShowDialog();
+        });
+        var browser = new MenuItem { Header = "原帖浏览器设置" };
+        browser.Click += async (_, _) => await RunAsync(() =>
+        {
+            new BrowserSettingsEditor(Window.GetWindow(this), lifetime).ShowDialog();
+            return Task.CompletedTask;
+        });
+        menu.Items.Add(collection);
+        menu.Items.Add(browser);
+        menu.IsOpen = true;
+    }
 
     private async void ManageLogin(object sender, RoutedEventArgs e) => await RunAsync(async () =>
     {

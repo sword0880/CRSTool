@@ -35,9 +35,7 @@ internal sealed class LeadPanel : UserControl
         SelectedDateFormat = DatePickerFormat.Short, Width = 135, Height = 30, FontSize = 13,
         Margin = new(0, 0, 8, 0)
     };
-    private readonly LeadCoverageDetails coverage = new() { Visibility = Visibility.Collapsed };
     private readonly Ellipse coverageSignal = new() { Width = 7, Height = 7, VerticalAlignment = VerticalAlignment.Center };
-    private readonly SymbolIcon coverageChevron = new() { Symbol = SymbolRegular.ChevronDown20, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button coverageToggle = new() { MinHeight = 28, Padding = new(8, 2, 8, 2), VerticalAlignment = VerticalAlignment.Center };
     private readonly PostList links = new();
     private readonly Button prior;
@@ -97,7 +95,6 @@ internal sealed class LeadPanel : UserControl
         pagination.Children.Add(prior);
         pagination.Children.Add(next);
 
-        coverage.ConfigureRequested += async () => await run(editAuthors);
         var layout = new Grid();
         layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
@@ -106,7 +103,6 @@ internal sealed class LeadPanel : UserControl
         Grid.SetRow(links, 1);
         Grid.SetRow(pagination, 2);
         Grid.SetRow(Feedback, 3);
-        layout.Children.Add(coverage);
         layout.Children.Add(links);
         layout.Children.Add(pagination);
         var feedbackStyle = new Style(typeof(TextBlock));
@@ -187,18 +183,12 @@ internal sealed class LeadPanel : UserControl
         title.SetResourceReference(TextBlock.ForegroundProperty, "BrandTextHintBrush");
         coverageToggle.Content = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Children = { coverageSignal, title, coverageChevron }
+            Orientation = Orientation.Horizontal, Children = { coverageSignal, title }
         };
         coverageToggle.SetResourceReference(StyleProperty, "UiGhostButton");
         coverageSignal.SetResourceReference(Shape.FillProperty, "BrandStatusInfoBrush");
         SetCoverageButtonHint();
-        coverageToggle.Click += (_, _) =>
-        {
-            var expanded = coverage.Visibility == Visibility.Visible;
-            coverage.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
-            coverageChevron.Symbol = expanded ? SymbolRegular.ChevronDown20 : SymbolRegular.ChevronUp20;
-            SetCoverageButtonHint();
-        };
+        coverageToggle.Click += (_, _) => new LeadCoverageDetails(Window.GetWindow(this), client, lifetime).ShowDialog();
         DockPanel.SetDock(coverageToggle, Dock.Right);
         toolbar.Children.Add(coverageToggle);
         toolbar.Children.Add(new WrapPanel { Children = { groupFilter, filter, refresh } });
@@ -207,10 +197,8 @@ internal sealed class LeadPanel : UserControl
 
     private void SetCoverageButtonHint()
     {
-        // 收起时保留状态摘要，鼠标悬停和读屏都能读取。
-        var action = coverage.Visibility == Visibility.Visible ? "收起" : "展开";
-        coverageToggle.ToolTip = $"{action}作者采集状态（北京时间）\n{coverageSummary}";
-        AutomationProperties.SetName(coverageToggle, $"{action}作者采集状态，{coverageSummary}");
+        coverageToggle.ToolTip = $"打开采集监控（北京时间）\n{coverageSummary}";
+        AutomationProperties.SetName(coverageToggle, $"打开采集监控，{coverageSummary}");
     }
 
     private static MenuItem PostAction(string label, SymbolRegular icon, Func<LeadRow, Task> action)
@@ -240,7 +228,8 @@ internal sealed class LeadPanel : UserControl
         var result = await ReadAsync(requestedOffset);
         if (cachedDirectory is null || DateTimeOffset.UtcNow - directoryReadAt > TimeSpan.FromMinutes(1))
         {
-            cachedDirectory = await client.ReadDirectoryAsync(true, lifetime);
+            cachedDirectory = await client.ReadDirectoryAsync(false, lifetime);
+            await RefreshCoverageSummaryAsync();
             directoryReadAt = DateTimeOffset.UtcNow;
         }
         var directory = cachedDirectory;
@@ -275,7 +264,6 @@ internal sealed class LeadPanel : UserControl
         var options = new[] { AllAuthors }.Concat(scopedAuthors).ToArray();
         filter.ItemsSource = options;
         filter.SelectedItem = options.FirstOrDefault(item => item.Account == account) ?? options[0];
-        ShowCoverage(directory.Coverage);
         var rows = result.Rows.Take(WatchProtocol.DetailRowsPerPage)
             .Select(item => new LeadRow(byAccount.GetValueOrDefault(item.Account)?.Name ?? item.Account, item)).ToArray();
         links.ShowRows(rows);
@@ -296,47 +284,25 @@ internal sealed class LeadPanel : UserControl
         }
     }
 
-    private void ShowCoverage(AuthorCoverage[] result)
+    private async Task RefreshCoverageSummaryAsync()
     {
-        var byAccount = result.ToDictionary(item => item.Account);
-        var currentAuthors = authors.Where(author => !author.Archived).ToArray();
-        var rows = currentAuthors.Select(author => CoverageRow(author, byAccount.GetValueOrDefault(author.Account))).ToArray();
-        coverage.ShowAuthors(rows);
-        var active = rows.Where((_, index) => currentAuthors[index] is { Active: true, Archived: false }).ToArray();
-        var latest = active.Select(row => row.LastSucceededAt).Max();
-        var warnings = active.Count(row => row.Tone == "Warning");
-        var pending = active.Count(row => row.LastSucceededAt is null);
-        var summary = latest is { } succeeded ? $"最近成功 {succeeded:yyyy-MM-dd HH:mm}" : "暂无成功记录";
-        var detail = warnings > 0 ? $" · {warnings} 位待关注" : latest is not null && pending > 0 ? $" · {pending} 位待检查" : "";
-        coverageSummary = summary + detail;
-        var indicator = warnings > 0 ? "BrandStatusWarningBrush" : active.Length > 0 && active.All(row => row.Tone == "Success")
-            ? "BrandStatusSuccessBrush" : "BrandStatusInfoBrush";
-        coverageSignal.SetResourceReference(Shape.FillProperty, indicator);
-        SetCoverageButtonHint();
-    }
-
-    private static AuthorCoverageRow CoverageRow(Author author, AuthorCoverage? item)
-    {
-        var timeline = item?.Timeline;
-        var lastSucceeded = item?.LastSucceededAt ?? (timeline is { State: "Read" } ? timeline.CheckedAt : null);
-        if (author.Archived) return new(author.Name, lastSucceeded, "已移除", "Info");
-        if (!author.Active) return new(author.Name, lastSucceeded, "已暂停", "Info");
-        var (status, tone) = timeline switch
+        try
         {
-            { State: "Read" } => ("", "Success"),
-            { State: "Backfilling" } => ("正在回补近 30 天", "Info"),
-            { State: "Partial" } => ("动态未读全", "Warning"),
-            { State: "RateLimited" } => ("雪球限流", "Warning"),
-            { State: "AccessRestricted" } => ("访问受限", "Warning"),
-            not null => ("读取失败", "Warning"),
-            _ => ("尚未检查", "Info")
-        };
-        if (item?.BackfillPending == true && timeline?.State != "Backfilling") status += " · 近 30 天回补待续";
-        if (item?.TodayCount is { } count)
-            status = $"今日返回 {count} 条" + (status.Length > 0 ? $" · {status}" : "");
-        else if (status.Length == 0)
-            status = "已完成采集";
-        return new(author.Name, lastSucceeded, status, tone);
+            var data = (await client.AskAsync(new("collection-monitor") { MonitorFilter = new(PageSize: 0) }, lifetime)).Monitor;
+            if (data is null) return;
+            var warnings = data.Counts.Where(c => c.State is CollectionState.Abnormal or CollectionState.Delayed).Sum(c => c.Count);
+            var succeeded = data.LastSucceeded is { } time ? $"最近成功 {time:yyyy-MM-dd HH:mm}" : "暂无成功记录";
+            coverageSummary = warnings > 0 ? $"{succeeded} · {warnings} 位待关注" : succeeded;
+            var active = data.Counts.Where(c => c.State != CollectionState.Paused).Sum(c => c.Count);
+            var normal = data.Counts.FirstOrDefault(c => c.State == CollectionState.Normal)?.Count ?? 0;
+            coverageSignal.SetResourceReference(Shape.FillProperty, warnings > 0 ? "BrandStatusWarningBrush" : active > 0 && normal == active ? "BrandStatusSuccessBrush" : "BrandStatusInfoBrush");
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or CRS.Worker.Ipc.BackgroundServiceException)
+        {
+            coverageSummary = "状态暂不可用，请打开采集监控查看";
+            coverageSignal.SetResourceReference(Shape.FillProperty, "BrandStatusInfoBrush");
+        }
+        SetCoverageButtonHint();
     }
 
     private sealed record GroupChoice(string? Group, string Label);

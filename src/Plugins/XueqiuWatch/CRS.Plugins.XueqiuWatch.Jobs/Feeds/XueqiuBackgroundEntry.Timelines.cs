@@ -8,7 +8,6 @@ public sealed partial class XueqiuBackgroundEntry
     {
         private const int PagesPerBatch = 10;
         private const int PagesPerAuthor = 8;
-        private static readonly TimeSpan BatchInterval = TimeSpan.FromMinutes(5);
         private sealed record TimelineRun(int Attempted, int Completed, int PartiallyRead, TimeSpan? RetryAfter, string Note,
             int OriginalLimit = 20);
         private sealed record TimelineRecovery(TimelinePage? Page = null, TimeSpan? RetryAfter = null, string Note = "",
@@ -29,26 +28,39 @@ public sealed partial class XueqiuBackgroundEntry
             var requestedPages = 0;
             var byAccount = authors.ToDictionary(item => item.Author.Account, StringComparer.Ordinal);
             TimelineBatch? batch;
+            CollectionFrequency frequency;
+            bool priorityScheduling;
             await gate.WaitAsync(token);
             Dictionary<string, DateTimeOffset> attemptedAt = new(StringComparer.Ordinal);
-            var large = authors.Length > LargeAuthorSchedule.Threshold;
-            try { batch = store?.ReadTimelineBatch(); if (large) attemptedAt = store?.TimelineAttempts() ?? attemptedAt; }
+            try
+            {
+                frequency = store?.ReadCollectionFrequency() ?? CollectionFrequency.Default;
+                priorityScheduling = LargeAuthorSchedule.Applies(authors.Length, frequency);
+                batch = store?.ReadTimelineBatch();
+                if (priorityScheduling) attemptedAt = store?.TimelineAttempts() ?? attemptedAt;
+            }
             finally { gate.Release(); }
+            var batchInterval = TimeSpan.FromMinutes(frequency.ContinueMinutes);
             var now = WatchProtocol.BeijingNow;
             if (batch?.ResumeAt is { } when && when > now)
                 return new(0, 0, 0, when - now, $" 动态分批间隔，暂停至 {when:yyyy-MM-dd HH:mm}。", OriginalLimit: 0);
 
-            var pending = new Queue<string>(large
-                ? LargeAuthorSchedule.Due(authors, attemptedAt, batch?.PendingAccounts ?? [], now)
+            var pending = new Queue<string>(priorityScheduling
+                ? LargeAuthorSchedule.Due(authors, attemptedAt, batch?.PendingAccounts ?? [], now, frequency)
                 : batch?.PendingAccounts.Where(byAccount.ContainsKey) ??
                     authors.OrderByDescending(author => author.Backfill is not null).Select(author => author.Author.Account));
+            // A manual run before the configured continuation time must not discard unfinished pages.
+            var dueAccounts = pending.ToHashSet(StringComparer.Ordinal);
+            var deferredPending = priorityScheduling
+                ? (batch?.PendingAccounts ?? []).Where(account => byAccount.ContainsKey(account) && !dueAccounts.Contains(account)).ToArray()
+                : [];
             if (pending.Count == 0)
             {
                 await SaveBatchAsync();
-                return new(0, 0, 0, BatchInterval, large ? " 大名单暂无到期作者，5 分钟后复查。" : " 上轮待查作者已移除，稍后按最新观察名单开始新一轮。", OriginalLimit: large ? 5 : 20);
+                return new(0, 0, 0, batchInterval, priorityScheduling ? $" 暂无到期作者，{frequency.ContinueMinutes} 分钟后复查。" : " 上轮待查作者已移除，稍后按最新观察名单开始新一轮。", OriginalLimit: priorityScheduling ? 5 : 20);
             }
             // Persist the recalculated queue before any network call; a crash cannot lose pending work.
-            if (large) await SaveBatchAsync();
+            if (priorityScheduling) await SaveBatchAsync();
             var originalLimit = batch is null ? 20 : 5;
             var probeAuthor = pending.OrderByDescending(account => byAccount[account].LastComplete).First();
             var recovery = await CheckTimelineRecoveryAsync(probeAuthor, FetchAsync, token);
@@ -68,16 +80,22 @@ public sealed partial class XueqiuBackgroundEntry
                 var reservedPages = backfill is not null || lastComplete is not null ? PagesPerAuthor : 2;
                 if (requestedPages + reservedPages > PagesPerBatch)
                 {
-                    retry = BatchInterval;
+                    retry = batchInterval;
                     originalLimit = 5;
-                    await SaveBatchAsync(WatchProtocol.BeijingNow.Add(BatchInterval));
-                    pause = $" 本批已请求 {requestedPages}/{PagesPerBatch} 页，为下位作者保留分页额度。剩余 {pending.Count} 位将在 5 分钟后续查。";
+                    await SaveBatchAsync(WatchProtocol.BeijingNow.Add(batchInterval));
+                    pause = $" 本批已请求 {requestedPages}/{PagesPerBatch} 页，为下位作者保留分页额度。剩余 {pending.Count} 位将在 {frequency.ContinueMinutes} 分钟后续查。";
                     break;
                 }
 
-                var scan = backfill is null
-                    ? await ScanAuthorAsync(account, lastComplete, await ReadContinuationAsync(account), ReadPageAsync, token)
-                    : await ReadBackfillAsync(account, backfill, PagesPerAuthor, ReadPageAsync, token);
+                TimelineScan scan;
+                Volatile.Write(ref runningTimelineAccount, account);
+                try
+                {
+                    scan = backfill is null
+                        ? await ScanAuthorAsync(account, lastComplete, await ReadContinuationAsync(account), ReadPageAsync, token)
+                        : await ReadBackfillAsync(account, backfill, PagesPerAuthor, ReadPageAsync, token);
+                }
+                finally { Volatile.Write(ref runningTimelineAccount, null); }
                 var needsContinuation = scan.Continuation is not null || scan.RestartFromFirstPage;
                 attempted.Add(account);
                 if (scan.State == "Read") completed++;
@@ -98,7 +116,7 @@ public sealed partial class XueqiuBackgroundEntry
                     pending.Dequeue();
                     if (needsContinuation)
                         pending.Enqueue(account);
-                    store?.SaveTimelineBatch(pending);
+                    store?.SaveTimelineBatch(new Queue<string>(pending.Concat(deferredPending)));
                     if (repeatedRestrictions >= 3 && firstPageRestriction is not null && !XueqiuApiFailure.IsGlobalPause(scan.HttpStatus, scan.Failure))
                         store?.PauseEndpoint(XueqiuEndpoint.Timeline, WatchProtocol.BeijingNow.Add(XueqiuApiFailure.EndpointDelay), firstPageRestriction);
                 }
@@ -106,7 +124,7 @@ public sealed partial class XueqiuBackgroundEntry
 
                 // 增量续页排在其他作者之后，回补和增量都遵守现有批次间隔。
                 if ((scan.State == "Backfilling" || needsContinuation) && retry is null)
-                    retry = BatchInterval;
+                    retry = batchInterval;
 
                 if (XueqiuApiFailure.IsGlobalPause(scan.HttpStatus, scan.Failure))
                 {
@@ -127,7 +145,7 @@ public sealed partial class XueqiuBackgroundEntry
                     break;
                 }
             }
-            if (large && retry is null) retry = BatchInterval;
+            if (priorityScheduling && retry is null) retry = batchInterval;
             var reasons = string.Join("、", failures.OrderByDescending(pair => pair.Value).Take(3).Select(pair =>
                 $"第 {pair.Key.Page} 页 {pair.Key.Failure.Describe()} ×{pair.Value}"));
             var details = failures.Count == 0 ? "" : $" 动态失败记录：{reasons}。";
@@ -138,7 +156,7 @@ public sealed partial class XueqiuBackgroundEntry
             async Task SaveBatchAsync(DateTimeOffset? resume = null)
             {
                 await gate.WaitAsync(token);
-                try { store?.SaveTimelineBatch(pending, resume); }
+                try { store?.SaveTimelineBatch(new Queue<string>(pending.Concat(deferredPending)), resume); }
                 finally { gate.Release(); }
             }
 

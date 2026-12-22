@@ -65,6 +65,7 @@ internal sealed partial class WatchStore : IDisposable
             if (version < 24) InitializeTimelineContinuation();
             if (version < 25) InitializeTimelineSuccessTime();
             if (version < 26) InitializeApiLoginStatusScope();
+            InitializeCollectionFrequency();
             LoadStockDirectory();
         }
         catch
@@ -96,7 +97,7 @@ internal sealed partial class WatchStore : IDisposable
         transaction.Commit();
     }
 
-    public WatchReply Access(WatchRequest request, string payload, CancellationToken token)
+    public WatchReply Access(WatchRequest request, string payload, CancellationToken token, string? runningAccount = null)
     {
         token.ThrowIfCancellationRequested();
         return request.Operation switch
@@ -114,12 +115,14 @@ internal sealed partial class WatchStore : IDisposable
             "post-body-info" => new() { Body = ReadPostBodyInfo(request.Body) },
             "post-body-read" => ReadPostBodyChunk(request.Body),
             "login-status" => new() { Login = ReadLoginStatus() },
+            "collection-frequency" => new() { Frequency = ReadCollectionFrequency() },
+            "collection-monitor" => new() { Monitor = ReadCollectionMonitor(request.MonitorFilter, runningAccount) },
             "browser-cookie" => new()
             {
                 BrowserSession = ReadLoginCookie() is { } cookie ? new() { Cookie = cookie } : null
             },
             "login-save" or "login-clear" => SaveLogin(request, token),
-            "author-save" or "opinion-save" or "stock-visibility-save" => Save(request, payload, token),
+            "author-save" or "opinion-save" or "stock-visibility-save" or "collection-frequency-save" => Save(request, payload, token),
             _ => throw new ArgumentException("未知的观点追踪操作。")
         };
     }
@@ -140,6 +143,7 @@ internal sealed partial class WatchStore : IDisposable
             case "author-save": SaveAuthor(request.Author, transaction); break;
             case "opinion-save": SaveOpinion(request.Opinion, transaction); break;
             case "stock-visibility-save": SaveStockVisibility(request.StockVisibility, transaction); break;
+            case "collection-frequency-save": SaveCollectionFrequency(request.Frequency, transaction); break;
         }
         Execute("INSERT INTO changes VALUES($id,$hash)", transaction, ("$id", id), ("$hash", hash));
         token.ThrowIfCancellationRequested();
