@@ -15,6 +15,10 @@ public sealed record DesktopPluginChannel(string Id, string Name, string TagPref
         new("crs.national-team", "国家队", "plugin-national-team-v", "NationalTeam", 2, "CRS.Plugins.NationalTeamWatch.dll");
 }
 
+/// <summary>Safe, read-only projection of the latest durable transaction for the management UI.</summary>
+public sealed record DesktopPluginTransactionStatus(string PreviousVersion, string CandidateVersion,
+    InstallationStage Stage, DateTimeOffset UpdatedAt);
+
 /// <summary>Owns per-user code selection for a desktop plugin and a specific WPF build.</summary>
 public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVersion, Guid hostBuild, int workerProtocol, DesktopPluginChannel channel)
 {
@@ -68,6 +72,11 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         return false;
     }
     public bool RestartRequired => restartRequired;
+    public DesktopPluginTransactionStatus? ReadLatestTransaction()
+    {
+        var record = ReadTransaction();
+        return record is null ? null : new(record.PreviousVersion, record.CandidateVersion, record.Stage, record.UpdatedAt);
+    }
     public bool HasUnresolvedTransaction => ReadTransaction() is { Stage: not (InstallationStage.Committed or InstallationStage.RolledBack) };
 
     public bool CanOffer(Version version, Version current)
