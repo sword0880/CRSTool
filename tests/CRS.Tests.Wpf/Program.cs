@@ -45,8 +45,8 @@ if(args is ["--desktop-plugin-update-probe",var pluginUpdateStorage,var pluginUp
 {await DesktopPluginUpdateChecks.RunAsync(pluginUpdateStorage,pluginUpdateSource);return;}
 if(args is ["--desktop-plugin-crash-checkpoint",var crashStorage,var crashBundled,var crashArchive,var crashMarker,var crashPhase])
 {await DesktopPluginUpdateChecks.RunCrashCheckpointAsync(crashStorage,crashBundled,crashArchive,crashMarker,crashPhase);return;}
-if(args is ["--desktop-plugin-hot-swap-failure-probe",var hotSwapStorage,var hotSwapSource])
-{Environment.ExitCode=RunHotSwapOnSta(()=>DesktopPluginUpdateChecks.RunHotSwapFailureAsync(hotSwapStorage,hotSwapSource));return;}
+if(args is ["--desktop-plugin-hot-swap-failure-probe",var hotSwapStorage,var hotSwapSource,var stopFault])
+{Environment.ExitCode=RunHotSwapOnSta(()=>DesktopPluginUpdateChecks.RunHotSwapFailureAsync(hotSwapStorage,hotSwapSource,stopFault));return;}
 if(args is ["--desktop-plugin-hot-swap-integration-checks",var bundledPlugins,var xueqiuFirst,var xueqiuSecond,var nationalFirst,var nationalSecond])
 {
  await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-hot-swap-integration-probe",bundledPlugins,xueqiuFirst,xueqiuSecond,nationalFirst,nationalSecond);return;
