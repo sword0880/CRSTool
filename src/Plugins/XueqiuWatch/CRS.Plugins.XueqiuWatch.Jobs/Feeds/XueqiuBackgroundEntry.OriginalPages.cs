@@ -38,7 +38,7 @@ public sealed partial class XueqiuBackgroundEntry
                 if (read > 0) await Task.Delay(TimeSpan.FromSeconds(Random.Shared.Next(1, 5)), token);
                 await gate.WaitAsync(token);
                 bool active;
-                try { active = store?.LeadAuthors().Any(author => author.Account == post.Account) == true; }
+                try { active = store?.IsActiveAuthor(post.Account) == true; }
                 finally { gate.Release(); }
                 if (!active) continue; // 作者可能在队列建立后被移出，不能再请求其原帖。
                 var result = await reader.ReadAsync(post, token);
@@ -49,7 +49,7 @@ public sealed partial class XueqiuBackgroundEntry
                 await gate.WaitAsync(token);
                 try
                 {
-                    stillActive = store?.LeadAuthors().Any(author => author.Account == post.Account) == true;
+                    stillActive = store?.IsActiveAuthor(post.Account) == true;
                     if (stillActive && store?.SaveOriginalPage(post, result, WatchProtocol.BeijingNow, token) == true) saved++;
                     if (stillActive && localRestriction)
                         store?.PauseEndpoint(XueqiuEndpoint.Original, WatchProtocol.BeijingNow.Add(XueqiuApiFailure.EndpointDelay), result.Failure!);

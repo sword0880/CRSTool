@@ -9,6 +9,7 @@ if(args is ["--document-trust-checks"]){await DocumentAssemblyTrustChecks.RunAsy
 // 专用副本由交互桌面启动，仅展示合成菜单；普通测试入口仍运行原有默认回归。
 if(args.Length==0&&System.IO.Path.GetFileNameWithoutExtension(Environment.ProcessPath)=="CRS.MenuFocusProbe")
 {PluginHeaderNativeChecks.Run(System.IO.Path.Combine(AppContext.BaseDirectory,"FocusProbe"),true);return;}
+if(args is ["--xueqiu-author-list-checks"]){XueqiuAuthorListChecks.Run();return;}
 if(args is ["--automatic-lock-checks"]){AutomaticLockChecks.Run();return;}
 if(args is ["--desktop-lifecycle-checks"]){DesktopLifecycleChecks.Run();return;}
 if(args is ["--beijing-time"]){BeijingTimeChecks.Run();return;}
@@ -81,6 +82,7 @@ await AnnualAggregationInteractionChecks.RunAsync();
 await ForeignCreditInteractionChecks.RunAsync();
 await VaultInteractionChecks.RunAsync();
 AutomaticLockChecks.Run();
+XueqiuAuthorListChecks.Run();
 await ReportsInteractionChecks.RunAsync();
 await EncryptedReportsInteractionChecks.RunAsync();
 await PasswordReportsInteractionChecks.RunAsync();

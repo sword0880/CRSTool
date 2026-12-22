@@ -25,10 +25,8 @@ public sealed partial class XueqiuBackgroundEntry
             try
             {
                 var current = store ?? throw new InvalidOperationException("观点追踪尚未启动。");
-                var authors = current.LeadAuthors();
-                if (authors.Length == 0) return BackgroundJobResult.Success("观察名单里没有启用的作者。");
-                sources = authors.Select(author => (author, current.TimelineCompleted(author.Account),
-                    current.PendingBackfill(author.Account))).ToArray();
+                sources = current.TimelineSources();
+                if (sources.Length == 0) return BackgroundJobResult.Success("观察名单里没有启用的作者。");
                 loginCookie = current.ReadLoginCookie();
             }
             finally { gate.Release(); }

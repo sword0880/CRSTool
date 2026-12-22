@@ -42,10 +42,55 @@ internal sealed partial class WorkerWatchClient
         return reply;
     }
 
+    internal async Task<AuthorDirectoryPage> ReadDirectoryAsync(bool includeCoverage, CancellationToken token, string? account = null)
+    {
+        var authors = new List<Author>();
+        var coverage = new List<AuthorCoverage>();
+        var offset = 0;
+        do
+        {
+            AuthorDirectoryPage page;
+            try
+            {
+                page = (await AskAsync(new("author-directory", new(Account: account, Offset: offset) { IncludeCoverage = includeCoverage }), token)).AuthorDirectory
+                    ?? throw new InvalidDataException("缺少作者分页响应。");
+            }
+            catch (ArgumentException error) when (offset == 0 && error.Message == "未知的观点追踪操作。")
+            {
+                if (!includeCoverage) return new((await AskAsync(new("authors"), token)).Authors ?? [], [], null);
+                var legacy = (await AskAsync(new("leads", new(Account: account)), token)).Leads ?? throw new InvalidDataException("缺少作者采集状态。");
+                return new(legacy.Authors, legacy.Coverage, null);
+            }
+            authors.AddRange(page.Authors);
+            coverage.AddRange(page.Coverage);
+            if (page.NextOffset is null) break;
+            if (page.NextOffset <= offset || page.NextOffset > 100_000) throw new InvalidDataException("作者分页游标异常。");
+            offset = page.NextOffset.Value;
+        } while (true);
+        return new(authors.DistinctBy(a => a.Account).ToArray(), coverage.DistinctBy(a => a.Account).ToArray(), null);
+    }
+
+    internal async Task<AuthorMentionCount[]> ReadMentionAuthorsAsync(ReviewFilter filter, CancellationToken token)
+    {
+        var result = new List<AuthorMentionCount>();
+        for (var offset = 0; offset <= WatchProtocol.MaximumAuthors;)
+        {
+            var page = (await AskAsync(new("mention-authors", filter with { Offset = offset }), token)).Mentions
+                ?? throw new InvalidDataException("缺少作者发言统计。");
+            var rows = page.AuthorCounts ?? [];
+            result.AddRange(rows);
+            offset += rows.Length;
+            if (rows.Length == 0 || offset >= page.AuthorCountTotal) break;
+        }
+        return result.DistinctBy(a => a.Account).OrderByDescending(a => a.Count).ThenBy(a => a.Account, StringComparer.Ordinal).ToArray();
+    }
+
     private static bool IsBusy(string code) => code is "RateLimited" or "Busy" or "PluginBusy";
 
     public Task SetStockHiddenAsync(Security stock, bool hidden, CancellationToken token) =>
         SaveAsync(new("stock-visibility-save") { StockVisibility = new(stock, hidden) }, token);
+
+    internal Task<string> RequestAuthorCollectionAsync(CancellationToken token) => StartBackfillAsync("", true, token);
 
     internal async Task<string> StartBackfillAsync(string account, bool isNew, CancellationToken token)
     {

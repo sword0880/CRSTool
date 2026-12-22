@@ -35,25 +35,23 @@ internal sealed partial class WatchStore
     internal OriginalPageLead[] OriginalPageQueue(DateTimeOffset now, int limit)
     {
         // 排入启用作者尚未存有正文、且已到重试时间的线索。优先核对从未读取的近期动态。
-        var posts = new List<OriginalPageLead>();
-        foreach (var author in LeadAuthors())
-        {
-            using var command = Command("""
-                SELECT p.url,COALESCE(p.timeline_published,p.first_seen),COALESCE(s.checked,0),
-                    CASE WHEN
-                """ + " " + BackfillPost + """
-                     AND (s.checked IS NULL OR s.state='RateLimited') THEN 1 ELSE 0 END AS pending_backfill
-                FROM post_leads p LEFT JOIN author_backfill f ON f.account=p.account
-                LEFT JOIN original_page_checks s ON s.account=p.account AND s.url=p.url
-                WHERE p.account=$account AND COALESCE(s.retry,0)<=$now
+        using var command = Command("""
+            SELECT p.account,p.url,COALESCE(p.timeline_published,p.first_seen),COALESCE(s.checked,0),
+                CASE WHEN
+            """ + " " + BackfillPost + """
+                AND (s.checked IS NULL OR s.state='RateLimited') THEN 1 ELSE 0 END AS pending_backfill
+            FROM post_leads p JOIN authors a ON a.account=p.account
+            LEFT JOIN author_backfill f ON f.account=p.account
+            LEFT JOIN original_page_checks s ON s.account=p.account AND s.url=p.url
+            WHERE json_extract(a.body,'$.active')=1 AND COALESCE(json_extract(a.body,'$.archived'),0)=0
+                AND COALESCE(s.retry,0)<=$now
                 AND NOT EXISTS(SELECT 1 FROM post_bodies b WHERE b.account=p.account AND b.url=p.url)
-                ORDER BY pending_backfill DESC,COALESCE(s.checked,0),COALESCE(p.timeline_published,p.first_seen) DESC,p.url LIMIT $limit
-                """, null, ("$account", author.Account), ("$now", now.ToUnixTimeSeconds()), ("$limit", limit));
-            using var rows = command.ExecuteReader();
-            while (rows.Read()) posts.Add(new(author.Account, rows.GetString(0), rows.GetInt64(1), rows.GetInt64(2), rows.GetBoolean(3)));
-        }
-        return posts.OrderByDescending(post => post.Backfill).ThenBy(post => post.LastChecked).ThenByDescending(post => post.FirstSeen)
-            .ThenBy(post => post.Url, StringComparer.Ordinal).Take(limit).ToArray();
+            ORDER BY pending_backfill DESC,COALESCE(s.checked,0),COALESCE(p.timeline_published,p.first_seen) DESC,p.url,p.account LIMIT $limit
+            """, null, ("$now", now.ToUnixTimeSeconds()), ("$limit", limit));
+        using var rows = command.ExecuteReader();
+        var posts = new List<OriginalPageLead>();
+        while (rows.Read()) posts.Add(new(rows.GetString(0), rows.GetString(1), rows.GetInt64(2), rows.GetInt64(3), rows.GetBoolean(4)));
+        return posts.ToArray();
     }
 
     internal (int Status, DateTimeOffset Until)? ApiPause(DateTimeOffset now)
@@ -82,7 +80,7 @@ internal sealed partial class WatchStore
     {
         // 网络读取期间作者可能被暂停或取消订阅，写入前重新检查其状态。
         token.ThrowIfCancellationRequested();
-        if (!LeadAuthors().Any(author => author.Account == post.Account)) return false;
+        if (!IsActiveAuthor(post.Account)) return false;
         using var transaction = db.BeginTransaction();
         var state = result.State;
         var originalTime = WatchInput.PostTime(result.Published, now);

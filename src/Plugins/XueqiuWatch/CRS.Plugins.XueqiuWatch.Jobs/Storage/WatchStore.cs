@@ -102,6 +102,8 @@ internal sealed partial class WatchStore : IDisposable
         return request.Operation switch
         {
             "authors" => new(Authors: Authors()),
+            "author-directory" => new() { AuthorDirectory = ReadAuthorDirectory(ValidateFilter(request.Filter)) },
+            "mention-authors" => new() { Mentions = StockMentions(ValidateFilter(request.Filter), countsOnly: true) },
             "catalog" => new(Securities: Catalog(request.Filter?.Search)),
             "overview" => new(Overview: Overview(ValidateFilter(request.Filter), token)),
             "detail" => new(Detail: Details(ValidateFilter(request.Filter), token)),
@@ -159,8 +161,9 @@ internal sealed partial class WatchStore : IDisposable
         var name = WatchInput.Text(input.Name, 40, true);
         var note = WatchInput.Text(input.Note, 80);
         var group = WatchInput.Text(input.Group ?? old?.Group, WatchProtocol.AuthorGroupMaxLength);
+        if (input.Priority is { } priority && !Enum.IsDefined(priority)) throw new ArgumentException("作者采集优先级无效。");
         var saved = new Author(account, name, note, input.Active && !input.Archived,
-            input.Archived, input.Revision + 1) { Group = group.Length == 0 ? null : group };
+            input.Archived, input.Revision + 1) { Group = group.Length == 0 ? null : group, Priority = input.Priority ?? old?.Priority };
         Execute("""
             INSERT INTO authors(account,body) VALUES($account,$body)
             ON CONFLICT(account) DO UPDATE SET body=excluded.body

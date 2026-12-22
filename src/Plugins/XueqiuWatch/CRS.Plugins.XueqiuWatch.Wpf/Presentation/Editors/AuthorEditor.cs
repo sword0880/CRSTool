@@ -18,7 +18,7 @@ internal sealed class AuthorEditor : WatchEditor
     {
         AutoGenerateColumns = false, IsReadOnly = true, CanUserAddRows = false, CanUserDeleteRows = false,
         CanUserReorderColumns = false, HeadersVisibility = DataGridHeadersVisibility.Column,
-        SelectionMode = DataGridSelectionMode.Single, SelectionUnit = DataGridSelectionUnit.FullRow,
+        SelectionMode = DataGridSelectionMode.Extended, EnableRowVirtualization = true, EnableColumnVirtualization = true, CanUserSortColumns = false, SelectionUnit = DataGridSelectionUnit.FullRow,
         GridLinesVisibility = DataGridGridLinesVisibility.Horizontal, RowHeight = 38
     };
     private readonly ComboBox scope = new()
@@ -36,17 +36,33 @@ internal sealed class AuthorEditor : WatchEditor
     private readonly Button edit;
     private readonly MenuItem remove;
     private readonly MenuItem restore;
+    private const int PageSize = AuthorListFilter.PageSize;
+    private int page;
+    private int matchedCount;
+    private int scopeCount;
+    private bool bindingFilters;
+    private readonly TextBox search = new() { MinHeight = 30, MaxLength = 120, MinWidth = 160, ToolTip = "搜索作者名称或账号 ID" };
+    private readonly ComboBox group = new() { Width = 125, Height = 30, DisplayMemberPath = nameof(GroupChoice.Label), Margin = new(6, 0, 0, 0) };
+    private readonly ComboBox tracking = new() { Width = 105, Height = 30, Margin = new(6, 0, 0, 0) };
+    private readonly TextBlock pageText = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 8, 0) };
+    private readonly Button previous;
+    private readonly Button next;
+    private readonly MenuItem pause;
+    private readonly MenuItem resume;
+    private readonly MenuItem regroup;
     private Author[] allAuthors = [];
+    private sealed record GroupChoice(string? Key, string Label);
+    private Author[] SelectedAuthors => list.SelectedItems.OfType<AuthorRow>().Select(r => r.Author).ToArray();
 
     private Author? SelectedAuthor => (list.SelectedItem as AuthorRow)?.Author;
 
     public AuthorEditor(Window? owner, Author[] authors, WorkerWatchClient client, CancellationToken lifetime)
-        : base(owner, "雪球观察名单", 720)
+        : base(owner, "雪球观察名单", 900)
     {
         this.client = client;
         this.lifetime = lifetime;
         SizeToContent = SizeToContent.Manual;
-        Height = 510;
+        Height = 630;
         MinWidth = 570;
         MinHeight = 380;
 
@@ -58,12 +74,32 @@ internal sealed class AuthorEditor : WatchEditor
         edit = IconButton(AsyncAction("编辑所选作者", () => EditAuthorAsync(SelectedAuthor)), SymbolRegular.Edit20);
         remove = MenuAction("移出观察名单", SymbolRegular.PersonDelete20, RemoveAuthorAsync);
         restore = MenuAction("恢复作者并继续跟踪", SymbolRegular.PersonAdd20, RestoreAuthorAsync);
-        scope.SelectionChanged += (_, _) => ApplyAuthors(SelectedAuthor?.Account);
+        pause = MenuAction("暂停所选作者", SymbolRegular.Person24, () => ChangeAuthorsAsync("暂停跟踪", a => a with { Active = false }, a => !a.Archived && a.Active));
+        resume = MenuAction("启用所选作者", SymbolRegular.PersonAdd20, () => ChangeAuthorsAsync("启用跟踪", a => a with { Active = true }, a => !a.Archived && !a.Active, true));
+        regroup = MenuAction("修改所选作者分组", SymbolRegular.Edit20, RegroupAsync);
+        previous = Action("上一页", () => { page--; ApplyAuthors(null); });
+        next = Action("下一页", () => { page++; ApplyAuthors(null); });
+        scope.SelectionChanged += (_, _) => ResetFilters();
+        tracking.ItemsSource = new[] { "全部状态", "跟踪中", "已暂停" };
+        tracking.SelectedIndex = 0;
+        AutomationProperties.SetName(search, "搜索作者名称或账号 ID");
+        AutomationProperties.SetName(group, "筛选作者分组");
+        AutomationProperties.SetName(tracking, "筛选跟踪状态");
+        search.TextChanged += (_, _) => ResetPage();
+        group.SelectionChanged += (_, _) => ResetPage();
+        tracking.SelectionChanged += (_, _) => ResetPage();
 
         var menu = new ContextMenu { Placement = PlacementMode.Bottom };
         menu.Items.Add(MenuAction("刷新名单", SymbolRegular.ArrowClockwise20,
             () => WithFeedbackAsync(() => RefreshAsync(SelectedAuthor?.Account), lifetime)));
         menu.Items.Add(new Separator());
+        menu.Items.Add(pause);
+        menu.Items.Add(resume);
+        menu.Items.Add(regroup);
+        var priorityMenu = new MenuItem { Header = "修改采集优先级" };
+        foreach (var (priority, label) in new[] { (AuthorPriority.High, "重点"), (AuthorPriority.Normal, "普通"), (AuthorPriority.Low, "低活跃") })
+            priorityMenu.Items.Add(MenuAction(label, SymbolRegular.Edit20, () => ChangeAuthorsAsync($"设为{label}", a => a with { Priority = priority }, a => !a.Archived)));
+        menu.Items.Add(priorityMenu);
         menu.Items.Add(remove);
         menu.Items.Add(restore);
         var more = IconButton(Action("更多操作", () => menu.IsOpen = true), SymbolRegular.MoreHorizontal20);
@@ -83,11 +119,21 @@ internal sealed class AuthorEditor : WatchEditor
         DockPanel.SetDock(summary, Dock.Left);
         toolbar.Children.Add(summary);
 
+        var filters = new DockPanel { Margin = new(0, 0, 0, 8) };
+        DockPanel.SetDock(tracking, Dock.Right);
+        DockPanel.SetDock(group, Dock.Right);
+        filters.Children.Add(tracking);
+        filters.Children.Add(group);
+        filters.Children.Add(new StackPanel { Children = { new TextBlock { Text = "作者名称或账号 ID" }, search } });
         list.SetResourceReference(StyleProperty, "UiDenseDataGrid");
+        VirtualizingPanel.SetIsVirtualizing(list, true);
+        VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
+        ScrollViewer.SetCanContentScroll(list, true);
         list.SetResourceReference(DataGrid.ColumnHeaderStyleProperty, "UiPluginTableHeader");
         list.SetResourceReference(DataGrid.RowStyleProperty, "UiPluginTableRow");
         list.SetResourceReference(DataGrid.CellStyleProperty, "UiPluginTableCell");
         AutomationProperties.SetName(list, "观察名单作者");
+        list.ToolTip = "Ctrl/Shift 多选当前页作者，通过更多菜单批量操作";
         var cellText = new Style(typeof(TextBlock), DataGridTextColumn.DefaultElementStyle);
         cellText.Setters.Add(new Setter(MarginProperty, new Thickness(10, 0, 8, 0)));
         cellText.Setters.Add(new Setter(VerticalAlignmentProperty, VerticalAlignment.Center));
@@ -97,7 +143,7 @@ internal sealed class AuthorEditor : WatchEditor
             ("作者", nameof(AuthorRow.Name), new(1, DataGridLengthUnitType.Star)),
             ("雪球账号 ID", nameof(AuthorRow.Account), new(146)),
             ("分组", nameof(AuthorRow.Group), new(128)),
-            ("跟踪状态", nameof(AuthorRow.TrackingStatus), new(105))
+            ("跟踪状态", nameof(AuthorRow.TrackingStatus), new(105)), ("优先级", nameof(AuthorRow.PriorityLabel), new(80))
         })
         {
             list.Columns.Add(new DataGridTextColumn
@@ -131,13 +177,19 @@ internal sealed class AuthorEditor : WatchEditor
         var footer = new StackPanel();
         footer.Children.Add(status);
         footer.Children.Add(ErrorText);
-        footer.Children.Add(close);
+        var bottom = new DockPanel();
+        DockPanel.SetDock(close, Dock.Right);
+        bottom.Children.Add(close);
+        bottom.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { pageText, previous, next } });
+        footer.Children.Add(bottom);
         ErrorText.Margin = new(0);
         DockPanel.SetDock(toolbar, Dock.Top);
         DockPanel.SetDock(footer, Dock.Bottom);
 
         var layout = new DockPanel { Margin = new(18) };
         layout.Children.Add(toolbar);
+        DockPanel.SetDock(filters, Dock.Top);
+        layout.Children.Add(filters);
         layout.Children.Add(footer);
         layout.Children.Add(table);
         Content = layout;
@@ -147,34 +199,79 @@ internal sealed class AuthorEditor : WatchEditor
     private void SetAuthors(Author[] authors, string? selection)
     {
         allAuthors = authors;
+        BindGroups();
         ApplyAuthors(selection);
+    }
+
+    private void BindGroups()
+    {
+        bindingFilters = true;
+        var key = (group.SelectedItem as GroupChoice)?.Key;
+        var choices = new[] { new GroupChoice(null, "全部分组"), new GroupChoice("", "未分组") }
+            .Concat(allAuthors.Where(a => a.Archived == (scope.SelectedIndex == 1) && !string.IsNullOrEmpty(a.Group))
+                .Select(a => a.Group!).Distinct().Order(StringComparer.CurrentCulture).Select(g => new GroupChoice(g, g))).ToArray();
+        group.ItemsSource = choices;
+        group.SelectedItem = choices.FirstOrDefault(c => c.Key == key) ?? choices[0];
+        bindingFilters = false;
+    }
+
+    private void ResetFilters()
+    {
+        bindingFilters = true;
+        tracking.SelectedIndex = 0;
+        tracking.IsEnabled = scope.SelectedIndex != 1;
+        group.SelectedIndex = 0;
+        bindingFilters = false;
+        BindGroups();
+        ResetPage();
+    }
+
+    private void ResetPage()
+    {
+        if (bindingFilters) return;
+        page = 0;
+        ApplyAuthors(null);
     }
 
     private void ApplyAuthors(string? selection)
     {
         var archivedView = scope.SelectedIndex == 1;
-        var rows = allAuthors.Where(author => author.Archived == archivedView)
-            .Select(author => new AuthorRow(author)).ToArray();
-        list.ItemsSource = rows;
-        list.SelectedItem = rows.FirstOrDefault(row => row.Account == selection);
+        var scoped = allAuthors.Where(a => a.Archived == archivedView).ToArray();
+        var key = (group.SelectedItem as GroupChoice)?.Key;
+        var active = tracking.SelectedIndex <= 0 ? (bool?)null : tracking.SelectedIndex == 1;
+        var rows = AuthorListFilter.Filter(scoped, archivedView, search.Text, key, active).Select(a => new AuthorRow(a)).ToArray();
+        var pages = AuthorListFilter.PageCount(rows.Length);
+        var index = Array.FindIndex(rows, row => row.Account == selection);
+        if (index >= 0) page = index / PageSize;
+        page = Math.Clamp(page, 0, pages - 1);
+        var visible = AuthorListFilter.Page(rows, page);
+        list.ItemsSource = visible;
+        list.SelectedItem = visible.FirstOrDefault(row => row.Account == selection);
         if (list.SelectedItem is { } selected) list.ScrollIntoView(selected);
-        empty.Text = archivedView ? "暂无已移出作者。" : "暂无作者，可手动添加或从 Excel 导入。";
+        empty.Text = scoped.Length == 0 ? (archivedView ? "暂无已移出作者。" : "暂无作者，可手动添加或从 Excel 导入。") : "没有匹配的作者。";
         empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        count.Text = archivedView ? $"已移出 {rows.Length} 位作者" : $"观察名单共 {rows.Length} 位作者";
+        matchedCount = rows.Length;
+        scopeCount = scoped.Length;
+        pageText.Text = $"第 {page + 1} / {pages} 页，每页 {PageSize} 位";
+        previous.IsEnabled = page > 0;
+        next.IsEnabled = page + 1 < pages;
         UpdateSelectionActions();
     }
 
     private void UpdateSelectionActions()
     {
-        var author = SelectedAuthor;
-        edit.IsEnabled = author is { Archived: false };
-        remove.IsEnabled = author is { Archived: false };
-        restore.IsEnabled = author is { Archived: true };
+        var selected = SelectedAuthors;
+        count.Text = $"匹配 {matchedCount} / {scopeCount} 位 · 已选 {selected.Length} 位";
+        edit.IsEnabled = selected.Length == 1 && !selected[0].Archived;
+        remove.IsEnabled = selected.Any(a => !a.Archived);
+        restore.IsEnabled = selected.Any(a => a.Archived);
+        pause.IsEnabled = selected.Any(a => !a.Archived && a.Active);
+        resume.IsEnabled = selected.Any(a => !a.Archived && !a.Active);
+        regroup.IsEnabled = remove.IsEnabled;
     }
-
     private async Task RefreshAsync(string? selection)
     {
-        var data = await client.AskAsync(new("authors"), lifetime);
+        var data = await client.ReadDirectoryAsync(false, lifetime);
         SetAuthors(data.Authors ?? [], selection);
     }
 
@@ -194,24 +291,67 @@ internal sealed class AuthorEditor : WatchEditor
             }, lifetime);
     }
 
-    private Task RemoveAuthorAsync() => WithFeedbackAsync(async () =>
+    private Task RemoveAuthorAsync() => ChangeAuthorsAsync("移出观察名单（保留历史观点及原帖）",
+        a => a with { Archived = true, Active = false }, a => !a.Archived);
+
+    private Task RestoreAuthorAsync() => ChangeAuthorsAsync("恢复并启用跟踪",
+        a => a with { Archived = false, Active = true }, a => a.Archived, true);
+
+    private Task RegroupAsync()
     {
-        if (SelectedAuthor is not { Archived: false } author) return;
-        await client.SaveAsync(new("author-save", Author: author with { Archived = true, Active = false }), lifetime);
-        await RefreshAsync(author.Account);
-        ShowStatus("已移出观察名单，历史观点和已采集原帖仍会保留。");
+        var dialog = new GroupEditor(this, allAuthors.Select(a => a.Group).OfType<string>().Distinct().ToArray());
+        return dialog.ShowDialog() == true
+            ? ChangeAuthorsAsync("修改分组", a => a with { Group = dialog.Group }, a => !a.Archived)
+            : Task.CompletedTask;
+    }
+
+    private Task ChangeAuthorsAsync(string action, Func<Author, Author> change, Func<Author, bool> eligible, bool requestBackfill = false)
+        => WithFeedbackAsync(async () =>
+    {
+        var targets = SelectedAuthors.Where(eligible).ToArray();
+        if (targets.Length == 0) return;
+        if (MessageBox.Show(this, $"对当前页选中的 {targets.Length} 位作者执行：{action}？", "确认操作",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        var saved = 0;
+        try
+        {
+            foreach (var author in targets)
+            {
+                await client.SaveAsync(new("author-save", Author: change(author)), lifetime);
+                saved++;
+            }
+            ShowStatus($"已完成 {saved} 位作者：{action}。");
+        }
+        finally
+        {
+            if (!lifetime.IsCancellationRequested)
+            {
+                if (saved != targets.Length) ShowStatus($"已确认 {saved}/{targets.Length} 位，其余未确认，请刷新后重试。");
+                await RefreshAsync(null);
+                if (requestBackfill && saved > 0)
+                {
+                    // 单次触发共享采集任务，不为每一位作者分别发起采集。
+                    await client.RequestAuthorCollectionAsync(lifetime);
+                }
+            }
+        }
     }, lifetime);
 
-    private Task RestoreAuthorAsync() => WithFeedbackAsync(async () =>
+    private sealed class GroupEditor : WatchEditor
     {
-        if (SelectedAuthor is not { Archived: true } author) return;
-        await client.SaveAsync(new("author-save", Author: author with { Archived = false, Active = true }), lifetime);
-        scope.SelectedIndex = 0;
-        await RefreshAsync(author.Account);
-        var backfill = await client.StartBackfillAsync(author.Account, false, lifetime);
-        ShowStatus(backfill == "作者已保存。" ? "已恢复作者并重新启用跟踪。" : $"已恢复作者。{backfill}");
-    }, lifetime);
-
+        private readonly ComboBox input = new() { IsEditable = true };
+        internal string Group { get; private set; } = "";
+        internal GroupEditor(Window owner, string[] groups) : base(owner, "修改作者分组", 400)
+        {
+            input.ItemsSource = groups.Order(StringComparer.CurrentCulture).ToArray();
+            Field("分组（留空移至未分组）", input);
+            Finish(Action("保存", () =>
+            {
+                try { Group = WatchInput.Text(input.Text, WatchProtocol.AuthorGroupMaxLength); DialogResult = true; }
+                catch (ArgumentException error) { ErrorText.Text = error.Message; }
+            }), Action("取消", Close));
+        }
+    }
     private Task ImportAuthorsAsync()
     {
         var picker=new Microsoft.Win32.OpenFileDialog
@@ -314,6 +454,7 @@ internal sealed class AuthorEditor : WatchEditor
         public string Name => Author.Name;
         public string Account => Author.Account;
         public string Group => Author.Group ?? "未分组";
+        public string PriorityLabel => Author.Priority switch { AuthorPriority.High => "重点", AuthorPriority.Low => "低活跃", _ => "普通" };
         public string TrackingStatus => Author.Archived ? "已移出" : Author.Active ? "跟踪中" : "已暂停";
     }
 }

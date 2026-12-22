@@ -173,7 +173,7 @@ public partial class WatchPage : UserControl
     private async Task<bool> RefreshAuthorsAsync()
     {
         var account = (AuthorFilter.SelectedItem as Author)?.Account;
-        var current = (await client.AskAsync(new("authors"), lifetime)).Authors ?? [];
+        var current = (await client.ReadDirectoryAsync(false, lifetime)).Authors;
         var changed = !authors.SequenceEqual(current);
         authors = current;
         var options = new[] { new Author("", "全部作者") }.Concat(authors.Where(author => !author.Archived)).ToArray();
@@ -188,7 +188,7 @@ public partial class WatchPage : UserControl
         try
         {
             var date = messages.ActiveDate;
-            var leads = (await client.AskAsync(new("leads", new() { PublishedOn = date }), lifetime)).Leads;
+            var leads = (await client.AskAsync(new("leads", new() { PublishedOn = date, PagedAuthors = true }), lifetime)).Leads;
             if (!messages.HasLoadedMessages)
                 SetLeadCount(leads?.AppliedPublishedOn == date ? leads?.Total ?? 0 : 0);
             if (leads is not null)
@@ -320,7 +320,7 @@ public partial class WatchPage : UserControl
         MentionCount.Text = activeStock.Mentions.ToString();
         StockMentionSummary.Visibility = Visibility.Visible;
         var request = Filters() with { Security = activeStock.Security, Offset = detailOffset,
-            MentionPageSize = WatchProtocol.DetailRowsPerPage };
+            MentionPageSize = WatchProtocol.DetailRowsPerPage, PagedAuthors = true };
         var reply = await client.AskAsync(new("mentions", request), lifetime);
         var mentions = reply.Mentions ?? throw new InvalidDataException("缺少股票发言提及。");
         if (detailOffset > 0 && detailOffset >= mentions.Total)
@@ -334,7 +334,7 @@ public partial class WatchPage : UserControl
         MentionCount.Text = mentions.Total.ToString();
         if (mentions.AuthorCounts is { Length: > 0 } counts)
         {
-            foreach (var count in counts)
+            foreach (var count in counts.Take(5))
             {
                 var name = AuthorName(count.Account);
                 var author = AuthorFilter.Items.OfType<Author>().FirstOrDefault(item => item.Account == count.Account);
@@ -350,6 +350,26 @@ public partial class WatchPage : UserControl
                 button.Click += (_, _) =>
                     AuthorFilter.SelectedItem = isCurrent ? AuthorFilter.Items[0] : author;
                 MentionAuthorCounts.Children.Add(button);
+            }
+            var authorTotal = Math.Max(counts.Length, mentions.AuthorCountTotal);
+            if (authorTotal > 5)
+            {
+                var more = new Button { Content = $"全部 {authorTotal} 位作者…", MinHeight = 26, FontSize = 12, Padding = new(9, 2, 9, 2) };
+                more.Click += async (_, _) =>
+                {
+                    Author? choice = null;
+                    await RunAsync(async () =>
+                    {
+                        var all = counts.Length == authorTotal ? counts : await client.ReadMentionAuthorsAsync(request, lifetime);
+                        var byAccount = all.ToDictionary(item => item.Account, item => item.Count);
+                        var known = AuthorFilter.Items.ToDictionary(a => a.Account);
+                        var options = all.Where(item => known.ContainsKey(item.Account)).Select(item => known[item.Account]).ToArray();
+                        choice = AuthorPicker.Choose(Window.GetWindow(this), options, AuthorFilter.SelectedItem,
+                            a => $"{a.Name}  ·  {byAccount[a.Account]} 篇  ·  {a.Account}");
+                    });
+                    if (choice is not null) AuthorFilter.SelectedItem = choice;
+                };
+                MentionAuthorCounts.Children.Add(more);
             }
             MentionAuthorSummary.ScrollToTop();
             MentionAuthorSummary.Visibility = Visibility.Visible;
@@ -372,6 +392,11 @@ public partial class WatchPage : UserControl
 
     private sealed class MentionRow(StockMention mention, string author, string selectedKey)
         : PostRow(author, new(mention.Account, mention.Url), mention.PublishedAt, mention.Excerpt, selectedKey);
+
+    private async void AuthorFilterChanged(object? sender, EventArgs e)
+    {
+        if (loaded && !updating) await ReloadFiltersAsync();
+    }
 
     private async void FilterChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -448,7 +473,7 @@ public partial class WatchPage : UserControl
 
     private async Task EditAuthorsAsync()
     {
-        var current = (await client.AskAsync(new("authors"), lifetime)).Authors ?? [];
+        var current = (await client.ReadDirectoryAsync(false, lifetime)).Authors;
         var dialog = new AuthorEditor(Window.GetWindow(this), current, client, lifetime);
         dialog.ShowDialog();
         if (await RefreshAuthorsAsync())

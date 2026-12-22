@@ -107,7 +107,7 @@ internal sealed partial class WatchStore
         }
     }
 
-    private StockMentionPage StockMentions(ReviewFilter filter)
+    private StockMentionPage StockMentions(ReviewFilter filter, bool countsOnly = false)
     {
         if (filter.Security is null) return new([], 0) { AuthorCounts = [] };
         var query = $"""
@@ -129,6 +129,8 @@ internal sealed partial class WatchStore
             while (countsReader.Read())
                 authors.Add(new(countsReader.GetString(0), countsReader.GetInt32(1)));
 
+        if (countsOnly) return new([], authors.Sum(a => a.Count)) { AuthorCounts = authors.OrderBy(a => a.Account, StringComparer.Ordinal).Skip(filter.Offset).Take(WatchProtocol.MentionAuthorPageSize).ToArray(), AuthorCountTotal = authors.Count };
+
         using var command = Command($"""
             SELECT m.account,m.url,p.first_seen,{MentionPublished},m.excerpt,
                 (SELECT json_extract(v.body,'$.stance') FROM opinions v
@@ -147,6 +149,6 @@ internal sealed partial class WatchStore
             {
                 RecordedStance = rows.IsDBNull(5) ? null : (Stance)rows.GetInt32(5)
             });
-        return new(results.ToArray(), authors.Sum(author => author.Count)) { AuthorCounts = authors.ToArray() };
+        return new(results.ToArray(), authors.Sum(author => author.Count)) { AuthorCounts = filter.PagedAuthors ? authors.Take(5).ToArray() : authors.ToArray(), AuthorCountTotal = filter.PagedAuthors ? authors.Count : 0 };
     }
 }

@@ -142,8 +142,8 @@
                AutomationProperties.Name="股票市场" SelectionChanged="MarketChanged"/>
    <ComboBox x:Name="PeriodFilter" Width="100" Height="30" FontSize="13" Margin="0,0,8,0" Padding="10,3,8,3"
              SelectionChanged="FilterChanged" AutomationProperties.Name="时间范围"/>
-   <ComboBox x:Name="AuthorFilter" Width="145" Height="30" FontSize="13" Margin="0,0,8,0" Padding="10,3,8,3"
-             SelectionChanged="FilterChanged" DisplayMemberPath="Name" AutomationProperties.Name="作者筛选"/>
+   <local:AuthorSelector x:Name="AuthorFilter" Width="145" Height="30" FontSize="13" Margin="0,0,8,0" Padding="10,3,8,3"
+             SelectionChanged="AuthorFilterChanged" AutomationProperties.Name="作者筛选"/>
    <Button x:Name="StockRefreshButton" Click="RefreshClicked" Style="{StaticResource UiGhostButton}"
            Width="30" Height="30" MinWidth="0" MinHeight="0" Padding="0"
            ToolTip="刷新标的跟踪" AutomationProperties.Name="刷新标的跟踪">

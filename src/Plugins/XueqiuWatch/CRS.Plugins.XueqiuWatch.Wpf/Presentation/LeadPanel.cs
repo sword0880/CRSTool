@@ -25,9 +25,9 @@ internal sealed class LeadPanel : UserControl
         DisplayMemberPath = nameof(GroupChoice.Label), Width = 120, Height = 30, FontSize = 13,
         Margin = new(0, 0, 8, 0), Padding = new(10, 3, 8, 3)
     };
-    private readonly ComboBox filter = new()
+    private readonly AuthorSelector filter = new()
     {
-        DisplayMemberPath = nameof(Author.Name), Width = 145, Height = 30, FontSize = 13,
+        Width = 145, Height = 30, FontSize = 13,
         Margin = new(0, 0, 8, 0), Padding = new(10, 3, 8, 3)
     };
     private readonly DatePicker dateFilter = new()
@@ -43,6 +43,8 @@ internal sealed class LeadPanel : UserControl
     private readonly Button prior;
     private readonly Button next;
     private Author[] authors = [];
+    private AuthorDirectoryPage? cachedDirectory;
+    private DateTimeOffset directoryReadAt;
     private int offset;
     private bool loadedMessages;
     private bool followToday = true;
@@ -131,7 +133,7 @@ internal sealed class LeadPanel : UserControl
     internal Task OpenAsync() => loadedMessages && (!followToday || dateFilter.SelectedDate == WatchProtocol.BeijingToday.ToDateTime(TimeOnly.MinValue))
         ? Task.CompletedTask : BrowseCoreAsync(0);
 
-    internal Task RefreshAsync() => BrowseCoreAsync(offset);
+    internal Task RefreshAsync() { cachedDirectory = null; return BrowseCoreAsync(offset); }
 
     internal Task RefreshIfLoadedAsync() => loadedMessages ? RefreshAsync() : Task.CompletedTask;
 
@@ -171,7 +173,7 @@ internal sealed class LeadPanel : UserControl
     private DockPanel CreateToolbar()
     {
         var toolbar = new DockPanel { Margin = new(0, 0, 0, 7) };
-        var refresh = AsyncAction("刷新消息", () => BrowseAsync(offset));
+        var refresh = AsyncAction("刷新消息", () => run(RefreshAsync));
         refresh.Content = new SymbolIcon { Symbol = SymbolRegular.ArrowClockwise20, FontSize = 17 };
         refresh.Width = 30;
         refresh.Height = 30;
@@ -236,7 +238,13 @@ internal sealed class LeadPanel : UserControl
         var group = (groupFilter.SelectedItem as GroupChoice)?.Group;
         var account = resetAuthor ? null : (filter.SelectedItem as Author)?.Account;
         var result = await ReadAsync(requestedOffset);
-        authors = result.Authors;
+        if (cachedDirectory is null || DateTimeOffset.UtcNow - directoryReadAt > TimeSpan.FromMinutes(1))
+        {
+            cachedDirectory = await client.ReadDirectoryAsync(true, lifetime);
+            directoryReadAt = DateTimeOffset.UtcNow;
+        }
+        var directory = cachedDirectory;
+        authors = directory.Authors;
         var activeAuthors = authors.Where(author => !author.Archived).ToArray();
         var groups = new[] { AllGroups, Ungrouped }.Concat(activeAuthors.Select(author => author.Group).OfType<string>()
             .Distinct(StringComparer.Ordinal).Order(StringComparer.CurrentCulture).Select(name => new GroupChoice(name, name))).ToArray();
@@ -267,7 +275,7 @@ internal sealed class LeadPanel : UserControl
         var options = new[] { AllAuthors }.Concat(scopedAuthors).ToArray();
         filter.ItemsSource = options;
         filter.SelectedItem = options.FirstOrDefault(item => item.Account == account) ?? options[0];
-        ShowCoverage(result.Coverage);
+        ShowCoverage(directory.Coverage);
         var rows = result.Rows.Take(WatchProtocol.DetailRowsPerPage)
             .Select(item => new LeadRow(byAccount.GetValueOrDefault(item.Account)?.Name ?? item.Account, item)).ToArray();
         links.ShowRows(rows);
@@ -283,7 +291,7 @@ internal sealed class LeadPanel : UserControl
         async Task<LeadPage> ReadAsync(int pageOffset)
         {
             var current = (await client.AskAsync(new("leads", new(Account: account, Offset: pageOffset)
-                { AuthorGroup = group, PublishedOn = date }), lifetime)).Leads ?? throw new InvalidDataException("缺少发言线索。");
+                { AuthorGroup = group, PublishedOn = date, PagedAuthors = true }), lifetime)).Leads ?? throw new InvalidDataException("缺少发言线索。");
             return current.AppliedPublishedOn == date ? current : throw new ArgumentException("请升级后台服务以使用消息日期筛选。");
         }
     }

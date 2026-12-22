@@ -10,6 +10,7 @@ internal sealed class AuthorDetailsEditor : WatchEditor
     private readonly TextBox name = new() { MaxLength = 40 };
     private readonly ComboBox group = new() { IsEditable = true, IsTextSearchEnabled = false };
     private readonly TextBox note = new() { MaxLength = 80 };
+    private readonly ComboBox priority = new() { ItemsSource = new[] { "普通", "重点", "低活跃" } };
     private readonly CheckBox active = new() { Content = "启用跟踪", Margin = new(0, 10, 0, 4) };
 
     public string SavedAccount { get; private set; } = "";
@@ -25,12 +26,14 @@ internal sealed class AuthorDetailsEditor : WatchEditor
         group.ItemsSource = groups;
         group.Text = author?.Group ?? "";
         note.Text = author?.Note ?? "";
+        priority.SelectedIndex = (int)(author?.Priority ?? AuthorPriority.Normal);
         active.IsChecked = author is null || author.Archived || author.Active;
 
         Field(author is null ? "雪球账号 ID 或主页链接" : "雪球账号 ID", account);
         Field("显示名称", name);
         Field("分组（可选择已有分组或输入新名称）", group);
         Field("备注（选填）", note);
+        Field("采集优先级（大名单调度）", priority);
         Fields.Children.Add(active);
         if (author is null || author.Archived)
         {
@@ -50,7 +53,7 @@ internal sealed class AuthorDetailsEditor : WatchEditor
             var draft = new Author(id, WatchInput.Text(name.Text, 40, true), note.Text,
                 active.IsChecked == true, Revision: author?.Revision ?? 0)
             {
-                Group = WatchInput.Text(group.Text, WatchProtocol.AuthorGroupMaxLength)
+                Group = WatchInput.Text(group.Text, WatchProtocol.AuthorGroupMaxLength), Priority = (AuthorPriority)priority.SelectedIndex
             };
             await client.SaveAsync(new("author-save", Author: draft), lifetime);
             SavedAccount = id;

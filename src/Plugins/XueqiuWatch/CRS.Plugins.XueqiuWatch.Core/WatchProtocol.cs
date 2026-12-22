@@ -8,11 +8,15 @@ public enum Stance { Pending, Bullish, Bearish, Neutral }
 public enum Attribution { Author, Mention, Repost }
 public enum StockListSort { Default, RecentMention, MostMentions }
 
+public enum AuthorPriority { Normal, High, Low }
+
 public sealed record Author(string Account, string Name, string Note = "", bool Active = true,
     bool Archived = false, long Revision = 0)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Group { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public AuthorPriority? Priority { get; init; }
 }
 
 public sealed record Security(string Market, string Code, string Name, string Industry)
@@ -48,6 +52,10 @@ public sealed record ReviewFilter(int Days = 30, string? Account = null, string?
     public string? AuthorGroup { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateOnly? PublishedOn { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PagedAuthors { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IncludeCoverage { get; init; }
 }
 
 public sealed record StockSummary(Security Security, int Bullish, int Bearish, int Discussions,
@@ -81,6 +89,8 @@ public sealed record StockMentionPage(StockMention[] Rows, int Total)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AuthorMentionCount[]? AuthorCounts { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int AuthorCountTotal { get; init; }
 }
 public sealed record WatchRequest(string Operation, ReviewFilter? Filter = null, Author? Author = null,
     Opinion? Opinion = null, Guid ChangeId = default, PostBodyRequest? Body = null)
@@ -121,6 +131,8 @@ public sealed record WatchReply(WatchOverview? Overview = null, OpinionDetail? D
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LeadPage? Leads { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AuthorDirectoryPage? AuthorDirectory { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StockMentionPage? Mentions { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HiddenStockPage? HiddenStocks { get; init; }
@@ -154,6 +166,7 @@ public sealed record AuthorCoverage(string Account, TimelineCoverage? Timeline, 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? LastSucceededAt { get; init; }
 }
+public sealed record AuthorDirectoryPage(Author[] Authors, AuthorCoverage[] Coverage, int? NextOffset);
 public sealed record LeadPage(Author[] Authors, AuthorCoverage[] Coverage, PostLead[] Rows, int Total)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -181,7 +194,9 @@ public static class WatchProtocol
     public const int VisibilityStocksPerPage = 200;
     public const int OpinionsPerPage = 6;
     public const int DetailRowsPerPage = 20;
-    public const int MaximumAuthors = 54;
+    public const int MaximumAuthors = 2000;
+    public const int AuthorDirectoryPageSize = 50;
+    public const int MentionAuthorPageSize = 200;
 
     public const string AShareMarket = "A股";
     public static IReadOnlyList<string> MarketGroups { get; } = Array.AsReadOnly(new[] { AShareMarket, "港股", "美股" });

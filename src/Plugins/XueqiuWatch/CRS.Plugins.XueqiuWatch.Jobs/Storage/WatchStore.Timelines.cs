@@ -24,6 +24,31 @@ internal sealed partial class WatchStore
         transaction.Commit();
     }
 
+    internal Dictionary<string, DateTimeOffset> TimelineAttempts()
+    {
+        using var command = Command("SELECT account,observed FROM author_timeline", null);
+        using var rows = command.ExecuteReader();
+        var result = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        while (rows.Read()) result.Add(rows.GetString(0), BeijingTime(rows.GetInt64(1)));
+        return result;
+    }
+
+    internal (Author Author, DateTimeOffset? LastComplete, AuthorBackfill? Backfill)[] TimelineSources()
+    {
+        using var command = Command("""
+            SELECT a.body,t.completed,f.account,f.window_end,f.page,f.anchors FROM authors a
+            LEFT JOIN author_timeline t ON t.account=a.account
+            LEFT JOIN author_backfill f ON f.account=a.account AND f.discovered=0
+            WHERE json_extract(a.body,'$.active')=1 AND COALESCE(json_extract(a.body,'$.archived'),0)=0 ORDER BY a.rowid
+            """, null);
+        using var rows = command.ExecuteReader();
+        var result = new List<(Author, DateTimeOffset?, AuthorBackfill?)>();
+        while (rows.Read()) result.Add((WatchProtocol.Decode<Author>(rows.GetString(0)),
+            rows.IsDBNull(1) ? null : BeijingTime(rows.GetInt64(1)), rows.IsDBNull(2) ? null :
+                new AuthorBackfill(rows.IsDBNull(3) ? null : BeijingTime(rows.GetInt64(3)), rows.GetInt32(4), rows.GetString(5).Split(',', StringSplitOptions.RemoveEmptyEntries))));
+        return result.ToArray();
+    }
+
     internal DateTimeOffset? TimelineCompleted(string account) =>
         Scalar("SELECT completed FROM author_timeline WHERE account=$account", null, ("$account", account)) is long value
             ? BeijingTime(value) : null;
@@ -63,7 +88,7 @@ internal sealed partial class WatchStore
     internal int SaveTimeline(string account, TimelineScan scan, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!LeadAuthors().Any(author => author.Account == account)) return 0;
+        if (!IsActiveAuthor(account)) return 0;
         var observed = WatchProtocol.BeijingNow;
         using var transaction = db.BeginTransaction();
         var added = 0;
@@ -100,10 +125,11 @@ internal sealed partial class WatchStore
         return added;
     }
 
-    private Dictionary<string, (TimelineCoverage Timeline, DateTimeOffset? LastSucceededAt)> ReadTimelineCoverage()
+    private Dictionary<string, (TimelineCoverage Timeline, DateTimeOffset? LastSucceededAt)> ReadTimelineCoverage(string[] accounts)
     {
         var result = new Dictionary<string, (TimelineCoverage, DateTimeOffset?)>(StringComparer.Ordinal);
-        using var command = Command("SELECT account,state,observed,matches,pages,succeeded FROM author_timeline", null);
+        var args = accounts.Select((account, i) => ("$a" + i, (object)account)).ToArray();
+        using var command = Command($"SELECT account,state,observed,matches,pages,succeeded FROM author_timeline WHERE account IN ({string.Join(',', args.Select(a => a.Item1))})", null, args);
         using var rows = command.ExecuteReader();
         while (rows.Read())
             result.Add(rows.GetString(0), (new(rows.GetString(1), BeijingTime(rows.GetInt64(2)), rows.GetInt32(3), rows.GetInt32(4)),

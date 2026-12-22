@@ -375,7 +375,7 @@
           "CRS.AI.Contracts": "[0.1.0, )",
           "CRS.AI.Infrastructure": "[0.1.0, )",
           "CRS.AI.Query": "[0.1.0, )",
-          "CRS.Worker.Ipc": "[2.0.5, )",
+          "CRS.Worker.Ipc": "[2.0.10, )",
           "System.ServiceProcess.ServiceController": "[8.0.0, )"
         }
       },
@@ -398,7 +398,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.AI.Contracts": "[0.1.0, )",
-          "CRS.Worker.Ipc": "[2.0.5, )"
+          "CRS.Worker.Ipc": "[2.0.10, )"
         }
       },
       "crs.application": {
@@ -419,7 +419,7 @@
           "CRS.Infrastructure": "[1.0.0, )",
           "CRS.Installer.Core": "[1.0.0, )",
           "CRS.PluginHost": "[1.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.5, )",
+          "CRS.Worker.Ipc": "[2.0.10, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "DataGridExtensions": "[2.9.1, )",
           "LiveChartsCore.SkiaSharpView.WPF": "[2.0.5, )",
@@ -477,6 +477,9 @@
           "CRS.Plugin.Wpf": "[1.0.0, )",
           "Quartz": "[4.1.0, )"
         }
+      },
+      "crs.plugins.xueqiuwatch.core": {
+        "type": "Project"
       },
       "crs.security": {
         "type": "Project",

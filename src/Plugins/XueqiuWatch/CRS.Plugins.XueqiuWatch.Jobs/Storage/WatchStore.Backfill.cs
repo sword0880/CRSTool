@@ -47,18 +47,19 @@ internal sealed partial class WatchStore
          AND NOT EXISTS(SELECT 1 FROM post_bodies b WHERE b.account=p.account AND b.url=p.url)
         """;
 
-    internal HashSet<string> PendingBackfillAccounts()
+    internal HashSet<string> PendingBackfillAccounts(string[]? accounts = null)
     {
-        using var command = Command("""
-            SELECT f.account FROM author_backfill f WHERE f.discovered=0 OR EXISTS(
+        var args = accounts?.Select((account, i) => ("$a" + i, (object)account)).ToArray() ?? [];
+        var scope = accounts is null ? "1=1" : $"f.account IN ({string.Join(',', args.Select(a => a.Item1))})";
+        using var command = Command($"""
+            SELECT f.account FROM author_backfill f WHERE {scope} AND (f.discovered=0 OR EXISTS(
                 SELECT 1 FROM post_leads p LEFT JOIN original_page_checks s ON p.account=s.account AND p.url=s.url
                 WHERE p.account=f.account AND
-            """ + " " + UncheckedBackfillBody + ")", null);
+            """ + " " + UncheckedBackfillBody + "))", null, args);
         using var rows = command.ExecuteReader();
-        var accounts = new HashSet<string>(StringComparer.Ordinal);
-        while (rows.Read())
-            accounts.Add(rows.GetString(0));
-        return accounts;
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        while (rows.Read()) result.Add(rows.GetString(0));
+        return result;
     }
 
     internal int PendingBackfillCount()

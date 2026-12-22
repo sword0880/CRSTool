@@ -30,19 +30,25 @@ public sealed partial class XueqiuBackgroundEntry
             var byAccount = authors.ToDictionary(item => item.Author.Account, StringComparer.Ordinal);
             TimelineBatch? batch;
             await gate.WaitAsync(token);
-            try { batch = store?.ReadTimelineBatch(); }
+            Dictionary<string, DateTimeOffset> attemptedAt = new(StringComparer.Ordinal);
+            var large = authors.Length > LargeAuthorSchedule.Threshold;
+            try { batch = store?.ReadTimelineBatch(); if (large) attemptedAt = store?.TimelineAttempts() ?? attemptedAt; }
             finally { gate.Release(); }
             var now = WatchProtocol.BeijingNow;
             if (batch?.ResumeAt is { } when && when > now)
                 return new(0, 0, 0, when - now, $" 动态分批间隔，暂停至 {when:yyyy-MM-dd HH:mm}。", OriginalLimit: 0);
 
-            var pending = new Queue<string>(batch?.PendingAccounts.Where(byAccount.ContainsKey) ??
-                authors.OrderByDescending(author => author.Backfill is not null).Select(author => author.Author.Account));
+            var pending = new Queue<string>(large
+                ? LargeAuthorSchedule.Due(authors, attemptedAt, batch?.PendingAccounts ?? [], now)
+                : batch?.PendingAccounts.Where(byAccount.ContainsKey) ??
+                    authors.OrderByDescending(author => author.Backfill is not null).Select(author => author.Author.Account));
             if (pending.Count == 0)
             {
                 await SaveBatchAsync();
-                return new(0, 0, 0, BatchInterval, " 上轮待查作者已移除，稍后按最新观察名单开始新一轮。");
+                return new(0, 0, 0, BatchInterval, large ? " 大名单暂无到期作者，5 分钟后复查。" : " 上轮待查作者已移除，稍后按最新观察名单开始新一轮。", OriginalLimit: large ? 5 : 20);
             }
+            // Persist the recalculated queue before any network call; a crash cannot lose pending work.
+            if (large) await SaveBatchAsync();
             var originalLimit = batch is null ? 20 : 5;
             var probeAuthor = pending.OrderByDescending(account => byAccount[account].LastComplete).First();
             var recovery = await CheckTimelineRecoveryAsync(probeAuthor, FetchAsync, token);
@@ -121,6 +127,7 @@ public sealed partial class XueqiuBackgroundEntry
                     break;
                 }
             }
+            if (large && retry is null) retry = BatchInterval;
             var reasons = string.Join("、", failures.OrderByDescending(pair => pair.Value).Take(3).Select(pair =>
                 $"第 {pair.Key.Page} 页 {pair.Key.Failure.Describe()} ×{pair.Value}"));
             var details = failures.Count == 0 ? "" : $" 动态失败记录：{reasons}。";
@@ -161,7 +168,7 @@ public sealed partial class XueqiuBackgroundEntry
                 try
                 {
                     // 作者可能在上一页请求或分批等待期间被移出名单；请求下一页前重新核验。
-                    if (store?.LeadAuthors().Any(author => author.Account == account) != true)
+                    if (store?.IsActiveAuthor(account) != true)
                         return new TimelinePage("Removed", []);
                     requestedPages++;
                 }
@@ -172,7 +179,7 @@ public sealed partial class XueqiuBackgroundEntry
             async Task<bool> IsAuthorActiveAsync(string account, CancellationToken cancellation)
             {
                 await gate.WaitAsync(cancellation);
-                try { return store?.LeadAuthors().Any(author => author.Account == account) == true; }
+                try { return store?.IsActiveAuthor(account) == true; }
                 finally { gate.Release(); }
             }
         }
@@ -199,7 +206,7 @@ public sealed partial class XueqiuBackgroundEntry
             await gate.WaitAsync(token);
             try
             {
-                if (store?.LeadAuthors().Any(author => author.Account == account) != true)
+                if (store?.IsActiveAuthor(account) != true)
                     return new(Note: " 作者已移出观察名单，跳过后续动态请求。", Attempted: true);
                 if (verified)
                 {

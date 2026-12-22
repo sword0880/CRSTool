@@ -116,6 +116,50 @@ internal sealed partial class WatchStore
     }
 
     internal Author[] LeadAuthors() => Authors().Where(author => author.Active && !author.Archived).ToArray();
+    internal bool IsActiveAuthor(string account) => Scalar("SELECT 1 FROM authors WHERE account=$a AND json_extract(body,'$.active')=1 AND COALESCE(json_extract(body,'$.archived'),0)=0", null, ("$a", account)) is not null;
+
+    private AuthorDirectoryPage ReadAuthorDirectory(ReviewFilter filter)
+    {
+        var size = WatchProtocol.AuthorDirectoryPageSize;
+        using var command = Command("SELECT body FROM authors WHERE ($a='' OR account=$a) ORDER BY rowid LIMIT $limit OFFSET $offset", null,
+            ("$a", filter.Account!), ("$limit", size + 1), ("$offset", filter.Offset));
+        using var reader = command.ExecuteReader();
+        var list = new List<Author>();
+        while (reader.Read()) list.Add(WatchProtocol.Decode<Author>(reader.GetString(0)));
+        reader.Close();
+        var authors = list.Take(size).ToArray();
+        return new(authors, filter.IncludeCoverage ? ReadAuthorCoverage(authors) : [], list.Count > size ? filter.Offset + size : null);
+    }
+
+    private AuthorCoverage[] ReadAuthorCoverage(Author[] authors)
+    {
+        if (authors.Length == 0) return [];
+        var accounts = authors.Select(a => a.Account).ToArray();
+        var timelineCoverage = ReadTimelineCoverage(accounts);
+        var backfill = PendingBackfillAccounts(accounts);
+        var now = WatchProtocol.BeijingNow;
+        var todayStart = new DateTimeOffset(now.Date, now.Offset).ToUnixTimeSeconds();
+        // Restrict daily counts to the requested author page; the account primary keys bound the joins.
+        var names = authors.Select((_, i) => "$a" + i).ToArray();
+        var args = authors.Select((author, i) => (names[i], (object)author.Account)).ToArray();
+        using var counts = Command($"""
+            SELECT p.account,count(*) FROM post_leads p
+            LEFT JOIN original_page_checks s ON s.account=p.account AND s.url=p.url
+            LEFT JOIN post_bodies b ON b.account=p.account AND b.url=p.url AND b.revision=(
+                SELECT MAX(latest.revision) FROM post_bodies latest WHERE latest.account=p.account AND latest.url=p.url)
+            WHERE p.account IN ({string.Join(',', names)}) AND COALESCE(b.published,s.published,p.timeline_published,p.published)>=$start
+                AND COALESCE(b.published,s.published,p.timeline_published,p.published)<$end GROUP BY p.account
+            """, null, [.. args, ("$start", todayStart), ("$end", todayStart + 86_400)]);
+        using var rows = counts.ExecuteReader();
+        var todayCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        while (rows.Read()) todayCounts.Add(rows.GetString(0), rows.GetInt32(1));
+        return authors.Select(author =>
+        {
+            var coverage = timelineCoverage.GetValueOrDefault(author.Account);
+            return new AuthorCoverage(author.Account, coverage.Timeline, backfill.Contains(author.Account))
+            { TodayCount = todayCounts.GetValueOrDefault(author.Account), LastSucceededAt = coverage.LastSucceededAt };
+        }).ToArray();
+    }
 
     private bool SaveLead(PostLead lead, SqliteTransaction transaction)
     {
@@ -162,9 +206,7 @@ internal sealed partial class WatchStore
     private LeadPage ReadLeads(ReviewFilter filter)
     {
         var now = WatchProtocol.BeijingNow;
-        var authors = Authors();
-        var timelineCoverage = ReadTimelineCoverage();
-        var backfill = PendingBackfillAccounts();
+        var authors = filter.PagedAuthors ? [] : Authors();
         const string publishedExpression = "COALESCE(b.published,s.published,p.timeline_published,p.published)";
         const string joins = """
             FROM post_leads p
@@ -212,25 +254,7 @@ internal sealed partial class WatchStore
         }
         rows.Close();
 
-        var todayStart = new DateTimeOffset(now.Date, now.Offset).ToUnixTimeSeconds();
-        using var counts = Command($"""
-            SELECT p.account,count(*) {joins}
-            WHERE {publishedExpression}>=$start AND {publishedExpression}<$end GROUP BY p.account
-            """, null, ("$start", todayStart), ("$end", todayStart + 86_400));
-        using var countRows = counts.ExecuteReader();
-        var todayCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-        while (countRows.Read()) todayCounts.Add(countRows.GetString(0), countRows.GetInt32(1));
-        countRows.Close();
-
-        var coverageRows = authors.Select(author =>
-        {
-            var coverage = timelineCoverage.GetValueOrDefault(author.Account);
-            return new AuthorCoverage(author.Account, coverage.Timeline, backfill.Contains(author.Account))
-            {
-                TodayCount = todayCounts.GetValueOrDefault(author.Account),
-                LastSucceededAt = coverage.LastSucceededAt
-            };
-        }).ToArray();
+        var coverageRows = ReadAuthorCoverage(authors);
         var login = ReadLoginStatus(now);
         return FitLeadPreview(new(authors, coverageRows, items.ToArray(), total)
             {
