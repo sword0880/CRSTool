@@ -51,6 +51,33 @@ jobs:
           ./tools/desktop/New-DesktopPluginRelease.ps1 -PluginId crs.national-team -DesktopDirectory $desktop -PluginVersion $nationalVersion -OutputDirectory $national
           $archive = (Get-ChildItem -LiteralPath $national -File -Filter '*.zip').FullName
           dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --desktop-plugin-package-checks (Join-Path $desktop 'Plugins') $archive $nationalVersion
+      - name: Build two real plugin generations and verify live dual-plugin hot-swap
+        shell: pwsh
+        run: |
+          $desktop = Join-Path $env:GITHUB_WORKSPACE 'src/Desktop/CRS.Desktop.Wpf/bin/Release/net10.0-windows10.0.19041.0'
+          Import-Module ./tools/release/ReleaseVersions.psm1 -Force
+          $xueqiuBase = [Version](Get-CrsReleaseVersion 'crs.xueqiu-watch')
+          $nationalBase = [Version](Get-CrsReleaseVersion 'crs.national-team')
+          $xueqiuOne = "$($xueqiuBase.Major).$($xueqiuBase.Minor).$($xueqiuBase.Build + 1)"
+          $xueqiuTwo = "$($xueqiuBase.Major).$($xueqiuBase.Minor).$($xueqiuBase.Build + 2)"
+          $nationalOne = "$($nationalBase.Major).$($nationalBase.Minor).$($nationalBase.Build + 1)"
+          $nationalTwo = "$($nationalBase.Major).$($nationalBase.Minor).$($nationalBase.Build + 2)"
+          $root = Join-Path $env:RUNNER_TEMP 'crs-hot-swap-candidates'
+          $null = New-Item -ItemType Directory -Path $root
+          $x1 = Join-Path $root 'xueqiu-one'
+          $x2 = Join-Path $root 'xueqiu-two'
+          $n1 = Join-Path $root 'national-one'
+          $n2 = Join-Path $root 'national-two'
+          ./tools/desktop/New-XueqiuDesktopPluginRelease.ps1 -DesktopDirectory $desktop -PluginVersion $xueqiuOne -OutputDirectory $x1
+          ./tools/desktop/New-XueqiuDesktopPluginRelease.ps1 -DesktopDirectory $desktop -PluginVersion $xueqiuTwo -OutputDirectory $x2
+          ./tools/desktop/New-DesktopPluginRelease.ps1 -PluginId crs.national-team -DesktopDirectory $desktop -PluginVersion $nationalOne -OutputDirectory $n1
+          ./tools/desktop/New-DesktopPluginRelease.ps1 -PluginId crs.national-team -DesktopDirectory $desktop -PluginVersion $nationalTwo -OutputDirectory $n2
+          $x1Zip = (Get-ChildItem -LiteralPath $x1 -File -Filter '*.zip').FullName
+          $x2Zip = (Get-ChildItem -LiteralPath $x2 -File -Filter '*.zip').FullName
+          $n1Zip = (Get-ChildItem -LiteralPath $n1 -File -Filter '*.zip').FullName
+          $n2Zip = (Get-ChildItem -LiteralPath $n2 -File -Filter '*.zip').FullName
+          dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --desktop-plugin-hot-swap-integration-checks (Join-Path $desktop 'Plugins') $x1Zip $x2Zip $n1Zip $n2Zip
+          if ($LASTEXITCODE -ne 0) { throw 'Live dual-plugin hot-swap integration failed.' }
       - name: Verify atomic tax and performance import commits
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.Infrastructure -c Release --no-build -- --calculation-commit
