@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.ServiceProcess;
@@ -61,6 +62,9 @@ public sealed class WindowsServiceManager
         EnsureNoReparsePoints(binary);
         if (!File.Exists(binary))
             throw new FileNotFoundException("Worker service executable was not found.", binary);
+
+        if (GetRegistrationState(serviceName) == WorkerServiceRegistrationState.MarkedForDeletion)
+            WaitForDeletion(serviceName);
 
         using var manager = OpenSCManager(null, null, ScManagerConnect | ScManagerCreateService);
         if (manager.IsInvalid)
@@ -188,61 +192,92 @@ public sealed class WindowsServiceManager
         }
     }
 
-    /// <summary>Marks a service for deletion; SCM removes it after all handles close and it stops.</summary>
+    /// <summary>Marks a service for deletion and waits for SCM to remove its registration.</summary>
     public void Delete(string serviceName = DefaultServiceName)
     {
-        using var service = OpenServiceHandle(serviceName, DeleteAccess); // DELETE
-        if (!DeleteService(service))
+        try
         {
-            var error = Marshal.GetLastWin32Error();
-            if (error != 1072) // ERROR_SERVICE_MARKED_FOR_DELETE
-                throw new Win32Exception(error, "DeleteService failed.");
+            using var service = OpenServiceHandle(serviceName, DeleteAccess);
+            if (!DeleteService(service))
+            {
+                var error = Marshal.GetLastWin32Error();
+                if (error is not (1060 or 1072))
+                    throw new Win32Exception(error, "DeleteService failed.");
+            }
+        }
+        catch (Win32Exception error) when (error.NativeErrorCode is 1060 or 1072)
+        {
+            // Already absent or another owner has marked it for deletion.
+        }
+        // The deletion handle MUST be closed before polling, otherwise it can keep
+        // the registration alive itself.
+        WaitForDeletion(serviceName);
+    }
+
+    public void WaitForDeletion(string serviceName = DefaultServiceName)
+    {
+        var timeout = TimeSpan.FromSeconds(30);
+        var elapsed = Stopwatch.StartNew();
+        WorkerServiceRegistrationState? previous = null;
+        while (true)
+        {
+            var state = GetRegistrationState(serviceName);
+            if (state != previous)
+            {
+                Console.Error.WriteLine($"SCM deletion: '{serviceName}', state={state}, elapsed={elapsed.Elapsed.TotalSeconds:F1}s");
+                previous = state;
+            }
+            if (state == WorkerServiceRegistrationState.Missing)
+                return;
+            if (elapsed.Elapsed >= timeout)
+                throw new TimeoutException($"SCM deletion timed out after {timeout.TotalSeconds}s for '{serviceName}'; last state={state}. Stop the service and release all outstanding service handles before retrying.");
+            Thread.Sleep(250);
         }
     }
 
-    /// <summary>
-    /// Reads the SCM registration state without retaining a service handle. A service
-    /// marked for deletion is deliberately distinct from a stopped service and from
-    /// a registration that no longer exists.
-    /// </summary>
+    /// <summary>Reads the SCM registration state using short-lived native handles and exact Win32 error codes.</summary>
     public WorkerServiceRegistrationState GetRegistrationState(string serviceName = DefaultServiceName)
     {
         EnsureWindows();
-        try
+        using var manager = OpenSCManager(null, null, ScManagerConnect);
+        if (manager.IsInvalid)
+            ThrowLastError("OpenSCManager");
+        using var service = OpenService(manager, serviceName, ServiceQueryStatus);
+        if (service.IsInvalid)
         {
-            using var controller = new ServiceController(serviceName);
-            return controller.Status switch
+            var error = Marshal.GetLastWin32Error();
+            return error switch
             {
-                ServiceControllerStatus.Stopped => WorkerServiceRegistrationState.Stopped,
-                ServiceControllerStatus.StartPending => WorkerServiceRegistrationState.StartPending,
-                ServiceControllerStatus.StopPending => WorkerServiceRegistrationState.StopPending,
-                ServiceControllerStatus.Running => WorkerServiceRegistrationState.Running,
-                ServiceControllerStatus.ContinuePending => WorkerServiceRegistrationState.ContinuePending,
-                ServiceControllerStatus.PausePending => WorkerServiceRegistrationState.PausePending,
-                ServiceControllerStatus.Paused => WorkerServiceRegistrationState.Paused,
-                _ => throw new InvalidOperationException($"Unknown SCM state for service '{serviceName}'.")
+                1060 => WorkerServiceRegistrationState.Missing,
+                1072 => WorkerServiceRegistrationState.MarkedForDeletion,
+                _ => throw new Win32Exception(error, "OpenService failed.")
             };
         }
-        catch (InvalidOperationException error) when (error.InnerException is Win32Exception native && native.NativeErrorCode == 1072)
+        if (!QueryServiceStatus(service, out var status))
+            ThrowLastError("QueryServiceStatus");
+        return status.CurrentState switch
         {
-            return WorkerServiceRegistrationState.MarkedForDeletion;
-        }
-        catch (Win32Exception error) when (error.NativeErrorCode == 1072)
-        {
-            return WorkerServiceRegistrationState.MarkedForDeletion;
-        }
-        catch (InvalidOperationException error) when (error.InnerException is Win32Exception native && native.NativeErrorCode == 1060)
-        {
-            return WorkerServiceRegistrationState.Missing;
-        }
-        catch (Win32Exception error) when (error.NativeErrorCode == 1060)
-        {
-            return WorkerServiceRegistrationState.Missing;
-        }
+            1 => WorkerServiceRegistrationState.Stopped,
+            2 => WorkerServiceRegistrationState.StartPending,
+            3 => WorkerServiceRegistrationState.StopPending,
+            4 => WorkerServiceRegistrationState.Running,
+            5 => WorkerServiceRegistrationState.ContinuePending,
+            6 => WorkerServiceRegistrationState.PausePending,
+            7 => WorkerServiceRegistrationState.Paused,
+            _ => throw new InvalidOperationException($"Unknown SCM state for service '{serviceName}': {status.CurrentState}.")
+        };
     }
 
-    public bool Exists(string serviceName = DefaultServiceName) =>
-        GetRegistrationState(serviceName) is not WorkerServiceRegistrationState.Missing;
+    public bool Exists(string serviceName = DefaultServiceName)
+    {
+        var state = GetRegistrationState(serviceName);
+        if (state == WorkerServiceRegistrationState.MarkedForDeletion)
+        {
+            WaitForDeletion(serviceName);
+            return false;
+        }
+        return state != WorkerServiceRegistrationState.Missing;
+    }
 
     private static SafeServiceHandle OpenServiceHandle(string serviceName, uint access)
     {
@@ -423,6 +458,10 @@ public sealed class WindowsServiceManager
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool StartService(SafeServiceHandle service, uint argumentCount, IntPtr arguments);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryServiceStatus(SafeServiceHandle service, out ServiceStatus status);
 
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

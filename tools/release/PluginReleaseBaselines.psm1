@@ -2,11 +2,15 @@
 $ErrorActionPreference = 'Stop'
 $stable = '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
 
-function Get-CrsPublishedReleaseCatalog([string]$Repository) {
+function Get-CrsPublishedReleaseCatalog([string]$Repository, [scriptblock]$InvokeApi = {
+    param([string]$Path)
+    $response = gh api --paginate --slurp $Path
+    @{ ExitCode = $LASTEXITCODE; Response = $response }
+}) {
     if ($Repository -cnotmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'Invalid GitHub repository.' }
-    $response = gh api --paginate --slurp "repos/$Repository/releases?per_page=100"
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot discover published plugin host baselines.' }
-    $pages = ConvertFrom-Json -InputObject ($response -join "`n") -NoEnumerate -AsHashtable
+    $result = & $InvokeApi "repos/$Repository/releases?per_page=100"
+    if ($result.ExitCode -ne 0) { throw 'Cannot discover published plugin host baselines.' }
+    $pages = ConvertFrom-Json -InputObject ($result.Response -join "`n") -NoEnumerate -AsHashtable
     if ($pages -isnot [array] -or !$pages.Count) { throw 'Invalid GitHub release catalog.' }
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($page in $pages) {
