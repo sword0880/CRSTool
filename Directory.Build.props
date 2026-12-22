@@ -12,12 +12,7 @@
     <!-- 对传递引用也固定集中声明版本，避免重新拉入旧 SkiaSharp 和易混淆的原生 SQLite。 -->
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
-  <!-- 独立桌面发行代次使用唯一 CLR/BAML 程序集名称；正常开发和 Worker 构建保持原名称。 -->
-  <PropertyGroup Condition="'$(DesktopPluginHotSwap)' == 'true' And '$(DesktopPluginVersion)' != '' And $(MSBuildProjectName.StartsWith('CRS.Plugins.'))">
-    <AssemblyName>$(MSBuildProjectName).g$(DesktopPluginVersion.Replace('.', '_'))</AssemblyName>
-    <RootNamespace>$(MSBuildProjectName)</RootNamespace>
-    <IntermediateOutputPath>obj/hot-$(DesktopPluginVersion)/$(Configuration)/</IntermediateOutputPath>
-  </PropertyGroup>
+  <!-- Side-by-side hot swap isolates identical assembly identities in separate AssemblyLoadContexts; WPF/BAML assembly names remain stable. -->
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'CRS.Tests.Infrastructure' Or '$(MSBuildProjectName)' == 'CRS.Tests.Verification'">
     <Compile Include="$(MSBuildThisFileDirectory)tests/TestStores.cs" Link="TestStores.cs" />
   </ItemGroup>
