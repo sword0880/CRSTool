@@ -382,13 +382,22 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
     private void WriteTransaction(InstallationJournalEntry record, string eventName)
     {
         transactionJournal.WriteAsync(record, CancellationToken.None).GetAwaiter().GetResult();
-        transactionLog.WriteAsync("Information", eventName, record.TransactionId,
-            new Dictionary<string, object?>
-            {
-                ["product"] = record.Product,
-                ["version"] = record.CandidateVersion,
-                ["stage"] = record.Stage.ToString()
-            }, CancellationToken.None).GetAwaiter().GetResult();
+        // The journal above is the authoritative state. A secondary diagnostic log
+        // failure must not turn a durable Committed transaction into a rollback.
+        try
+        {
+            transactionLog.WriteAsync("Information", eventName, record.TransactionId,
+                new Dictionary<string, object?>
+                {
+                    ["product"] = record.Product,
+                    ["version"] = record.CandidateVersion,
+                    ["stage"] = record.Stage.ToString()
+                }, CancellationToken.None).GetAwaiter().GetResult();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Plugin update diagnostic log unavailable: {0}, {1}", eventName, error.GetType().Name);
+        }
     }
 
     private static string PackageManifestHash(string packageRoot, TrustedPackage package)
