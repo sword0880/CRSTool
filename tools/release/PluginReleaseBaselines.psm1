@@ -1,0 +1,78 @@
+#Requires -Version 7.4
+$ErrorActionPreference = 'Stop'
+$stable = '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+
+function Get-CrsPublishedReleaseCatalog([string]$Repository) {
+    if ($Repository -cnotmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'Invalid GitHub repository.' }
+    $response = gh api --paginate --slurp "repos/$Repository/releases?per_page=100"
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot discover published plugin host baselines.' }
+    $pages = ConvertFrom-Json -InputObject ($response -join "`n") -NoEnumerate -AsHashtable
+    if ($pages -isnot [array] -or !$pages.Count) { throw 'Invalid GitHub release catalog.' }
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($page in $pages) {
+        if ($page -isnot [array]) { throw 'Invalid GitHub release page.' }
+        foreach ($release in $page) {
+            if ($release -isnot [Collections.IDictionary] -or $release.tag_name -isnot [string] -or
+                $release.draft -isnot [bool] -or $release.prerelease -isnot [bool]) { throw 'Invalid GitHub release entry.' }
+            if ($release.draft -or $release.prerelease) { continue }
+            if (!$seen.Add($release.tag_name)) { throw "Duplicate published release $($release.tag_name)." }
+            $release
+        }
+    }
+}
+
+function Get-CrsStableComponentReleases([object[]]$Catalog, [string]$Prefix) {
+    $pattern = '^' + [regex]::Escape($Prefix) + '(' + $stable + ')$'
+    @(foreach ($release in $Catalog) {
+        if ($release.tag_name -cmatch $pattern) {
+            [pscustomobject]@{ Version=[version]$Matches[1]; Tag=$release.tag_name; Assets=@($release.assets) }
+        }
+    }) | Sort-Object Version -Descending
+}
+
+function Find-CrsVerifiedAsset($Release, [string[]]$Names) {
+    foreach ($name in $Names) {
+        $assets = @($Release.Assets | Where-Object { $_.name -ceq $name })
+        if (!$assets.Count) { continue }
+        if ($assets.Count -ne 1 -or $assets[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
+            throw "Missing or invalid published SHA-256 for $($Release.Tag)/$name."
+        }
+        return $assets[0]
+    }
+    return $null
+}
+
+function Resolve-CrsPluginHostBaselines([object[]]$Catalog) {
+    $desktop = Get-CrsStableComponentReleases $Catalog 'desktop-v' | Select-Object -First 1
+    $worker = Get-CrsStableComponentReleases $Catalog 'worker-v' | Select-Object -First 1
+    if (!$desktop -or !$worker) { throw 'Both a stable published Desktop and Worker release are required. Publish the missing host first.' }
+    $desktopAsset = Find-CrsVerifiedAsset $desktop @("CRS.Desktop.Wpf-$($desktop.Version)-win-x64.zip")
+    $workerAsset = Find-CrsVerifiedAsset $worker @('CRS.Worker.Service-win-x64-unsigned.zip','CRS-Worker-Windows-Deploy.zip')
+    if (!$desktopAsset -or !$workerAsset) {
+        throw "Latest stable host release lacks a supported asset: Desktop $($desktop.Tag), Worker $($worker.Tag). Restore/publish the host asset; do not silently target an older version."
+    }
+    [pscustomobject]@{ Desktop=$desktop.Version.ToString(); Worker=$worker.Version.ToString();
+        DesktopAsset=$desktopAsset.name; WorkerAsset=$workerAsset.name }
+}
+
+function Find-CrsCompanionWorkerDelta([object[]]$Catalog, [string]$PluginId, [string]$WorkerVersion,
+    [string]$WorkerManifestSha256, [string]$BundledVersion) {
+    if ($WorkerManifestSha256 -cnotmatch '^[a-fA-F0-9]{64}$' -or $WorkerVersion -cnotmatch "^$stable$" -or $BundledVersion -cnotmatch "^$stable$") {
+        throw 'Invalid Worker baseline identity.'
+    }
+    $profile = switch -CaseSensitive ($PluginId) {
+        'crs.national-team' { @{ Id='crs.xueqiu-watch'; Tag='plugin-xueqiu-watch-v'; Name='XueqiuWatch' } }
+        'crs.xueqiu-watch' { @{ Id='crs.national-team'; Tag='plugin-national-team-v'; Name='NationalTeam' } }
+        default { throw 'Unknown plugin.' }
+    }
+    $shortHash = $WorkerManifestSha256.Substring(0,12).ToLowerInvariant()
+    foreach ($release in (Get-CrsStableComponentReleases $Catalog $profile.Tag)) {
+        if ($release.Version -le [version]$BundledVersion) { continue }
+        $name = "CRS.$($profile.Name).Worker-$($release.Version)-worker-$WorkerVersion-$shortHash-win-x64.zip"
+        $asset = Find-CrsVerifiedAsset $release @($name)
+        if ($asset) { return [pscustomobject]@{ PluginId=$profile.Id; Version=$release.Version.ToString(); Tag=$release.Tag; Asset=$asset.name } }
+    }
+    return $null
+}
+
+Export-ModuleMember -Function Get-CrsPublishedReleaseCatalog,Resolve-CrsPluginHostBaselines,Find-CrsCompanionWorkerDelta

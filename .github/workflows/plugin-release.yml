@@ -10,19 +10,6 @@ on:
           - crs.national-team
           - crs.xueqiu-watch
         required: true
-      version:
-        description: Optional exact version assertion; blank increments automatically
-        type: string
-        required: false
-      desktop:
-        description: Target WPF release version (leave empty to skip)
-        type: string
-      worker:
-        description: Target Windows Worker release version (leave empty to skip)
-        type: string
-      after_national_team:
-        description: Also build Xueqiu for this already-installed National Team plugin version
-        type: string
 
 permissions:
   contents: read
@@ -41,18 +28,30 @@ jobs:
     outputs:
       commit: ${{ steps.prepare.outputs.commit }}
       version: ${{ steps.prepare.outputs.version }}
+      desktop: ${{ steps.baselines.outputs.desktop }}
+      worker: ${{ steps.baselines.outputs.worker }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+      - name: Discover published Desktop and Worker compatibility baselines
+        id: baselines
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Import-Module ./tools/release/PluginReleaseBaselines.psm1 -Force
+          $baselines = Resolve-CrsPluginHostBaselines @(Get-CrsPublishedReleaseCatalog $env:GITHUB_REPOSITORY)
+          "desktop=$($baselines.Desktop)" >> $env:GITHUB_OUTPUT
+          "worker=$($baselines.Worker)" >> $env:GITHUB_OUTPUT
+          "Plugin host baselines: Desktop $($baselines.Desktop), Worker $($baselines.Worker)" >> $env:GITHUB_STEP_SUMMARY
       - name: Check independent plugin release version before building
         id: prepare
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           PLUGIN_ID: ${{ inputs.plugin }}
-          REQUESTED_PLUGIN_VERSION: ${{ inputs.version }}
-        run: ./tools/release/Prepare-PublishVersion.ps1 -Component $env:PLUGIN_ID -RequestedVersion $env:REQUESTED_PLUGIN_VERSION -Mode publish -Repository $env:GITHUB_REPOSITORY
+        run: ./tools/release/Prepare-PublishVersion.ps1 -Component $env:PLUGIN_ID -Mode publish -Repository $env:GITHUB_REPOSITORY
 
   release:
     needs: preflight
@@ -66,9 +65,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PLUGIN_ID: ${{ inputs.plugin }}
       REQUESTED_PLUGIN_VERSION: ${{ needs.preflight.outputs.version }}
-      DESKTOP_VERSION: ${{ inputs.desktop }}
-      WORKER_VERSION: ${{ inputs.worker }}
-      AFTER_NATIONAL_TEAM: ${{ inputs.after_national_team }}
+      DESKTOP_VERSION: ${{ needs.preflight.outputs.desktop }}
+      WORKER_VERSION: ${{ needs.preflight.outputs.worker }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -93,15 +91,13 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $versionPattern = '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$'
-          if ($env:PLUGIN_VERSION -cnotmatch $versionPattern -or (!$env:DESKTOP_VERSION -and !$env:WORKER_VERSION)) {
-            throw 'A plugin version and at least one host version are required.'
+          if ($env:PLUGIN_VERSION -cnotmatch $versionPattern -or !$env:DESKTOP_VERSION -or !$env:WORKER_VERSION) {
+            throw 'A prepared plugin version and both published host versions are required.'
           }
-          foreach ($version in $env:DESKTOP_VERSION, $env:WORKER_VERSION, $env:AFTER_NATIONAL_TEAM) {
+          foreach ($version in $env:DESKTOP_VERSION, $env:WORKER_VERSION) {
             if ($version -and $version -cnotmatch $versionPattern) { throw 'Invalid host version.' }
           }
-          if ($env:AFTER_NATIONAL_TEAM -and (!$env:WORKER_VERSION -or $env:PLUGIN_ID -ne 'crs.xueqiu-watch')) {
-            throw 'The combined installation baseline applies to a Xueqiu Windows Worker release.'
-          }
+          Import-Module ./tools/release/PluginReleaseBaselines.psm1 -Force
           Import-Module ./tools/background/WorkerMaintenance.psm1 -Force
           . ./tools/background/WorkerReleaseArchive.ps1
           $profile = Get-WorkerPluginUpdateProfile $env:PLUGIN_ID
@@ -140,6 +136,8 @@ jobs:
             $zip = Get-VerifiedReleaseAsset "desktop-v$env:DESKTOP_VERSION" @("CRS.Desktop.Wpf-$env:DESKTOP_VERSION-win-x64.zip")
             $desktop = Join-Path $root 'desktop'
             Expand-VerifiedArchive $zip $desktop (Get-FileHash -LiteralPath $zip).Hash
+            $actualDesktopVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $desktop 'CRS.Desktop.Wpf.dll')).ProductVersion.Split('+')[0]
+            if ($actualDesktopVersion -cne $env:DESKTOP_VERSION) { throw 'Published Desktop baseline version does not match its tag.' }
             $output = Join-Path $root 'desktop-assets'
             ./tools/desktop/New-DesktopPluginRelease.ps1 -PluginId $env:PLUGIN_ID -DesktopDirectory $desktop -PluginVersion $env:PLUGIN_VERSION -OutputDirectory $output
             $outputs += $output
@@ -160,6 +158,8 @@ jobs:
             $worker = Join-Path $root 'worker'
             Expand-VerifiedArchive $zip $worker (Get-FileHash -LiteralPath $zip).Hash
             $workerHash = (Get-FileHash -LiteralPath (Join-Path $worker 'release.json')).Hash
+            $actualWorker = Test-WorkerPackage $worker -ExpectedManifestSha256 $workerHash
+            if ($actualWorker.version -cne $env:WORKER_VERSION -or $actualWorker.development -ne $false) { throw 'Published Worker baseline does not match its stable tag.' }
             $output = Join-Path $root 'worker-assets'
             ./tools/background/New-WorkerPluginRelease.ps1 -PluginId $env:PLUGIN_ID -BaselineDirectory $worker -BaselineManifestSha256 $workerHash -PluginVersion $env:PLUGIN_VERSION -OutputDirectory $output
             $delta = Join-Path $root 'worker-delta'
@@ -167,21 +167,25 @@ jobs:
             Expand-VerifiedArchive $archive $delta (Get-FileHash -LiteralPath $archive).Hash
             Merge-WorkerPluginDelta $worker $delta (Join-Path $root 'worker-candidate') $env:PLUGIN_ID
             $outputs += $output
-            if ($env:AFTER_NATIONAL_TEAM) {
-              $shortHash = $workerHash.Substring(0,12).ToLowerInvariant()
-              $name = "CRS.NationalTeam.Worker-$env:AFTER_NATIONAL_TEAM-worker-$env:WORKER_VERSION-$shortHash-win-x64.zip"
-              $archive = Get-VerifiedReleaseAsset "plugin-national-team-v$env:AFTER_NATIONAL_TEAM" @($name)
-              $nationalDelta = Join-Path $root 'national-team-delta'
-              Expand-VerifiedArchive $archive $nationalDelta (Get-FileHash -LiteralPath $archive).Hash
-              $combined = Join-Path $root 'worker-with-national-team'
-              $baseline = Merge-WorkerPluginDelta $worker $nationalDelta $combined 'crs.national-team'
-              $output = Join-Path $root 'worker-after-national-team-assets'
+            $companionId = if ($env:PLUGIN_ID -eq 'crs.xueqiu-watch') { 'crs.national-team' } else { 'crs.xueqiu-watch' }
+            $bundledVersion = (Get-WorkerPluginIndex $worker $companionId).Entry.version
+            $companion = Find-CrsCompanionWorkerDelta @(Get-CrsPublishedReleaseCatalog $env:GITHUB_REPOSITORY) $env:PLUGIN_ID $env:WORKER_VERSION $workerHash $bundledVersion
+            if ($companion) {
+              $archive = Get-VerifiedReleaseAsset $companion.Tag @($companion.Asset)
+              $companionDelta = Join-Path $root 'companion-delta'
+              Expand-VerifiedArchive $archive $companionDelta (Get-FileHash -LiteralPath $archive).Hash
+              $combined = Join-Path $root 'worker-with-companion'
+              $baseline = Merge-WorkerPluginDelta $worker $companionDelta $combined $companion.PluginId
+              $output = Join-Path $root 'worker-after-companion-assets'
               ./tools/background/New-WorkerPluginRelease.ps1 -PluginId $env:PLUGIN_ID -BaselineDirectory $combined -BaselineManifestSha256 $baseline.ManifestSha256 -PluginVersion $env:PLUGIN_VERSION -OutputDirectory $output
               $archive = (Get-ChildItem -LiteralPath $output -Filter '*.zip' -File).FullName
-              $delta = Join-Path $root 'worker-after-national-team-delta'
+              $delta = Join-Path $root 'worker-after-companion-delta'
               Expand-VerifiedArchive $archive $delta (Get-FileHash -LiteralPath $archive).Hash
               Merge-WorkerPluginDelta $combined $delta (Join-Path $root 'worker-with-both-candidate') $env:PLUGIN_ID
               $outputs += $output
+              "Additional Worker baseline: $($companion.PluginId) $($companion.Version), fingerprint $($baseline.ManifestSha256)" >> $env:GITHUB_STEP_SUMMARY
+            } else {
+              Write-Host 'No newer companion plugin with exactly the same Worker release fingerprint; build the standard baseline only.'
             }
           }
 
@@ -195,8 +199,9 @@ jobs:
           $lines | Set-Content -LiteralPath $checksums -Encoding ascii
           $assets += $checksums
           $notes = "$env:PLUGIN_ID $env:PLUGIN_VERSION 独立更新包。桌面插件在小财牛的插件管理中更新。Windows Worker 插件用 C# 安装管理器的 plugin-archive 命令，要求与包声明的基线发行一致。请核对 SHA256SUMS.txt。"
-          if ($env:AFTER_NATIONAL_TEAM) {
-            $notes += " To update both Worker plugins, install National Team $env:AFTER_NATIONAL_TEAM first. Choose the Xueqiu archive whose fingerprint prefix matches the installed release.json."
+          $notes += " Target Desktop $env:DESKTOP_VERSION and Worker $env:WORKER_VERSION."
+          if ($companion) {
+            $notes += " If $($companion.PluginId) $($companion.Version) is already installed, select the additional archive whose fingerprint prefix matches the installed release.json."
           }
           if ($env:PLUGIN_ID -eq 'crs.xueqiu-watch' -and $env:WORKER_VERSION -eq '2.0.3') {
             $notes += " The Worker 2.0.3 package retains Xueqiu database schema v22. The newer author archive and single-author initialization require a later Worker release."
@@ -215,7 +220,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $root = Join-Path $env:RUNNER_TEMP 'plugin-release'
-          $assets = @(Get-ChildItem -LiteralPath (Join-Path $root 'distribution') -File | Select-Object -ExpandProperty FullName)
           ./tools/release/Test-ReleaseAvailability.ps1 -Component $env:PLUGIN_ID -RequestedVersion $env:PLUGIN_VERSION -Mode publish -Repository $env:GITHUB_REPOSITORY
-          gh release create $env:PLUGIN_RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target (git rev-parse HEAD) --title "$env:PLUGIN_ID $env:PLUGIN_VERSION" --notes-file (Join-Path $root 'release-notes.txt') --latest=false
-          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not publish the plugin release. Verified files are available in the workflow artifact.' }
+          $notes = Get-Content -LiteralPath (Join-Path $root 'release-notes.txt') -Raw -Encoding utf8
+          ./tools/background/Publish-VerifiedGitHubRelease.ps1 -ReleaseDirectory (Join-Path $root 'distribution') `
+            -Tag $env:PLUGIN_RELEASE_TAG -Repository $env:GITHUB_REPOSITORY -Commit (git rev-parse HEAD) `
+            -Title "$env:PLUGIN_ID $env:PLUGIN_VERSION" -Notes $notes -Mode publish

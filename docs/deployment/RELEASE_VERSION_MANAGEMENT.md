@@ -3,8 +3,10 @@
 ## 日常发布
 
 - Desktop：GitHub Actions → **Publish CRS Desktop** → Run workflow，选择 main，release_mode 选择 publish（或 draft）。
-- Worker：**Publish CRS Worker**，release_mode 选择 publish（或 draft），version 留空，upgrade_from 填写严格低于目标版本的、已验证的旧版本（逗号分隔）。
-- 国家队 / 雪球：**Publish CRS Plugin**，选择 plugin，version 留空，填写已经验证的 Desktop / Worker 兼容基线（至少一个）。
+- Worker：**Publish CRS Worker**，release_mode 选择 publish（或 draft），version 留空；最低兼容升级版本从源码读取。
+- 国家队 / 雪球：**Publish CRS Plugin**，只需从 plugin 下拉框选择插件，点击 Run workflow。插件版本自动准备，Desktop / Worker 基线自动取各自最新正式发行版，不再手动输入版本或组合基线。
+
+插件发布预检只接受非草稿、非预发行的正式宿主版本，并检查对应 Windows 发行资产及 GitHub SHA-256。若任一最新宿主或资产缺失，预检停止，不擅自改用历史版本。构建时再次验证下载摘要、宿主实际版本及插件兼容性。若另一插件已发布针对相同 Worker 发行指纹的较新增量包，则自动生成基于该增量的兼容包；不存在时只生成标准 Worker 基线包。独立插件 Release 不会替换 GitHub 的全项目 latest 标记。
 
 正式发布和创建草稿在编译前自动检查全部 Release、草稿及 Git 标签，并计算补丁版本：
 
