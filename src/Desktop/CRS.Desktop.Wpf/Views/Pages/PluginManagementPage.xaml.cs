@@ -21,13 +21,15 @@ public partial class PluginManagementPage : UserControl
     private readonly Func<string, Task<string>>? updatePlugin;
     private readonly Func<string, string?>? updateAction;
     private bool updateRunning;
+    private readonly Func<string, string?>? readUpdateNotice;
+    private readonly System.Windows.Threading.DispatcherTimer updateStatusTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private Func<Task<IReadOnlyList<PluginCatalogRow>>>? readCatalog;
     private Func<PluginCatalogRow,Task<(string Notice, PluginCatalogRow Row)>>? installCatalogPlugin;
     private bool catalogLoaded;
     private bool catalogBusy;
 
     public PluginManagementPage(IEnumerable<PluginStatus> statuses, Action<string, bool> save, Func<string, bool> nextEnabled,
-        Func<string, Task<string>>? updatePlugin=null, Func<string, string?>? updateAction=null)
+        Func<string, Task<string>>? updatePlugin=null, Func<string, string?>? updateAction=null, Func<string, string?>? readUpdateNotice=null)
     {
         var snapshot = statuses.ToArray();
         Rows = snapshot.Select(status => new PluginManagementRow(status, save, nextEnabled(status.Id))).ToArray();
@@ -36,7 +38,14 @@ public partial class PluginManagementPage : UserControl
         Failed = snapshot.Count(status => status.State == PluginState.Failed);
         this.updatePlugin=updatePlugin;
         this.updateAction=updateAction;
+        this.readUpdateNotice=readUpdateNotice;
         InitializeComponent(); DataContext = this;
+        if (readUpdateNotice is not null)
+        {
+            updateStatusTimer.Tick += (_, _) => RefreshAutomaticUpdateStatus();
+            Loaded += (_, _) => { RefreshAutomaticUpdateStatus(); updateStatusTimer.Start(); };
+            Unloaded += (_, _) => updateStatusTimer.Stop();
+        }
         if (updatePlugin is not null)
             PluginTable.SelectedItem=Rows.FirstOrDefault(row=>updateAction?.Invoke(row.Id) is not null);
     }
@@ -101,7 +110,16 @@ public partial class PluginManagementPage : UserControl
     {
         if (updateRunning) return;
         UpdatePluginAction();
-        PluginUpdateNotice.Text=(PluginTable.SelectedItem as PluginManagementRow)?.RecoveryMessage;
+        var selected = PluginTable.SelectedItem as PluginManagementRow;
+        PluginUpdateNotice.Text=selected is null ? null : readUpdateNotice?.Invoke(selected.Id) ?? selected.RecoveryMessage;
+    }
+
+    private void RefreshAutomaticUpdateStatus()
+    {
+        if (updateRunning) return;
+        UpdatePluginAction();
+        if (PluginTable.SelectedItem is PluginManagementRow row && readUpdateNotice?.Invoke(row.Id) is { } notice)
+            PluginUpdateNotice.Text = notice;
     }
 
     private void UpdatePluginAction()

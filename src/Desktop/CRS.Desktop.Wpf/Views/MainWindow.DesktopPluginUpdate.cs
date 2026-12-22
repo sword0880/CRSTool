@@ -11,6 +11,7 @@ public partial class MainWindow
 {
     private IReadOnlyDictionary<string, DesktopPluginUpdateStore>? desktopPluginUpdates;
     private bool checkingPluginUpdate;
+    private readonly Dictionary<string,string> pluginUpdateNotices = new();
 
     private string? PluginUpdateAction(string id)
     {
@@ -25,14 +26,35 @@ public partial class MainWindow
         return $"检查{updates.Channel.Name}更新";
     }
 
-    private async Task CheckDesktopPluginsOnStartupAsync()
+    // Check after login and periodically while the authenticated window is open.
+    // A staged update is never installed over a running non-isolated WPF assembly.
+    private async Task MonitorDesktopPluginUpdatesAsync()
     {
         if (desktopPluginUpdates is null) return;
-        foreach (var id in desktopPluginUpdates.Keys)
-            await UpdateDesktopPluginAsync(id, interactive: false);
+        var token = taskPageLifetime.Token;
+        try
+        {
+            while (!token.IsCancellationRequested && !forceClose)
+            {
+                foreach (var id in desktopPluginUpdates.Keys)
+                {
+                    token.ThrowIfCancellationRequested();
+                    await CheckAndRememberPluginUpdateAsync(id, interactive: false);
+                }
+                await Task.Delay(TimeSpan.FromHours(1), token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
-    private Task<string> UpdateDesktopPluginAsync(string id) => UpdateDesktopPluginAsync(id, interactive: true);
+    private Task<string> UpdateDesktopPluginAsync(string id) => CheckAndRememberPluginUpdateAsync(id, interactive: true);
+
+    private async Task<string> CheckAndRememberPluginUpdateAsync(string id, bool interactive)
+    {
+        var result = await UpdateDesktopPluginAsync(id, interactive);
+        if (!string.IsNullOrWhiteSpace(result)) pluginUpdateNotices[id] = result;
+        return result;
+    }
 
     private async Task<IReadOnlyList<PluginCatalogRow>> ReadPluginCatalogAsync()
     {
@@ -102,6 +124,7 @@ public partial class MainWindow
     private async Task<string> UpdateDesktopPluginAsync(string id, bool interactive)
     {
         if (checkingPluginUpdate || forceClose || desktopPluginUpdates?.GetValueOrDefault(id) is not { } store) return "";
+        if (!interactive && plugins?.IsEnabledForNextStart(id) != true) return "";
         checkingPluginUpdate = true;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(taskPageLifetime.Token);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
@@ -125,8 +148,13 @@ public partial class MainWindow
             if (status is not { State: PluginState.Started } || !Version.TryParse(status.Version, out var current))
                 return $"请先启用并启动{store.Channel.Name}插件。";
             var service = DesktopPluginReleaseService.Shared;
-            var release = await service.CheckAsync(current, store, timeout.Token);
-            if (release is null) return $"当前版本 {current}，未发现适用于此 WPF 版本的更新。";
+            var listings = await service.BrowseAsync([store.Channel], timeout.Token);
+            var listing = listings.FirstOrDefault(item => item.Channel.Id == id && item.DesktopVersion == DesktopUpdateService.CurrentVersion && store.CanOffer(item.Release.Version, current));
+            if (listing is null) return $"当前版本 {current}，未发现适用于此 WPF 版本的更新。";
+            var worker = await ReadPluginWorkerVersionAsync(timeout.Token);
+            if (worker is null) return "无法读取 Worker 版本，请启动后台服务后重试。";
+            if (worker < listing.MinimumWorkerVersion) return $"当前 Worker {worker}，请先升级后台服务至 {listing.MinimumWorkerVersion} 或更高版本。";
+            var release = listing.Release;
             await service.DownloadAndStageAsync(release, current, store, timeout.Token);
             return $"{store.Channel.Name} {release.Version} 已下载，重启 WPF 后生效。";
         }

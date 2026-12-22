@@ -93,6 +93,26 @@ internal static class DesktopPluginUpdateChecks
         await CheckStartupAsync(emptyReleaseRoot, firstInstallStorage, Store(firstInstallStorage), first);
         Console.WriteLine("PASS official catalog, initial installation without bundled plugins, and two successive starts.");
 
+        // Reproduce a running plugin whose next release has the same assembly identity but different bytes.
+        // It must download and stage, but must not execute side-by-side in the default context.
+        var liveStorage = Path.Combine(storage, "running-plugin-update");
+        var liveStore = Store(liveStorage);
+        using (var liveClient = new HttpClient(new FakeGitHub(second, MakeArchive(Path.Combine(bundled,bundledDirectory), second, changedEntry: true))))
+        {
+            var liveService = new DesktopPluginReleaseService(liveClient, Host);
+            var liveRelease = await liveService.CheckAsync(first, liveStore, default) ?? throw new Exception("Cannot discover running-plugin update.");
+            await liveService.DownloadAndStageAsync(liveRelease, first, liveStore, default);
+            if (liveStore.PendingVersion != second.ToString(3) || ReadPluginJournal(liveStorage)?.Stage != InstallationStage.Staged)
+                throw new Exception("Running plugin incorrectly blocked candidate staging.");
+            var root = Path.Combine(liveStorage, "desktop-updates", Host.ToString(3), HostBuild.ToString("N"));
+            var relative = $"{Id}/{second.ToString(3)}";
+            var directory = Path.Combine(root, relative);
+            var hashes = Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(
+                file => Path.GetRelativePath(directory,file).Replace('\\','/'), file => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))));
+            await ExpectInvalidAsync(() => Task.Run(() => PackageVerifier.Verify(root, new TrustedPackage(relative, hashes), Host)));
+            Console.WriteLine("PASS changed running-plugin DLL can stage; incompatible in-process activation remains blocked.");
+        }
+
         async Task CheckEmptyAsync()
         {
             await using var runtime=new PluginRuntime(emptyReleaseRoot,firstInstallStorage,hostVersion:Host,
@@ -232,7 +252,7 @@ internal static class DesktopPluginUpdateChecks
             throw new Exception($"Expected plugin {expected}, got {status.Version} ({status.State}, {status.Error}).");
     }
 
-    private static byte[] MakeArchive(string source, Version version, bool badSharedHash = false)
+    private static byte[] MakeArchive(string source, Version version, bool badSharedHash = false, bool changedEntry = false)
     {
         using var output = new MemoryStream();
         using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
@@ -240,7 +260,14 @@ internal static class DesktopPluginUpdateChecks
             foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
             {
                 var name = Path.GetRelativePath(source, file).Replace('\\', '/');
-                if (name != "plugin.json") zip.CreateEntryFromFile(file, name);
+                                if (changedEntry && name == DesktopPluginChannel.Xueqiu.EntryAssembly)
+                {
+                    using var entry = zip.CreateEntry(name).Open();
+                    using var sourceFile = File.OpenRead(file);
+                    sourceFile.CopyTo(entry);
+                    entry.WriteByte(0x5a); // valid PE overlay changes bytes but not assembly identity
+                }
+                else if (name != "plugin.json") zip.CreateEntryFromFile(file, name);
             }
             var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(source, "plugin.json")))!.AsObject();
             manifest["version"] = version.ToString(3);

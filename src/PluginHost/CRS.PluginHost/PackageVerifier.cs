@@ -30,6 +30,13 @@ public static class PackageVerifier
         return full;
     }
     public static PluginManifest Verify(string releaseRoot, TrustedPackage trusted, Version hostVersion)
+        => VerifyCore(releaseRoot, trusted, hostVersion, checkRuntime: true);
+
+    // Staging verifies the package without attempting to activate it in the current process.
+    internal static PluginManifest VerifyForStaging(string releaseRoot, TrustedPackage trusted, Version hostVersion)
+        => VerifyCore(releaseRoot, trusted, hostVersion, checkRuntime: false);
+
+    private static PluginManifest VerifyCore(string releaseRoot, TrustedPackage trusted, Version hostVersion, bool checkRuntime)
     {
         var directory = Resolve(releaseRoot, trusted.Directory);
         var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -64,7 +71,7 @@ public static class PackageVerifier
         {
             AssemblyName name;
             try { name = AssemblyName.GetAssemblyName(path); } catch (BadImageFormatException) { continue; }
-            EnsureLoadedAssemblyMatches(path,name);
+            if (checkRuntime) EnsureLoadedAssemblyMatches(path,name);
 
         }
         return manifest;

@@ -139,7 +139,7 @@ public partial class MainWindow : FluentWindow
             }
             var management=CreateMenuItem("插件管理",SymbolRegular.Settings24);management.ToolTip="插件启停在下次启动时生效";
             management.Click+=(_,_)=>{OpenNavigationGroup(TasksGroup);ShowPluginManagement();};RegisterNavigationLeaf(management);pluginItems.Add(management);TasksGroup.MenuItems.Add(management);
-            _ = CheckDesktopPluginsOnStartupAsync();
+            _ = MonitorDesktopPluginUpdatesAsync();
         }
         catch(Exception error) {System.Windows.MessageBox.Show(this,"插件宿主不可用，现有工作区可继续使用；类别："+error.GetType().Name,"插件状态");}
     }
@@ -147,7 +147,7 @@ public partial class MainWindow : FluentWindow
     {
         // 展示与操作统一使用宿主状态，不按具体插件编写分支。
         var management = new PluginManagementPage(plugins!.Statuses,plugins.SetEnabledForNextStart,plugins.IsEnabledForNextStart,
-            desktopPluginUpdates is null ? null : UpdateDesktopPluginAsync, PluginUpdateAction);
+            desktopPluginUpdates is null ? null : UpdateDesktopPluginAsync, PluginUpdateAction, id => pluginUpdateNotices.GetValueOrDefault(id));
         if (desktopPluginUpdates is not null) management.SetCatalog(ReadPluginCatalogAsync,InstallCatalogPluginAsync);
         ShowHostedPage(management);
     }

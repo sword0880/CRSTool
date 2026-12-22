@@ -54,7 +54,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
 
     public void Stage(string stagingRoot, TrustedPackage package, Version current)
     {
-        var manifest = Verify(stagingRoot, package);
+        var manifest = Verify(stagingRoot, package, activating: false);
         using var fileLock = AcquireSelectionLock();
         if (!CanOffer(Version.Parse(manifest.Version), current))
             throw new InvalidOperationException("此插件版本已安装、已排队或曾启动失败。");
@@ -80,7 +80,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             if (Directory.Exists(destination))
-                Verify(root, package);
+                Verify(root, package, activating: false);
             else
             {
                 Directory.Move(PackageVerifier.Resolve(stagingRoot, package.Directory), destination);
@@ -153,7 +153,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         return selected;
     }
 
-    internal PluginManifest VerifySelected(TrustedPackage package) => Verify(root, package);
+    internal PluginManifest VerifySelected(TrustedPackage package) => Verify(root, package, activating: true);
     internal string PackageRoot => root;
 
     internal void Confirm(TrustedPackage package)
@@ -184,9 +184,9 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
 
     internal TrustedPackage? PreviousForThisProcess => selected;
 
-    private PluginManifest Verify(string packageRoot, TrustedPackage package)
+    private PluginManifest Verify(string packageRoot, TrustedPackage package, bool activating)
     {
-        var manifest = PackageVerifier.Verify(packageRoot, package, hostVersion);
+        var manifest = activating ? PackageVerifier.Verify(packageRoot, package, hostVersion) : PackageVerifier.VerifyForStaging(packageRoot, package, hostVersion);
         var expectedHost = hostVersion.ToString(3);
         if (manifest.Id != channel.Id || manifest.SchemaVersion != channel.Schema || manifest.WorkerProtocol != workerProtocol ||
             manifest.MinHostVersion != expectedHost || manifest.MaxHostVersion != expectedHost ||
@@ -210,6 +210,18 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
             using var input = File.OpenRead(PackageVerifier.Resolve(AppContext.BaseDirectory, file));
             if (!Convert.ToHexString(SHA256.HashData(input)).Equals(expected, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("插件与当前 WPF 的共享组件不匹配。");
+        }
+        // A candidate cannot smuggle in a different copy of a host-owned dependency.
+        // Plugin-private DLLs may differ from the currently running plugin; runtime admission still
+        // checks loaded identities when the candidate is activated.
+        foreach (var file in Directory.EnumerateFiles(packageDirectory, "*.dll"))
+        {
+            var hostFile = Path.Combine(AppContext.BaseDirectory, Path.GetFileName(file));
+            if (!File.Exists(hostFile)) continue;
+            using var original = File.OpenRead(hostFile);
+            using var candidate = File.OpenRead(file);
+            if (!SHA256.HashData(original).SequenceEqual(SHA256.HashData(candidate)))
+                throw new InvalidDataException("插件包包含与宿主不兼容的共享组件：" + Path.GetFileName(file));
         }
         return manifest;
     }
@@ -282,7 +294,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
     {
         try
         {
-            Verify(root, package);
+            Verify(root, package, activating: false);
             return UpgradeFiles.Equal(PackageManifestHash(root, package), digest);
         }
         catch (Exception error) when (error is InvalidDataException or IOException or JsonException or UnauthorizedAccessException)
