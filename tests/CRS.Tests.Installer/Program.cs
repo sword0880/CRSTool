@@ -538,6 +538,8 @@ async Task TestWorkerRepairAsync()
         var key = Path.Combine(data, "service-key.dpapi");
         File.WriteAllText(db, "database evidence");
         File.WriteAllText(key, "key evidence");
+        var databaseDigestBeforeFault = HashFile(db);
+        var keyDigestBeforeFault = HashFile(key);
         // Rename the test fixture rather than deleting any installation directory.
         if (fault == "MissingJournalDamagedManifest")
             File.WriteAllText(Path.Combine(program, "release.json"), "damaged");
@@ -571,6 +573,13 @@ async Task TestWorkerRepairAsync()
         var state = InstallationStateDetector.Classify(platform.Registered, InstallationStateDetector.PathExists(program),
             (await new WorkerPackageVerifier().VerifyAsync(program, digest)).IsValid, false, true);
         Assert(state == InstalledProgramState.RepairRequired, "Damaged installation must be classified as repair.");
+        if (fault == "MissingProgramAndService")
+        {
+            Assert(!Directory.Exists(program) && !platform.Registered,
+                "combined-loss fixture must independently prove both the Worker program directory and SCM registration are absent");
+            Assert(HashFile(db) == databaseDigestBeforeFault && HashFile(key) == keyDigestBeforeFault,
+                "combined-loss repair must begin with the original database and machine key intact");
+        }
         if (fault is "WrongDigest" or "DifferentRelease" or "ColdHold" or "UnresolvedUpgrade" or "WrongService" or "NoConfirmedRelease" or "InterruptedCopy" or "MissingJournalDifferentRelease" or "MissingJournalDamagedManifest")
         {
             var rejected = false;
@@ -635,7 +644,12 @@ async Task TestWorkerRepairAsync()
                     platform.RetainedDataProbed, "Disaster recovery must not claim a known prior version or skip preflight.");
         }
         if (fault != "EmptyInstallDirectory")
+        {
             Assert(File.ReadAllText(db) == "database evidence" && File.ReadAllText(key) == "key evidence", "Repair modified user data.");
+            if (fault == "MissingProgramAndService")
+                Assert(HashFile(db) == databaseDigestBeforeFault && HashFile(key) == keyDigestBeforeFault,
+                    "combined program-directory and SCM loss repair must preserve exact database and machine-key bytes");
+        }
         Console.WriteLine("PASS Worker repair: " + fault);
         passed++;
     }

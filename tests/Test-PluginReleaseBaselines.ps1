@@ -15,11 +15,12 @@ function Assert-Rejected([scriptblock]$Action, [string]$Message) {
 }
 
 $state = @{ Releases=@(); Fail=$false }
-function gh {
-    if ($args[0] -ne 'api' -or $args[-1] -ne 'repos/example/test/releases?per_page=100') { throw 'Unexpected API action' }
-    $global:LASTEXITCODE = if ($state.Fail) { 1 } else { 0 }
-    ConvertTo-Json -InputObject $state.Releases -Depth 8 -Compress
-}
+$invokeApi = {
+    param([string]$Path)
+    if ($Path -ne 'repos/example/test/releases?per_page=100') { throw 'Unexpected API action' }
+    @{ ExitCode = $(if ($state.Fail) { 1 } else { 0 })
+       Response = (ConvertTo-Json -InputObject $state.Releases -Depth 8 -Compress) }
+}.GetNewClosure()
 
 $d9 = New-Release 'desktop-v1.0.9' @((New-Asset 'CRS.Desktop.Wpf-1.0.9-win-x64.zip'))
 $d10 = New-Release 'desktop-v1.0.10' @((New-Asset 'CRS.Desktop.Wpf-1.0.10-win-x64.zip'))
@@ -30,7 +31,7 @@ $ntWrong = New-Release 'plugin-national-team-v2.1.1' @((New-Asset 'CRS.NationalT
 $xq = New-Release 'plugin-xueqiu-watch-v1.0.8' @((New-Asset 'CRS.XueqiuWatch.Worker-1.0.8-worker-2.0.11-aaaaaaaaaaaa-win-x64.zip'))
 $state.Releases = @(@($d9,$w11,$nt,$ntWrong), @($d10,$w10,$xq,
     (New-Release 'desktop-v1.0.99' @() $true), (New-Release 'worker-v2.0.99' @() $false $true)))
-$catalog = @(Get-CrsPublishedReleaseCatalog 'example/test')
+$catalog = @(Get-CrsPublishedReleaseCatalog 'example/test' -InvokeApi $invokeApi)
 $hosts = Resolve-CrsPluginHostBaselines $catalog
 Assert-True ($hosts.Desktop -eq '1.0.10' -and $hosts.Worker -eq '2.0.11') 'Must pick latest semantic stable versions, across all pages.'
 Assert-True ($hosts.WorkerAsset -eq 'CRS.Worker.Service-win-x64-unsigned.zip') 'Wrong Worker asset.'
@@ -44,5 +45,5 @@ Assert-Rejected { Resolve-CrsPluginHostBaselines @($d10) } 'Missing Worker must 
 Assert-Rejected { Resolve-CrsPluginHostBaselines @($d10,$w10,(New-Release 'worker-v2.0.12' @())) } 'Missing latest asset must not silently downgrade.'
 Assert-Rejected { Resolve-CrsPluginHostBaselines @($d10,(New-Release 'worker-v2.0.12' @((New-Asset 'CRS.Worker.Service-win-x64-unsigned.zip' 'invalid')))) } 'Missing SHA-256 must fail closed.'
 $state.Fail = $true
-Assert-Rejected { Get-CrsPublishedReleaseCatalog 'example/test' } 'API failure must block release.'
+Assert-Rejected { Get-CrsPublishedReleaseCatalog 'example/test' -InvokeApi $invokeApi } 'API failure must block release.'
 Write-Host 'PASS automatic plugin release host discovery, fingerprint matching and fail-closed validation.'

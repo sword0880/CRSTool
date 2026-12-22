@@ -26,7 +26,29 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
 $name = 'CRSBackgroundService'
 $program = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'CRS/Background'
 $data = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'CRS/Background'
-if ((Get-Service -Name $name -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $program) -or
+function Get-TestServiceSnapshot {
+    $controller = [System.ServiceProcess.ServiceController]::new($name)
+    try { [pscustomobject]@{ Status = $controller.Status; StartType = $controller.StartType } }
+    finally { $controller.Dispose() }
+}
+function Get-TestScmState {
+    $PSNativeCommandUseErrorActionPreference = $false
+    $output = & sc.exe query $name
+    switch ($LASTEXITCODE) {
+        1060 { return 'Missing' }
+        1072 { return 'MarkedForDeletion' }
+        0 { return (Get-TestServiceSnapshot).Status.ToString() }
+        default { throw "SCM query failed ($LASTEXITCODE): $($output -join ' ')" }
+    }
+}
+function Stop-TestWorker {
+    $controller = [System.ServiceProcess.ServiceController]::new($name)
+    try {
+        if ($controller.Status -ne 'Stopped') { $controller.Stop() }
+        $controller.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(35))
+    } finally { $controller.Dispose() }
+}
+if ((Get-TestScmState) -ne 'Missing' -or (Test-Path -LiteralPath $program) -or
     (Test-Path -LiteralPath $data)) {
     throw '安装测试需要空的 Worker 环境。'
 }
@@ -41,7 +63,7 @@ function Assert-InstalledWorker([string]$ExpectedVersion) {
         $CandidateManifestSha256
     } else { (Get-FileHash -LiteralPath $manifest).Hash }
     $release = Test-WorkerPackage $program -ExpectedManifestSha256 $expectedHash
-    if ($release.version -ne $ExpectedVersion -or (Get-Service -Name $name).Status -ne 'Running') {
+    if ($release.version -ne $ExpectedVersion -or (Get-TestServiceSnapshot).Status -ne 'Running') {
         throw "预期 Worker $ExpectedVersion 已安装并正常运行。"
     }
     Assert-WorkerServiceRegistration $name $program -RequireAutomatic
@@ -63,13 +85,26 @@ function Assert-InstalledWorker([string]$ExpectedVersion) {
 }
 
 function Invoke-TestSetup([string]$Path, [string]$LogName, [int]$ExpectedExitCode) {
+    $timeoutSeconds = 120
     $log = Join-Path $env:RUNNER_TEMP $LogName
-    $process = Start-Process -FilePath (Resolve-Path -LiteralPath $Path).Path -WindowStyle Hidden -Wait -PassThru `
+    $process = Start-Process -FilePath (Resolve-Path -LiteralPath $Path).Path -WindowStyle Hidden -PassThru `
         -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"")
     try {
+        if (-not $process.WaitForExit($timeoutSeconds * 1000)) {
+            Write-Warning "安装程序执行超过 $timeoutSeconds 秒，尝试终止进程树。"
+            try {
+                $process.Kill($true)
+                if (-not $process.WaitForExit(5000)) { Write-Warning '安装程序进程终止等待超时。' }
+            } catch { Write-Warning "终止安装进程失败：$($_.Exception.Message)" }
+            if (Test-Path -LiteralPath $log) {
+                Write-Host '最近 100 行安装日志：'
+                Get-Content -LiteralPath $log -Tail 100 -ErrorAction Continue | Out-Host
+            }
+            throw "安装程序超时（$timeoutSeconds 秒）：$LogName。安装日志：$log"
+        }
         if ($process.ExitCode -ne $ExpectedExitCode) {
-            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 70 | Out-Host }
-            throw "安装程序返回 $($process.ExitCode)，预期 $ExpectedExitCode。"
+            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 100 | Out-Host }
+            throw "安装程序返回 $($process.ExitCode)，预期 $ExpectedExitCode。安装日志：$log"
         }
     } finally { $process.Dispose() }
     return $log
@@ -93,7 +128,7 @@ if ($PreviousArchive) {
         & dotnet $AcceptanceAssembly --windows-installer-acceptance interrupt $CandidatePackage $CandidateManifestSha256
         $interruptExit = $LASTEXITCODE
         $interrupted = Read-WorkerUpgrade $data
-        $service = Get-Service -Name $name
+        $service = Get-TestServiceSnapshot
         if ($interruptExit -eq 0 -or $interrupted.Stage -ne 'Staged' -or $interrupted.NewFactsPossible -or
             $service.Status -ne 'Stopped' -or $service.StartType -ne 'Disabled' -or (Test-Path -LiteralPath $program)) {
             throw 'The real service was not safely stopped at the program-rename interruption.'
@@ -107,8 +142,7 @@ if ($PreviousArchive) {
         'PASS C# recovered from forced exit after the real SCM stop and program rename.'
 
         if (-not $SkipLegacyMigration) {
-            Stop-Service -Name $name
-            (Get-Service -Name $name).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(35))
+            Stop-TestWorker
             Invoke-Acceptance @('--windows-installer-acceptance', 'seed')
             $policy = Join-Path $data 'plugins/crs.national-team/data/source-policy.db'
             $originalPolicyHash = (Get-FileHash -LiteralPath $policy).Hash
@@ -160,8 +194,7 @@ if ($PreviousArchive) {
             throw 'Initial install journal did not record a committed data-write boundary.'
         }
         $firstId = ([Guid]$first.TransactionId).ToString('N')
-        Stop-Service -Name $name
-        (Get-Service -Name $name).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(35))
+        Stop-TestWorker
         Set-Service -Name $name -StartupType Disabled
         $first.Stage = 'NeedsManualRepair'
         $first.FailureCode = 'SyntheticHealthFailure'
@@ -173,7 +206,7 @@ if ($PreviousArchive) {
         $staleText = $staleOutput -join [Environment]::NewLine
         $staleText | Out-Host
         if ($staleExit -eq 0 -or $staleText -notmatch 'First-install recovery selection is stale' -or
-            (Get-Service -Name $name).Status -ne 'Stopped' -or (Get-Service -Name $name).StartType -ne 'Disabled') {
+            (Get-TestServiceSnapshot).Status -ne 'Stopped' -or (Get-TestServiceSnapshot).StartType -ne 'Disabled') {
             throw "Stale first-install recovery must reject the transaction without changing the stopped service. Exit: $staleExit; response: $staleText"
         }
         $recoveryOutput = & $installedManager recover-first-install --transaction-id $firstId --expected-stage NeedsManualRepair
@@ -229,22 +262,27 @@ if ($ManagedDeployKit) {
     # real Setup EXE on a disposable runner, not a mock SCM or a repair script.
     if (-not $PreviousArchive) {
         foreach ($fault in @('missing-program', 'damaged-payload', 'missing-service', 'missing-program-and-service')) {
-            Stop-Service -Name $name
-            $controller = Get-Service -Name $name
-            try { $controller.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(35)) }
-            finally { $controller.Dispose() }
+            Write-Host "Testing real Worker repair: $fault"
+            if ($fault -eq 'missing-program-and-service') {
+                $repairFact = Invoke-Acceptance @('--isolated-fact-create', 'CRS.Worker.Service.v2') | Select-Object -Last 1
+                if ($repairFact -notmatch '^[a-f0-9]{32}$') { throw 'Combined repair baseline fact creation failed.' }
+            }
+            Stop-TestWorker
+            $database = Join-Path $data 'scheduler-config.db'
+            $databaseHash = (Get-FileHash -LiteralPath $database).Hash
 
             if ($fault -in @('missing-service', 'missing-program-and-service')) {
                 & sc.exe delete $name
                 if ($LASTEXITCODE -ne 0) { throw "Failed to remove isolated SCM registration: $fault" }
-                $deadline = [DateTime]::UtcNow.AddSeconds(30)
+                $deadline = [Diagnostics.Stopwatch]::StartNew()
+                $lastState = ''
                 do {
-                    $remaining = Get-Service -Name $name -ErrorAction SilentlyContinue
-                    if (-not $remaining) { break }
-                    $remaining.Dispose()
+                    $state = Get-TestScmState
+                    if ($state -ne $lastState) { Write-Host "SCM deletion state: $state ($fault)"; $lastState = $state }
+                    if ($state -eq 'Missing') { break }
                     Start-Sleep -Milliseconds 500
-                } while ([DateTime]::UtcNow -lt $deadline)
-                if ($remaining) { throw "SCM registration still exists: $fault" }
+                } while ($deadline.Elapsed.TotalSeconds -lt 30)
+                if ($state -ne 'Missing') { throw "SCM registration deletion timed out: $fault; last state=$state" }
             }
             if ($fault -in @('missing-program', 'missing-program-and-service')) {
                 Remove-Item -LiteralPath $program -Recurse -Force
@@ -260,9 +298,13 @@ if ($ManagedDeployKit) {
                 $savedJournal = Join-Path $env:RUNNER_TEMP 'worker-repair-saved-journal.json'
                 Move-Item -LiteralPath $journalPath -Destination $savedJournal
                 try {
-                    $null = Invoke-TestSetup $SetupPath 'worker-repair-no-history.log' 7
+                    $rejectedLog = Invoke-TestSetup $SetupPath 'worker-repair-no-history.log' 7
+                    if (-not (Select-String -LiteralPath $rejectedLog -SimpleMatch 'Worker recovery refused: explicit original version or recovery consent is required.' -Quiet)) {
+                        throw 'Missing recovery rejection diagnostic.'
+                    }
                     if ((Test-Path -LiteralPath $program) -or
-                        (Get-Service -Name $name -ErrorAction SilentlyContinue) -or
+                        (Get-TestScmState) -ne 'Missing' -or
+                        (Get-FileHash -LiteralPath $database).Hash -ne $databaseHash -or
                         (Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash) {
                         throw 'Unconfirmed Worker repair changed existing data or installed a new generation.'
                     }
@@ -271,6 +313,12 @@ if ($ManagedDeployKit) {
                 }
             }
 
+            if ($fault -eq 'missing-program-and-service' -and
+                ((Test-Path -LiteralPath $program) -or (Get-TestScmState) -ne 'Missing' -or
+                 (Get-FileHash -LiteralPath $database).Hash -ne $databaseHash -or
+                 (Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash)) {
+                throw 'Combined repair preconditions or retained data integrity failed.'
+            }
             $null = Invoke-TestSetup $SetupPath "worker-repair-$fault.log" 0
             Assert-InstalledWorker $Version
             $repair = Get-Content -LiteralPath (Join-Path $data 'maintenance/installation.json') -Raw | ConvertFrom-Json
@@ -278,6 +326,10 @@ if ($ManagedDeployKit) {
                 $repair.CandidateManifestSha256 -ne $CandidateManifestSha256 -or
                 (Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash) {
                 throw "Installer did not commit exact-release repair or preserve service key: $fault"
+            }
+            if ($fault -eq 'missing-program-and-service') {
+                Invoke-Acceptance @('--isolated-fact-read', 'CRS.Worker.Service.v2', $repairFact)
+                Write-Host 'PASS combined repair retained the original encrypted database fact and key.'
             }
             "PASS real Worker installer repairs $fault and retains service key."
         }
@@ -303,12 +355,12 @@ if ($ManagedDeployKit) {
             throw 'Plugin update recovery identity was not retained across Worker startup.'
         }
         & $installedManager recover-plugin ResumeConfirmed --plugin crs.national-team --transaction-id $pluginJournal.Id --expected-stage Committed
-        if ($LASTEXITCODE -eq 0 -or (Get-Service -Name $name).Status -ne 'Running') {
+        if ($LASTEXITCODE -eq 0 -or (Get-TestServiceSnapshot).Status -ne 'Running') {
             throw 'Wrong-plugin recovery must reject before stopping the Worker service.'
         }
         & $installedManager recover-plugin ResumeConfirmed --plugin crs.xueqiu-watch --transaction-id $pluginJournal.Id --expected-stage Committed
         if ($LASTEXITCODE -ne 0 -or (Read-WorkerUpgrade $data).Stage -ne 'Committed' -or
-            (Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash -or (Get-Service -Name $name).Status -ne 'Running') {
+            (Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash -or (Get-TestServiceSnapshot).Status -ne 'Running') {
             throw 'Dedicated plugin recovery failed to resume the confirmed generation.'
         }
         Assert-WorkerNoDeploymentScripts $program

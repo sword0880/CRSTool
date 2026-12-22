@@ -277,10 +277,10 @@ jobs:
           if ($managed) {
             $test.ManagerPath = Join-Path $manager 'CRS.Installer.Windows.exe'
             $test.ManagedDeployKit = Join-Path $candidate 'CRS-Worker-Windows-Deploy.zip'
+            dotnet build tests/CRS.Tests.Background -c Release --no-restore -m:1
+            if ($LASTEXITCODE -ne 0) { throw 'Windows acceptance helper build failed.' }
+            $test.AcceptanceAssembly = Join-Path $PWD 'tests/CRS.Tests.Background/bin/Release/net10.0-windows/CRS.Tests.Background.dll'
             if ($env:DEPLOYMENT_CASE -ne 'fresh') {
-              dotnet build tests/CRS.Tests.Background -c Release --no-restore -m:1
-              if ($LASTEXITCODE -ne 0) { throw 'Windows acceptance helper build failed.' }
-              $test.AcceptanceAssembly = Join-Path $PWD 'tests/CRS.Tests.Background/bin/Release/net10.0-windows/CRS.Tests.Background.dll'
               $test.CandidatePackage = $verified
             } else {
               # 候选 Worker 的默认插件版本会随发版变化；事务测试必须使用真正高一版的隔离增量。

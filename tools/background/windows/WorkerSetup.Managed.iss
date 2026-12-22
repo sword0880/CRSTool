@@ -88,13 +88,15 @@ end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := ((PageID = RepairModePage.ID) and not NeedsOriginalVersion()) or
-    ((PageID = RepairVersionPage.ID) and (not NeedsOriginalVersion() or (RepairModePage.SelectedValueIndex = 1)));
+  // Unattended setup uses only explicit command-line recovery parameters.
+  Result := ((PageID = RepairModePage.ID) and (WizardSilent() or not NeedsOriginalVersion())) or
+    ((PageID = RepairVersionPage.ID) and (WizardSilent() or not NeedsOriginalVersion() or (RepairModePage.SelectedValueIndex = 1)));
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
+  if WizardSilent() then Exit;
   if (CurPageID = RepairModePage.ID) and (RepairModePage.SelectedValueIndex = 1) then
   begin
     Result := MsgBox('确认原发行包不可用？将备份数据并验证新版程序能否打开数据副本，验证成功才恢复运行。', mbConfirmation, MB_YESNO) = IDYES;
@@ -120,6 +122,7 @@ begin
     else if not ValidOriginalVersion(OriginalVersion) then
     begin
       Result := '缺少原 Worker 版本，原有数据未被修改。请确认删除程序目录前的版本后重新安装。';
+      Log('Worker recovery refused: explicit original version or recovery consent is required.');
       Exit;
     end
     else
