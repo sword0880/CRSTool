@@ -164,3 +164,8 @@ Desktop 和 Worker 的程序目录切换与恢复统一使用 `DirectoryActivati
 - Desktop 自动修复不能只凭文件名/版本号判断。若安装日志缺失且目标目录仍存在、摘要不匹配或目录含链接/异常对象，安装器拒绝自动覆盖并保留现场。整个 Desktop 根目录缺失时由独立安装包重新部署，残留快捷方式不阻止重装；用户数据不随程序目录清理。
 - Desktop 隔离验收覆盖损坏文件、整个程序根目录删除（快捷方式保留或丢失）、快捷方式缺失，以及修复过程中八个强制退出检查点。Worker 的 Windows Setup 首装验收在真实 SCM 下分别删除程序目录、清单、服务注册及同时删除程序目录与服务注册，并用同一 Setup EXE 修复，检查事务提交、包摘要、SCM 权限、健康探针和原 DPAPI 服务密钥。
 - **发布门禁**：Windows `CRS Installer Validation` 工作流必须通过 Installer Core、Windows Installer、Desktop Installer 隔离事务测试和自包含管理器发布审计。真实 Windows Worker Setup 的首装及修复验收也必须通过；旧版升级验收在隔离 Windows Runner 从固定 Worker 2.0.5 源码提交 `9eb5576e8c021a43177a6a63d73f84b77c74ede6` 及其锁定依赖重建历史测试包，校验版本、发行清单及文件哈希，并记录来源提交、ZIP 与清单 SHA-256。测试不再依赖滚动清理的 GitHub Release 资产；重建包仅供 CI 使用，不代表已删除的原始公开发行 ZIP，也不发布到正式 Release。真实 SCM 升级、旧数据迁移与降级拒绝用例继续作为验收条件。
+
+
+## Worker 正式发行兼容范围
+
+`src/Worker/WorkerVersion.props` 统一声明 `MinimumUpgradeFromVersion`（目前为 2.0.5），正式发布无需输入 `upgrade_from`。新 Windows 发行清单写入 `minimumUpgradeFromVersion` 并自动生成等价的旧 `upgradeFromVersions` 列表，供既有安装/维护工具使用。C# 新管理器兼容旧清单精确列表和新范围，双字段冲突时拒绝。范围只允许同一 major.minor 内严格递增的补丁版本，不授权同版本不同摘要覆盖、降级、跨系列或插件通道混用。调整兼容下限必须同步更新历史验收基线；真实 SCM 升级验收覆盖 2.0.5 旧存储迁移及 2.0.9、2.0.10 普通升级，保留数据、密钥、恢复及降级拒绝检查。Linux 独立签名试验包的升级协议不在此变更范围内。

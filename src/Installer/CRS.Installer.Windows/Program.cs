@@ -419,7 +419,7 @@ static async Task RepairThenUpgradeAsync(string package, string digest, PackageV
 {
     if (!candidate.IsValid || candidate.Manifest is not { Development: false } manifest ||
         Version.Parse(manifest.Version) <= Version.Parse(previousVersion) ||
-        !manifest.UpgradeFromVersions.Contains(previousVersion, StringComparer.Ordinal))
+        !manifest.SupportsUpgradeFrom(previousVersion))
         throw new InvalidDataException($"Worker repair needs the original verified {previousVersion} release; the supplied package does not support upgrading from it.");
     progress?.ReportVersions(previousVersion, manifest.Version);
     using var archive = new WindowsWorkerArchive();

@@ -66,6 +66,23 @@ try {
         if(-not $legacyRejected){throw '旧 PowerShell 部署 ZIP 入口未被关闭。'}
         'PASS Worker 部署：不再生成依赖 PowerShell 的旧部署 ZIP；必须提供 C# 安装管理器。'
 
+        # The exact omission that blocked 2.0.9 -> 2.0.10 must not be possible in a range release.
+        $rangeManifest = Get-Content -LiteralPath (Join-Path $source 'release.json') -Raw | ConvertFrom-Json -AsHashtable
+        $rangeManifest.version = '2.0.11'
+        Write-WorkerJson (Join-Path $source 'release.json') $rangeManifest
+        $rangeZip = & (Join-Path $repository 'tools/background/New-WorkerGitHubRelease.ps1') -PackageDirectory $source `
+            -ExpectedVersion '2.0.11' -MinimumUpgradeFromVersion '2.0.5' -OutputDirectory (Join-Path $root 'range-release')
+        $rangeExpanded = Join-Path $root 'range-expanded'
+        [IO.Compression.ZipFile]::ExtractToDirectory($rangeZip,$rangeExpanded)
+        $rangeRelease = Test-WorkerPackage $rangeExpanded -ExpectedManifestSha256 (Get-FileHash -LiteralPath (Join-Path $rangeExpanded 'release.json')).Hash
+        if ($rangeRelease.minimumUpgradeFromVersion -cne '2.0.5' -or
+            ($rangeRelease.upgradeFromVersions -join ',') -cne '2.0.5,2.0.6,2.0.7,2.0.8,2.0.9,2.0.10') {
+            throw 'Generated legacy compatibility list is incomplete or inconsistent.'
+        }
+        $rangeManifest.version = '2.0.1'
+        Write-WorkerJson (Join-Path $source 'release.json') $rangeManifest
+        'PASS Worker release contains the minimum and every intervening patch including 2.0.9 and 2.0.10.'
+
         # Even an inventoried and correctly hashed script must be forbidden in the raw official ZIP.
         $sourceManifest = Get-Content -LiteralPath (Join-Path $source 'release.json') -Raw | ConvertFrom-Json -AsHashtable
         $nested = Join-Path $source 'Plugins'

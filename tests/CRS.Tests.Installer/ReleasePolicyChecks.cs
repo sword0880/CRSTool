@@ -8,6 +8,43 @@ internal static class ReleasePolicyChecks
     public static async Task<int> RunAsync(string root)
     {
         int passed = 0;
+        // Regression: an omitted preceding patch must never block a supported full upgrade.
+        var rangeDir = Fixture("crs.xueqiu-watch", "1.0.0", null);
+        SetProperty(rangeDir, "version", "2.0.11");
+        SetProperty(rangeDir, "minimumUpgradeFromVersion", "2.0.5");
+        SetProperty(rangeDir, "upgradeFromVersions", new[] { "2.0.5", "2.0.6", "2.0.7", "2.0.8", "2.0.9", "2.0.10" });
+        var range = await Verified(rangeDir);
+        foreach (var source in new[] { "2.0.4", "2.0.5", "2.0.9", "2.0.10", "2.0.11", "2.0.12", "2.1.0" })
+        {
+            var oldDir = Fixture("crs.xueqiu-watch", "1.0.0", null);
+            SetProperty(oldDir, "version", source);
+            var oldRelease = await Verified(oldDir);
+            if (source is "2.0.5" or "2.0.9" or "2.0.10")
+                ReleaseUpgradePolicy.Check(oldRelease, range, null);
+            else
+                Reject(() => ReleaseUpgradePolicy.Check(oldRelease, range, null));
+            passed++;
+        }
+        SetProperty(rangeDir, "upgradeFromVersions", new[] { "2.0.5", "2.0.6", "2.0.7", "2.0.8" });
+        var invalid = await new WorkerPackageVerifier().VerifyAsync(rangeDir, UpgradeFiles.Hash(Path.Combine(rangeDir, "release.json")));
+        if (invalid.IsValid) throw new Exception("A conflicting legacy compatibility list was accepted.");
+        passed++;
+        var rangePath = Path.Combine(rangeDir, "release.json");
+        var rangeMetadata = JsonSerializer.Deserialize<Dictionary<string,object>>(File.ReadAllText(rangePath))!;
+        rangeMetadata.Remove("upgradeFromVersions");
+        File.WriteAllText(rangePath, JsonSerializer.Serialize(rangeMetadata));
+        range = await Verified(rangeDir);
+        if (!range.Manifest!.SupportsUpgradeFrom("2.0.9") || range.Manifest.SupportsUpgradeFrom("2.0.11"))
+            throw new Exception("Range-only release compatibility is incorrect.");
+        passed++;
+        foreach (var invalidMinimum in new[] { "2.0.11", "2.1.0", "1.0.5", "invalid" })
+        {
+            SetProperty(rangeDir, "minimumUpgradeFromVersion", invalidMinimum);
+            invalid = await new WorkerPackageVerifier().VerifyAsync(rangeDir, UpgradeFiles.Hash(rangePath));
+            if (invalid.IsValid) throw new Exception("Invalid minimum was accepted: " + invalidMinimum);
+            passed++;
+        }
+        Console.WriteLine("PASS Worker range compatibility, previous-patch regression, downgrade and inconsistent manifest rejection.");
         foreach (var id in new[] { "crs.xueqiu-watch", "crs.national-team" })
         {
             var old = Fixture(id, "1.0.0", null);

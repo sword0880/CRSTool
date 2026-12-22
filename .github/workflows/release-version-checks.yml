@@ -16,6 +16,7 @@ jobs:
       - name: Verify version preparation and release input guards
         shell: pwsh
         run: |
+          ./tests/Test-ReleaseWorkflowInputs.ps1
           ./tests/Test-ReleaseVersionManagement.ps1
           ./tests/Test-ReleaseAvailability.ps1
           ./tests/Test-AutomaticReleasePreparation.ps1
