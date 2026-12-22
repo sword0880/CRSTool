@@ -63,13 +63,23 @@ function Assert-InstalledWorker([string]$ExpectedVersion) {
 }
 
 function Invoke-TestSetup([string]$Path, [string]$LogName, [int]$ExpectedExitCode) {
+    $timeoutSeconds = 120
     $log = Join-Path $env:RUNNER_TEMP $LogName
-    $process = Start-Process -FilePath (Resolve-Path -LiteralPath $Path).Path -WindowStyle Hidden -Wait -PassThru `
+    $process = Start-Process -FilePath (Resolve-Path -LiteralPath $Path).Path -WindowStyle Hidden -PassThru `
         -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"")
     try {
+        if (-not $process.WaitForExit($timeoutSeconds * 1000)) {
+            try { $process.Kill($true) } catch {}
+            $process.WaitForExit()
+            if (Test-Path -LiteralPath $log) {
+                Write-Error "安装程序执行超过 $timeoutSeconds 秒，已终止进程树。最近 100 行安装日志："
+                Get-Content -LiteralPath $log -Tail 100 | Out-Host
+            }
+            throw "安装程序超时（$timeoutSeconds 秒）：$LogName。安装日志：$log"
+        }
         if ($process.ExitCode -ne $ExpectedExitCode) {
-            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 70 | Out-Host }
-            throw "安装程序返回 $($process.ExitCode)，预期 $ExpectedExitCode。"
+            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 100 | Out-Host }
+            throw "安装程序返回 $($process.ExitCode)，预期 $ExpectedExitCode。安装日志：$log"
         }
     } finally { $process.Dispose() }
     return $log
