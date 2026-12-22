@@ -8,6 +8,7 @@ param(
     [string]$PreviousVersion,
     [string]$PreviousArchiveSha256,
     [string]$PreviousSetupPath,
+    [switch]$SkipLegacyMigration,
     [string]$CandidateManifestSha256,
     [string]$ManagerPath,
     [string]$CandidatePackage,
@@ -105,11 +106,13 @@ if ($PreviousArchive) {
         Invoke-Acceptance @('--isolated-fact-read', $pipe, $fact)
         'PASS C# recovered from forced exit after the real SCM stop and program rename.'
 
-        Stop-Service -Name $name
-        (Get-Service -Name $name).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(35))
-        Invoke-Acceptance @('--windows-installer-acceptance', 'seed')
-        $policy = Join-Path $data 'plugins/crs.national-team/data/source-policy.db'
-        $originalPolicyHash = (Get-FileHash -LiteralPath $policy).Hash
+        if (-not $SkipLegacyMigration) {
+            Stop-Service -Name $name
+            (Get-Service -Name $name).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(35))
+            Invoke-Acceptance @('--windows-installer-acceptance', 'seed')
+            $policy = Join-Path $data 'plugins/crs.national-team/data/source-policy.db'
+            $originalPolicyHash = (Get-FileHash -LiteralPath $policy).Hash
+        }
     }
 }
 
@@ -125,16 +128,20 @@ if ($PreviousArchive) {
     'PASS 安装程序从上一发行升级，事务已提交，服务密钥保留。'
     if ($ManagerPath) {
         Invoke-Acceptance @('--isolated-fact-read', $pipe, $fact)
-        Invoke-Acceptance @('--windows-installer-acceptance', 'verify-migration', $journal.Id, $originalPolicyHash)
-        if ($journal.StorageMigrationReceiptHash -notmatch '^[a-f0-9]{64}$') {
-            throw 'The committed journal has no Worker migration receipt.'
+        if (-not $SkipLegacyMigration) {
+            Invoke-Acceptance @('--windows-installer-acceptance', 'verify-migration', $journal.Id, $originalPolicyHash)
+            if ($journal.StorageMigrationReceiptHash -notmatch '^[a-f0-9]{64}$') {
+                throw 'The committed journal has no Worker migration receipt.'
+            }
+        } elseif ($journal.StorageMigrationReceiptHash) {
+            throw 'An ordinary patch upgrade unexpectedly performed a legacy storage migration.'
         }
         $installedManager = Join-Path (Split-Path -Parent $program) 'WorkerInstaller/CRS.Installer.Windows.exe'
         & $installedManager recover ResumeConfirmed
         if ($LASTEXITCODE -ne 0) { throw 'C# manager could not resume the confirmed Worker release.' }
         Assert-InstalledWorker $Version
         Invoke-Acceptance @('--isolated-fact-read', $pipe, $fact)
-        'PASS SQLCipher migration preserved the old data and C# recovery resumed the confirmed journal.'
+        'PASS Worker upgrade preserved data and C# recovery resumed the confirmed journal.'
     }
 
     $downgradeLog = Invoke-TestSetup $PreviousSetupPath 'worker-downgrade.log' 7
