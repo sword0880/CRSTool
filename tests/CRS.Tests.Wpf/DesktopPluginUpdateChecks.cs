@@ -238,6 +238,22 @@ internal static class DesktopPluginUpdateChecks
                 throw new Exception("Hard process termination after durable candidate selection must recover to Committed.");
             Console.WriteLine($"PASS hard-kill recovery at '{phase}': {journal?.Stage}, active version { (phase == "healthy" ? candidate : current).ToString(3)}.");
         }
+
+        // Simulate a broken diagnostics sink while the durable journal is still writable.
+        var logFaultRoot = Path.Combine(storage, "diagnostic-log-unavailable");
+        var logFaultStore = Store(logFaultRoot);
+        using var logFaultHttp = new HttpClient(new FakeGitHub(candidate, File.ReadAllBytes(archive)));
+        await StageAsync(new DesktopPluginReleaseService(logFaultHttp, Host), current, logFaultStore);
+        var diagnosticPath = Path.Combine(logFaultStore.PackageRoot, "maintenance", "plugin-updates.jsonl");
+        File.Delete(diagnosticPath);
+        Directory.CreateDirectory(diagnosticPath);
+        var logFaultPending = logFaultStore.PendingForHotSwap() ?? throw new Exception("Missing log fault candidate.");
+        logFaultStore.BeginHotSwap(logFaultPending);
+        logFaultStore.Confirm(logFaultPending);
+        if (logFaultStore.ReadLatestTransaction()?.Stage != InstallationStage.Committed)
+            throw new Exception("A diagnostic log failure incorrectly prevented durable plugin commit.");
+        await CheckStartupAsync(bundled, logFaultRoot, Store(logFaultRoot), candidate);
+        Console.WriteLine("PASS unavailable secondary diagnostics log does not invalidate durable plugin selection.");
     }
 
     private static Process StartCrashCheckpoint(string storage, string bundled, string archive, string marker, string phase)
