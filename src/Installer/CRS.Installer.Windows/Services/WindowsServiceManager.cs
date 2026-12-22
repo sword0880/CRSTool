@@ -10,6 +10,19 @@ namespace CRS.Installer.Windows.Services;
 /// Narrow SCM adapter for the CRS Worker service. The class deliberately exposes
 /// explicit create/start/stop operations; callers must own the installation transaction.
 /// </summary>
+public enum WorkerServiceRegistrationState
+{
+    Missing,
+    MarkedForDeletion,
+    Stopped,
+    StartPending,
+    StopPending,
+    Running,
+    ContinuePending,
+    PausePending,
+    Paused
+}
+
 public sealed class WindowsServiceManager
 {
     public const string DefaultServiceName = "CRSBackgroundService";
@@ -187,20 +200,49 @@ public sealed class WindowsServiceManager
         }
     }
 
-    public bool Exists(string serviceName = DefaultServiceName)
+    /// <summary>
+    /// Reads the SCM registration state without retaining a service handle. A service
+    /// marked for deletion is deliberately distinct from a stopped service and from
+    /// a registration that no longer exists.
+    /// </summary>
+    public WorkerServiceRegistrationState GetRegistrationState(string serviceName = DefaultServiceName)
     {
         EnsureWindows();
-        using var manager = OpenSCManager(null, null, ScManagerConnect);
-        if (manager.IsInvalid)
-            ThrowLastError("OpenSCManager");
-        using var service = OpenService(manager, serviceName, ServiceQueryStatus);
-        if (!service.IsInvalid)
-            return true;
-        var error = Marshal.GetLastWin32Error();
-        if (error == 1060) // ERROR_SERVICE_DOES_NOT_EXIST
-            return false;
-        throw new Win32Exception(error, "OpenService failed.");
+        try
+        {
+            using var controller = new ServiceController(serviceName);
+            return controller.Status switch
+            {
+                ServiceControllerStatus.Stopped => WorkerServiceRegistrationState.Stopped,
+                ServiceControllerStatus.StartPending => WorkerServiceRegistrationState.StartPending,
+                ServiceControllerStatus.StopPending => WorkerServiceRegistrationState.StopPending,
+                ServiceControllerStatus.Running => WorkerServiceRegistrationState.Running,
+                ServiceControllerStatus.ContinuePending => WorkerServiceRegistrationState.ContinuePending,
+                ServiceControllerStatus.PausePending => WorkerServiceRegistrationState.PausePending,
+                ServiceControllerStatus.Paused => WorkerServiceRegistrationState.Paused,
+                _ => throw new InvalidOperationException($"Unknown SCM state for service '{serviceName}'.")
+            };
+        }
+        catch (InvalidOperationException error) when (error.InnerException is Win32Exception native && native.NativeErrorCode == 1072)
+        {
+            return WorkerServiceRegistrationState.MarkedForDeletion;
+        }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1072)
+        {
+            return WorkerServiceRegistrationState.MarkedForDeletion;
+        }
+        catch (InvalidOperationException error) when (error.InnerException is Win32Exception native && native.NativeErrorCode == 1060)
+        {
+            return WorkerServiceRegistrationState.Missing;
+        }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1060)
+        {
+            return WorkerServiceRegistrationState.Missing;
+        }
     }
+
+    public bool Exists(string serviceName = DefaultServiceName) =>
+        GetRegistrationState(serviceName) is not WorkerServiceRegistrationState.Missing;
 
     private static SafeServiceHandle OpenServiceHandle(string serviceName, uint access)
     {
