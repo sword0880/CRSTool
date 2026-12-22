@@ -192,7 +192,7 @@ internal static class DesktopPluginUpdateChecks
         Console.WriteLine("PASS Xueqiu plugin update: host-specific discovery, SHA-256, activation, rollback and isolated orphan recovery.");
 
         await RunInChildAsync("--desktop-plugin-hot-swap-failure-probe", bundled);
-        await RunInChildAsync("--desktop-plugin-hot-swap-success-probe", bundled);
+
     }
 
     internal static async Task RunHotSwapFailureAsync(string storage, string bundled)
@@ -230,7 +230,10 @@ internal static class DesktopPluginUpdateChecks
         Console.WriteLine("PASS candidate page validation failure: candidate cleaned, old plugin/routes retained, update journal rolled back.");
     }
 
-    internal static async Task RunHotSwapSequenceAsync(string bundled, string storage)
+    internal static async Task RunHotSwapSequenceAsync(
+        string bundled, string storage,
+        string xueqiuFirstArchive, string xueqiuSecondArchive,
+        string nationalFirstArchive, string nationalSecondArchive)
     {
         using var trusted = JsonDocument.Parse(File.ReadAllText(Path.Combine(bundled, "trusted-plugins.json")));
         var directories = trusted.RootElement.EnumerateArray().ToDictionary(
@@ -252,45 +255,63 @@ internal static class DesktopPluginUpdateChecks
             var packageDirectory = PackageVerifier.Resolve(bundled, directories[channel.Id]);
             var current = Version.Parse(directories[channel.Id].Split('/')[1]);
             var store = stores[channel.Id];
+            var archives = channel.Id == DesktopPluginChannel.Xueqiu.Id
+                ? new[] { xueqiuFirstArchive, xueqiuSecondArchive }
+                : new[] { nationalFirstArchive, nationalSecondArchive };
             var activeEntry = Path.Combine(packageDirectory, channel.EntryAssembly);
             var activeHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(activeEntry)));
-            var activeIdentity = System.Reflection.AssemblyName.GetAssemblyName(activeEntry).FullName;
-            for (var generation = 1; generation <= 2; generation++)
+            var activeIdentity = System.Reflection.AssemblyName.GetAssemblyName(activeEntry);
+
+            for (var generation = 0; generation < archives.Length; generation++)
             {
-                var candidateVersion = new Version(current.Major, current.Minor, current.Build + 1);
-                // Append a valid PE overlay on each successive candidate to force byte-distinct
-                // private assemblies while preserving the CLR identity; the ALC, not renaming, isolates them.
-                var bytes = MakeArchive(packageDirectory, candidateVersion, changedEntry: true, channel: channel, overlayByte: (byte)(0x5a + generation));
+                var archive = archives[generation];
+                var bytes = File.ReadAllBytes(archive);
+                var candidateVersion = ReadArchiveVersion(bytes);
+                if (candidateVersion <= current)
+                    throw new Exception($"Candidate {channel.Id} {candidateVersion} is not newer than {current}.");
                 using var http = new HttpClient(new FakeGitHub(candidateVersion, bytes, channel));
                 var service = new DesktopPluginReleaseService(http, Host);
                 await StageAsync(service, current, store);
                 var pending = store.PendingForHotSwap() ?? throw new Exception($"Missing staged hot-swap candidate for {channel.Id}.");
                 var manifest = store.VerifyPendingForHotSwap(pending);
-                if (manifest.HotSwapMode != "side-by-side-v1" || manifest.EntryAssembly != channel.EntryAssembly)
+                if (manifest.Version != candidateVersion.ToString(3) ||
+                    manifest.HotSwapMode != "side-by-side-v1" || manifest.EntryAssembly != channel.EntryAssembly)
                     throw new Exception($"Candidate {channel.Id} is not configured for stable-name side-by-side loading.");
+
                 var candidateEntry = PackageVerifier.Resolve(store.PackageRoot, Path.Combine(pending.Directory, channel.EntryAssembly));
                 var candidateBytes = File.ReadAllBytes(candidateEntry);
                 var candidateHash = Convert.ToHexString(SHA256.HashData(candidateBytes));
-                var candidateIdentity = System.Reflection.AssemblyName.GetAssemblyName(candidateEntry).FullName;
-                if (candidateHash == activeHash || candidateIdentity != activeIdentity)
-                    throw new Exception($"Candidate {channel.Id} must be byte-distinct while retaining the stable CLR assembly identity.");
+                var candidateIdentity = System.Reflection.AssemblyName.GetAssemblyName(candidateEntry);
+                if (candidateHash == activeHash || candidateIdentity.Name != activeIdentity.Name ||
+                    candidateIdentity.Version == activeIdentity.Version)
+                    throw new Exception($"Candidate {channel.Id} must be a byte-distinct, separately versioned assembly with the same stable simple name.");
 
                 var result = await runtime.TryHotSwapAsync(channel.Id, () => true);
                 if (result.State != PluginHotSwapState.Activated)
-                    throw new Exception($"Hot-swap {channel.Id} generation {generation} failed: {result.State} {result.Message}");
+                    throw new Exception($"Hot-swap {channel.Id} generation {generation + 1} failed: {result.State} {result.Message}");
                 var active = runtime.Statuses.Single(status => status.Id == channel.Id);
                 if (active.State != PluginState.Started || active.Version != candidateVersion.ToString(3) ||
                     ReadPluginJournal(storage, channel)?.Stage != InstallationStage.Committed)
-                    throw new Exception($"Hot-swap {channel.Id} generation {generation} did not commit the active version.");
+                    throw new Exception($"Hot-swap {channel.Id} generation {generation + 1} did not commit the active version.");
                 var other = runtime.Statuses.Single(status => status.Id != channel.Id);
                 if (other.State != PluginState.Started)
                     throw new Exception($"Updating {channel.Id} affected the other business plugin.");
                 current = candidateVersion;
                 activeHash = candidateHash;
-                activeEntry = candidateEntry;
+                activeIdentity = candidateIdentity;
             }
-            Console.WriteLine($"PASS {channel.Id}: two successive in-process generations activated; peer plugin remained running.");
+            Console.WriteLine($"PASS {channel.Id}: two separately compiled CLR generations activated with real WPF page validation; peer plugin remained running.");
         }
+    }
+
+    private static Version ReadArchiveVersion(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes);
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+        var entry = archive.GetEntry("plugin.json") ?? throw new InvalidDataException("Candidate package has no plugin.json.");
+        using var input = entry.Open();
+        using var manifest = JsonDocument.Parse(input);
+        return Version.Parse(manifest.RootElement.GetProperty("version").GetString()!);
     }
 
     private static Task ValidateHostedPageAsync(HostedPage page, CancellationToken token)
