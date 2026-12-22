@@ -514,7 +514,8 @@ async Task TestRepairDownloadAsync()
 async Task TestWorkerRepairAsync()
 {
     foreach (var fault in new[] { "Missing", "Damaged", "MissingService", "MissingProgramAndService", "WrongDigest", "DifferentRelease", "ColdHold",
-        "UnresolvedUpgrade", "WrongService", "InterruptedCopy", "NoConfirmedRelease", "UpgradeBaseline" })
+        "UnresolvedUpgrade", "WrongService", "InterruptedCopy", "NoConfirmedRelease", "UpgradeBaseline",
+        "MissingJournalDamaged", "MissingJournalService", "MissingJournalDifferentRelease", "MissingJournalDamagedManifest", "EmptyInstallDirectory" })
     {
         var package = await CreatePackageAsync();
         var digest = HashFile(Path.Combine(package, "release.json"));
@@ -532,16 +533,27 @@ async Task TestWorkerRepairAsync()
         File.WriteAllText(db, "database evidence");
         File.WriteAllText(key, "key evidence");
         // Rename the test fixture rather than deleting any installation directory.
-        if (fault == "Damaged")
+        if (fault == "MissingJournalDamagedManifest")
+            File.WriteAllText(Path.Combine(program, "release.json"), "damaged");
+        else if (fault is "Damaged" or "MissingJournalDamaged" or "MissingJournalDifferentRelease")
             File.WriteAllText(Path.Combine(program, "CRS.Worker.Service.exe"), "damaged");
-        else if (fault == "MissingService")
+        else if (fault is "MissingService" or "MissingJournalService")
             platform.ForgetRegistration();
         else
             Directory.Move(program, program + "-deleted-fixture");
         if (fault == "MissingProgramAndService") platform.ForgetRegistration();
         if (fault == "ColdHold") File.WriteAllText(Path.Combine(data, "maintenance", "cold-recovery.json"), "{}");
         if (fault == "WrongService") platform.FailRegistrationValidation = true;
-        if (fault == "NoConfirmedRelease") File.Delete(Path.Combine(data, "maintenance", "installation.json"));
+        if (fault == "NoConfirmedRelease" || fault.StartsWith("MissingJournal", StringComparison.Ordinal))
+            File.Delete(Path.Combine(data, "maintenance", "installation.json"));
+        if (fault == "EmptyInstallDirectory")
+        {
+            // Simulate a setup that left an empty program directory before any user data existed.
+            Directory.Move(data, data + "-unused-fixture");
+            Directory.CreateDirectory(data);
+            Directory.CreateDirectory(program);
+            platform.ForgetRegistration();
+        }
         if (fault is "UnresolvedUpgrade" or "UpgradeBaseline")
         {
             var upgrade = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"), new string('A', 64), digest,
@@ -553,11 +565,11 @@ async Task TestWorkerRepairAsync()
         var state = InstallationStateDetector.Classify(platform.Registered, InstallationStateDetector.PathExists(program),
             (await new WorkerPackageVerifier().VerifyAsync(program, digest)).IsValid, false, true);
         Assert(state == InstalledProgramState.RepairRequired, "Damaged installation must be classified as repair.");
-        if (fault is "WrongDigest" or "DifferentRelease" or "ColdHold" or "UnresolvedUpgrade" or "WrongService" or "NoConfirmedRelease" or "InterruptedCopy")
+        if (fault is "WrongDigest" or "DifferentRelease" or "ColdHold" or "UnresolvedUpgrade" or "WrongService" or "NoConfirmedRelease" or "InterruptedCopy" or "MissingJournalDifferentRelease" or "MissingJournalDamagedManifest")
         {
             var rejected = false;
             var suppliedDigest = digest;
-            if (fault == "DifferentRelease")
+            if (fault is "DifferentRelease" or "MissingJournalDifferentRelease")
             {
                 var manifest = Path.Combine(package, "release.json");
                 File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("2.0.5", "2.0.6"));
@@ -577,7 +589,7 @@ async Task TestWorkerRepairAsync()
                 Assert(current.Stage == InstallationStage.Committed, "Repair restart must converge.");
             }
             else
-                Assert(!platform.RecoveredExisting && (fault == "NoConfirmedRelease" ? current is null : current == original),
+                Assert(!platform.RecoveredExisting && (fault == "NoConfirmedRelease" || fault.StartsWith("MissingJournal", StringComparison.Ordinal) ? current is null : current == original),
                     "Rejected repair must not mutate service or install journal.");
         }
         else
@@ -592,7 +604,8 @@ async Task TestWorkerRepairAsync()
                     "incomplete-*").Any(), "Damaged program evidence must be preserved.");
             Assert(events.Any(x => x.Contains("|RepairingInstallation|")), "Repair progress missing.");
         }
-        Assert(File.ReadAllText(db) == "database evidence" && File.ReadAllText(key) == "key evidence", "Repair modified user data.");
+        if (fault != "EmptyInstallDirectory")
+            Assert(File.ReadAllText(db) == "database evidence" && File.ReadAllText(key) == "key evidence", "Repair modified user data.");
         Console.WriteLine("PASS Worker repair: " + fault);
         passed++;
     }

@@ -139,7 +139,7 @@ public sealed class FirstInstallCoordinator(
         var previous = await journal.ReadAsync(cancellationToken);
         var upgrade = await new WorkerUpgradeJournalStore(data).ReadAsync(cancellationToken);
         progress?.Report(InstallationProgressStage.RepairingInstallation);
-        var record = InstallationRepairCoordinator.BeginWorkerRepair(previous, upgrade, source);
+        var record = InstallationRepairCoordinator.BeginWorkerRepair(previous, upgrade, source, program, data);
         if (await platform.ServiceExistsAsync(cancellationToken))
             await platform.VerifyServiceRegistrationAsync(UpgradeFiles.Child(program, "CRS.Worker.Service.exe"),
                 cancellationToken, requireAutomatic: false);

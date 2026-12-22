@@ -262,7 +262,7 @@ static async Task DeployAsync(string package, string digest, bool registerManage
         // Both SCM and the program tree may have been deleted. A surviving service
         // key is evidence of an old installation, not authorization to initialize
         // its data under an arbitrary new release without a trusted baseline.
-        if (InstallationStateDetector.PathExists(UpgradeFiles.Child(data, "service-key.dpapi")))
+        if (InstallationRepairCoordinator.HasRetainedData(data))
             throw new InvalidOperationException("Worker data survives but no confirmed release was found. Restore the trusted installation or upgrade journal before repair; existing data has not been changed.");
         var candidate = await verifier.VerifyAsync(package, digest);
         if (!candidate.IsValid || candidate.Manifest is not { Development: false })
@@ -271,17 +271,19 @@ static async Task DeployAsync(string package, string digest, bool registerManage
         await InstallAsync(new Arguments("install", new Dictionary<string, string> { ["--manifest-sha256"] = digest }, [package]), progress);
         return;
     }
-    // A stopped service on the identical generation may be repaired, not mistaken for a healthy no-op.
+    // An identical release without a journal must also rebuild its durable baseline,
+    // even if the service runs; otherwise a later deletion would lose all evidence.
     if (state == InstalledProgramState.Healthy && UpgradeFiles.Equal(installed!.ManifestSha256, digest))
     {
         using var controller = new ServiceController(WindowsServiceManager.DefaultServiceName);
-        if (controller.Status != ServiceControllerStatus.Running) state = InstalledProgramState.RepairRequired;
+        if (confirmed is null || controller.Status != ServiceControllerStatus.Running) state = InstalledProgramState.RepairRequired;
     }
     if (state == InstalledProgramState.RepairRequired)
     {
         var coordinator = new FirstInstallCoordinator(verifier, firstJournal, platform,
             new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")), progress);
-        if (confirmed is { } previous && !UpgradeFiles.Equal(previous.Digest, digest))
+        var baselineIdentity = confirmed ?? InstallationRepairCoordinator.SurvivingManifest(program);
+        if (baselineIdentity is { } previous && !UpgradeFiles.Equal(previous.Digest, digest))
         {
             var candidate = await verifier.VerifyAsync(package, digest);
             if (InstallationStateDetector.PathExists(UpgradeFiles.Child(data, "maintenance/cold-recovery.json")))
@@ -289,7 +291,7 @@ static async Task DeployAsync(string package, string digest, bool registerManage
             if (serviceExists) services.VerifyRegistration(UpgradeFiles.Child(program, "CRS.Worker.Service.exe"), requireAutomatic: false);
             await RepairThenUpgradeAsync(package, digest, candidate, previous.Version, previous.Digest, program, data,
                 registerManager, progress, baseline => coordinator.RepairAsync(baseline.PackageDirectory,
-                    baseline.ManifestSha256, program, data));
+                    baseline.ManifestSha256, program, data), requirePublishedBaseline: confirmed is null);
             return;
         }
         var repaired = await coordinator.RepairAsync(package, digest, program, data);
@@ -358,7 +360,8 @@ static async Task DeployAsync(string package, string digest, bool registerManage
 
 static async Task RepairThenUpgradeAsync(string package, string digest, PackageVerificationResult candidate,
     string previousVersion, string previousDigest, string program, string data, bool registerManager,
-    InstallationProgress? progress, Func<PackageVerificationResult, Task<InstallationJournalEntry>> repair)
+    InstallationProgress? progress, Func<PackageVerificationResult, Task<InstallationJournalEntry>> repair,
+    bool requirePublishedBaseline = false)
 {
     if (!candidate.IsValid || candidate.Manifest is not { Development: false } manifest ||
         Version.Parse(manifest.Version) <= Version.Parse(previousVersion) ||
@@ -368,7 +371,7 @@ static async Task RepairThenUpgradeAsync(string package, string digest, PackageV
     using var archive = new WindowsWorkerArchive();
     var installed = await new WorkerPackageVerifier().VerifyAsync(program, previousDigest);
     PackageVerificationResult baseline;
-    if (installed is { IsValid: true, Manifest: { Development: false } } &&
+    if (!requirePublishedBaseline && installed is { IsValid: true, Manifest: { Development: false } } &&
         installed.Manifest.Version == previousVersion)
     {
         // Missing SCM registration with a complete old payload can be repaired entirely offline.
