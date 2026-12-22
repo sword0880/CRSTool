@@ -43,6 +43,23 @@ internal static class Program
    }
    return;
   }
+  Check(typeof(IPluginHotSwapHost).IsAssignableFrom(typeof(PluginRuntime)),
+      "PluginRuntime implements the shared host hot-swap contract");
+  var currentManifest = new PluginManifest("fixture.plugin", "Fixture", "1.0.0", "1.0", "1.0.0",
+      1, "Fixture.dll", "Fixture.Entry", ["navigation"], ["Fixture.dll"]);
+  var hotManifest = currentManifest with { Version = "1.1.0", HotSwapMode = "side-by-side-v1" };
+  Check(PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest, true, true, false, true, 0, 2).IsEligible,
+      "Common policy accepts a compatible side-by-side UI update");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest with { SchemaVersion = 2 }, true, true, false, true, 0, 2).IsEligible,
+      "Common policy rejects a changed storage schema");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest with { RequestedCapabilities = ["navigation", "logging"] }, true, true, false, true, 0, 2).IsEligible,
+      "Common policy rejects non-navigation capabilities");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest, true, true, true, true, 0, 2).IsEligible,
+      "Common policy rejects active storage transactions");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest, true, true, false, false, 0, 2).IsEligible,
+      "Common policy rejects changed native dependencies");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest, true, true, false, true, 2, 2).IsEligible,
+      "Common policy enforces the per-process generation cap");
   var channels = DesktopPluginChannelRegistry.All;
   Check(channels.Count == 2, "All first-party desktop plugins are registered centrally");
   Check(channels.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count() == channels.Count,
