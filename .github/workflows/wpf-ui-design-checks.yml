@@ -32,7 +32,7 @@ jobs:
       - name: Verify GitHub desktop update discovery and download integrity
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --desktop-release-checks
-      - name: Verify independent Xueqiu desktop plugin upgrade and rollback
+      - name: Verify dual-plugin live hot-swap generations and failure recovery
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --desktop-plugin-update-checks "$env:GITHUB_WORKSPACE/src/Desktop/CRS.Desktop.Wpf/bin/Release/net10.0-windows10.0.19041.0/Plugins"
       - name: Build and load a Xueqiu plugin release against the WPF baseline
