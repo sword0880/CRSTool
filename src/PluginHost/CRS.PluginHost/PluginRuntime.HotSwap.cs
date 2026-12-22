@@ -55,7 +55,6 @@ public sealed partial class PluginRuntime
             // The user may navigate while package hashing runs. The shell disables the target menu
             // during the switch, and this second guard protects other callers as well.
             if (!canSwitch() || linked.IsCancellationRequested) return Deferred("等待插件空闲后热切换。");
-            lock (HotSwapAttempts) HotSwapAttempts[id] = HotSwapAttempts.GetValueOrDefault(id) + 1;
             VerifiedPluginLoad? candidateLoad = null;
             IPluginSession? candidateSession = null;
             PublicHttpGateway? candidateHttp = null;
@@ -65,6 +64,7 @@ public sealed partial class PluginRuntime
             try
             {
                 store.BeginHotSwap(pending); began = true;
+                lock (HotSwapAttempts) HotSwapAttempts[id] = HotSwapAttempts.GetValueOrDefault(id) + 1;
                 candidateLoad = new(store.PackageRoot, pending, manifest, sideBySide: true);
                 candidateLifetime = CancellationTokenSource.CreateLinkedTokenSource(runtimeLifetime.Token);
                 candidateHttp = new();
@@ -105,8 +105,24 @@ public sealed partial class PluginRuntime
             }
             catch (Exception error)
             {
-                // A pre-commit candidate failure does not stop or unregister the old session.
-                var safe = !oldStopping;
+                // A candidate that fails validation must be stopped before we claim the old
+                // generation is safe to keep. If candidate cleanup fails, both generations may
+                // still own work/resources, so persist restart-required recovery instead.
+                var candidateCleanupSucceeded = true;
+                candidateLifetime?.Cancel();
+                if (candidateSession is not null)
+                {
+                    try
+                    {
+                        using var cleanupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                        await candidateSession.StopAsync(cleanupTimeout.Token).AsTask().WaitAsync(cleanupTimeout.Token);
+                        await candidateSession.DisposeAsync().AsTask().WaitAsync(cleanupTimeout.Token);
+                        candidateSession = null;
+                    }
+                    catch { candidateCleanupSucceeded = false; }
+                }
+                // Once old shutdown starts, its in-memory session is no longer a safe rollback target.
+                var safe = !oldStopping && candidateCleanupSucceeded;
                 if (began)
                 {
                     try { store.Reject(pending, canLoadPreviousInThisProcess: safe); }
