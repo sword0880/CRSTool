@@ -65,7 +65,7 @@ public sealed partial class PluginRuntime
             try
             {
                 store.BeginHotSwap(pending); began = true;
-                candidateLoad = new(store.PackageRoot, pending, manifest);
+                candidateLoad = new(store.PackageRoot, pending, manifest, sideBySide: true);
                 candidateLifetime = CancellationTokenSource.CreateLinkedTokenSource(runtimeLifetime.Token);
                 candidateHttp = new();
                 candidateSession = candidateLoad.Entry.CreateSession(new PluginContext(id, new PluginJobs(candidateLifetime.Token),
