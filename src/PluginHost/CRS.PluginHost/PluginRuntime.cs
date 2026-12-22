@@ -21,7 +21,7 @@ public sealed record HostedPage(string PluginId,PluginPageContribution Contribut
 /// <summary>官方插件默认上下文宿主，按日志选择成对的代码与数据库代次。</summary>
 public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,IReadOnlySet<string>? disabledAtStartup=null,
     Func<HostedPage,CancellationToken,Task>? validatePage=null,Version? hostVersion=null,
-    IReadOnlyDictionary<string,DesktopPluginUpdateStore>? desktopUpdates=null):IAsyncDisposable
+    IReadOnlyDictionary<string,DesktopPluginUpdateStore>? desktopUpdates=null):IAsyncDisposable, IPluginHotSwapHost
 {
     private readonly Version currentHostVersion=hostVersion??new(1,0,0);
     private sealed record Running(IPluginSession Session,CancellationTokenSource Lifetime,PublicHttpGateway Http,PluginStatus Status,VerifiedPluginLoad Load,IDisposable Lease,TrustedPackage Package,PluginManifest Manifest,string PackageRoot);
