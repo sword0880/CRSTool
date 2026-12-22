@@ -43,6 +43,16 @@ internal static class Program
    }
    return;
   }
+  var channels = DesktopPluginChannelRegistry.All;
+  Check(channels.Count == 2, "All first-party desktop plugins are registered centrally");
+  Check(channels.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count() == channels.Count,
+      "Desktop plugin registry IDs are unique");
+  Check(channels.All(x => !string.IsNullOrWhiteSpace(x.TagPrefix) && !string.IsNullOrWhiteSpace(x.AssetName)),
+      "Every registered plugin has a complete release channel");
+  Check(DesktopPluginChannelRegistry.GetRequired("crs.xueqiu-watch") == DesktopPluginChannel.Xueqiu,
+      "Registry resolves the Xueqiu channel");
+  try { DesktopPluginChannelRegistry.GetRequired("missing.plugin"); throw new Exception("Unknown plugin channel accepted"); }
+  catch (KeyNotFoundException) { Console.WriteLine("PASS unknown plugin channel rejected"); }
   // 同AssemblyVersion但二进制不同的旧组件必须在插件运行前被拦截，否则采集点击后才MissingMethodException。
   var runningAssembly=typeof(PackageVerifier).Assembly.Location;
   PackageVerifier.EnsureLoadedAssemblyMatches(runningAssembly);
