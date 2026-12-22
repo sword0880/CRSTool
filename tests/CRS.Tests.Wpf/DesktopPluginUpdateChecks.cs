@@ -189,6 +189,58 @@ internal static class DesktopPluginUpdateChecks
         if (Store(orphan, DesktopPluginChannel.NationalTeam).HasUnresolvedTransaction)
             throw new Exception("Interrupted plugin recovery affected another channel.");
         Console.WriteLine("PASS Xueqiu plugin update: host-specific discovery, SHA-256, activation, rollback and isolated orphan recovery.");
+
+        await RunHotSwapSequenceAsync(bundled, Path.Combine(storage, "real-hot-swap-sequence"));
+    }
+
+    private static async Task RunHotSwapSequenceAsync(string bundled, string storage)
+    {
+        using var trusted = JsonDocument.Parse(File.ReadAllText(Path.Combine(bundled, "trusted-plugins.json")));
+        var directories = trusted.RootElement.EnumerateArray().ToDictionary(
+            entry => entry.GetProperty("Directory").GetString()!.Split('/')[0],
+            entry => entry.GetProperty("Directory").GetString()!,
+            StringComparer.Ordinal);
+        var channels = new[] { DesktopPluginChannel.Xueqiu, DesktopPluginChannel.NationalTeam };
+        var stores = channels.ToDictionary(channel => channel.Id, channel => Store(storage, channel), StringComparer.Ordinal);
+        await using var runtime = new PluginRuntime(bundled, storage,
+            validatePage: (_, _) => Task.CompletedTask,
+            hostVersion: Host,
+            desktopUpdates: stores);
+        await runtime.StartAsync();
+        if (runtime.Statuses.Count != 2 || runtime.Statuses.Any(status => status.State != PluginState.Started))
+            throw new Exception("Both business plugins must be running before hot-swap integration.");
+
+        foreach (var channel in channels)
+        {
+            var packageDirectory = PackageVerifier.Resolve(bundled, directories[channel.Id]);
+            var current = Version.Parse(directories[channel.Id].Split('/')[1]);
+            var store = stores[channel.Id];
+            for (var generation = 1; generation <= 2; generation++)
+            {
+                var candidateVersion = new Version(current.Major, current.Minor, current.Build + 1);
+                var bytes = MakeArchive(packageDirectory, candidateVersion, channel: channel);
+                using var http = new HttpClient(new FakeGitHub(candidateVersion, bytes, channel));
+                var service = new DesktopPluginReleaseService(http, Host);
+                await StageAsync(service, current, store);
+                var pending = store.PendingForHotSwap() ?? throw new Exception($"Missing staged hot-swap candidate for {channel.Id}.");
+                var manifest = store.VerifyPendingForHotSwap(pending);
+                if (manifest.HotSwapMode != "side-by-side-v1" || manifest.EntryAssembly != channel.EntryAssembly)
+                    throw new Exception($"Candidate {channel.Id} is not configured for stable-name side-by-side loading.");
+
+                var result = await runtime.TryHotSwapAsync(channel.Id, () => true);
+                if (result.State != PluginHotSwapState.Activated)
+                    throw new Exception($"Hot-swap {channel.Id} generation {generation} failed: {result.State} {result.Message}");
+                var active = runtime.Statuses.Single(status => status.Id == channel.Id);
+                if (active.State != PluginState.Started || active.Version != candidateVersion.ToString(3) ||
+                    ReadPluginJournal(storage, channel)?.Stage != InstallationStage.Committed)
+                    throw new Exception($"Hot-swap {channel.Id} generation {generation} did not commit the active version.");
+                var other = runtime.Statuses.Single(status => status.Id != channel.Id);
+                if (other.State != PluginState.Started)
+                    throw new Exception($"Updating {channel.Id} affected the other business plugin.");
+                current = candidateVersion;
+            }
+            Console.WriteLine($"PASS {channel.Id}: two successive in-process generations activated; peer plugin remained running.");
+        }
     }
 
     private static string CreateStaleLease(string root, string channel)
@@ -252,7 +304,7 @@ internal static class DesktopPluginUpdateChecks
             throw new Exception($"Expected plugin {expected}, got {status.Version} ({status.State}, {status.Error}).");
     }
 
-    private static byte[] MakeArchive(string source, Version version, bool badSharedHash = false, bool changedEntry = false)
+    private static byte[] MakeArchive(string source, Version version, bool badSharedHash = false, bool changedEntry = false, DesktopPluginChannel? channel = null)
     {
         using var output = new MemoryStream();
         using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
@@ -260,7 +312,7 @@ internal static class DesktopPluginUpdateChecks
             foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
             {
                 var name = Path.GetRelativePath(source, file).Replace('\\', '/');
-                                if (changedEntry && name == DesktopPluginChannel.Xueqiu.EntryAssembly)
+                                if (changedEntry && name == (channel ?? DesktopPluginChannel.Xueqiu).EntryAssembly)
                 {
                     using var entry = zip.CreateEntry(name).Open();
                     using var sourceFile = File.OpenRead(file);
@@ -274,6 +326,8 @@ internal static class DesktopPluginUpdateChecks
             manifest["minHostVersion"] = Host.ToString(3);
             manifest["maxHostVersion"] = Host.ToString(3);
             manifest["workerProtocol"] = WorkerProtocol.Version;
+            manifest["hotSwapMode"] = "side-by-side-v1";
+            manifest["entryAssembly"] = (channel ?? DesktopPluginChannel.Xueqiu).EntryAssembly;
             using (var writer = new StreamWriter(zip.CreateEntry("plugin.json").Open()))
                 writer.Write(manifest.ToJsonString());
             var hostFiles = SharedFiles.ToDictionary(name => name,
