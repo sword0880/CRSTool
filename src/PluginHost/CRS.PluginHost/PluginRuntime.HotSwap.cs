@@ -26,23 +26,26 @@ public sealed partial class PluginRuntime
             if (desktopUpdates?.GetValueOrDefault(id) is not { } store || store.PendingForHotSwap() is not { } pending)
                 return new(PluginHotSwapState.NoPending, "没有等待激活的插件版本。");
             var old = sessions.SingleOrDefault(item => item.Status.Id == id);
-            if (old is null || old.Status.State != PluginState.Started || !store.PendingSupportsHotSwap ||
-                old.Manifest.RequestedCapabilities is not ["navigation"] || validatePage is null)
-                return Restart("该版本需要重启 WPF 后应用。");
+            if (old is null || old.Status.State != PluginState.Started)
+                return Restart("插件当前未处于可热切换的运行状态。");
             var layout = new PluginStorageLayout(storageRoot, id);
-            if (layout.Coordinator.Read() is not null || layout.Coordinator.Active() is not null)
-                return Restart("存在存储版本事务，需要重启后受控应用。");
-            lock (HotSwapAttempts)
-                if (HotSwapAttempts.GetValueOrDefault(id) >= MaxHotSwapsPerProcess)
-                    return Restart("当前进程的热切换次数已达上限，请重启 WPF 释放旧程序集。");
+            var hasStorageTransaction = layout.Coordinator.Read() is not null || layout.Coordinator.Active() is not null;
+            int attempts;
+            lock (HotSwapAttempts) attempts = HotSwapAttempts.GetValueOrDefault(id);
             PluginManifest manifest;
             try
             {
                 manifest = await Task.Run(() => store.VerifyPendingForHotSwap(pending), linked.Token);
-                if (Version.Parse(manifest.Version) <= Version.Parse(old.Manifest.Version) ||
-                    manifest.SchemaVersion != old.Manifest.SchemaVersion || manifest.HotSwapMode != "side-by-side-v1" ||
-                    !StableNativeDependencies(old, pending, store.PackageRoot))
-                    return Restart("候选版本包含不适合热切换的依赖或数据契约，请重启 WPF。");
+                var eligibility = PluginHotSwapPolicy.Evaluate(
+                    old.Manifest,
+                    manifest,
+                    store.PendingSupportsHotSwap,
+                    validatePage is not null,
+                    hasStorageTransaction,
+                    StableNativeDependencies(old, pending, store.PackageRoot),
+                    attempts,
+                    MaxHotSwapsPerProcess);
+                if (!eligibility.IsEligible) return Restart(eligibility.Reason ?? "候选版本不满足热切换条件。");
             }
             catch (Exception error) when (error is not OperationCanceledException)
             { return Restart("候选程序集需要在新进程中核验：" + error.Message); }
