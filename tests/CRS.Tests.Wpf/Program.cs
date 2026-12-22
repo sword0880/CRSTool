@@ -56,7 +56,7 @@ if(args.Length==3 && (args[0]=="--desktop-plugin-hot-swap-failure-probe" || args
    if(mode=="--desktop-plugin-hot-swap-failure-probe")
     await DesktopPluginUpdateChecks.RunHotSwapFailureAsync(hotSwapStorage,hotSwapSource);
    else
-    await DesktopPluginUpdateChecks.RunHotSwapSequenceAsync(hotSwapStorage,hotSwapSource);
+    await DesktopPluginUpdateChecks.RunHotSwapSequenceAsync(hotSwapSource,hotSwapStorage);
    hotSwapApp.Shutdown(0);
   }
   catch(Exception error){Console.Error.WriteLine(error);hotSwapApp.Shutdown(1);}
