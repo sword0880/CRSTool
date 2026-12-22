@@ -43,9 +43,21 @@ if(args is ["--desktop-plugin-package-checks",var pluginPackageBaseline,var plug
 {await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-package-probe",pluginPackageBaseline,pluginArchive,pluginPackageVersion);return;}
 if(args is ["--desktop-plugin-update-probe",var pluginUpdateStorage,var pluginUpdateSource])
 {await DesktopPluginUpdateChecks.RunAsync(pluginUpdateStorage,pluginUpdateSource);return;}
-if(args.Length==3 && (args[0]=="--desktop-plugin-hot-swap-failure-probe" || args[0]=="--desktop-plugin-hot-swap-success-probe"))
+if(args is ["--desktop-plugin-hot-swap-failure-probe",var hotSwapStorage,var hotSwapSource])
 {
- var mode=args[0];var hotSwapStorage=args[1];var hotSwapSource=args[2];
+ var hotSwapApp=new System.Windows.Application {ShutdownMode=System.Windows.ShutdownMode.OnExplicitShutdown};
+ hotSwapApp.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ThemesDictionary {Theme=Wpf.Ui.Appearance.ApplicationTheme.Light});
+ hotSwapApp.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
+ hotSwapApp.Startup+=async (_,_) =>
+ {
+  try {await DesktopPluginUpdateChecks.RunHotSwapFailureAsync(hotSwapStorage,hotSwapSource);hotSwapApp.Shutdown(0);}
+  catch(Exception error){Console.Error.WriteLine(error);hotSwapApp.Shutdown(1);}
+ };
+ hotSwapApp.Run();return;
+}
+if(args is ["--desktop-plugin-hot-swap-integration-checks",var bundledPlugins,var xueqiuFirst,var xueqiuSecond,var nationalFirst,var nationalSecond])
+{
+ var hotSwapStorage=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"CRS-hot-swap-integration-"+Guid.NewGuid().ToString("N"));
  var hotSwapApp=new System.Windows.Application {ShutdownMode=System.Windows.ShutdownMode.OnExplicitShutdown};
  hotSwapApp.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ThemesDictionary {Theme=Wpf.Ui.Appearance.ApplicationTheme.Light});
  hotSwapApp.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
@@ -53,10 +65,7 @@ if(args.Length==3 && (args[0]=="--desktop-plugin-hot-swap-failure-probe" || args
  {
   try
   {
-   if(mode=="--desktop-plugin-hot-swap-failure-probe")
-    await DesktopPluginUpdateChecks.RunHotSwapFailureAsync(hotSwapStorage,hotSwapSource);
-   else
-    await DesktopPluginUpdateChecks.RunHotSwapSequenceAsync(hotSwapSource,hotSwapStorage);
+   await DesktopPluginUpdateChecks.RunHotSwapSequenceAsync(bundledPlugins,hotSwapStorage,xueqiuFirst,xueqiuSecond,nationalFirst,nationalSecond);
    hotSwapApp.Shutdown(0);
   }
   catch(Exception error){Console.Error.WriteLine(error);hotSwapApp.Shutdown(1);}
