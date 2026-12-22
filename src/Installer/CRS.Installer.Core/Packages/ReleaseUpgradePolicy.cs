@@ -69,9 +69,11 @@ public static class ReleaseUpgradePolicy
         _ = MigrationBudget(candidate);
         if (pluginId is null)
         {
-            Require(previous.Version != next.Version && Version.Parse(next.Version) > Version.Parse(previous.Version) &&
-                next.UpgradeFromVersions.Contains(previous.Version, StringComparer.Ordinal) &&
-                !Markers.Any(x => b.TryGetProperty(x, out _)), "Worker upgrade source/version or plugin channel is incompatible.");
+            Require(!Markers.Any(x => b.TryGetProperty(x, out _)), "Worker full upgrade requires a full release, not a plugin delta.");
+            Require(next.SupportsUpgradeFrom(previous.Version),
+                $"Worker upgrade source/version is incompatible: installed {previous.Version}, target {next.Version}, " +
+                (next.MinimumUpgradeFromVersion is { } minimum ? $"minimum compatible version {minimum}." :
+                    $"allowed source versions [{string.Join(", ", next.UpgradeFromVersions)}]."));
             return;
         }
         var (marker, assembly, entryType, schema, migrationType) = pluginId switch
