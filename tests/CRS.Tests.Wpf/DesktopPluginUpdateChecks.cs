@@ -192,7 +192,89 @@ internal static class DesktopPluginUpdateChecks
         Console.WriteLine("PASS Xueqiu plugin update: host-specific discovery, SHA-256, activation, rollback and isolated orphan recovery.");
 
         await RunInChildAsync("--desktop-plugin-hot-swap-failure-probe", bundled);
+        await RunCrashRecoveryChecksAsync(bundled, Path.Combine(storage, "hard-crash-recovery"));
 
+    }
+
+    internal static async Task RunCrashRecoveryChecksAsync(string bundled, string storage)
+    {
+        using var trusted = JsonDocument.Parse(File.ReadAllText(Path.Combine(bundled, "trusted-plugins.json")));
+        var directory = trusted.RootElement.EnumerateArray()
+            .Select(entry => entry.GetProperty("Directory").GetString()!)
+            .Single(path => path.StartsWith(Id + "/", StringComparison.Ordinal));
+        var current = Version.Parse(directory.Split('/')[1]);
+        var candidate = new Version(current.Major, current.Minor, current.Build + 1);
+        var archive = Path.Combine(storage, "candidate.zip");
+        Directory.CreateDirectory(storage);
+        File.WriteAllBytes(archive, MakeArchive(PackageVerifier.Resolve(bundled, directory), candidate));
+
+        foreach (var phase in new[] { "starting", "healthy" })
+        {
+            var caseRoot = Path.Combine(storage, phase);
+            var marker = Path.Combine(storage, phase + ".ready");
+            using var process = StartCrashCheckpoint(caseRoot, bundled, archive, marker, phase);
+            var deadline = DateTime.UtcNow.AddSeconds(90);
+            while (!File.Exists(marker) && !process.HasExited && DateTime.UtcNow < deadline)
+                await Task.Delay(100);
+            if (!File.Exists(marker))
+            {
+                if (!process.HasExited) process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+                throw new TimeoutException($"Crash checkpoint '{phase}' did not become durable.");
+            }
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+
+            await CheckStartupAsync(bundled, caseRoot, Store(caseRoot), phase == "healthy" ? candidate : current);
+            var journal = ReadPluginJournal(caseRoot);
+            if (phase == "starting" && journal?.Stage != InstallationStage.RolledBack)
+                throw new Exception("Hard process termination after BeginHotSwap must recover to RolledBack.");
+            if (phase == "healthy" && journal?.Stage != InstallationStage.Committed)
+                throw new Exception("Hard process termination after durable candidate selection must recover to Committed.");
+            Console.WriteLine($"PASS hard-kill recovery at '{phase}': {journal?.Stage}, active version { (phase == "healthy" ? candidate : current).ToString(3)}.");
+        }
+    }
+
+    private static Process StartCrashCheckpoint(string storage, string bundled, string archive, string marker, string phase)
+    {
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Current test executable is missing.");
+        var launch = new ProcessStartInfo(executable) { UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            launch.ArgumentList.Add(typeof(DesktopPluginUpdateChecks).Assembly.Location);
+        launch.ArgumentList.Add("--desktop-plugin-crash-checkpoint");
+        launch.ArgumentList.Add(storage);
+        launch.ArgumentList.Add(bundled);
+        launch.ArgumentList.Add(archive);
+        launch.ArgumentList.Add(marker);
+        launch.ArgumentList.Add(phase);
+        return Process.Start(launch) ?? throw new InvalidOperationException("Cannot start crash checkpoint process.");
+    }
+
+    internal static async Task RunCrashCheckpointAsync(string storage, string bundled, string archive, string marker, string phase)
+    {
+        using var trusted = JsonDocument.Parse(File.ReadAllText(Path.Combine(bundled, "trusted-plugins.json")));
+        var directory = trusted.RootElement.EnumerateArray()
+            .Select(entry => entry.GetProperty("Directory").GetString()!)
+            .Single(path => path.StartsWith(Id + "/", StringComparison.Ordinal));
+        var current = Version.Parse(directory.Split('/')[1]);
+        var candidateBytes = File.ReadAllBytes(archive);
+        var candidateVersion = ReadArchiveVersion(candidateBytes);
+        using var http = new HttpClient(new FakeGitHub(candidateVersion, candidateBytes));
+        var store = Store(storage);
+        await StageAsync(new DesktopPluginReleaseService(http, Host), current, store);
+        var pending = store.PendingForHotSwap() ?? throw new Exception("Crash fixture did not stage its candidate.");
+        store.BeginHotSwap(pending);
+        if (phase == "healthy")
+        {
+            store.Confirm(pending);
+            var root = PackageVerifier.Resolve(storage, $"desktop-updates/{Host.ToString(3)}/{HostBuild:N}");
+            var journal = new JsonInstallationJournal(root, $"plugin-{store.Channel.Id}.json");
+            var committed = await journal.ReadAsync(default) ?? throw new Exception("Missing hot-swap transaction journal.");
+            await journal.WriteAsync(committed with { Stage = InstallationStage.Healthy }, default);
+        }
+        else if (phase != "starting") throw new ArgumentOutOfRangeException(nameof(phase));
+        File.WriteAllText(marker, phase);
+        Thread.Sleep(Timeout.Infinite);
     }
 
     internal static async Task RunHotSwapFailureAsync(string storage, string bundled)
