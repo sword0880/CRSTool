@@ -1,4 +1,5 @@
 using System.Windows.Controls;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CRS.PluginHost;
@@ -8,12 +9,13 @@ using Wpf.Ui.Controls;
 namespace CRS.DesktopClient.Views.Pages;
 
 /// <summary>插件状态图表与操作只投影宿主快照，启停配置仍交由宿主保存。</summary>
-public partial class PluginManagementPage : UserControl
+public partial class PluginManagementPage : UserControl, INotifyPropertyChanged
 {
     public IReadOnlyList<PluginManagementRow> Rows { get; }
-    public int Running { get; }
-    public int Disabled { get; }
-    public int Failed { get; }
+    public int Running => Rows.Count(row => row.State == PluginState.Started);
+    public int Disabled => Rows.Count(row => row.State == PluginState.Disabled);
+    public int Failed => Rows.Count(row => row.State == PluginState.Failed);
+    public event PropertyChangedEventHandler? PropertyChanged;
     public int ChartMaximum => Math.Max(1, Rows.Count);
     public string TotalLabel => $"共 {Rows.Count} 个插件";
     public string RunningLabel => $"运行中 {Running} / {Rows.Count}";
@@ -33,21 +35,29 @@ public partial class PluginManagementPage : UserControl
     {
         var snapshot = statuses.ToArray();
         Rows = snapshot.Select(status => new PluginManagementRow(status, save, nextEnabled(status.Id))).ToArray();
-        Running = snapshot.Count(status => status.State == PluginState.Started);
-        Disabled = snapshot.Count(status => status.State == PluginState.Disabled);
-        Failed = snapshot.Count(status => status.State == PluginState.Failed);
         this.updatePlugin=updatePlugin;
         this.updateAction=updateAction;
         this.readUpdateNotice=readUpdateNotice;
         InitializeComponent(); DataContext = this;
-        if (readUpdateNotice is not null)
+        if (readUpdateNotice is not null || updatePlugin is not null)
         {
             updateStatusTimer.Tick += (_, _) => RefreshAutomaticUpdateStatus();
-            Loaded += (_, _) => { RefreshAutomaticUpdateStatus(); updateStatusTimer.Start(); };
+            Loaded += (_, _) =>
+            {
+                // Apply selection after the child tab/grid has completed its Loaded work.
+                _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+                {
+                    if (!IsLoaded) return;
+                    // Keep an existing user selection when the page is reattached.
+                    if (PluginTable.SelectedItem is null)
+                        PluginTable.SelectedItem = Rows.FirstOrDefault(row => updateAction?.Invoke(row.Id) is not null)
+                            ?? Rows.FirstOrDefault();
+                    RefreshAutomaticUpdateStatus();
+                    updateStatusTimer.Start();
+                }));
+            };
             Unloaded += (_, _) => updateStatusTimer.Stop();
         }
-        if (updatePlugin is not null)
-            PluginTable.SelectedItem=Rows.FirstOrDefault(row=>updateAction?.Invoke(row.Id) is not null);
     }
 
     internal void SetCatalog(Func<Task<IReadOnlyList<PluginCatalogRow>>> read, Func<PluginCatalogRow,Task<(string Notice, PluginCatalogRow Row)>> install)
@@ -117,9 +127,15 @@ public partial class PluginManagementPage : UserControl
     private void RefreshAutomaticUpdateStatus()
     {
         if (updateRunning) return;
+        var changed = false;
+        foreach (var item in Rows) changed |= item.RefreshRuntimeStatus();
+        if (changed)
+            foreach (var property in new[] { nameof(Running), nameof(Disabled), nameof(Failed), nameof(RunningLabel) })
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
         UpdatePluginAction();
-        if (PluginTable.SelectedItem is PluginManagementRow row && readUpdateNotice?.Invoke(row.Id) is { } notice)
-            PluginUpdateNotice.Text = notice;
+        if (PluginTable.SelectedItem is PluginManagementRow row)
+            PluginUpdateNotice.Text = readUpdateNotice?.Invoke(row.Id) ?? row.RecoveryMessage;
+        else PluginUpdateNotice.Text = null;
     }
 
     private void UpdatePluginAction()
@@ -139,7 +155,7 @@ public partial class PluginManagementPage : UserControl
         finally
         {
             updateRunning=false;
-            UpdatePluginAction();
+            RefreshAutomaticUpdateStatus();
             PluginUpdateButton.IsEnabled=true;
         }
     }
@@ -158,6 +174,8 @@ public sealed class PluginManagementRow : ObservableObject
     private readonly Action<string, bool> save;
     private bool nextEnabled;
     private string? failure;
+    private (string? Version, PluginState State, string? Error, string? Recovery) lastStatus;
+    internal PluginState State => status.State;
     public string Id => status.Id;
     public string Name => status.Name;
     public string? RecoveryMessage => status.RecoveryMessage;
@@ -183,7 +201,18 @@ public sealed class PluginManagementRow : ObservableObject
     public PluginManagementRow(PluginStatus status, Action<string, bool> save, bool nextEnabled)
     {
         this.status = status; this.save = save; this.nextEnabled = nextEnabled;
+        lastStatus = (status.Version, status.State, status.Error, status.RecoveryMessage);
         ToggleCommand = new RelayCommand(Toggle);
+    }
+
+    internal bool RefreshRuntimeStatus()
+    {
+        var current = (status.Version, status.State, status.Error, status.RecoveryMessage);
+        if (current == lastStatus) return false;
+        lastStatus = current;
+        foreach (var property in new[] { nameof(Version), nameof(StateLabel), nameof(StateTone), nameof(NextLabel), nameof(Detail), nameof(RecoveryMessage) })
+            OnPropertyChanged(property);
+        return true;
     }
 
     private void Toggle()

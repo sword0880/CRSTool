@@ -84,7 +84,7 @@ public static class PackageVerifier
     public static void EnsureLoadedAssemblyMatches(string candidatePath,AssemblyName? candidateIdentity=null)
     {
         var candidate=candidateIdentity??AssemblyName.GetAssemblyName(candidatePath);
-        var loaded=AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x=>
+        var loaded=System.Runtime.Loader.AssemblyLoadContext.Default.Assemblies.FirstOrDefault(x=>
             string.Equals(x.GetName().Name,candidate.Name,StringComparison.OrdinalIgnoreCase));
         if(loaded is null)return;
         if(loaded.GetName().FullName!=candidate.FullName)

@@ -15,6 +15,10 @@ public sealed record DesktopPluginChannel(string Id, string Name, string TagPref
         new("crs.national-team", "国家队", "plugin-national-team-v", "NationalTeam", 2, "CRS.Plugins.NationalTeamWatch.dll");
 }
 
+/// <summary>Safe, read-only projection of the latest durable transaction for the management UI.</summary>
+public sealed record DesktopPluginTransactionStatus(string PreviousVersion, string CandidateVersion,
+    InstallationStage Stage, DateTimeOffset UpdatedAt);
+
 /// <summary>Owns per-user code selection for a desktop plugin and a specific WPF build.</summary>
 public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVersion, Guid hostBuild, int workerProtocol, DesktopPluginChannel channel)
 {
@@ -44,7 +48,9 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         }
     }
     internal TrustedPackage? PendingForHotSwap() => restartRequired ? null : Read().Pending;
-    internal PluginManifest VerifyPendingForHotSwap(TrustedPackage package) => Verify(root, package, activating: true);
+    // A candidate's private assemblies are intentionally isolated in a new AssemblyLoadContext.
+    // Package hashes and host-owned shared binaries are still verified by Verify(..., false).
+    internal PluginManifest VerifyPendingForHotSwap(TrustedPackage package) => Verify(root, package, activating: false);
     internal void BeginHotSwap(TrustedPackage package)
     {
         using var fileLock = AcquireSelectionLock();
@@ -66,6 +72,11 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         return false;
     }
     public bool RestartRequired => restartRequired;
+    public DesktopPluginTransactionStatus? ReadLatestTransaction()
+    {
+        var record = ReadTransaction();
+        return record is null ? null : new(record.PreviousVersion, record.CandidateVersion, record.Stage, record.UpdatedAt);
+    }
     public bool HasUnresolvedTransaction => ReadTransaction() is { Stage: not (InstallationStage.Committed or InstallationStage.RolledBack) };
 
     public bool CanOffer(Version version, Version current)
@@ -180,7 +191,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
     internal PluginManifest VerifySelected(TrustedPackage package) => Verify(root, package, activating: true);
     internal string PackageRoot => root;
 
-    internal void Confirm(TrustedPackage package)
+    internal void Confirm(TrustedPackage package, Action? afterHealthy = null)
     {
         using var fileLock = AcquireSelectionLock();
         var state = Read();
@@ -188,6 +199,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         {
             Write(state with { Active = package, Previous = state.Active, Starting = null, Rejected = null });
             AdvanceTransactionFor(package, InstallationStage.Healthy, "PluginUpdateHealthy");
+            afterHealthy?.Invoke(); // Internal checkpoint for hard-termination acceptance.
             AdvanceTransactionFor(package, InstallationStage.Committed, "PluginUpdateCommitted");
         }
     }
@@ -247,26 +259,23 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
             if (!SHA256.HashData(original).SequenceEqual(SHA256.HashData(candidate)))
                 throw new InvalidDataException("插件包包含与宿主不兼容的共享组件：" + Path.GetFileName(file));
         }
-        if (manifest.HotSwapMode == "side-by-side-v1")
-        {
-            var suffix = GenerationSuffix(manifest.Version);
-            foreach (var file in Directory.EnumerateFiles(packageDirectory, "CRS.Plugins*.dll", SearchOption.AllDirectories))
-            {
-                var identity = System.Reflection.AssemblyName.GetAssemblyName(file);
-                if (identity.Name is not { } name || !name.EndsWith(suffix, StringComparison.Ordinal) || Path.GetFileName(file) != name + ".dll")
-                    throw new InvalidDataException("候选业务程序集未绑定独立发行代次。");
-            }
-        }
+        if (manifest.HotSwapMode == "side-by-side-v1" &&
+            (!Version.TryParse(manifest.Version, out var generationVersion) ||
+             generationVersion.Build < 0 || generationVersion.Revision >= 0 ||
+             generationVersion.ToString(3) != manifest.Version))
+            throw new InvalidDataException("候选插件发行版本无效。");
         return manifest;
     }
 
-    internal static string GenerationSuffix(string version) => ".g" + version.Replace('.', '_');
     private bool ValidEntryAssembly(PluginManifest manifest)
     {
-        if (manifest.HotSwapMode is null) return manifest.EntryAssembly == channel.EntryAssembly;
-        return manifest.HotSwapMode == "side-by-side-v1" && Version.TryParse(manifest.Version, out var version) &&
-            version.Build >= 0 && version.Revision < 0 && version.ToString(3) == manifest.Version &&
-            manifest.EntryAssembly == Path.GetFileNameWithoutExtension(channel.EntryAssembly) + GenerationSuffix(manifest.Version) + ".dll";
+        // The same assembly identity is safe in isolated AssemblyLoadContexts; changing the
+        // assembly name breaks WPF XAML compilation and is not required for side-by-side loading.
+        return manifest.HotSwapMode is null or "side-by-side-v1" &&
+            manifest.EntryAssembly == channel.EntryAssembly &&
+            (manifest.HotSwapMode is null ||
+             (Version.TryParse(manifest.Version, out var version) && version.Build >= 0 &&
+              version.Revision < 0 && version.ToString(3) == manifest.Version));
     }
 
     private Selection RecoverUnselectedTransaction(Selection state, out string? recovery)
@@ -344,8 +353,11 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         { return false; }
     }
 
+    // This store preserves a synchronous API for the selection lock and atomic transaction.
+    // The underlying shared installer journal is asynchronous and captures its caller's
+    // synchronization context. Start its work on the pool, never on the WPF dispatcher.
     private InstallationJournalEntry? ReadTransaction() =>
-        transactionJournal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+        Task.Run(() => transactionJournal.ReadAsync(CancellationToken.None)).GetAwaiter().GetResult();
 
     private InstallationJournalEntry AdvanceTransaction(InstallationJournalEntry record,
         InstallationStage stage, string eventName)
@@ -372,14 +384,23 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
 
     private void WriteTransaction(InstallationJournalEntry record, string eventName)
     {
-        transactionJournal.WriteAsync(record, CancellationToken.None).GetAwaiter().GetResult();
-        transactionLog.WriteAsync("Information", eventName, record.TransactionId,
-            new Dictionary<string, object?>
-            {
-                ["product"] = record.Product,
-                ["version"] = record.CandidateVersion,
-                ["stage"] = record.Stage.ToString()
-            }, CancellationToken.None).GetAwaiter().GetResult();
+        Task.Run(() => transactionJournal.WriteAsync(record, CancellationToken.None)).GetAwaiter().GetResult();
+        // The journal above is the authoritative state. A secondary diagnostic log
+        // failure must not turn a durable Committed transaction into a rollback.
+        try
+        {
+            Task.Run(() => transactionLog.WriteAsync("Information", eventName, record.TransactionId,
+                new Dictionary<string, object?>
+                {
+                    ["product"] = record.Product,
+                    ["version"] = record.CandidateVersion,
+                    ["stage"] = record.Stage.ToString()
+                }, CancellationToken.None)).GetAwaiter().GetResult();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Plugin update diagnostic log unavailable: {0}, {1}", eventName, error.GetType().Name);
+        }
     }
 
     private static string PackageManifestHash(string packageRoot, TrustedPackage package)

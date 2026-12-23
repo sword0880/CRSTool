@@ -32,7 +32,7 @@ internal static class PluginHeaderNativeChecks
             {
                 try
                 {
-                    await Task.Delay(100);var fixture=new HeaderFixture();typeof(MainWindow).GetMethod("ShowHostedPage",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,[fixture]);window.UpdateLayout();await Task.Delay(100);
+                    await Task.Delay(100);var fixture=new HeaderFixture();typeof(MainWindow).GetMethod("ShowHostedPage",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,[fixture,"test.header"]);window.UpdateLayout();await Task.Delay(100);
                     var navigation=(PluginSectionNavigation)fixture.HeaderContent;var categories=((Menu)navigation.Content).Items.Cast<MenuItem>().ToArray();var first=categories[0];var second=categories[1];var hwnd=new WindowInteropHelper(window).Handle;
                     if(interactive)
                     {

@@ -40,7 +40,7 @@ $capability = Join-Path $desktop 'desktop-plugin-hot-swap.json'
 if (Test-Path -LiteralPath $capability -PathType Leaf) {
     $hotSwap = (Get-Content -LiteralPath $capability -Raw | ConvertFrom-Json).mode -ceq 'side-by-side-v1'
 }
-$entryAssembly = if ($hotSwap) { "$entryName.g$($PluginVersion.Replace('.', '_')).dll" } else { "$entryName.dll" }
+$entryAssembly = "$entryName.dll"
 $tempRoot = [IO.Directory]::CreateTempSubdirectory('crs-desktop-plugin-').FullName
 $stage = Join-Path $tempRoot 'publish'
 $build = Join-Path $tempRoot 'build'
@@ -59,6 +59,7 @@ try {
     $manifest.maxHostVersion = $desktopVersion
     $manifest.workerProtocol = 2
 if ($hotSwap) {
+    # Assembly identity remains stable; PluginGenerationLoadContext isolates each release generation.
     $manifest.hotSwapMode = 'side-by-side-v1'
     $manifest.entryAssembly = $entryAssembly
     $manifest.files = @($entryAssembly, [IO.Path]::ChangeExtension($entryAssembly, '.deps.json'))

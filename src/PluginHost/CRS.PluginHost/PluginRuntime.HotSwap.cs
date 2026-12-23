@@ -6,7 +6,11 @@ using CRS.Plugin.Wpf;
 namespace CRS.PluginHost;
 
 public enum PluginHotSwapState { Activated, Deferred, RequiresRestart, Failed, NoPending }
-public sealed record PluginHotSwapResult(PluginHotSwapState State, string Message);
+public sealed record PluginHotSwapResult(PluginHotSwapState State, string Message)
+{
+    // Full exception for internal acceptance and diagnostics, not UI text.
+    internal Exception? Failure { get; init; }
+}
 
 public sealed partial class PluginRuntime
 {
@@ -14,6 +18,9 @@ public sealed partial class PluginRuntime
     // WPF may retain BAML/type caches. Do not claim unloading; cap generations even across lock/unlock.
     private static readonly Dictionary<string, int> HotSwapAttempts = new(StringComparer.Ordinal);
     private const int MaxHotSwapsPerProcess = 2;
+    // Internal acceptance seam: production always calls the old plugin's real StopAsync.
+    internal Func<IPluginSession, CancellationToken, Task> StopOldForHotSwapAsync { get; set; } =
+        static (session, token) => session.StopAsync(token).AsTask();
 
     public async Task<PluginHotSwapResult> TryHotSwapAsync(string id, Func<bool> canSwitch, CancellationToken token = default)
     {
@@ -26,30 +33,35 @@ public sealed partial class PluginRuntime
             if (desktopUpdates?.GetValueOrDefault(id) is not { } store || store.PendingForHotSwap() is not { } pending)
                 return new(PluginHotSwapState.NoPending, "没有等待激活的插件版本。");
             var old = sessions.SingleOrDefault(item => item.Status.Id == id);
-            if (old is null || old.Status.State != PluginState.Started || !store.PendingSupportsHotSwap ||
-                old.Manifest.RequestedCapabilities is not ["navigation"] || validatePage is null)
-                return Restart("该版本需要重启 WPF 后应用。");
+            if (old is null || old.Status.State != PluginState.Started)
+                return Restart("插件当前未处于可热切换的运行状态。");
+            var pageValidator = validatePage;
+            if (pageValidator is null)
+                return Restart("宿主未配置页面验证器，候选版本需要重启后应用。");
             var layout = new PluginStorageLayout(storageRoot, id);
-            if (layout.Coordinator.Read() is not null || layout.Coordinator.Active() is not null)
-                return Restart("存在存储版本事务，需要重启后受控应用。");
-            lock (HotSwapAttempts)
-                if (HotSwapAttempts.GetValueOrDefault(id) >= MaxHotSwapsPerProcess)
-                    return Restart("当前进程的热切换次数已达上限，请重启 WPF 释放旧程序集。");
+            var hasStorageTransaction = layout.Coordinator.Read() is not null || layout.Coordinator.Active() is not null;
+            int attempts;
+            lock (HotSwapAttempts) attempts = HotSwapAttempts.GetValueOrDefault(id);
             PluginManifest manifest;
             try
             {
                 manifest = await Task.Run(() => store.VerifyPendingForHotSwap(pending), linked.Token);
-                if (Version.Parse(manifest.Version) <= Version.Parse(old.Manifest.Version) ||
-                    manifest.SchemaVersion != old.Manifest.SchemaVersion || manifest.HotSwapMode != "side-by-side-v1" ||
-                    !StableNativeDependencies(old, pending, store.PackageRoot))
-                    return Restart("候选版本包含不适合热切换的依赖或数据契约，请重启 WPF。");
+                var eligibility = PluginHotSwapPolicy.Evaluate(
+                    old.Manifest,
+                    manifest,
+                    store.PendingSupportsHotSwap,
+                    validatePage is not null,
+                    hasStorageTransaction,
+                    StableNativeDependencies(old, pending, store.PackageRoot),
+                    attempts,
+                    MaxHotSwapsPerProcess);
+                if (!eligibility.IsEligible) return Restart(eligibility.Reason ?? "候选版本不满足热切换条件。");
             }
             catch (Exception error) when (error is not OperationCanceledException)
-            { return Restart("候选程序集需要在新进程中核验：" + error.Message); }
+            { return Restart("候选程序集需要在新进程中核验：" + error.GetType().Name) with { Failure = error }; }
             // The user may navigate while package hashing runs. The shell disables the target menu
             // during the switch, and this second guard protects other callers as well.
             if (!canSwitch() || linked.IsCancellationRequested) return Deferred("等待插件空闲后热切换。");
-            lock (HotSwapAttempts) HotSwapAttempts[id] = HotSwapAttempts.GetValueOrDefault(id) + 1;
             VerifiedPluginLoad? candidateLoad = null;
             IPluginSession? candidateSession = null;
             PublicHttpGateway? candidateHttp = null;
@@ -59,7 +71,8 @@ public sealed partial class PluginRuntime
             try
             {
                 store.BeginHotSwap(pending); began = true;
-                candidateLoad = new(store.PackageRoot, pending, manifest);
+                lock (HotSwapAttempts) HotSwapAttempts[id] = HotSwapAttempts.GetValueOrDefault(id) + 1;
+                candidateLoad = new(store.PackageRoot, pending, manifest, sideBySide: true);
                 candidateLifetime = CancellationTokenSource.CreateLinkedTokenSource(runtimeLifetime.Token);
                 candidateHttp = new();
                 candidateSession = candidateLoad.Entry.CreateSession(new PluginContext(id, new PluginJobs(candidateLifetime.Token),
@@ -72,7 +85,7 @@ public sealed partial class PluginRuntime
                     pages.Select(p => p.RouteKey).Distinct(StringComparer.Ordinal).Count() != pages.Count)
                     throw new InvalidDataException("候选导航路由无效。");
                 var hosted = pages.Select(p => new HostedPage(id, p)).ToArray();
-                foreach (var page in hosted) await validatePage(page, linked.Token);
+                foreach (var page in hosted) await pageValidator(page, linked.Token);
                 linked.Token.ThrowIfCancellationRequested();
                 if (!canSwitch()) throw new InvalidOperationException("候选验证期间插件已不再空闲。");
                 // Do not expose candidate routes or commit until old UI work is cancelled and stopped.
@@ -80,12 +93,12 @@ public sealed partial class PluginRuntime
                 old.Lifetime.Cancel();
                 using (var stopTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
                 {
-                    await old.Session.StopAsync(stopTimeout.Token).AsTask().WaitAsync(stopTimeout.Token);
+                    await StopOldForHotSwapAsync(old.Session, stopTimeout.Token).WaitAsync(stopTimeout.Token);
                     await old.Session.DisposeAsync().AsTask().WaitAsync(stopTimeout.Token);
                 }
-                store.Confirm(pending);
                 var replacement = new Running(candidateSession, candidateLifetime, candidateHttp, old.Status, candidateLoad,
                     old.Lease, pending, manifest, store.PackageRoot);
+                store.Confirm(pending);
                 sessions[sessions.IndexOf(old)] = replacement;
                 Pages.RemoveAll(page => page.PluginId == id);
                 if (!cancelled) Pages.AddRange(hosted);
@@ -94,13 +107,36 @@ public sealed partial class PluginRuntime
                 old.Status.RecoveryMessage = $"{manifest.Version} 已热更新。";
                 // Transfer the single storage lease to the replacement; the old CLR assembly stays resident.
                 candidateSession = null; candidateLifetime = null; candidateHttp = null; candidateLoad = null;
-                old.Http.Dispose(); old.Lifetime.Dispose(); old.Load.Dispose();
+                // The selection is committed and the replacement owns the lease. A later
+                // wrapper-cleanup failure must never reject an already committed generation.
+                try { old.Http.Dispose(); } catch { store.RequireRestart(); }
+                try { old.Lifetime.Dispose(); } catch { store.RequireRestart(); }
+                try { old.Load.Dispose(); } catch { store.RequireRestart(); }
+                if (store.RestartRequired)
+                    old.Status.RecoveryMessage += " 旧版本资源清理异常，建议重启 WPF。";
                 return new(PluginHotSwapState.Activated, old.Status.RecoveryMessage);
             }
             catch (Exception error)
             {
-                // A pre-commit candidate failure does not stop or unregister the old session.
-                var safe = !oldStopping;
+                // A candidate that fails validation must be stopped before we claim the old
+                // generation is safe to keep. If candidate cleanup fails, both generations may
+                // still own work/resources, so persist restart-required recovery instead.
+                var candidateCleanupSucceeded = true;
+                try { candidateLifetime?.Cancel(); }
+                catch { candidateCleanupSucceeded = false; }
+                if (candidateSession is not null)
+                {
+                    try
+                    {
+                        using var cleanupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                        await candidateSession.StopAsync(cleanupTimeout.Token).AsTask().WaitAsync(cleanupTimeout.Token);
+                        await candidateSession.DisposeAsync().AsTask().WaitAsync(cleanupTimeout.Token);
+                        candidateSession = null;
+                    }
+                    catch { candidateCleanupSucceeded = false; }
+                }
+                // Once old shutdown starts, its in-memory session is no longer a safe rollback target.
+                var safe = !oldStopping && candidateCleanupSucceeded;
                 if (began)
                 {
                     try { store.Reject(pending, canLoadPreviousInThisProcess: safe); }
@@ -112,25 +148,18 @@ public sealed partial class PluginRuntime
                     Pages.RemoveAll(page => page.PluginId == id);
                     old.Status.State = PluginState.Failed; old.Status.Error = error.GetType().Name;
                     old.Status.RecoveryMessage = "热切换未完成，请重启 WPF 执行恢复。";
-                    return Restart(old.Status.RecoveryMessage);
+                    old.Status.Failure = error;
+                    return Restart(old.Status.RecoveryMessage) with { Failure = error };
                 }
                 old.Status.RecoveryMessage = "候选启动失败，已保留旧版本：" + error.GetType().Name;
-                return new(PluginHotSwapState.Failed, old.Status.RecoveryMessage);
+                return new(PluginHotSwapState.Failed, old.Status.RecoveryMessage) { Failure = error };
             }
             finally
             {
-                candidateLifetime?.Cancel();
-                if (candidateSession is not null)
-                {
-                    try
-                    {
-                        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                        await candidateSession.StopAsync(timeout.Token).AsTask().WaitAsync(timeout.Token);
-                        await candidateSession.DisposeAsync().AsTask().WaitAsync(timeout.Token);
-                    }
-                    catch { store.RequireRestart(); }
-                }
-                candidateHttp?.Dispose(); candidateLifetime?.Dispose(); candidateLoad?.Dispose();
+                // A timed-out stop may still be running; do not invoke StopAsync again.
+                try { candidateHttp?.Dispose(); } catch { store.RequireRestart(); }
+                try { candidateLifetime?.Dispose(); } catch { store.RequireRestart(); }
+                try { candidateLoad?.Dispose(); } catch { store.RequireRestart(); }
             }
 
             PluginHotSwapResult Restart(string message) => new(PluginHotSwapState.RequiresRestart, message);

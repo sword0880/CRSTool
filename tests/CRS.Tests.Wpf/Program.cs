@@ -38,11 +38,52 @@ if(args is ["--shell-status-checks"]){ShellStatusBarChecks.Run();return;}
 if(args is ["--worker-release-checks"]){await WorkerGitHubUpdateChecks.RunAsync();return;}
 if(args is ["--desktop-release-checks"]){await DesktopUpdateChecks.RunAsync();return;}
 if(args is ["--desktop-plugin-update-checks",var pluginUpdateBaseline])
-{await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-update-probe",pluginUpdateBaseline);return;}
+{await DesktopPluginUpdateChecks.RunAcceptanceSuiteAsync(pluginUpdateBaseline);return;}
 if(args is ["--desktop-plugin-package-checks",var pluginPackageBaseline,var pluginArchive,var pluginPackageVersion])
 {await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-package-probe",pluginPackageBaseline,pluginArchive,pluginPackageVersion);return;}
 if(args is ["--desktop-plugin-update-probe",var pluginUpdateStorage,var pluginUpdateSource])
 {await DesktopPluginUpdateChecks.RunAsync(pluginUpdateStorage,pluginUpdateSource);return;}
+if(args is ["--desktop-plugin-journal-sta-probe",var journalStorage,var journalBundled])
+{Environment.ExitCode=RunHotSwapOnSta(()=>DesktopPluginUpdateChecks.RunStaJournalAsync(journalStorage,journalBundled));return;}
+if(args is ["--desktop-plugin-crash-probe",var recoveryStorage,var recoveryBundled])
+{await DesktopPluginUpdateChecks.RunCrashRecoveryChecksAsync(recoveryBundled,recoveryStorage);return;}
+if(args is ["--desktop-plugin-crash-checkpoint",var crashStorage,var crashBundled,var crashArchive,var crashMarker,var crashPhase])
+{await DesktopPluginUpdateChecks.RunCrashCheckpointAsync(crashStorage,crashBundled,crashArchive,crashMarker,crashPhase);return;}
+if(args is ["--desktop-plugin-hot-swap-failure-probe",var hotSwapStorage,var hotSwapSource,var hotSwapArchive,var stopFault])
+{Environment.ExitCode=RunHotSwapOnSta(()=>DesktopPluginUpdateChecks.RunHotSwapFailureAsync(hotSwapStorage,hotSwapSource,hotSwapArchive,stopFault));return;}
+if(args is ["--desktop-plugin-hot-swap-integration-checks",var bundledPlugins,var xueqiuFirst,var xueqiuSecond,var nationalFirst,var nationalSecond])
+{
+ await DesktopPluginUpdateChecks.RunRealHotSwapSuiteAsync(bundledPlugins,xueqiuFirst,xueqiuSecond,nationalFirst,nationalSecond);return;
+}
+if(args is ["--desktop-plugin-hot-swap-integration-probe",var integrationStorage,var integrationBundled,var xFirst,var xSecond,var nFirst,var nSecond])
+{
+ Environment.ExitCode=RunHotSwapOnSta(()=>DesktopPluginUpdateChecks.RunHotSwapSequenceAsync(integrationBundled,integrationStorage,xFirst,xSecond,nFirst,nSecond));return;
+}
+static int RunHotSwapOnSta(Func<Task> run)
+{
+ var result=1;
+ var thread=new System.Threading.Thread(()=>{
+  try
+  {
+   var app=new System.Windows.Application {ShutdownMode=System.Windows.ShutdownMode.OnExplicitShutdown};
+   app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ThemesDictionary {Theme=Wpf.Ui.Appearance.ApplicationTheme.Light});
+   app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
+   // Match production App.xaml; business views rely on the shared CRS resource keys.
+   app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary {Source=new Uri("pack://application:,,,/CRS.Desktop.Wpf;component/Styles/BrandPalette.xaml")});
+   app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary {Source=new Uri("pack://application:,,,/CRS.Desktop.Wpf;component/Styles/SharedStyles.xaml")});
+   app.Startup+=async (_,_) =>
+   {
+    try {await run();app.Shutdown(0);}
+    catch(Exception error){Console.Error.WriteLine(error);app.Shutdown(1);}
+   };
+   result=app.Run();
+  }
+  catch(Exception error){Console.Error.WriteLine(error);}
+ });
+ thread.SetApartmentState(System.Threading.ApartmentState.STA);
+ thread.Start();thread.Join();
+ return result;
+}
 if(args is ["--desktop-plugin-package-probe",var pluginPackageStorage,var pluginPackageSource,var pluginPackageZip,var pluginVersion])
 {await DesktopPluginUpdateChecks.VerifyPublishedPackageAsync(pluginPackageStorage,pluginPackageSource,pluginPackageZip,Version.Parse(pluginVersion));return;}
 if(args is ["--worker-release-live-check",var previewVersion]){await WorkerGitHubUpdateChecks.RunLiveAsync(previewVersion);return;}

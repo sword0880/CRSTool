@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using CRS.PluginHost;
+using CRS.Plugin.Abstractions;
 // 真实STA/WPF验证：两个包由通用清单加载，测试项目不引用业务插件实现。
 internal static class Program
 {
@@ -36,6 +37,18 @@ internal static class Program
    await probe.StartAsync();
    foreach(var status in probe.Statuses)Console.WriteLine($"{status.Id}: {status.State};version={status.Version};error={status.Error};detail={status.Failure}");
    Check(probe.Statuses.Count>0&&probe.Statuses.All(x=>x.State==PluginState.Started),"可信包经真实宿主加载并启动");
+   var trustedIndex=Path.Combine(Path.GetFullPath(pluginDirectory),"trusted-plugins.json");
+   var trustedPackages=JsonSerializer.Deserialize<TrustedPackage[]>(await File.ReadAllTextAsync(trustedIndex),PackageVerifier.Json)??[];
+   foreach(var package in trustedPackages)
+   {
+    var manifest=PackageVerifier.Verify(Path.GetFullPath(pluginDirectory),package,new Version(1,0,0));
+    using var generationA=new VerifiedPluginLoad(Path.GetFullPath(pluginDirectory),package,manifest,sideBySide:true);
+    using var generationB=new VerifiedPluginLoad(Path.GetFullPath(pluginDirectory),package,manifest,sideBySide:true);
+    Check(generationA.Entry is ICrsPluginEntry&&generationB.Entry is ICrsPluginEntry,
+        "Isolated plugin generations retain the shared entry contract: "+manifest.Id);
+    Check(generationA.Entry.GetType()!=generationB.Entry.GetType(),
+        "Two identical plugin assembly identities coexist in separate generations: "+manifest.Id);
+   }
    foreach(var page in probe.Pages)
    {
     var view=page.Contribution.CreateView();view.Measure(new Size(1200,800));view.Arrange(new Rect(0,0,1200,800));view.UpdateLayout();
@@ -43,6 +56,39 @@ internal static class Program
    }
    return;
   }
+  Check(typeof(IPluginHotSwapHost).IsAssignableFrom(typeof(PluginRuntime)),
+      "PluginRuntime implements the shared host hot-swap contract");
+  var currentManifest = new PluginManifest("fixture.plugin", "Fixture", "1.0.0", "1.0", "1.0.0",
+      1, "Fixture.dll", "Fixture.Entry", ["navigation"], ["Fixture.dll"]);
+  var hotManifest = currentManifest with { Version = "1.1.0", HotSwapMode = "side-by-side-v1" };
+  Check(PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest, true, true, false, true, 0, 2).IsEligible,
+      "Common policy accepts a compatible side-by-side UI update");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest with { SchemaVersion = 2 }, true, true, false, true, 0, 2).IsEligible,
+      "Common policy rejects a changed storage schema");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest with { RequestedCapabilities = ["navigation", "logging"] }, true, true, false, true, 0, 2).IsEligible,
+      "Common policy rejects non-navigation capabilities");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest, true, true, true, true, 0, 2).IsEligible,
+      "Common policy rejects active storage transactions");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest, true, true, false, false, 0, 2).IsEligible,
+      "Common policy rejects changed native dependencies");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest, true, true, false, true, 2, 2).IsEligible,
+      "Common policy enforces the per-process generation cap");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest, true, false, false, true, 0, 2).IsEligible,
+      "Common policy requires the host page validator");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest with { HotSwapMode = null }, true, true, false, true, 0, 2).IsEligible,
+      "Common policy rejects candidates without explicit hot-swap mode");
+  Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest with { Version = "0.9.0" }, true, true, false, true, 0, 2).IsEligible,
+      "Common policy rejects a candidate that is not newer");
+  var channels = DesktopPluginChannelRegistry.All;
+  Check(channels.Count == 2, "All first-party desktop plugins are registered centrally");
+  Check(channels.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count() == channels.Count,
+      "Desktop plugin registry IDs are unique");
+  Check(channels.All(x => !string.IsNullOrWhiteSpace(x.TagPrefix) && !string.IsNullOrWhiteSpace(x.AssetName)),
+      "Every registered plugin has a complete release channel");
+  Check(DesktopPluginChannelRegistry.GetRequired("crs.xueqiu-watch") == DesktopPluginChannel.Xueqiu,
+      "Registry resolves the Xueqiu channel");
+  try { DesktopPluginChannelRegistry.GetRequired("missing.plugin"); throw new Exception("Unknown plugin channel accepted"); }
+  catch (KeyNotFoundException) { Console.WriteLine("PASS unknown plugin channel rejected"); }
   // 同AssemblyVersion但二进制不同的旧组件必须在插件运行前被拦截，否则采集点击后才MissingMethodException。
   var runningAssembly=typeof(PackageVerifier).Assembly.Location;
   PackageVerifier.EnsureLoadedAssemblyMatches(runningAssembly);

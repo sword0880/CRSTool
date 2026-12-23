@@ -104,7 +104,7 @@ internal static class CompactNavigationChecks
                     dynamicItem.Click+=(_,_)=>
                     {
                         opened++;
-                        Method("ShowHostedPage").Invoke(shell,[new Border{Child=new TextBlock{Text="合成插件页面"}}]);
+                        Method("ShowHostedPage").Invoke(shell,[new Border{Child=new TextBlock{Text="合成插件页面"}},"test.dynamic"]);
                     };
                     Method("RegisterNavigationLeaf").Invoke(shell,[dynamicItem]);extensions.MenuItems.Add(dynamicItem);extensions.Visibility=Visibility.Visible;
                     Invoke(extensions);await Task.Delay(80);
@@ -112,10 +112,12 @@ internal static class CompactNavigationChecks
                     Invoke(Menu(shell)!.Items.OfType<MenuItem>().Single());await Task.Delay(80);
                     Check(opened==1&&extensions.IsActive&&!tax.IsActive&&Menu(shell) is null&&pluginSurface.Visibility==Visibility.Visible,
                         "动态菜单沿用原处理器并同步高亮");
+                    Check(ActivePlugin(shell)=="test.dynamic","动态插件页面标识用于热更新空闲门禁");
                     Check(shell.Navigate("history"),"插件页可返回内置页面");await Task.Delay(100);
                     Check(pluginSurface.Visibility==Visibility.Collapsed&&!extensions.IsActive&&!shell.IsNavigationExpanded,"返回内置页面清除插件选中且保持折叠");
+                    Check(ActivePlugin(shell) is null,"离开插件页面解除热更新空闲门禁");
                     var headerSlot=(ContentControl)shell.FindName("PluginHeaderContent");var fixture=new HeaderFixture();
-                    Method("ShowHostedPage").Invoke(shell,[fixture]);await Task.Delay(80);host.UpdateLayout();
+                    Method("ShowHostedPage").Invoke(shell,[fixture,"test.header"]);await Task.Delay(80);host.UpdateLayout();
                     Check(ReferenceEquals(headerSlot.Content,fixture.HeaderContent)&&fixture.Hosted,"插件菜单移交实际窗口顶栏");
                     foreach(var width in new[]{1040,1280})
                     {
@@ -128,9 +130,9 @@ internal static class CompactNavigationChecks
                         Capture(canvas,Path.Combine(directory,$"plugin-header-{width}.png"));
                     }
                     Check(fixture.Clicks==2,"顶栏菜单保留可点击交互");
-                    Method("ShowHostedPage").Invoke(shell,[new Border()]);
+                    Method("ShowHostedPage").Invoke(shell,[new Border(),"test.other"]);
                     Check(headerSlot.Content is null&&!fixture.Hosted,"切换不提供顶栏的插件清空旧菜单并恢复所有权");
-                    Method("ShowHostedPage").Invoke(shell,[fixture]);shell.Navigate("history");
+                    Method("ShowHostedPage").Invoke(shell,[fixture,"test.header"]);shell.Navigate("history");
                     Check(headerSlot.Content is null&&!fixture.Hosted,"返回普通页面清理顶栏引用");
                     Invoke(records);await Task.Delay(80);menu=Menu(shell)!;
                     var disabled=(NavigationViewItem)records.MenuItems[0]!;disabled.IsEnabled=false;
@@ -162,6 +164,8 @@ internal static class CompactNavigationChecks
         public void SetHeaderHosted(bool hosted)
         {if(hosted)body.Children.Remove(HeaderContent);else if(!body.Children.Contains(HeaderContent))body.Children.Add(HeaderContent);Hosted=hosted;}
     }
+    private static string? ActivePlugin(MainWindow shell)=>(string?)typeof(MainWindow)
+        .GetField("activeHostedPluginId",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(shell);
     private static ContextMenu? Menu(MainWindow shell)=>(ContextMenu?)typeof(MainWindow)
         .GetField("compactNavigationMenu",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(shell);
     private static void Invoke(UIElement item)

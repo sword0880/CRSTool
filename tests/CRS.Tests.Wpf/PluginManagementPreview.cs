@@ -16,7 +16,7 @@ internal static class PluginManagementPreview
         {
             try
             {
-                var app=new System.Windows.Application();
+                var app=new System.Windows.Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
                 app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ThemesDictionary{Theme=Wpf.Ui.Appearance.ApplicationTheme.Light});
                 app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
                 app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("pack://application:,,,/CRS.Desktop.Wpf;component/Styles/BrandPalette.xaml")});
@@ -60,7 +60,52 @@ internal static class PluginManagementPreview
                     if (actual != selection)
                         throw new InvalidOperationException($"插件选中行底色为 {actual}，应为 {selection}。行选中状态：{row.IsSelected}，行背景：{row.Background}。");
                 }
-                Console.WriteLine("PASS 插件管理：80行合成状态、只读与禁排序、行回收、整行选择、保存回调及三种宽度截图");
+                var live = new PluginStatus("test.live", "热更新插件") { Version = "1.0.0", State = PluginState.Started };
+                var notice = "1.0.1 等待应用";
+                var livePage = new PluginManagementPage([live], (_, _) => {}, _ => true,
+                    updatePlugin: _ => Task.FromResult(notice), updateAction: _ => "应用更新", readUpdateNotice: _ => notice);
+                var liveGrid = (DataGrid)livePage.FindName("PluginTable");
+                var noticeBlock = (TextBlock)livePage.FindName("PluginUpdateNotice");
+                // Use an actual connected presentation source; setting SelectedIndex before
+                // WPF binding/TabControl realization can leave SelectedItem null.
+                var host = new Window { Width=1280, Height=740, Content=livePage, ShowActivated=false, ShowInTaskbar=false,
+                    WindowStartupLocation=WindowStartupLocation.Manual, Left=-12000, Top=-12000 };
+                try
+                {
+                    host.Show();
+                    Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                    host.UpdateLayout();
+                    if (!livePage.IsLoaded || liveGrid.Items.Count != 1 || liveGrid.SelectedItem != livePage.Rows[0] ||
+                        noticeBlock.Text != notice)
+                        throw new InvalidOperationException($"管理页首次加载状态不正确：Loaded={livePage.IsLoaded}, Items={liveGrid.Items.Count}, Selected={liveGrid.SelectedIndex}, Notice={noticeBlock.Text}");
+                    var rowNotifications = new List<string?>();
+                    var overviewNotifications = new List<string?>();
+                    livePage.Rows[0].PropertyChanged += (_, e) => rowNotifications.Add(e.PropertyName);
+                    livePage.PropertyChanged += (_, e) => overviewNotifications.Add(e.PropertyName);
+                    live.Version = "1.0.1";
+                    live.State = PluginState.Failed;
+                    live.RecoveryMessage = "需重启恢复";
+                    notice = "最近更新：1.0.1 · 已回滚 · 需重启 WPF";
+                    // Let the actual 5-second dispatcher timer refresh the loaded page.
+                    // A bounded dispatcher frame avoids a synthetic Loaded event or private method invocation.
+                    var frame = new DispatcherFrame();
+                    var deadline = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
+                    deadline.Tick += (_, _) => { deadline.Stop(); frame.Continue = false; };
+                    deadline.Start();
+                    try { Dispatcher.PushFrame(frame); }
+                    finally { deadline.Stop(); }
+                    if (livePage.Rows[0].Version != "1.0.1" || livePage.Running != 0 || livePage.Failed != 1 ||
+                        !rowNotifications.Contains(nameof(PluginManagementRow.Version)) ||
+                        !overviewNotifications.Contains(nameof(PluginManagementPage.Failed)) ||
+                        noticeBlock.Text != notice)
+                        throw new InvalidOperationException($"热更新后管理页未同步：Version={livePage.Rows[0].Version}, Running={livePage.Running}, Failed={livePage.Failed}, RowNotifications={string.Join(",",rowNotifications)}, OverviewNotifications={string.Join(",",overviewNotifications)}, Selected={liveGrid.SelectedIndex}, Notice={noticeBlock.Text}");
+                    host.Content = null;
+                    Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                    if (livePage.IsLoaded)
+                        throw new InvalidOperationException("插件管理页面离开导航后仍处于 Loaded 状态。");
+                }
+                finally { host.Content = null; host.Close(); }
+                Console.WriteLine("PASS 插件管理：80行合成状态、三种宽度截图、热更新运行状态与恢复记录同步");
             }
             catch(Exception error){failure=error;}
         });

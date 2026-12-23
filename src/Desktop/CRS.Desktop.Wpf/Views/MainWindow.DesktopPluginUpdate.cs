@@ -1,4 +1,5 @@
 using System.IO;
+using CRS.Installer.Core.Transactions;
 using CRS.DesktopClient.Services;
 using CRS.DesktopClient.ViewModels;
 using CRS.DesktopClient.Views.Pages;
@@ -25,6 +26,38 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
         return $"检查{updates.Channel.Name}更新";
+    }
+
+    private string? ReadPluginUpdateNotice(string id)
+    {
+        var notices = new List<string>();
+        if (pluginUpdateNotices.GetValueOrDefault(id) is { Length: > 0 } current) notices.Add(current);
+        if (plugins?.Statuses.FirstOrDefault(status => status.Id == id)?.RecoveryMessage is { Length: > 0 } recovery &&
+            !notices.Contains(recovery, StringComparer.Ordinal)) notices.Add(recovery);
+        if (desktopPluginUpdates?.GetValueOrDefault(id) is { } store)
+        {
+            try
+            {
+                if (store.ReadLatestTransaction() is { } record)
+                {
+                    var stage = record.Stage switch
+                    {
+                        InstallationStage.Committed => "已提交",
+                        InstallationStage.RolledBack => "已回滚",
+                        InstallationStage.Staged => "等待应用",
+                        InstallationStage.Switched or InstallationStage.Starting or InstallationStage.Healthy => "正在激活",
+                        InstallationStage.NeedsManualRepair => "需要修复",
+                        InstallationStage.RollingBack => "正在回滚",
+                        _ => "更新处理中"
+                    };
+                    notices.Add($"最近更新：{record.CandidateVersion} · {stage} · {record.UpdatedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}");
+                }
+                if (store.RestartRequired || restartOnlyPlugins.Contains(id)) notices.Add("需要重启 WPF。");
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
+            { notices.Add("无法读取插件更新记录，请检查插件恢复状态。"); }
+        }
+        return notices.Count == 0 ? null : string.Join(" · ", notices);
     }
 
     // Check after login and periodically while the authenticated window is open.
@@ -197,7 +230,7 @@ public partial class MainWindow
         foreach (var item in items) item.IsEnabled = false;
         try
         {
-            var result = await plugins.TryHotSwapAsync(id, Idle, token);
+            var result = await (pluginHotSwapHost ?? plugins).TryHotSwapAsync(id, Idle, token);
             if (!forceClose && result.State is PluginHotSwapState.Activated or PluginHotSwapState.RequiresRestart &&
                 (result.State == PluginHotSwapState.Activated || plugins.Statuses.Any(status => status.Id == id && status.State == PluginState.Failed)))
                 RefreshPluginNavigation(id);

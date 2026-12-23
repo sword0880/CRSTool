@@ -12,6 +12,7 @@ public partial class MainWindow : FluentWindow
     private const string MarketResearchRoute = "crs.national-team:national-team-workspace";
     private bool forceClose;
     private CRS.PluginHost.PluginRuntime? plugins;
+    private CRS.PluginHost.IPluginHotSwapHost? pluginHotSwapHost;
     private readonly CancellationTokenSource taskPageLifetime=new();
     private BackgroundServiceViewModel? backgroundServiceModel;
     private BackgroundServicePage? taskCenterPage;
@@ -114,6 +115,7 @@ public partial class MainWindow : FluentWindow
             if(!startupEnablement.TryGetValue(storage,out var enablement)) startupEnablement[storage]=enablement=CRS.PluginHost.PluginRuntime.ReadStartupEnablement(storage);
             desktopPluginUpdates = !smoke && System.Windows.Application.Current is App app ? app.GetDesktopPluginUpdates(storage) : null;
             plugins=new(root,storage,enablement,ValidatePluginPageAsync,DesktopUpdateService.CurrentVersion,desktopPluginUpdates);
+            pluginHotSwapHost=plugins;
             await plugins.StartAsync();
             if(forceClose) {await plugins.DisposeAsync();return;}
             foreach(var page in plugins.Pages) RegisterHostedPluginNavigation(page);
@@ -166,7 +168,7 @@ public partial class MainWindow : FluentWindow
     {
         // 展示与操作统一使用宿主状态，不按具体插件编写分支。
         var management = new PluginManagementPage(plugins!.Statuses,plugins.SetEnabledForNextStart,plugins.IsEnabledForNextStart,
-            desktopPluginUpdates is null ? null : UpdateDesktopPluginAsync, PluginUpdateAction, id => pluginUpdateNotices.GetValueOrDefault(id));
+            desktopPluginUpdates is null ? null : UpdateDesktopPluginAsync, PluginUpdateAction, ReadPluginUpdateNotice);
         if (desktopPluginUpdates is not null) management.SetCatalog(ReadPluginCatalogAsync,InstallCatalogPluginAsync);
         ShowHostedPage(management);
     }
