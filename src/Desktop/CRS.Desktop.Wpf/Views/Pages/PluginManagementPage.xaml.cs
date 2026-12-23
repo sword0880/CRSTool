@@ -44,13 +44,17 @@ public partial class PluginManagementPage : UserControl, INotifyPropertyChanged
             updateStatusTimer.Tick += (_, _) => RefreshAutomaticUpdateStatus();
             Loaded += (_, _) =>
             {
-                // Selection must be applied after tab/content bindings are realized.
-                // Keep an existing user selection when the page is reattached.
-                if (PluginTable.SelectedItem is null)
-                    PluginTable.SelectedItem = Rows.FirstOrDefault(row => updateAction?.Invoke(row.Id) is not null)
-                        ?? Rows.FirstOrDefault();
-                RefreshAutomaticUpdateStatus();
-                updateStatusTimer.Start();
+                // Apply selection after the child tab/grid has completed its Loaded work.
+                _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+                {
+                    if (!IsLoaded) return;
+                    // Keep an existing user selection when the page is reattached.
+                    if (PluginTable.SelectedItem is null)
+                        PluginTable.SelectedItem = Rows.FirstOrDefault(row => updateAction?.Invoke(row.Id) is not null)
+                            ?? Rows.FirstOrDefault();
+                    RefreshAutomaticUpdateStatus();
+                    updateStatusTimer.Start();
+                }));
             };
             Unloaded += (_, _) => updateStatusTimer.Stop();
         }
