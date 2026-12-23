@@ -38,11 +38,19 @@ if(args is ["--shell-status-checks"]){ShellStatusBarChecks.Run();return;}
 if(args is ["--worker-release-checks"]){await WorkerGitHubUpdateChecks.RunAsync();return;}
 if(args is ["--desktop-release-checks"]){await DesktopUpdateChecks.RunAsync();return;}
 if(args is ["--desktop-plugin-update-checks",var pluginUpdateBaseline])
-{await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-update-probe",pluginUpdateBaseline);return;}
+{
+ await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-update-probe",pluginUpdateBaseline);
+ await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-hot-swap-failure-probe",pluginUpdateBaseline,"throw");
+ await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-hot-swap-failure-probe",pluginUpdateBaseline,"timeout");
+ await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-crash-probe",pluginUpdateBaseline);
+ return;
+}
 if(args is ["--desktop-plugin-package-checks",var pluginPackageBaseline,var pluginArchive,var pluginPackageVersion])
 {await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-package-probe",pluginPackageBaseline,pluginArchive,pluginPackageVersion);return;}
 if(args is ["--desktop-plugin-update-probe",var pluginUpdateStorage,var pluginUpdateSource])
 {await DesktopPluginUpdateChecks.RunAsync(pluginUpdateStorage,pluginUpdateSource);return;}
+if(args is ["--desktop-plugin-crash-probe",var recoveryStorage,var recoveryBundled])
+{await DesktopPluginUpdateChecks.RunCrashRecoveryChecksAsync(recoveryBundled,recoveryStorage);return;}
 if(args is ["--desktop-plugin-crash-checkpoint",var crashStorage,var crashBundled,var crashArchive,var crashMarker,var crashPhase])
 {await DesktopPluginUpdateChecks.RunCrashCheckpointAsync(crashStorage,crashBundled,crashArchive,crashMarker,crashPhase);return;}
 if(args is ["--desktop-plugin-hot-swap-failure-probe",var hotSwapStorage,var hotSwapSource,var stopFault])
