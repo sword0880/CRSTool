@@ -48,7 +48,7 @@ internal static class DesktopPluginUpdateChecks
             foreach (var argument in args) launch.ArgumentList.Add(argument);
             Console.WriteLine($"START plugin acceptance: {mode}, {string.Join(" ", args.Skip(1))}");
             using var process = Process.Start(launch) ?? throw new InvalidOperationException("Cannot start the plugin test process.");
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(mode == "--desktop-plugin-hot-swap-integration-probe" ? 5 : 3));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(mode is "--desktop-plugin-hot-swap-integration-probe" or "--desktop-plugin-crash-probe" ? 5 : mode == "--desktop-plugin-journal-sta-probe" ? 1 : 3));
             try { await process.WaitForExitAsync(timeout.Token); }
             catch (OperationCanceledException)
             {
@@ -226,6 +226,35 @@ internal static class DesktopPluginUpdateChecks
 
     }
 
+    internal static async Task RunStaJournalAsync(string storage, string bundled)
+    {
+        // Force an actual dispatcher continuation before the synchronous store calls.
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+        if (SynchronizationContext.Current is not System.Windows.Threading.DispatcherSynchronizationContext)
+            throw new InvalidOperationException("STA journal regression must execute on the WPF synchronization context.");
+        using var trusted = JsonDocument.Parse(File.ReadAllText(Path.Combine(bundled, "trusted-plugins.json")));
+        var directory = trusted.RootElement.EnumerateArray().Select(entry => entry.GetProperty("Directory").GetString()!)
+            .Single(path => path.StartsWith(Id + "/", StringComparison.Ordinal));
+        var current = Version.Parse(directory.Split('/')[1]);
+        var candidate = new Version(current.Major, current.Minor, current.Build + 1);
+        var store = Store(storage);
+        using var http = new HttpClient(new FakeGitHub(candidate, MakeArchive(PackageVerifier.Resolve(bundled, directory), candidate)));
+        Console.WriteLine("STA journal: staging candidate");
+        await StageAsync(new DesktopPluginReleaseService(http, Host), current, store);
+        if (store.ReadLatestTransaction()?.Stage != InstallationStage.Staged)
+            throw new Exception("STA staging did not persist the journal.");
+        var pending = store.PendingForHotSwap() ?? throw new Exception("STA candidate missing.");
+        Console.WriteLine("STA journal: BeginHotSwap");
+        store.BeginHotSwap(pending);
+        if (store.ReadLatestTransaction()?.Stage != InstallationStage.Switched)
+            throw new Exception("STA switch checkpoint missing.");
+        Console.WriteLine("STA journal: Confirm");
+        store.Confirm(pending);
+        if (Store(storage).ReadLatestTransaction()?.Stage != InstallationStage.Committed)
+            throw new Exception("STA commit missing from the durable journal.");
+        Console.WriteLine("PASS WPF DispatcherSynchronizationContext: staged, switched, committed and read back without deadlock.");
+    }
+
     internal static async Task RunCrashRecoveryChecksAsync(string bundled, string storage)
     {
         using var trusted = JsonDocument.Parse(File.ReadAllText(Path.Combine(bundled, "trusted-plugins.json")));
@@ -345,14 +374,17 @@ internal static class DesktopPluginUpdateChecks
             },
             hostVersion: Host,
             desktopUpdates: new Dictionary<string, DesktopPluginUpdateStore> { [store.Channel.Id] = store });
+        Console.WriteLine($"Hot-swap fault {stopFault}: starting old host");
         await runtime.StartAsync();
         var original = runtime.Statuses.Single(status => status.Id == store.Channel.Id);
         if (original.State != PluginState.Started) throw new Exception("Old Xueqiu plugin did not start before failure injection.");
         foreach (var page in runtime.Pages.Where(page => page.PluginId == store.Channel.Id))
             await ValidateHostedPageAsync(page, default);
+        Console.WriteLine($"Hot-swap fault {stopFault}: staging candidate-page failure");
         failCandidatePage = true;
         using var http = new HttpClient(new FakeGitHub(candidate, MakeArchive(source, candidate)));
         await StageAsync(new DesktopPluginReleaseService(http, Host), current, store);
+        Console.WriteLine($"Hot-swap fault {stopFault}: invoking candidate-page failure");
         var result = await runtime.TryHotSwapAsync(store.Channel.Id, () => true);
         var active = runtime.Statuses.Single(status => status.Id == store.Channel.Id);
         if (result.State != PluginHotSwapState.Failed || active.State != PluginState.Started ||
@@ -379,6 +411,7 @@ internal static class DesktopPluginUpdateChecks
                 _ => throw new ArgumentOutOfRangeException(nameof(stopFault))
             };
         };
+        Console.WriteLine($"Hot-swap fault {stopFault}: invoking old-session stop fault");
         var started = Stopwatch.StartNew();
         result = await runtime.TryHotSwapAsync(store.Channel.Id, () => true);
         neverCompletes.TrySetResult();
