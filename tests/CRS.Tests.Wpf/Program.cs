@@ -39,6 +39,7 @@ if(args is ["--worker-release-checks"]){await WorkerGitHubUpdateChecks.RunAsync(
 if(args is ["--desktop-release-checks"]){await DesktopUpdateChecks.RunAsync();return;}
 if(args is ["--desktop-plugin-update-checks",var pluginUpdateBaseline])
 {
+ await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-journal-sta-probe",pluginUpdateBaseline);
  await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-update-probe",pluginUpdateBaseline);
  await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-hot-swap-failure-probe",pluginUpdateBaseline,"throw");
  await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-hot-swap-failure-probe",pluginUpdateBaseline,"timeout");
@@ -49,6 +50,8 @@ if(args is ["--desktop-plugin-package-checks",var pluginPackageBaseline,var plug
 {await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-package-probe",pluginPackageBaseline,pluginArchive,pluginPackageVersion);return;}
 if(args is ["--desktop-plugin-update-probe",var pluginUpdateStorage,var pluginUpdateSource])
 {await DesktopPluginUpdateChecks.RunAsync(pluginUpdateStorage,pluginUpdateSource);return;}
+if(args is ["--desktop-plugin-journal-sta-probe",var journalStorage,var journalBundled])
+{Environment.ExitCode=RunHotSwapOnSta(()=>DesktopPluginUpdateChecks.RunStaJournalAsync(journalStorage,journalBundled));return;}
 if(args is ["--desktop-plugin-crash-probe",var recoveryStorage,var recoveryBundled])
 {await DesktopPluginUpdateChecks.RunCrashRecoveryChecksAsync(recoveryBundled,recoveryStorage);return;}
 if(args is ["--desktop-plugin-crash-checkpoint",var crashStorage,var crashBundled,var crashArchive,var crashMarker,var crashPhase])
