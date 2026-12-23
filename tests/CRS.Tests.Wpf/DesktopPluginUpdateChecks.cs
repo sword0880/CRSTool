@@ -26,10 +26,25 @@ internal static class DesktopPluginUpdateChecks
         {
             ("--desktop-plugin-journal-sta-probe", [bundled]),
             ("--desktop-plugin-update-probe", [bundled]),
-            ("--desktop-plugin-hot-swap-failure-probe", [bundled, "throw"]),
-            ("--desktop-plugin-hot-swap-failure-probe", [bundled, "timeout"]),
             ("--desktop-plugin-crash-probe", [bundled])
         };
+        await RunCasesAsync(cases);
+    }
+
+    internal static async Task RunRealHotSwapSuiteAsync(string bundled, string x1, string x2, string n1, string n2)
+    {
+        // Each fault uses the independently compiled release, not a renamed development DLL.
+        // It gets a fresh process, isolating WPF static caches and the per-process swap cap.
+        await RunCasesAsync([
+            ("--desktop-plugin-hot-swap-failure-probe", [bundled, x1, "page"]),
+            ("--desktop-plugin-hot-swap-failure-probe", [bundled, x1, "throw"]),
+            ("--desktop-plugin-hot-swap-failure-probe", [bundled, x1, "timeout"]),
+            ("--desktop-plugin-hot-swap-integration-probe", [bundled, x1, x2, n1, n2])
+        ]);
+    }
+
+    private static async Task RunCasesAsync((string Mode, string[] Arguments)[] cases)
+    {
         var failures = new List<Exception>();
         foreach (var test in cases)
         {
@@ -379,79 +394,93 @@ internal static class DesktopPluginUpdateChecks
         }
     }
 
-    internal static async Task RunHotSwapFailureAsync(string storage, string bundled, string stopFault)
+    internal static async Task RunHotSwapFailureAsync(string storage, string bundled, string archive, string fault)
     {
         using var trusted = JsonDocument.Parse(File.ReadAllText(Path.Combine(bundled, "trusted-plugins.json")));
         var directory = trusted.RootElement.EnumerateArray()
             .Select(entry => entry.GetProperty("Directory").GetString()!)
-            .Single(path => path.StartsWith(DesktopPluginChannel.Xueqiu.Id + "/", StringComparison.Ordinal));
-        var source = PackageVerifier.Resolve(bundled, directory);
+            .Single(path => path.StartsWith(Id + "/", StringComparison.Ordinal));
         var current = Version.Parse(directory.Split('/')[1]);
-        var candidate = new Version(current.Major, current.Minor, current.Build + 1);
+        var bytes = File.ReadAllBytes(archive);
+        var candidate = ReadArchiveVersion(bytes);
+        if (candidate <= current) throw new InvalidOperationException("Fault probe requires a real newer plugin release.");
         var store = Store(storage);
-        var failCandidatePage = false;
+        var pageFaultEntered = false;
+        var validateCandidate = false;
         await using var runtime = new PluginRuntime(bundled, storage,
             validatePage: async (page, token) =>
             {
-                if (failCandidatePage) throw new InvalidOperationException("Synthetic candidate page validation failure.");
                 await ValidateHostedPageAsync(page, token);
+                if (validateCandidate && fault == "page")
+                {
+                    pageFaultEntered = true;
+                    throw new InvalidOperationException("Synthetic candidate page validation failure.");
+                }
             },
             hostVersion: Host,
-            desktopUpdates: new Dictionary<string, DesktopPluginUpdateStore> { [store.Channel.Id] = store });
-        Console.WriteLine($"Hot-swap fault {stopFault}: starting old host");
+            desktopUpdates: new Dictionary<string, DesktopPluginUpdateStore> { [Id] = store });
+        Console.WriteLine($"Hot-swap fault {fault}: starting old host");
         await runtime.StartAsync();
-        var original = runtime.Statuses.Single(status => status.Id == store.Channel.Id);
-        if (original.State != PluginState.Started) throw new Exception("Old Xueqiu plugin did not start before failure injection.");
-        foreach (var page in runtime.Pages.Where(page => page.PluginId == store.Channel.Id))
+        AssertBusinessPluginsStarted(runtime);
+        var active = runtime.Statuses.Single(status => status.Id == Id);
+        foreach (var page in runtime.Pages.Where(page => page.PluginId == Id))
             await ValidateHostedPageAsync(page, default);
-        Console.WriteLine($"Hot-swap fault {stopFault}: staging candidate-page failure");
-        failCandidatePage = true;
-        using var http = new HttpClient(new FakeGitHub(candidate, MakeArchive(source, candidate)));
-        await StageAsync(new DesktopPluginReleaseService(http, Host), current, store);
-        Console.WriteLine($"Hot-swap fault {stopFault}: invoking candidate-page failure");
-        var result = await runtime.TryHotSwapAsync(store.Channel.Id, () => true);
-        var active = runtime.Statuses.Single(status => status.Id == store.Channel.Id);
-        if (result.State != PluginHotSwapState.Failed || active.State != PluginState.Started ||
-            active.Version != current.ToString(3) || store.RestartRequired || store.PendingVersion is not null ||
-            ReadPluginJournal(storage)?.Stage != InstallationStage.RolledBack ||
-            !runtime.Pages.Any(page => page.PluginId == store.Channel.Id))
-            throw new Exception($"Candidate page failure did not safely preserve the old plugin: {result.State} {result.Message}");
-        Console.WriteLine("PASS candidate page validation failure: candidate cleaned, old plugin/routes retained, update journal rolled back.");
 
-        // Once old shutdown begins, its in-memory routes cannot safely be used as a rollback target.
-        failCandidatePage = false;
-        var second = new Version(current.Major, current.Minor, current.Build + 2);
-        using var secondHttp = new HttpClient(new FakeGitHub(second, MakeArchive(source, second)));
-        await StageAsync(new DesktopPluginReleaseService(secondHttp, Host), current, store);
+        using var http = new HttpClient(new FakeGitHub(candidate, bytes));
+        await StageAsync(new DesktopPluginReleaseService(http, Host), current, store);
+        var pending = store.PendingForHotSwap() ?? throw new Exception("Fault candidate not staged.");
+        var entry = PackageVerifier.Resolve(store.PackageRoot, Path.Combine(pending.Directory, store.Channel.EntryAssembly));
+        var baselineEntry = PackageVerifier.Resolve(bundled, Path.Combine(directory, store.Channel.EntryAssembly));
+        if (System.Reflection.AssemblyName.GetAssemblyName(entry).Version ==
+            System.Reflection.AssemblyName.GetAssemblyName(baselineEntry).Version)
+            throw new Exception("Fault fixture must be built with a distinct CLR assembly version.");
+
         var neverCompletes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stopEntered = false;
         runtime.StopOldForHotSwapAsync = (_, _) =>
         {
             stopEntered = true;
-            return stopFault switch
+            return fault switch
             {
                 "throw" => Task.FromException(new InvalidOperationException("Synthetic old plugin StopAsync failure.")),
                 "timeout" => neverCompletes.Task,
-                _ => throw new ArgumentOutOfRangeException(nameof(stopFault))
+                _ => throw new InvalidOperationException("Old session must not stop when candidate validation fails.")
             };
         };
-        Console.WriteLine($"Hot-swap fault {stopFault}: invoking old-session stop fault");
+        validateCandidate = true;
+        Console.WriteLine($"Hot-swap fault {fault}: invoking real release candidate {candidate}");
         var started = Stopwatch.StartNew();
-        result = await runtime.TryHotSwapAsync(store.Channel.Id, () => true);
+        var result = await runtime.TryHotSwapAsync(Id, () => true);
         neverCompletes.TrySetResult();
-        if (!stopEntered || result.State != PluginHotSwapState.RequiresRestart ||
-            active.State != PluginState.Failed || active.Version != current.ToString(3) ||
-            !store.RestartRequired || store.PendingVersion is not null ||
-            ReadPluginJournal(storage)?.Stage != InstallationStage.RolledBack ||
-            runtime.Pages.Any(page => page.PluginId == store.Channel.Id) ||
-            runtime.Statuses.Any(status => status.Id != store.Channel.Id && status.State != PluginState.Started))
-            throw new Exception($"Old plugin stop {stopFault} did not fail closed: {result.State} {result.Message}");
+
+        var pageFailure = fault == "page";
+        if (pageFailure ? !pageFaultEntered || stopEntered : !stopEntered || pageFaultEntered)
+            throw new Exception($"Fault probe did not reach requested {fault} checkpoint: {result.State} {result.Message}", result.Failure);
+        if (result.State != (pageFailure ? PluginHotSwapState.Failed : PluginHotSwapState.RequiresRestart) ||
+            active.State != (pageFailure ? PluginState.Started : PluginState.Failed) ||
+            active.Version != current.ToString(3) || store.RestartRequired == pageFailure ||
+            store.PendingVersion is not null || ReadPluginJournal(storage)?.Stage != InstallationStage.RolledBack ||
+            runtime.Pages.Any(page => page.PluginId == Id) != pageFailure ||
+            runtime.Statuses.Single(status => status.Id == DesktopPluginChannel.NationalTeam.Id).State != PluginState.Started)
+            throw new Exception($"Hot-swap {fault} did not fail closed: {result.State} {result.Message}", result.Failure);
         if (started.Elapsed > TimeSpan.FromSeconds(35))
-            throw new TimeoutException("Old plugin stop fault exceeded the bounded recovery budget.");
+            throw new TimeoutException("Plugin fault exceeded the bounded recovery budget.");
         await runtime.DisposeAsync();
         await CheckStartupAsync(bundled, storage, Store(storage), current);
-        Console.WriteLine($"PASS injected old StopAsync {stopFault}: rollback, route removal, peer unaffected, old version recovers on a fresh host.");
+        Console.WriteLine($"PASS real release injected {fault}: rollback, correct route state, peer unaffected, old version recovers on a fresh host.");
+    }
 
+    private static void AssertBusinessPluginsStarted(PluginRuntime runtime)
+    {
+        var expected = new[] { DesktopPluginChannel.Xueqiu.Id, DesktopPluginChannel.NationalTeam.Id };
+        Console.WriteLine("Host startup: " + string.Join(" | ", runtime.Statuses.Select(status =>
+            $"{status.Id} {status.Version} {status.State} {status.Error}")));
+        foreach (var id in expected)
+        {
+            var status = runtime.Statuses.SingleOrDefault(status => status.Id == id);
+            if (status?.State != PluginState.Started)
+                throw new Exception($"Business plugin {id} failed startup: {status?.State} {status?.Error}", status?.Failure);
+        }
     }
 
     internal static async Task RunHotSwapSequenceAsync(
@@ -471,8 +500,7 @@ internal static class DesktopPluginUpdateChecks
             hostVersion: Host,
             desktopUpdates: stores);
         await runtime.StartAsync();
-        if (runtime.Statuses.Count != 2 || runtime.Statuses.Any(status => status.State != PluginState.Started))
-            throw new Exception("Both business plugins must be running before hot-swap integration.");
+        AssertBusinessPluginsStarted(runtime);
 
         var visitedViews = new List<WeakReference>();
         foreach (var channel in channels)
@@ -518,12 +546,13 @@ internal static class DesktopPluginUpdateChecks
                 var oldPages = runtime.Pages.Where(page => page.PluginId == channel.Id).ToArray();
                 var result = await runtime.TryHotSwapAsync(channel.Id, () => true);
                 if (result.State != PluginHotSwapState.Activated)
-                    throw new Exception($"Hot-swap {channel.Id} generation {generation + 1} failed: {result.State} {result.Message}");
+                    throw new Exception($"Hot-swap {channel.Id} generation {generation + 1} failed: {result.State} {result.Message}", result.Failure);
                 var active = runtime.Statuses.Single(status => status.Id == channel.Id);
                 if (active.State != PluginState.Started || active.Version != candidateVersion.ToString(3) ||
                     ReadPluginJournal(storage, channel)?.Stage != InstallationStage.Committed)
                     throw new Exception($"Hot-swap {channel.Id} generation {generation + 1} did not commit the active version.");
-                var other = runtime.Statuses.Single(status => status.Id != channel.Id);
+                var peerId = channels.Single(peer => peer.Id != channel.Id).Id;
+                var other = runtime.Statuses.Single(status => status.Id == peerId);
                 if (other.State != PluginState.Started)
                     throw new Exception($"Updating {channel.Id} affected the other business plugin.");
                 var actualRoutes = runtime.Pages.Where(page => page.PluginId == channel.Id)
