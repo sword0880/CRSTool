@@ -566,7 +566,7 @@ internal static class DesktopPluginUpdateChecks
                     throw new Exception($"Hot-swap {channel.Id} retained an old page contribution.");
                 foreach (var page in newPages)
                     for (var visit = 0; visit < 3; visit++)
-                        visitedViews.Add(await VisitHostedPageAsync(page));
+                        visitedViews.Add(await VisitHostedPageAsync(page, candidateIdentity));
                 current = candidateVersion;
                 activeHash = candidateHash;
                 activeIdentity = candidateIdentity;
@@ -582,9 +582,13 @@ internal static class DesktopPluginUpdateChecks
         Console.WriteLine($"DIAGNOSTIC visited WPF views still reachable: {visitedViews.Count(view => view.IsAlive)}/{visitedViews.Count}; managed bytes {GC.GetTotalMemory(false)}.");
     }
 
-    private static async Task<WeakReference> VisitHostedPageAsync(HostedPage page)
+    private static async Task<WeakReference> VisitHostedPageAsync(HostedPage page, System.Reflection.AssemblyName expectedIdentity)
     {
         var view = page.Contribution.CreateView();
+        var actualAssembly = view.GetType().Assembly;
+        if (actualAssembly.GetName().FullName != expectedIdentity.FullName ||
+            System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(actualAssembly) == System.Runtime.Loader.AssemblyLoadContext.Default)
+            throw new InvalidOperationException($"WPF page {page.Route} uses {actualAssembly.FullName} rather than isolated candidate {expectedIdentity.FullName}.");
         var loaded = 0;
         var unloaded = 0;
         view.Loaded += OnLoaded;
