@@ -49,11 +49,11 @@ if(args is ["--desktop-plugin-crash-probe",var recoveryStorage,var recoveryBundl
 {await DesktopPluginUpdateChecks.RunCrashRecoveryChecksAsync(recoveryBundled,recoveryStorage);return;}
 if(args is ["--desktop-plugin-crash-checkpoint",var crashStorage,var crashBundled,var crashArchive,var crashMarker,var crashPhase])
 {await DesktopPluginUpdateChecks.RunCrashCheckpointAsync(crashStorage,crashBundled,crashArchive,crashMarker,crashPhase);return;}
-if(args is ["--desktop-plugin-hot-swap-failure-probe",var hotSwapStorage,var hotSwapSource,var stopFault])
-{Environment.ExitCode=RunHotSwapOnSta(()=>DesktopPluginUpdateChecks.RunHotSwapFailureAsync(hotSwapStorage,hotSwapSource,stopFault));return;}
+if(args is ["--desktop-plugin-hot-swap-failure-probe",var hotSwapStorage,var hotSwapSource,var hotSwapArchive,var stopFault])
+{Environment.ExitCode=RunHotSwapOnSta(()=>DesktopPluginUpdateChecks.RunHotSwapFailureAsync(hotSwapStorage,hotSwapSource,hotSwapArchive,stopFault));return;}
 if(args is ["--desktop-plugin-hot-swap-integration-checks",var bundledPlugins,var xueqiuFirst,var xueqiuSecond,var nationalFirst,var nationalSecond])
 {
- await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-hot-swap-integration-probe",bundledPlugins,xueqiuFirst,xueqiuSecond,nationalFirst,nationalSecond);return;
+ await DesktopPluginUpdateChecks.RunRealHotSwapSuiteAsync(bundledPlugins,xueqiuFirst,xueqiuSecond,nationalFirst,nationalSecond);return;
 }
 if(args is ["--desktop-plugin-hot-swap-integration-probe",var integrationStorage,var integrationBundled,var xFirst,var xSecond,var nFirst,var nSecond])
 {
