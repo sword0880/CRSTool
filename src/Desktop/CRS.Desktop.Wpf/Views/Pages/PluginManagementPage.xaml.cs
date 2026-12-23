@@ -42,11 +42,18 @@ public partial class PluginManagementPage : UserControl, INotifyPropertyChanged
         if (readUpdateNotice is not null || updatePlugin is not null)
         {
             updateStatusTimer.Tick += (_, _) => RefreshAutomaticUpdateStatus();
-            Loaded += (_, _) => { RefreshAutomaticUpdateStatus(); updateStatusTimer.Start(); };
+            Loaded += (_, _) =>
+            {
+                // Selection must be applied after tab/content bindings are realized.
+                // Keep an existing user selection when the page is reattached.
+                if (PluginTable.SelectedItem is null)
+                    PluginTable.SelectedItem = Rows.FirstOrDefault(row => updateAction?.Invoke(row.Id) is not null)
+                        ?? Rows.FirstOrDefault();
+                RefreshAutomaticUpdateStatus();
+                updateStatusTimer.Start();
+            };
             Unloaded += (_, _) => updateStatusTimer.Stop();
         }
-        if (updatePlugin is not null)
-            PluginTable.SelectedItem=Rows.FirstOrDefault(row=>updateAction?.Invoke(row.Id) is not null);
     }
 
     internal void SetCatalog(Func<Task<IReadOnlyList<PluginCatalogRow>>> read, Func<PluginCatalogRow,Task<(string Notice, PluginCatalogRow Row)>> install)
