@@ -16,6 +16,7 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
 {
     private readonly WorkerExecutionSettings settings = (executionSettings ?? new()).Validate();
     internal IWorkerVpn? Vpn { get; init; }
+    internal WorkerPluginUpdateMonitor? PluginUpdateMonitor { get; init; }
     private readonly HostedBackgroundJob? annualRatesJob = annualRates is null ? null
         : new(WorkerAnnualExchangeRates.ServiceId, WorkerAnnualExchangeRates.Descriptor, annualRates);
     private IEnumerable<HostedBackgroundJob> Jobs => annualRatesJob is null ? catalog.Jobs : catalog.Jobs.Append(annualRatesJob);
@@ -230,7 +231,8 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
                 scheduling,sourceHealth)
                 {
                     WorkerBuild = WorkerProtocol.BuildIdentity,
-                    WorkerVersion = typeof(BackgroundRuntime).Assembly.GetName().Version!.ToString(3)
+                    WorkerVersion = typeof(BackgroundRuntime).Assembly.GetName().Version!.ToString(3),
+                    PluginUpdates = PluginUpdateMonitor?.Snapshot
                 }, Plugins: catalog.Statuses.ToArray());
         }
         if(request.Command=="GetTaskActivity")return TaskActivityPage(request,caller);

@@ -136,10 +136,14 @@ namespace CRS.Worker.Service
                 cleanup.InitializeTasks(diagnostics.Write);
                 var annualRates = new WorkerAnnualExchangeRates(repository, locations.Data, key);
                 using var vpn = new WorkerVpn(locations.Data, Path.Combine(AppContext.BaseDirectory, "Mihomo", "mihomo.exe"), key);
+                // Only installed Windows Worker hosts discover official Windows plugin releases.
+                // Isolated test/console sessions never contact GitHub.
+                var pluginUpdates = locations.Console ? null : new WorkerPluginUpdateMonitor();
                 var runtime = new BackgroundRuntime(repository, catalog, diagnostics.Write, lifetime.StopApplication,
                     executionSettings: WorkerExecutionSettings.Read(locations.Data),notifications:notifications,sources:sources,cleanup:cleanup,
-                    documentInbox:new WorkerDocumentInbox(locations.Data),annualRates:annualRates,financialData:financialData) { Vpn = vpn };
+                    documentInbox:new WorkerDocumentInbox(locations.Data),annualRates:annualRates,financialData:financialData) { Vpn = vpn, PluginUpdateMonitor = pluginUpdates };
                 Task? pipeTask = null;
+                Task? pluginUpdateTask = null;
                 using var listeners = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 var securityTask=StorageSecurity.MonitorAsync(locations.Data,locations.Console,
                     count=>diagnostics.Write("StorageCapacityWarning","service","Entries="+count),listeners.Token,
@@ -151,6 +155,9 @@ namespace CRS.Worker.Service
                     await runtime.StartAsync(stoppingToken);
                     new WorkerUpgradeJournal(locations.Data).MarkHealthy(AppContext.BaseDirectory,catalog.Statuses,catalog.ExpectedPlugins);
                     diagnostics.Write("Started", "service", "Running");
+                    if (pluginUpdates is not null)
+                        pluginUpdateTask = pluginUpdates.RunAsync(AppContext.BaseDirectory, locations.Trust, catalog.ExpectedPlugins,
+                            diagnostics.Write, listeners.Token);
                     pipeTask = new BackgroundPipeServer(runtime, locations.Pipe,
                         diagnostic:(command,code)=>diagnostics.Write("PipeRequestFailed",command,code)).RunAsync(listeners.Token);
                     logger.LogInformation("CRS 后台服务已启动，加载 {Count} 个后台任务。", catalog.Jobs.Count);
@@ -178,6 +185,8 @@ namespace CRS.Worker.Service
                     {
                         if (pipeTask is not null) try { await pipeTask; } catch (OperationCanceledException) { }
                         try{await securityTask;}catch(OperationCanceledException) when(listeners.IsCancellationRequested){}
+                        if (pluginUpdateTask is not null)
+                            try { await pluginUpdateTask; } catch (OperationCanceledException) when (listeners.IsCancellationRequested) { }
                     }
                     finally
                     {

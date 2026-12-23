@@ -104,6 +104,9 @@
               Visibility="{Binding IsEnabled, RelativeSource={RelativeSource Self}, Converter={StaticResource WorkerBooleanVisibility}}"/>
       <Button Content="GitHub 发布页" Command="{Binding OpenGitHubReleasePageCommand}" Style="{DynamicResource UiGhostButton}" Margin="0,0,0,4"/>
      </WrapPanel>
+     <Border Height="1" Background="{DynamicResource BrandBorderSubtleBrush}" Margin="0,12"/>
+     <TextBlock Text="后台插件更新" Style="{DynamicResource UiSectionTitle}" Margin="0,0,0,6"/>
+     <TextBlock Text="{Binding WorkerPluginUpdateStatus}" Style="{DynamicResource UiBodyText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
     </StackPanel>
    </Border>
    <Border Style="{DynamicResource UiSurfaceCard}" Padding="18" Margin="0,12,0,0">
