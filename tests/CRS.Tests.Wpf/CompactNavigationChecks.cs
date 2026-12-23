@@ -104,7 +104,7 @@ internal static class CompactNavigationChecks
                     dynamicItem.Click+=(_,_)=>
                     {
                         opened++;
-                        Method("ShowHostedPage").Invoke(shell,[new Border{Child=new TextBlock{Text="合成插件页面"}}]);
+                        Method("ShowHostedPage").Invoke(shell,[new Border{Child=new TextBlock{Text="合成插件页面"}},"test.dynamic"]);
                     };
                     Method("RegisterNavigationLeaf").Invoke(shell,[dynamicItem]);extensions.MenuItems.Add(dynamicItem);extensions.Visibility=Visibility.Visible;
                     Invoke(extensions);await Task.Delay(80);
@@ -115,7 +115,7 @@ internal static class CompactNavigationChecks
                     Check(shell.Navigate("history"),"插件页可返回内置页面");await Task.Delay(100);
                     Check(pluginSurface.Visibility==Visibility.Collapsed&&!extensions.IsActive&&!shell.IsNavigationExpanded,"返回内置页面清除插件选中且保持折叠");
                     var headerSlot=(ContentControl)shell.FindName("PluginHeaderContent");var fixture=new HeaderFixture();
-                    Method("ShowHostedPage").Invoke(shell,[fixture]);await Task.Delay(80);host.UpdateLayout();
+                    Method("ShowHostedPage").Invoke(shell,[fixture,"test.header"]);await Task.Delay(80);host.UpdateLayout();
                     Check(ReferenceEquals(headerSlot.Content,fixture.HeaderContent)&&fixture.Hosted,"插件菜单移交实际窗口顶栏");
                     foreach(var width in new[]{1040,1280})
                     {
@@ -128,9 +128,9 @@ internal static class CompactNavigationChecks
                         Capture(canvas,Path.Combine(directory,$"plugin-header-{width}.png"));
                     }
                     Check(fixture.Clicks==2,"顶栏菜单保留可点击交互");
-                    Method("ShowHostedPage").Invoke(shell,[new Border()]);
+                    Method("ShowHostedPage").Invoke(shell,[new Border(),"test.other"]);
                     Check(headerSlot.Content is null&&!fixture.Hosted,"切换不提供顶栏的插件清空旧菜单并恢复所有权");
-                    Method("ShowHostedPage").Invoke(shell,[fixture]);shell.Navigate("history");
+                    Method("ShowHostedPage").Invoke(shell,[fixture,"test.header"]);shell.Navigate("history");
                     Check(headerSlot.Content is null&&!fixture.Hosted,"返回普通页面清理顶栏引用");
                     Invoke(records);await Task.Delay(80);menu=Menu(shell)!;
                     var disabled=(NavigationViewItem)records.MenuItems[0]!;disabled.IsEnabled=false;
