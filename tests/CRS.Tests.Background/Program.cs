@@ -23,6 +23,7 @@ if (args is ["--ai-gateway-worker-scm-probe", var gatewayProbePipe])
     System.ServiceProcess.ServiceBase.Run(new AiGatewayScmProbe(gatewayProbePipe));
     return;
 }
+if(args is ["--worker-plugin-discovery"]){await WorkerPluginDiscoveryChecks.RunAsync();return;}
 if(args is ["--financial-data"]){await FinancialDataChecks.RunAsync();return;}
 if(args is ["--diagnostic-jobs"]){await DiagnosticJobChecks.RunAsync();return;}
 if(args is ["--plugin-plan-creation"]){await PluginPlanCreationChecks.RunAsync();return;}

@@ -8,7 +8,7 @@ public sealed partial class BackgroundRuntime
 
     private void QueueFailureNotifications()
     {
-        if (notifications is null || maintenance || failureNotifications is {IsCompleted:false}) return;
+        if (notifications is null || maintenance || automaticPluginAdmission.Reserved || failureNotifications is {IsCompleted:false}) return;
         failureNotifications = Task.Run(() => DeliverFailureNoticesAsync(notifications,queryStopping.Token),CancellationToken.None);
     }
 

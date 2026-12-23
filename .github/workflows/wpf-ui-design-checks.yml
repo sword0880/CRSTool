@@ -196,6 +196,8 @@ jobs:
       - name: Verify application flows and Beijing business year boundary
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.Application -c Release --no-build
+      - name: Verify automatic Worker plugin release discovery and baseline compatibility
+        run: dotnet run --project tests/CRS.Tests.Background -c Release --no-build -- --worker-plugin-discovery
       - name: Verify supervised plugin fault isolation and durable execution
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.Background -c Release --no-build -- --supervised-plugins

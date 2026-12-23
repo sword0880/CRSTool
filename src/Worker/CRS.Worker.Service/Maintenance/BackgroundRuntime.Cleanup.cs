@@ -31,8 +31,13 @@ public sealed partial class BackgroundRuntime
 
     internal async Task RunCleanupAsync(CancellationToken token, bool recoverOnly = false)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, queryStopping.Token);
-        await cleanup!.RunAutomaticOnceAsync(diagnostics, linked.Token, recoverOnly).ConfigureAwait(false);
+        if (!automaticPluginAdmission.TryEnter()) return;
+        try
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, queryStopping.Token);
+            await cleanup!.RunAutomaticOnceAsync(diagnostics, linked.Token, recoverOnly).ConfigureAwait(false);
+        }
+        finally { automaticPluginAdmission.Exit(); }
     }
 
     private async Task<BackgroundResponse> HandleCleanupAsync(BackgroundRequest request,BackgroundCaller caller,CancellationToken token)

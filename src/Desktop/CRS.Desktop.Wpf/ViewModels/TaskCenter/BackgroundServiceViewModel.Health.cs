@@ -14,6 +14,7 @@ public partial class BackgroundServiceViewModel
     [ObservableProperty] private string serviceStatus = "尚未查询后台服务。";
     [ObservableProperty] private string workerVersionDisplay = "未确认";
     [ObservableProperty] private string buildDetails = "";
+    [ObservableProperty] private string workerPluginUpdateStatus = "尚未取得后台插件自动检查状态。";
     [ObservableProperty] private string compatibilityWarning = "";
     public string DesktopVersionDisplay => DesktopUpdateService.CurrentVersion.ToString(3);
     public string PairedWorkerVersionDisplay => WorkerProtocol.PairedWorkerVersion.ToString(3);
@@ -53,6 +54,9 @@ public partial class BackgroundServiceViewModel
             };
             WorkerVersionDisplay = string.IsNullOrWhiteSpace(sample.WorkerVersion) ? "未报告" : sample.WorkerVersion;
             BuildDetails = WorkerVersionNotice.DescribeBuilds(sample);
+            WorkerPluginUpdateStatus = DescribePluginUpdates(sample.PluginUpdates);
+            if (sample.PluginActivation is { } activation)
+                WorkerPluginUpdateStatus += "\n" + DescribePluginActivation(activation);
             CompatibilityWarning = WorkerVersionNotice.GetWarning(response) ?? "";
             SetInstalledWorkerVersion(sample.WorkerVersion);
             SnapshotTime = $"更新于 {BeijingClock.Normalize(sample.ObservedUtc):yyyy-MM-dd HH:mm:ss}（北京时间）";
@@ -67,6 +71,48 @@ public partial class BackgroundServiceViewModel
         finally { IsCheckingService = false; }
     }
 
+    private static string DescribePluginUpdates(WorkerPluginUpdateSnapshot? snapshot)
+    {
+        if (snapshot is null) return "当前 Worker 未报告插件自动检查状态。";
+        if (snapshot.State == "Checking") return "后台正在自动检查插件更新。";
+        var time = BeijingClock.Normalize(snapshot.CheckedUtc).ToString("yyyy-MM-dd HH:mm:ss");
+        if (snapshot.State == "Unavailable") return $"后台插件检查失败，将自动重试（{time}）。";
+        var lines = snapshot.Plugins.Select(plugin =>
+        {
+            var name = plugin.PluginId switch { "crs.national-team" => "国家队", "crs.xueqiu-watch" => "观点追踪", _ => plugin.PluginId };
+            return plugin.State switch
+            {
+                "Available" => $"{name} {plugin.InstalledVersion} → {plugin.ReleasedVersion}：正在下载匹配基线的安装包。",
+                "Downloaded" => $"{name} {plugin.InstalledVersion} → {plugin.ReleasedVersion}：安装包已下载并通过 SHA-256 校验，等待事务式安装。",
+                "DownloadFailed" => $"{name} {plugin.InstalledVersion} → {plugin.ReleasedVersion}：下载或校验未完成，将自动重试。",
+                "BaselineMismatch" => $"{name} {plugin.InstalledVersion}：发现 {plugin.ReleasedVersion}，暂无匹配当前 Worker 发行指纹的安装包。",
+                "Current" => $"{name} {plugin.InstalledVersion}：未发现新版。",
+                _ => $"{name} {plugin.InstalledVersion}：检查结果尚未确认。"
+            };
+        });
+        return string.Join("\n", new[] { $"后台自动检查：{time}（北京时间）" }
+            .Concat(snapshot.State == "Incomplete" ? new[] { "发行列表未完整读取，将自动重试。" } : Array.Empty<string>())
+            .Concat(lines));
+    }
+
+    private static string DescribePluginActivation(WorkerPluginActivationStatus activation)
+    {
+        var name = activation.PluginId switch { "crs.national-team" => "国家队", "crs.xueqiu-watch" => "观点追踪", _ => "后台插件" };
+        var state = activation.State switch
+        {
+            "WaitingForIdle" => "等待当前任务、查询及清理结束后自动安装。",
+            "Installing" => "正在执行安装事务，Worker 将自动重启。",
+            "InstallerCompleted" => "安装器已完成，等待核对新版本。",
+            "InstallerUnavailable" => "未找到 C# 安装器，请修复 Worker 安装。",
+            "AttemptAlreadyRecorded" => "当前基线已有安装尝试，避免反复自动重启；请核对安装记录或手动恢复。",
+            "NeedsRecovery" => "安装事务尚未解决，请使用安装恢复工具。",
+            "BaselineChanged" => "Worker 基线已变化，等待重新检查。",
+            "ArchiveRejected" => "缓存校验失败，拒绝安装。",
+            _ => "自动安装未完成，请核对安装记录。"
+        };
+        return $"{name} {activation.Version}：{state}";
+    }
+
     private void SetServiceUnavailable(string message)
     {
         HealthLabel = "无法确认服务状态";
@@ -74,6 +120,7 @@ public partial class BackgroundServiceViewModel
         SnapshotTime = "本次未取得健康快照";
         WorkerVersionDisplay = "未确认";
         BuildDetails = "";
+        WorkerPluginUpdateStatus = "无法取得后台插件自动检查状态。";
         CompatibilityWarning = "";
         SetInstalledWorkerVersion(null);
         ServiceStatus = message;
