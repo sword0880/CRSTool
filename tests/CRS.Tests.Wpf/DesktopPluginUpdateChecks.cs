@@ -502,7 +502,9 @@ internal static class DesktopPluginUpdateChecks
         await runtime.StartAsync();
         AssertBusinessPluginsStarted(runtime);
 
-        var visitedViews = new List<WeakReference>();
+        var visitedViews = new List<(string PluginId, string Version, WeakReference View)>();
+        const int visitsPerGeneration = 15;
+        ReportResources("baseline");
         foreach (var channel in channels)
         {
             var packageDirectory = PackageVerifier.Resolve(bundled, directories[channel.Id]);
@@ -544,6 +546,11 @@ internal static class DesktopPluginUpdateChecks
                     throw new Exception($"Candidate {channel.Id} must be a byte-distinct, separately versioned assembly with the same stable simple name.");
 
                 var oldPages = runtime.Pages.Where(page => page.PluginId == channel.Id).ToArray();
+                var deferred = await runtime.TryHotSwapAsync(channel.Id, () => false);
+                if (deferred.State != PluginHotSwapState.Deferred || store.PendingVersion != candidateVersion.ToString(3) ||
+                    ReadPluginJournal(storage, channel)?.Stage != InstallationStage.Staged ||
+                    !runtime.Pages.Where(page => page.PluginId == channel.Id).SequenceEqual(oldPages))
+                    throw new Exception($"Busy navigation did not safely defer {channel.Id} without consuming the candidate.");
                 var result = await runtime.TryHotSwapAsync(channel.Id, () => true);
                 if (result.State != PluginHotSwapState.Activated)
                     throw new Exception($"Hot-swap {channel.Id} generation {generation + 1} failed: {result.State} {result.Message}", result.Failure);
@@ -565,21 +572,39 @@ internal static class DesktopPluginUpdateChecks
                     ReferenceEquals(previous.Contribution, page.Contribution))))
                     throw new Exception($"Hot-swap {channel.Id} retained an old page contribution.");
                 foreach (var page in newPages)
-                    for (var visit = 0; visit < 3; visit++)
-                        visitedViews.Add(await VisitHostedPageAsync(page, candidateIdentity));
+                    for (var visit = 0; visit < visitsPerGeneration; visit++)
+                        visitedViews.Add((channel.Id, candidateVersion.ToString(3), await VisitHostedPageAsync(page, candidateIdentity)));
+                // Give cancellation and dispatcher continuations time to settle between generations.
+                await Task.Delay(TimeSpan.FromSeconds(2));
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                ReportResources($"{channel.Id} {candidateVersion}");
                 current = candidateVersion;
                 activeHash = candidateHash;
                 activeIdentity = candidateIdentity;
             }
             Console.WriteLine($"PASS {channel.Id}: two separately compiled CLR generations activated with real WPF page validation and repeated Loaded/Unloaded; peer plugin remained running.");
         }
+        await runtime.DisposeAsync();
+        if (runtime.Pages.Count != 0 || channels.Any(channel =>
+            runtime.Statuses.Single(status => status.Id == channel.Id).State != PluginState.Stopped))
+            throw new Exception("Plugin host disposal failed to remove routes and stop both real business sessions.");
+        await Task.Delay(TimeSpan.FromSeconds(3));
         await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-        // Diagnostic only: WPF and asynchronous page work can retain temporary references.
-        // No claim of unloading the non-collectible plugin assembly context.
-        Console.WriteLine($"DIAGNOSTIC visited WPF views still reachable: {visitedViews.Count(view => view.IsAlive)}/{visitedViews.Count}; managed bytes {GC.GetTotalMemory(false)}.");
+        ReportResources("after host disposal");
+        Console.WriteLine($"PASS bounded stability: {visitedViews.Count} real page visits, deferred busy updates, and final host disposal.");
+
+        void ReportResources(string checkpoint)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            using var process = Process.GetCurrentProcess();
+            Console.WriteLine($"DIAGNOSTIC {checkpoint}: views {visitedViews.Count(item => item.View.IsAlive)}/{visitedViews.Count}; managed bytes {GC.GetTotalMemory(false)}, private bytes {process.PrivateMemorySize64}, handles {process.HandleCount}.");
+            foreach (var group in visitedViews.GroupBy(item => (item.PluginId, item.Version)))
+                Console.WriteLine($"DIAGNOSTIC {group.Key.PluginId} {group.Key.Version}: reachable views {group.Count(item => item.View.IsAlive)}/{group.Count()}.");
+            // Diagnostic only. Non-collectible WPF assembly generations and temporary references
+            // are not evidence of a leak, and no fixed machine-dependent memory threshold is asserted.
+        }
     }
 
     private static async Task<WeakReference> VisitHostedPageAsync(HostedPage page, System.Reflection.AssemblyName expectedIdentity)
