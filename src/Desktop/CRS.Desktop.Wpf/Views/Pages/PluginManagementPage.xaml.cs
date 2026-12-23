@@ -90,7 +90,7 @@ public partial class PluginManagementPage : UserControl, INotifyPropertyChanged
         var entries=await readCatalog!();
         CatalogEntries.ItemsSource=entries;
         catalogLoaded=true;
-        CatalogNotice.Text=entries.Count==0?"GitHub 当前没有发布官方插件。":"下载安装后，重启 WPF 使插件生效。";
+        CatalogNotice.Text=entries.Count==0?"GitHub 当前没有发布官方插件。":"已启用的桌面插件会自动检查更新，支持热加载的版本将在空闲时应用。";
     }
 
     private async void OnInstallCatalogPlugin(object sender,System.Windows.RoutedEventArgs e)

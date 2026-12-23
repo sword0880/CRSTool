@@ -12,6 +12,7 @@ public partial class MainWindow
 {
     private IReadOnlyDictionary<string, DesktopPluginUpdateStore>? desktopPluginUpdates;
     private bool checkingPluginUpdate;
+    private readonly DesktopPluginUpdateSchedule automaticPluginChecks = new();
     private readonly Dictionary<string,string> pluginUpdateNotices = new();
     private readonly HashSet<string> restartOnlyPlugins = new(StringComparer.Ordinal);
 
@@ -25,7 +26,7 @@ public partial class MainWindow
             if (updates.HasUnresolvedTransaction) return "重启恢复插件";
         }
         catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
-        return $"检查{updates.Channel.Name}更新";
+        return "立即检查";
     }
 
     private string? ReadPluginUpdateNotice(string id)
@@ -57,7 +58,9 @@ public partial class MainWindow
             catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
             { notices.Add("无法读取插件更新记录，请检查插件恢复状态。"); }
         }
-        return notices.Count == 0 ? null : string.Join(" · ", notices);
+        return notices.Count == 0 && desktopPluginUpdates?.ContainsKey(id) == true
+            ? "登录后自动检查插件更新，每 15 分钟检查一次。"
+            : notices.Count == 0 ? null : string.Join(" · ", notices);
     }
 
     // Check after login and periodically while the authenticated window is open.
@@ -68,17 +71,18 @@ public partial class MainWindow
         var token = taskPageLifetime.Token;
         try
         {
-            var nextCheck = DateTimeOffset.MinValue;
             while (!token.IsCancellationRequested && !forceClose)
             {
-                var checkReleases = DateTimeOffset.UtcNow >= nextCheck;
                 foreach (var id in desktopPluginUpdates.Keys)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (checkReleases || desktopPluginUpdates[id].PendingVersion is not null && !restartOnlyPlugins.Contains(id))
-                        await CheckAndRememberPluginUpdateAsync(id, interactive: false);
+                    // A manual operation or host installation must not consume a scheduled check.
+                    if (checkingPluginUpdate || desktopInstallGate.IsInstalling || desktopInstallGate.InstalledUpdate is not null)
+                        break;
+                    // Pending candidates are reconsidered every 30 seconds without querying GitHub.
+                    await CheckAndRememberPluginUpdateAsync(id, interactive: false,
+                        refreshRelease: automaticPluginChecks.IsDue(id, DateTimeOffset.UtcNow));
                 }
-                if (checkReleases) nextCheck = DateTimeOffset.UtcNow.AddHours(1);
                 await Task.Delay(TimeSpan.FromSeconds(30), token);
             }
         }
@@ -87,9 +91,9 @@ public partial class MainWindow
 
     private Task<string> UpdateDesktopPluginAsync(string id) => CheckAndRememberPluginUpdateAsync(id, interactive: true);
 
-    private async Task<string> CheckAndRememberPluginUpdateAsync(string id, bool interactive)
+    private async Task<string> CheckAndRememberPluginUpdateAsync(string id, bool interactive, bool refreshRelease = true)
     {
-        var result = await UpdateDesktopPluginAsync(id, interactive);
+        var result = await UpdateDesktopPluginAsync(id, interactive, refreshRelease);
         if (!string.IsNullOrWhiteSpace(result)) pluginUpdateNotices[id] = result;
         return result;
     }
@@ -159,15 +163,15 @@ public partial class MainWindow
         finally {checkingPluginUpdate=false;}
     }
 
-    private async Task<string> UpdateDesktopPluginAsync(string id, bool interactive)
+    private async Task<string> UpdateDesktopPluginAsync(string id, bool interactive, bool refreshRelease)
     {
         if (checkingPluginUpdate || forceClose || desktopPluginUpdates?.GetValueOrDefault(id) is not { } store) return "";
-        if (!interactive && plugins?.IsEnabledForNextStart(id) != true) return "";
         checkingPluginUpdate = true;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(taskPageLifetime.Token);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
         try
         {
+            if (!interactive && plugins?.IsEnabledForNextStart(id) != true) return "";
             if (store.RestartRequired || store.PendingVersion is not null || store.HasUnresolvedTransaction)
             {
                 if (store.PendingVersion is not null && store.PendingSupportsHotSwap && !restartOnlyPlugins.Contains(id) && !store.RestartRequired)
@@ -189,17 +193,25 @@ public partial class MainWindow
                 return "";
             }
 
+            if (!refreshRelease) return "";
             var status = plugins?.Statuses.SingleOrDefault(plugin => plugin.Id == id);
             if (status is not { State: PluginState.Started } || !Version.TryParse(status.Version, out var current))
                 return $"请先启用并启动{store.Channel.Name}插件。";
+            automaticPluginChecks.RecordCheck(id, DateTimeOffset.UtcNow);
+            pluginUpdateNotices[id] = interactive ? "正在检查插件更新…" : "正在自动检查插件更新…";
             var service = DesktopPluginReleaseService.Shared;
             var listings = await service.BrowseAsync([store.Channel], timeout.Token);
             var listing = listings.FirstOrDefault(item => item.Channel.Id == id && item.DesktopVersion == DesktopUpdateService.CurrentVersion && store.CanOffer(item.Release.Version, current));
             if (listing is null) return $"当前版本 {current}，未发现适用于此 WPF 版本的更新。";
             var worker = await ReadPluginWorkerVersionAsync(timeout.Token);
-            if (worker is null) return "无法读取 Worker 版本，请启动后台服务后重试。";
+            if (worker is null)
+            {
+                automaticPluginChecks.RecordFailure(id, DateTimeOffset.UtcNow);
+                return "发现插件更新，等待 Worker 服务可用后自动重试。";
+            }
             if (worker < listing.MinimumWorkerVersion) return $"当前 Worker {worker}，请先升级后台服务至 {listing.MinimumWorkerVersion} 或更高版本。";
             var release = listing.Release;
+            pluginUpdateNotices[id] = $"发现 {store.Channel.Name} {release.Version}，正在下载及校验…";
             await service.DownloadAndStageAsync(release, current, store, timeout.Token);
             restartOnlyPlugins.Remove(id);
             if (store.PendingSupportsHotSwap)
@@ -213,6 +225,7 @@ public partial class MainWindow
         catch (OperationCanceledException) when (taskPageLifetime.IsCancellationRequested) { return ""; }
         catch (Exception error)
         {
+            automaticPluginChecks.RecordFailure(id, DateTimeOffset.UtcNow);
             return error is System.Text.Json.JsonException
                 ? "GitHub 发行信息或插件更新记录无法读取。"
                 : DesktopUpdateService.DescribeFailure(error);
