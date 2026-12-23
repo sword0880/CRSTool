@@ -28,6 +28,8 @@ public sealed record WorkerPluginUpdateStatus(string PluginId, string InstalledV
 public sealed record WorkerPluginUpdateSnapshot(string State, DateTimeOffset CheckedUtc,
     IReadOnlyList<WorkerPluginUpdateStatus> Plugins);
 
+public sealed record WorkerPluginActivationStatus(string State, string? PluginId, string? Version, DateTimeOffset ObservedUtc);
+
 [method:System.Text.Json.Serialization.JsonConstructor]
 public sealed record BackgroundHealth(string State, DateTimeOffset StartedUtc, DateTimeOffset ObservedUtc, int ProcessId, BackgroundScheduling? Scheduling = null,
     IReadOnlyList<SourceBudgetHealth>? Sources = null)
@@ -38,6 +40,8 @@ public sealed record BackgroundHealth(string State, DateTimeOffset StartedUtc, D
     public string? WorkerVersion { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public WorkerPluginUpdateSnapshot? PluginUpdates { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public WorkerPluginActivationStatus? PluginActivation { get; init; }
 
     public BackgroundHealth(string state,DateTimeOffset startedUtc,DateTimeOffset observedUtc,int processId,BackgroundScheduling? scheduling)
         :this(state,startedUtc,observedUtc,processId,scheduling,null){}

@@ -139,9 +139,11 @@ namespace CRS.Worker.Service
                 // Only installed Windows Worker hosts discover official Windows plugin releases.
                 // Isolated test/console sessions never contact GitHub.
                 var pluginUpdates = locations.Console ? null : new WorkerPluginUpdateMonitor();
+                using var pluginActivation = pluginUpdates is null ? null : new WorkerAutomaticPluginActivation(
+                    locations.Data, AppContext.BaseDirectory, pluginUpdates, diagnostics.Write);
                 var runtime = new BackgroundRuntime(repository, catalog, diagnostics.Write, lifetime.StopApplication,
                     executionSettings: WorkerExecutionSettings.Read(locations.Data),notifications:notifications,sources:sources,cleanup:cleanup,
-                    documentInbox:new WorkerDocumentInbox(locations.Data),annualRates:annualRates,financialData:financialData) { Vpn = vpn, PluginUpdateMonitor = pluginUpdates };
+                    documentInbox:new WorkerDocumentInbox(locations.Data),annualRates:annualRates,financialData:financialData) { Vpn = vpn, PluginUpdateMonitor = pluginUpdates, PluginActivation = pluginActivation };
                 Task? pipeTask = null;
                 Task? pluginUpdateTask = null;
                 using var listeners = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
@@ -173,6 +175,7 @@ namespace CRS.Worker.Service
                             throw new IOException("后台监听或权限巡检意外结束。");
                         }
                         if (!await tick) break;
+                        if (pluginActivation is not null) await pluginActivation.TickAsync(runtime, stoppingToken);
                         await runtime.ReconcileAsync(stoppingToken);
                     }
                 }

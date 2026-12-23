@@ -71,7 +71,7 @@ public sealed partial class BackgroundRuntime
     }
     private async Task WakeWaitingAsync(string plugin, CancellationToken token)
     {
-        if (maintenance || fault is not null || catalog.RequiresProcessRestart || pluginWriters[plugin].CurrentCount == 0) return;
+        if (maintenance || automaticPluginAdmission.Reserved || fault is not null || catalog.RequiresProcessRestart || pluginWriters[plugin].CurrentCount == 0) return;
         var head = FirstAdmissible(plugin);
         if (head is null) return;
         var ticket = waiting[head];
@@ -101,7 +101,7 @@ public sealed partial class BackgroundRuntime
             await gate.WaitAsync(stopping.Token);
             try
             {
-                if (maintenance || fault is not null || catalog.RequiresProcessRestart || !pluginWriters.TryGetValue(key.Group, out var writer)) return;
+                if (maintenance || automaticPluginAdmission.Reserved || fault is not null || catalog.RequiresProcessRestart || !pluginWriters.TryGetValue(key.Group, out var writer)) return;
                 if (context.MergedJobDataMap.GetString("ready") is { } ready)
                 {
                     if (wakeTickets.TryGetValue(key, out var expected) && expected == ready) wakeTickets.Remove(key);
@@ -141,7 +141,7 @@ public sealed partial class BackgroundRuntime
                 try
                 {
                     groupPermit?.Release();permit.Release();
-                    if (!maintenance && fault is null && !catalog.RequiresProcessRestart)
+                    if (!maintenance && !automaticPluginAdmission.Reserved && fault is null && !catalog.RequiresProcessRestart)
                     {
                         await WakeWaitingAsync(key.Group, CancellationToken.None);
                         await RestorePendingAsync(CancellationToken.None);

@@ -55,6 +55,8 @@ public partial class BackgroundServiceViewModel
             WorkerVersionDisplay = string.IsNullOrWhiteSpace(sample.WorkerVersion) ? "未报告" : sample.WorkerVersion;
             BuildDetails = WorkerVersionNotice.DescribeBuilds(sample);
             WorkerPluginUpdateStatus = DescribePluginUpdates(sample.PluginUpdates);
+            if (sample.PluginActivation is { } activation)
+                WorkerPluginUpdateStatus += "\n" + DescribePluginActivation(activation);
             CompatibilityWarning = WorkerVersionNotice.GetWarning(response) ?? "";
             SetInstalledWorkerVersion(sample.WorkerVersion);
             SnapshotTime = $"更新于 {BeijingClock.Normalize(sample.ObservedUtc):yyyy-MM-dd HH:mm:ss}（北京时间）";
@@ -91,6 +93,24 @@ public partial class BackgroundServiceViewModel
         return string.Join("\n", new[] { $"后台自动检查：{time}（北京时间）" }
             .Concat(snapshot.State == "Incomplete" ? new[] { "发行列表未完整读取，将自动重试。" } : Array.Empty<string>())
             .Concat(lines));
+    }
+
+    private static string DescribePluginActivation(WorkerPluginActivationStatus activation)
+    {
+        var name = activation.PluginId switch { "crs.national-team" => "国家队", "crs.xueqiu-watch" => "观点追踪", _ => "后台插件" };
+        var state = activation.State switch
+        {
+            "WaitingForIdle" => "等待当前任务、查询及清理结束后自动安装。",
+            "Installing" => "正在执行安装事务，Worker 将自动重启。",
+            "InstallerCompleted" => "安装器已完成，等待核对新版本。",
+            "InstallerUnavailable" => "未找到 C# 安装器，请修复 Worker 安装。",
+            "AttemptAlreadyRecorded" => "当前基线已有安装尝试，避免反复自动重启；请核对安装记录或手动恢复。",
+            "NeedsRecovery" => "安装事务尚未解决，请使用安装恢复工具。",
+            "BaselineChanged" => "Worker 基线已变化，等待重新检查。",
+            "ArchiveRejected" => "缓存校验失败，拒绝安装。",
+            _ => "自动安装未完成，请核对安装记录。"
+        };
+        return $"{name} {activation.Version}：{state}";
     }
 
     private void SetServiceUnavailable(string message)

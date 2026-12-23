@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using CRS.Worker.Ipc;
+using CRS.Worker.PluginHost;
 using CRS.Worker.Service;
 
 internal static class WorkerPluginDiscoveryChecks
@@ -76,6 +77,7 @@ internal static class WorkerPluginDiscoveryChecks
             !reported.SequenceEqual(new[] { "Unavailable", "Checked" }) || monitor.Snapshot != snapshot)
             throw new Exception("Worker discovery did not automatically retry and resume its normal schedule.");
         await VerifyDownloadAsync(baseline, snapshot, national);
+        await VerifyActivationAsync(baseline, national);
         Console.WriteLine("PASS automatic Worker plugin discovery: exact baseline name, release channel, digest metadata and rate-limit handling.");
     }
 
@@ -118,6 +120,65 @@ internal static class WorkerPluginDiscoveryChecks
         }
         finally { Directory.Delete(root, true); }
         Console.WriteLine("PASS verified plugin staging, cache reuse, corruption, redirect rejection and bounded cleanup.");
+    }
+
+    private static async Task VerifyActivationAsync(WorkerPluginUpdateMonitor.Baseline baseline, WorkerPluginUpdateStatus national)
+    {
+        var gate = new AutomaticPluginAdmission();
+        if (!gate.TryEnter() || gate.TryReserve()) throw new Exception("An active request cannot be interrupted by an automatic upgrade.");
+        gate.Exit();
+        if (!gate.TryReserve() || gate.TryEnter() || gate.TryReserve()) throw new Exception("Upgrade admission was not exclusive.");
+        gate.Release();
+        if (!gate.TryEnter()) throw new Exception("Failed installation must reopen task admission.");
+        gate.Exit();
+
+        var row = national with { State = "Downloaded" };
+        if (!WorkerAutomaticPluginActivation.ValidCandidate(row, baseline.ReleaseHash, baseline.WorkerVersion) ||
+            WorkerAutomaticPluginActivation.ValidCandidate(row, new string('b', 64), baseline.WorkerVersion) ||
+            WorkerAutomaticPluginActivation.ValidCandidate(national, baseline.ReleaseHash, baseline.WorkerVersion))
+            throw new Exception("Automatic activation accepted an unverified or stale package.");
+        var start = WorkerAutomaticPluginActivation.CreateStartInfo("installer.exe", "C:\\protected cache\\plugin.zip", row);
+        if (start.UseShellExecute || !start.ArgumentList.SequenceEqual(new[] { "plugin-archive", "C:\\protected cache\\plugin.zip",
+                "--archive-sha256", row.AssetSha256!, "--plugin", row.PluginId }))
+            throw new Exception("Activation did not use the unsigned transactional installer route.");
+
+        var root = Path.Combine(Path.GetTempPath(), "CRS.ActivationGate." + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            var cache = Path.Combine(root, "maintenance", "plugin-downloads");
+            Directory.CreateDirectory(cache);
+            var activationFile = Path.Combine(cache, "activation.json");
+            using (var activation = new WorkerAutomaticPluginActivation(root, root, new WorkerPluginUpdateMonitor(), (_, _, _) => { }))
+            {
+                if (activation.BlockedByAttempt(baseline.ReleaseHash)) throw new Exception("An unattempted baseline was blocked.");
+                File.WriteAllText(activationFile, JsonSerializer.Serialize(new
+                {
+                    Baseline = baseline.ReleaseHash, Plugin = row.PluginId, Version = row.ReleasedVersion,
+                    Digest = row.AssetSha256, StartedUtc = DateTimeOffset.UtcNow
+                }));
+                if (!activation.BlockedByAttempt(baseline.ReleaseHash) || activation.BlockedByAttempt(new string('b', 64)))
+                    throw new Exception("A recorded installation attempt was not scoped to the original full baseline.");
+            }
+            await using var catalog = new BackgroundPluginCatalog();
+            using var repository = new EncryptedTaskRepository(Path.Combine(root, "scheduler.db"), key);
+            await using var runtime = new BackgroundRuntime(repository, catalog);
+            await runtime.StartAsync(default);
+            if (!await runtime.TryReserveIdlePluginUpgradeAsync(default))
+                throw new Exception("Idle Worker did not grant the automatic upgrade reservation.");
+            var caller = new BackgroundCaller("S-1-5-18", true);
+            var request = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "GetJobs");
+            var blocked = await runtime.HandleAsync(request, caller, default);
+            var health = await runtime.HandleAsync(request with { Command = "GetHealth" }, caller, default);
+            if (blocked.Code != "Maintenance" || health.Health?.State != "Maintenance")
+                throw new Exception("Reserved Worker admitted business work or hid its maintenance state.");
+            await runtime.ReleaseIdlePluginUpgradeAsync(default);
+            var resumed = await runtime.HandleAsync(request, caller, default);
+            if (resumed.Code != "Ok") throw new Exception("Worker admissions did not resume after failed handoff.");
+        }
+        finally { CryptographicOperations.ZeroMemory(key); Directory.Delete(root, true); }
+        Console.WriteLine("PASS automatic activation idle reservation, unsigned installer arguments and admission recovery.");
     }
 
     private sealed class AssetHandler(byte[] data, string redirect = "https://release-assets.githubusercontent.com/test.zip") : HttpMessageHandler

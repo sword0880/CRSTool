@@ -150,7 +150,7 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
         await gate.WaitAsync(token);
         try
         {
-            if (maintenance || fault is not null) return;
+            if (maintenance || automaticPluginAdmission.Reserved || fault is not null) return;
             foreach (var plan in repository.Plans().Where(x => x.NeedsReconcile && HasHandler(x))) await ApplyAsync(plan, token);
             await RestorePendingAsync(token);
             foreach (var plugin in pluginWriters.Keys) await WakeWaitingAsync(plugin, token);
@@ -160,7 +160,7 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
         catch (Exception error) when (StorageError(error)) { await TripFaultAsync("StorageFault"); }
         finally { gate.Release(); }
     }
-    public async Task<BackgroundResponse> HandleAsync(BackgroundRequest request, BackgroundCaller caller, CancellationToken token)
+    private async Task<BackgroundResponse> HandleRequestAsync(BackgroundRequest request, BackgroundCaller caller, CancellationToken token)
     {
         if (request.Command is "GetFinancialDataSettings" or "SaveFinancialDataSettings" or "TestFinancialDataSettings" or "FetchFinancialData")
             return await HandleFinancialDataAsync(request,caller,token);
@@ -226,13 +226,14 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
                 }
                 catch(Exception error) when(StorageError(error)){await TripFaultAsync("StorageFault");}
             }
-            var state = fault ?? (catalog.RequiresProcessRestart ? "PluginUnresponsive" : maintenance ? "Maintenance" : degraded ? "Degraded" : "Running");
+            var state = fault ?? (catalog.RequiresProcessRestart ? "PluginUnresponsive" : (maintenance || automaticPluginAdmission.Reserved) ? "Maintenance" : degraded ? "Degraded" : "Running");
             return new(WorkerProtocol.Version, request.RequestId, "Ok", new(state, started, CRS.Timing.BeijingClock.Now, Environment.ProcessId,
                 scheduling,sourceHealth)
                 {
                     WorkerBuild = WorkerProtocol.BuildIdentity,
                     WorkerVersion = typeof(BackgroundRuntime).Assembly.GetName().Version!.ToString(3),
-                    PluginUpdates = PluginUpdateMonitor?.Snapshot
+                    PluginUpdates = PluginUpdateMonitor?.Snapshot,
+                    PluginActivation = PluginActivation?.Snapshot
                 }, Plugins: catalog.Statuses.ToArray());
         }
         if(request.Command=="GetTaskActivity")return TaskActivityPage(request,caller);
@@ -381,7 +382,7 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
         await gate.WaitAsync(stopping.Token);
         try
         {
-            if (maintenance || fault is not null || catalog.RequiresProcessRestart || running.ContainsKey(key)) return;
+            if (maintenance || automaticPluginAdmission.Reserved || fault is not null || catalog.RequiresProcessRestart || running.ContainsKey(key)) return;
             plan = repository.Plans().SingleOrDefault(x => x.PluginId == key.Group && x.JobId == key.Name);
             if (plan is null || !HasHandler(plan)) return;
             var manual = invocation.Manual;

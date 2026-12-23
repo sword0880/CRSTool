@@ -172,6 +172,13 @@ public sealed partial class WorkerDataCleanup
     }
 
     /// <summary>维护入口暂停持久后台任务并保存结果，不取消旧版待确认的手动扫描或清理。</summary>
+    internal bool IsIdleForPluginUpgrade()
+    {
+        lock (stateGate)
+            return active?.Task is not { IsCompleted: false } && !HasManualPreview()
+                && !RecentTasks().Any(record => TaskActive(record.Task));
+    }
+
     internal async Task PauseAutomaticAsync(CancellationToken token,bool forUpgrade=true)
     {
         CancellationTokenSource? cancellation;Task? running;
