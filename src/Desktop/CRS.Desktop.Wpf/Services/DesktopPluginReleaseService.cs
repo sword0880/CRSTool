@@ -48,10 +48,9 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
     {
         var desktopTag = $"desktop-v{hostVersion.ToString(3)}";
         var bundled = await ReadPublicListingsAsync(desktopTag, channels, token).ConfigureAwait(false);
-        IReadOnlyList<string> tags;
-        try { tags = await GitHubPublicUpdates.ReadTagsAsync(http, token).ConfigureAwait(false); }
-        catch (Exception error) when (bundled.Count > 0 && (error is HttpRequestException or IOException))
-        { return ChooseListings(bundled); }
+        // A bundled release alone cannot prove that no independent plugin update exists.
+        // Let BrowseAsync fall back to the release API if public tag discovery fails.
+        var tags = await GitHubPublicUpdates.ReadTagsAsync(http, token).ConfigureAwait(false);
 
         foreach (var channel in channels)
         {
@@ -270,4 +269,18 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
     private sealed record Asset(string? Name, string? State, long Size, string? Digest);
     private sealed record Compatibility([property: JsonPropertyName("minimumWorkerVersion")] string? MinimumWorkerVersion,
         [property: JsonPropertyName("packageBytes")] long? PackageBytes);
+}
+
+/// <summary>One independent background discovery deadline per installed plugin.</summary>
+internal sealed class DesktopPluginUpdateSchedule
+{
+    internal static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(15);
+    internal static readonly TimeSpan FailureRetry = TimeSpan.FromMinutes(5);
+    private readonly Dictionary<string, DateTimeOffset> nextChecks = new(StringComparer.Ordinal);
+
+    internal bool IsDue(string id, DateTimeOffset now) =>
+        !nextChecks.TryGetValue(id, out var next) || now >= next;
+
+    internal void RecordCheck(string id, DateTimeOffset now) => nextChecks[id] = now + CheckInterval;
+    internal void RecordFailure(string id, DateTimeOffset now) => nextChecks[id] = now + FailureRetry;
 }

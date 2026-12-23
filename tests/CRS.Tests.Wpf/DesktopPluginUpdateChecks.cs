@@ -130,6 +130,7 @@ internal static class DesktopPluginUpdateChecks
 
     internal static async Task RunAsync(string storage, string bundledRoot)
     {
+        CheckAutomaticDiscoverySchedule();
         var bundled = Path.GetFullPath(bundledRoot);
         using var trusted=JsonDocument.Parse(File.ReadAllText(Path.Combine(bundled,"trusted-plugins.json")));
         var bundledDirectory=trusted.RootElement.EnumerateArray().Select(entry=>entry.GetProperty("Directory").GetString()!)
@@ -149,6 +150,15 @@ internal static class DesktopPluginUpdateChecks
         if (catalog is not [{ DesktopVersion: var desktop, MinimumWorkerVersion: var worker, Release.Version: var offered }] ||
             desktop != Host || worker != new Version(2, 0, 6) || offered != first)
             throw new Exception("GitHub catalog did not list the compatible official plugin for an empty installation.");
+        // A cached/bundled release must not masquerade as a successful check for new versions.
+        using var unavailableHttp = new HttpClient(new FakeGitHub(first, http.Bytes)
+            { DesktopRelease = true, RateLimited = true, FailTagQuery = true });
+        try
+        {
+            await new DesktopPluginReleaseService(unavailableHttp, Host).BrowseAsync([store.Channel], default);
+            throw new Exception("An unsuccessful release discovery was treated as a current plugin.");
+        }
+        catch (HttpRequestException) { }
         var firstInstallStorage = Path.Combine(storage, "first-install");
         var firstInstall = Store(firstInstallStorage);
         var emptyReleaseRoot = Path.Combine(firstInstallStorage, "no-bundled-plugins");
@@ -263,6 +273,25 @@ internal static class DesktopPluginUpdateChecks
         // Fault and crash probes are launched by the outer test runner independently.
         // Do not nest a long-running WPF child within this probe's timeout.
 
+    }
+
+    private static void CheckAutomaticDiscoverySchedule()
+    {
+        var schedule = new DesktopPluginUpdateSchedule();
+        var first = DesktopPluginChannel.Xueqiu.Id;
+        var second = DesktopPluginChannel.NationalTeam.Id;
+        var now = DateTimeOffset.UnixEpoch;
+        if (!schedule.IsDue(first, now) || !schedule.IsDue(second, now))
+            throw new Exception("Automatic discovery must start immediately, without a click.");
+        schedule.RecordCheck(first, now);
+        if (schedule.IsDue(first, now.AddMinutes(14)) || !schedule.IsDue(first, now.AddMinutes(15)) ||
+            !schedule.IsDue(second, now))
+            throw new Exception("Plugin checks must run on independent fifteen-minute deadlines.");
+        schedule.RecordFailure(second, now);
+        if (schedule.IsDue(second, now.AddMinutes(4)) || !schedule.IsDue(second, now.AddMinutes(5)) ||
+            schedule.IsDue(first, now.AddMinutes(5)))
+            throw new Exception("Transient failure must retry one channel without delaying the others.");
+        Console.WriteLine("PASS independent automatic plugin discovery and failure retry schedule.");
     }
 
     internal static async Task RunStaJournalAsync(string storage, string bundled)
@@ -774,6 +803,7 @@ internal static class DesktopPluginUpdateChecks
         internal bool PublicOnly { get; init; }
         internal bool DesktopRelease { get; init; }
         internal bool RateLimited { get; init; }
+        internal bool FailTagQuery { get; init; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -781,7 +811,7 @@ internal static class DesktopPluginUpdateChecks
             var url = request.RequestUri?.AbsoluteUri;
             var tag = DesktopRelease ? $"desktop-v{Host}" : releaseChannel.TagPrefix + Version;
             if (url == GitHubPublicUpdates.RefsUrl)
-                return Task.FromResult(PublicOnly || DesktopRelease ? GitHubPublicUpdateChecks.Refs(tag) : new HttpResponseMessage(HttpStatusCode.NotFound));
+                return Task.FromResult(!FailTagQuery && (PublicOnly || DesktopRelease) ? GitHubPublicUpdateChecks.Refs(tag) : new HttpResponseMessage(HttpStatusCode.NotFound));
             var name = $"CRS.{releaseChannel.AssetName}.Desktop-{Version}-wpf-{Host}-win-x64.zip";
             var digest = "sha256:" + Convert.ToHexString(SHA256.HashData(Bytes)).ToLowerInvariant();
             var metadata = JsonSerializer.SerializeToUtf8Bytes(new { minimumWorkerVersion = "2.0.6", packageBytes = Bytes.Length });
