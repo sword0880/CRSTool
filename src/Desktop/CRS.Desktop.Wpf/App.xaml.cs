@@ -120,13 +120,27 @@ public partial class App : System.Windows.Application
         workspace=new MainWindow(shell); MainWindow=workspace;
         workspace.DatabaseManagementRequested+=()=>OpenDatabaseManagement(runtime.DirectoryPath);
         workspace.LockRequested+=LockWorkspace;
-        workspace.Closed+=(_,_)=> {if(lifecycle.State==DesktopLifecycleState.Active) RequestExit();};
+        workspace.Closed+=OnAuthenticatedWorkspaceClosed;
         System.Windows.Input.InputManager.Current.PreProcessInput+=InputActivity;
         automaticLock.RecordActivity(); workspace.Show(); _=shell.History.RefreshCommand.ExecuteAsync(null);
         _ = workspace.CheckDesktopUpdateOnStartupAsync();
         _ = workspace.CheckWorkerUpdateOnStartupAsync();
         idle=new(TimeSpan.FromSeconds(1),System.Windows.Threading.DispatcherPriority.Input,(_,_)=> {if(automaticLock.IsExpired) LockWorkspace();},Dispatcher);
     }
+    private async void OnAuthenticatedWorkspaceClosed(object? sender, EventArgs e)
+    {
+        if(sender is not MainWindow closed) return;
+        if(!ReferenceEquals(workspace,closed) || lifecycle.State is not (DesktopLifecycleState.Active or DesktopLifecycleState.Updating))
+        {
+            // Locking destroys only the old workspace; observe cleanup without terminating the app.
+            try { await closed.CloseCleanup; }
+            catch(Exception error) { DesktopComposition.LogStartupFailure(error); }
+            return;
+        }
+        await lifecycle.CompleteWorkspaceCloseAsync(closed.CloseCleanup, () => Shutdown(),
+            error => DesktopComposition.LogStartupFailure(error));
+    }
+
     private void OpenDatabaseManagement(string currentDirectory)
     {
         if(workspace is null||vault is not{IsUnlocked:true}||vaultSettings is null)return;
@@ -253,6 +267,8 @@ public partial class App : System.Windows.Application
 
     internal void RestartWithDesktopUpdate(string executable)
     {
+        if(!System.IO.Path.IsPathFullyQualified(executable) || !System.IO.File.Exists(executable))
+            throw new InvalidOperationException("未找到已安装的新版本，请从开始菜单打开小财牛。");
         if(!lifecycle.TryBeginUpdate())
             throw new InvalidOperationException("当前桌面生命周期不允许切换到更新重启。");
         updatedDesktopExecutable=executable;
@@ -260,17 +276,19 @@ public partial class App : System.Windows.Application
 
     private void LaunchUpdatedDesktop()
     {
-        if (lifecycle.State!=DesktopLifecycleState.Updating || updatedDesktopExecutable is not { } executable) return;
+        if (lifecycle.State!=DesktopLifecycleState.Updating ||
+            System.Threading.Interlocked.Exchange(ref updatedDesktopExecutable, null) is not { } executable) return;
         try
         {
             using var launched = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable)
             {
                 WorkingDirectory = System.IO.Path.GetDirectoryName(executable)!,
                 UseShellExecute = false
-            });
+            }) ?? throw new InvalidOperationException("未能启动新版桌面进程。");
         }
-        catch (Exception)
+        catch (Exception error)
         {
+            DesktopComposition.LogStartupFailure(error);
             System.Windows.MessageBox.Show("请从开始菜单打开「小财牛 (CRSTool)」。", "新版本未能启动");
         }
     }
