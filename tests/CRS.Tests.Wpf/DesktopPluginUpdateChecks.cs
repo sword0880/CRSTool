@@ -20,6 +20,30 @@ internal static class DesktopPluginUpdateChecks
     private static readonly string[] SharedFiles = ["CRS.Plugin.Wpf.dll", "CRS.Plugin.Abstractions.dll", "CRS.Worker.Ipc.dll"];
     private static readonly string Id = DesktopPluginChannel.Xueqiu.Id;
 
+    internal static async Task RunAcceptanceSuiteAsync(string bundled)
+    {
+        var cases = new (string Mode, string[] Arguments)[]
+        {
+            ("--desktop-plugin-journal-sta-probe", [bundled]),
+            ("--desktop-plugin-update-probe", [bundled]),
+            ("--desktop-plugin-hot-swap-failure-probe", [bundled, "throw"]),
+            ("--desktop-plugin-hot-swap-failure-probe", [bundled, "timeout"]),
+            ("--desktop-plugin-crash-probe", [bundled])
+        };
+        var failures = new List<Exception>();
+        foreach (var test in cases)
+        {
+            try { await RunInChildAsync(test.Mode, test.Arguments); }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine($"FAIL {test.Mode} {string.Join(" ", test.Arguments.Skip(1))}: {error}");
+                failures.Add(error);
+            }
+        }
+        if (failures.Count != 0)
+            throw new AggregateException("One or more plugin acceptance scenarios failed.", failures);
+    }
+
     internal static async Task RunInChildAsync(string mode, params string[] args)
     {
         var temp = Directory.CreateTempSubdirectory("crs-plugin-updates-");
