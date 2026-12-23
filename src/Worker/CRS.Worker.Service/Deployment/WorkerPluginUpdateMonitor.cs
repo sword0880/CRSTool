@@ -27,17 +27,23 @@ internal sealed class WorkerPluginUpdateMonitor
     {
         using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
         http.DefaultRequestHeaders.UserAgent.ParseAdd("CRS-Worker-Plugin-Discovery/1");
+        await RunLoopAsync(async checkToken =>
+        {
+            var baseline = await ReadBaselineAsync(programDirectory, trustFile, installedIds, checkToken).ConfigureAwait(false);
+            return await DiscoverAsync(http, baseline, checkToken).ConfigureAwait(false);
+        }, (duration, cancellation) => Task.Delay(duration, cancellation), diagnostic, token).ConfigureAwait(false);
+    }
+
+    internal async Task RunLoopAsync(Func<CancellationToken, Task<WorkerPluginUpdateSnapshot>> discover,
+        Func<TimeSpan, CancellationToken, Task> wait, Action<string, string, string> diagnostic, CancellationToken token)
+    {
         while (!token.IsCancellationRequested)
         {
             WorkerPluginUpdateSnapshot result;
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 deadline.CancelAfter(TimeSpan.FromSeconds(45));
-                try
-                {
-                    var baseline = await ReadBaselineAsync(programDirectory, trustFile, installedIds, deadline.Token).ConfigureAwait(false);
-                    result = await DiscoverAsync(http, baseline, deadline.Token).ConfigureAwait(false);
-                }
+                try { result = await discover(deadline.Token).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
                 catch (Exception)
                 {
@@ -48,7 +54,7 @@ internal sealed class WorkerPluginUpdateMonitor
             Volatile.Write(ref snapshot, result);
             try { diagnostic("PluginUpdateDiscovery", "service", result.State); }
             catch (Exception) { /* Discovery must never stop business scheduling. */ }
-            try { await Task.Delay(result.State == "Checked" ? CheckInterval : RetryInterval, token).ConfigureAwait(false); }
+            try { await wait(result.State == "Checked" ? CheckInterval : RetryInterval, token).ConfigureAwait(false); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
         }
     }

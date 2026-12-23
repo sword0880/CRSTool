@@ -45,6 +45,26 @@ internal static class WorkerPluginDiscoveryChecks
         if (WorkerPluginUpdateMonitor.CheckInterval != TimeSpan.FromMinutes(15) ||
             WorkerPluginUpdateMonitor.RetryInterval != TimeSpan.FromMinutes(5))
             throw new Exception("Unexpected background polling policy.");
+        // Exercise the actual production loop (without a UI or any wall-clock delay).
+        var monitor = new WorkerPluginUpdateMonitor();
+        using var stop = new CancellationTokenSource();
+        var attempts = 0;
+        var delays = new List<TimeSpan>();
+        var reported = new List<string>();
+        await monitor.RunLoopAsync(_ =>
+        {
+            attempts++;
+            if (attempts == 1) throw new HttpRequestException("Simulated discovery outage.");
+            return Task.FromResult(snapshot);
+        }, (delay, _) =>
+        {
+            delays.Add(delay);
+            if (delays.Count == 2) stop.Cancel();
+            return Task.CompletedTask;
+        }, (_, _, state) => reported.Add(state), stop.Token);
+        if (attempts != 2 || !delays.SequenceEqual(new[] { TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15) }) ||
+            !reported.SequenceEqual(new[] { "Unavailable", "Checked" }) || monitor.Snapshot != snapshot)
+            throw new Exception("Worker discovery did not automatically retry and resume its normal schedule.");
         Console.WriteLine("PASS automatic Worker plugin discovery: exact baseline name, release channel, digest metadata and rate-limit handling.");
     }
 
