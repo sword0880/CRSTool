@@ -11,6 +11,8 @@ public partial class MainWindow : FluentWindow
 {
     private const string MarketResearchRoute = "crs.national-team:national-team-workspace";
     private bool forceClose;
+    private Task closeCleanup = Task.CompletedTask;
+    internal Task CloseCleanup => closeCleanup;
     private CRS.PluginHost.PluginRuntime? plugins;
     private CRS.PluginHost.IPluginHotSwapHost? pluginHotSwapHost;
     private readonly CancellationTokenSource taskPageLifetime=new();
@@ -65,18 +67,20 @@ public partial class MainWindow : FluentWindow
         foreach(var item in Navigation.FooterMenuItems.OfType<NavigationViewItem>().Where(x=>x.TargetPageType is not null)) item.Click+=(_,_)=>HidePlugin();
         InitializeCompactNavigation();
         if(startWorkspace)Loaded+=(_,_)=>{shell.StatusBar.Start(taskPageLifetime.Token);shell.Settings?.Cleanup.StartTaskMonitoring(taskPageLifetime.Token);pluginStartup=StartPluginsAsync();};
-        Closed+=async (_,_)=>
+        Closed+=(_,_)=>closeCleanup=CleanupClosedWorkspaceAsync(shell);
+    }
+
+    private async Task CleanupClosedWorkspaceAsync(ShellViewModel shell)
+    {
+        forceClose=true;shell.StatusBar.Stop();shell.Settings?.Cleanup.StopTaskMonitoring();taskPageLifetime.Cancel();
+        ClearPluginHeader();PluginContent.Content=null;ExtensionsGroup.MenuItems.Clear();
+        foreach (var item in pluginItems)
         {
-            forceClose=true;shell.StatusBar.Stop();shell.Settings?.Cleanup.StopTaskMonitoring();taskPageLifetime.Cancel();
-            ClearPluginHeader();PluginContent.Content=null;ExtensionsGroup.MenuItems.Clear();
-            foreach (var item in pluginItems)
-            {
-                Navigation.MenuItems.Remove(item);
-                TasksGroup.MenuItems.Remove(item);
-            }
-            pluginItems.Clear();
-            if(plugins is not null)await plugins.DisposeAsync();
-        };
+            Navigation.MenuItems.Remove(item);
+            TasksGroup.MenuItems.Remove(item);
+        }
+        pluginItems.Clear();
+        if(plugins is not null)await plugins.DisposeAsync();
     }
     /// <summary>扩展页与内置页互斥显示；隐藏原内容但保留布局，避免收窄侧栏露出旧页面。</summary>
     private void ShowHostedPage(System.Windows.UIElement page, string? pluginId = null)

@@ -20,6 +20,7 @@ public sealed class DesktopLifecycle
 {
     private readonly object sync = new();
     private DesktopLifecycleState state = DesktopLifecycleState.Starting;
+    private bool workspaceShutdownRequested;
 
     public DesktopLifecycleState State { get { lock(sync) return state; } }
 
@@ -71,6 +72,25 @@ public sealed class DesktopLifecycle
             state=DesktopLifecycleState.Exiting;
             return true;
         }
+    }
+
+    /// <summary>
+    /// Closing the authenticated workspace is a process exit for Active and Updating,
+    /// but not for Locking. Keep Updating intact until OnExit launches the verified executable.
+    /// Wait for the old workspace cleanup so the new process can obtain plugin/vault resources.
+    /// </summary>
+    internal async Task CompleteWorkspaceCloseAsync(Task cleanup, Action shutdown, Action<Exception> logFailure,
+        TimeSpan? cleanupTimeout = null)
+    {
+        lock(sync)
+        {
+            if(workspaceShutdownRequested || state is not (DesktopLifecycleState.Active or DesktopLifecycleState.Updating)) return;
+            workspaceShutdownRequested=true;
+            if(state==DesktopLifecycleState.Active) state=DesktopLifecycleState.Exiting;
+        }
+        try { await cleanup.WaitAsync(cleanupTimeout ?? TimeSpan.FromSeconds(30)); }
+        catch(Exception error) { logFailure(error); }
+        finally { shutdown(); }
     }
 
     public bool TryBeginUpdate()
