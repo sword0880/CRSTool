@@ -23,12 +23,12 @@ public sealed record BackgroundTaskActivityRow(string PluginId,string JobId,stri
 public sealed record BackgroundTaskActivity(DateTimeOffset ObservedAt,IReadOnlyList<BackgroundTaskActivityRow> Rows,int Running,int Waiting,int Pending);
 public sealed record BackgroundScheduling(int MaxConcurrency, int Running, int Waiting, int MaxPendingPerPlugin, long CoalescedTriggers,
     long CapacityDeferredTriggers, int PendingManualCommands = 0, IReadOnlyList<BackgroundPluginScheduling>? Plugins = null);
-[method:System.Text.Json.Serialization.JsonConstructor]
 public sealed record WorkerPluginUpdateStatus(string PluginId, string InstalledVersion, string? ReleasedVersion,
     string State, string? AssetName = null);
 public sealed record WorkerPluginUpdateSnapshot(string State, DateTimeOffset CheckedUtc,
     IReadOnlyList<WorkerPluginUpdateStatus> Plugins);
 
+[method:System.Text.Json.Serialization.JsonConstructor]
 public sealed record BackgroundHealth(string State, DateTimeOffset StartedUtc, DateTimeOffset ObservedUtc, int ProcessId, BackgroundScheduling? Scheduling = null,
     IReadOnlyList<SourceBudgetHealth>? Sources = null)
 {
