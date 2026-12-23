@@ -23,6 +23,7 @@ internal static class DesktopPluginUpdateChecks
     internal static async Task RunInChildAsync(string mode, params string[] args)
     {
         var temp = Directory.CreateTempSubdirectory("crs-plugin-updates-");
+        var completed = false;
         try
         {
             // Run against the exact published host DLLs even if the test runner was built with a different SDK.
@@ -45,18 +46,47 @@ internal static class DesktopPluginUpdateChecks
             launch.ArgumentList.Add(mode);
             launch.ArgumentList.Add(Path.Combine(temp.FullName, "state"));
             foreach (var argument in args) launch.ArgumentList.Add(argument);
+            Console.WriteLine($"START plugin acceptance: {mode}, {string.Join(" ", args.Skip(1))}");
             using var process = Process.Start(launch) ?? throw new InvalidOperationException("Cannot start the plugin test process.");
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(mode == "--desktop-plugin-hot-swap-integration-probe" ? 5 : 3));
             try { await process.WaitForExitAsync(timeout.Token); }
             catch (OperationCanceledException)
             {
-                if (!process.HasExited) process.Kill();
+                Console.Error.WriteLine($"TIMEOUT plugin acceptance: {mode}, PID {process.Id}; terminating complete process tree.");
+                if (!process.HasExited) process.Kill(entireProcessTree: true);
                 await process.WaitForExitAsync();
-                throw new TimeoutException("Plugin test did not finish.");
+                throw new TimeoutException($"Plugin test '{mode}' did not finish.");
             }
-            if (process.ExitCode != 0) throw new Exception($"Plugin test failed with exit code {process.ExitCode}.");
+            if (process.ExitCode != 0) throw new Exception($"Plugin test '{mode}' failed with exit code {process.ExitCode}.");
+            completed = true;
+            Console.WriteLine($"END plugin acceptance: {mode}");
         }
-        finally { temp.Delete(recursive: true); }
+        finally
+        {
+            try { await DeleteTestDirectoryAsync(temp); }
+            catch (Exception error) when (!completed && (error is IOException or UnauthorizedAccessException))
+            {
+                // Preserve the actual timeout/assertion failure rather than reporting only cleanup.
+                Console.Error.WriteLine($"Secondary cleanup failure for {mode}: {error.GetType().Name}: {temp.FullName}");
+            }
+        }
+    }
+
+    private static async Task DeleteTestDirectoryAsync(DirectoryInfo directory)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(directory.FullName)) directory.Delete(recursive: true);
+                return;
+            }
+            catch (Exception error) when (attempt < 5 && (error is IOException or UnauthorizedAccessException))
+            {
+                // Windows may briefly retain mapped DLLs after process-tree termination.
+                await Task.Delay(500 * (attempt + 1));
+            }
+        }
     }
 
     internal static async Task RunAsync(string storage, string bundledRoot)
@@ -191,9 +221,8 @@ internal static class DesktopPluginUpdateChecks
             throw new Exception("Interrupted plugin recovery affected another channel.");
         Console.WriteLine("PASS Xueqiu plugin update: host-specific discovery, SHA-256, activation, rollback and isolated orphan recovery.");
 
-        await RunInChildAsync("--desktop-plugin-hot-swap-failure-probe", bundled, "throw");
-        await RunInChildAsync("--desktop-plugin-hot-swap-failure-probe", bundled, "timeout");
-        await RunCrashRecoveryChecksAsync(bundled, Path.Combine(storage, "hard-crash-recovery"));
+        // Fault and crash probes are launched by the outer test runner independently.
+        // Do not nest a long-running WPF child within this probe's timeout.
 
     }
 
@@ -542,8 +571,8 @@ internal static class DesktopPluginUpdateChecks
     private static InstallationJournalEntry? ReadPluginJournal(string storage, DesktopPluginChannel? channel = null)
     {
         var root = PackageVerifier.Resolve(storage, $"desktop-updates/{Host.ToString(3)}/{HostBuild:N}");
-        return new JsonInstallationJournal(root, $"plugin-{(channel ?? DesktopPluginChannel.Xueqiu).Id}.json")
-            .ReadAsync(default).GetAwaiter().GetResult();
+        return Task.Run(() => new JsonInstallationJournal(root, $"plugin-{(channel ?? DesktopPluginChannel.Xueqiu).Id}.json")
+            .ReadAsync(default)).GetAwaiter().GetResult();
     }
 
     internal static async Task VerifyPublishedPackageAsync(string storage, string bundled, string archive, Version version)
