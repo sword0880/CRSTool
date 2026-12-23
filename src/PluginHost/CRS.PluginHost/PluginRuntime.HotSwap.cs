@@ -6,7 +6,11 @@ using CRS.Plugin.Wpf;
 namespace CRS.PluginHost;
 
 public enum PluginHotSwapState { Activated, Deferred, RequiresRestart, Failed, NoPending }
-public sealed record PluginHotSwapResult(PluginHotSwapState State, string Message);
+public sealed record PluginHotSwapResult(PluginHotSwapState State, string Message)
+{
+    // Full exception for internal acceptance and diagnostics, not UI text.
+    internal Exception? Failure { get; init; }
+}
 
 public sealed partial class PluginRuntime
 {
@@ -54,7 +58,7 @@ public sealed partial class PluginRuntime
                 if (!eligibility.IsEligible) return Restart(eligibility.Reason ?? "候选版本不满足热切换条件。");
             }
             catch (Exception error) when (error is not OperationCanceledException)
-            { return Restart("候选程序集需要在新进程中核验：" + error.Message); }
+            { return Restart("候选程序集需要在新进程中核验：" + error.GetType().Name) with { Failure = error }; }
             // The user may navigate while package hashing runs. The shell disables the target menu
             // during the switch, and this second guard protects other callers as well.
             if (!canSwitch() || linked.IsCancellationRequested) return Deferred("等待插件空闲后热切换。");
@@ -144,10 +148,11 @@ public sealed partial class PluginRuntime
                     Pages.RemoveAll(page => page.PluginId == id);
                     old.Status.State = PluginState.Failed; old.Status.Error = error.GetType().Name;
                     old.Status.RecoveryMessage = "热切换未完成，请重启 WPF 执行恢复。";
-                    return Restart(old.Status.RecoveryMessage);
+                    old.Status.Failure = error;
+                    return Restart(old.Status.RecoveryMessage) with { Failure = error };
                 }
                 old.Status.RecoveryMessage = "候选启动失败，已保留旧版本：" + error.GetType().Name;
-                return new(PluginHotSwapState.Failed, old.Status.RecoveryMessage);
+                return new(PluginHotSwapState.Failed, old.Status.RecoveryMessage) { Failure = error };
             }
             finally
             {
