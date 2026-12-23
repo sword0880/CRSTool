@@ -6,13 +6,13 @@ using CRS.Worker.Ipc;
 
 namespace CRS.Worker.Service;
 
-/// <summary>Read-only discovery on the Worker machine. Installation remains the responsibility of the transactional installer.</summary>
+/// <summary>Release discovery and verified download on the Worker machine. Installation remains the responsibility of the transactional installer.</summary>
 internal sealed class WorkerPluginUpdateMonitor
 {
     internal static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(15);
     internal static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(5);
     private const int PageSize = 100, MaxPages = 5, MaxResponseBytes = 8 * 1024 * 1024;
-    private const long MaxArchiveBytes = 256L * 1024 * 1024;
+    internal const long MaxArchiveBytes = 256L * 1024 * 1024;
     private const string Releases = "https://api.github.com/repos/sword0880/CRSTool/releases";
     private static readonly Channel[] Channels =
     [
@@ -22,15 +22,23 @@ internal sealed class WorkerPluginUpdateMonitor
     private WorkerPluginUpdateSnapshot? snapshot = new("Checking", DateTimeOffset.UtcNow, []);
     internal WorkerPluginUpdateSnapshot? Snapshot => Volatile.Read(ref snapshot);
 
-    internal async Task RunAsync(string programDirectory, string trustFile, IReadOnlyList<string> installedIds,
+    internal async Task RunAsync(string dataDirectory, string programDirectory, string trustFile, IReadOnlyList<string> installedIds,
         Action<string, string, string> diagnostic, CancellationToken token)
     {
         using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
         http.DefaultRequestHeaders.UserAgent.ParseAdd("CRS-Worker-Plugin-Discovery/1");
         await RunLoopAsync(async checkToken =>
         {
-            var baseline = await ReadBaselineAsync(programDirectory, trustFile, installedIds, checkToken).ConfigureAwait(false);
-            return await DiscoverAsync(http, baseline, checkToken).ConfigureAwait(false);
+            Baseline baseline;
+            WorkerPluginUpdateSnapshot result;
+            using (var discoveryDeadline = CancellationTokenSource.CreateLinkedTokenSource(checkToken))
+            {
+                discoveryDeadline.CancelAfter(TimeSpan.FromSeconds(45));
+                baseline = await ReadBaselineAsync(programDirectory, trustFile, installedIds, discoveryDeadline.Token).ConfigureAwait(false);
+                result = await DiscoverAsync(http, baseline, discoveryDeadline.Token).ConfigureAwait(false);
+            }
+            Volatile.Write(ref snapshot, result);
+            return await WorkerPluginDownloadCache.StageAsync(http, dataDirectory, baseline, result, checkToken).ConfigureAwait(false);
         }, (duration, cancellation) => Task.Delay(duration, cancellation), diagnostic, token).ConfigureAwait(false);
     }
 
@@ -42,7 +50,7 @@ internal sealed class WorkerPluginUpdateMonitor
             WorkerPluginUpdateSnapshot result;
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
-                deadline.CancelAfter(TimeSpan.FromSeconds(45));
+                deadline.CancelAfter(TimeSpan.FromMinutes(10));
                 try { result = await discover(deadline.Token).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
                 catch (Exception)
@@ -85,7 +93,7 @@ internal sealed class WorkerPluginUpdateMonitor
             throw new InvalidDataException("Unknown Worker release baseline.");
         var current = Channels.Where(channel => baseline.Versions.ContainsKey(channel.Id)).ToArray();
         if (current.Length == 0) return new("Checked", DateTimeOffset.UtcNow, []);
-        var compatible = new Dictionary<string, (Version Version, string Asset)>(StringComparer.Ordinal);
+        var compatible = new Dictionary<string, (Version Version, string Asset, string Digest, long Bytes)>(StringComparer.Ordinal);
         var newerWorkerPackage = new Dictionary<string, Version>(StringComparer.Ordinal);
         var complete = false;
         for (var page = 1; page <= MaxPages; page++)
@@ -112,9 +120,10 @@ internal sealed class WorkerPluginUpdateMonitor
                     asset.Name.EndsWith("-win-x64.zip", StringComparison.Ordinal)) &&
                     (!newerWorkerPackage.TryGetValue(channel.Id, out var known) || version > known))
                     newerWorkerPackage[channel.Id] = version;
-                if (assets.Count(asset => asset.Name == name) == 1 &&
+                var matches = assets.Where(asset => asset.Name == name).ToArray();
+                if (matches is [var match] && (release.Assets ?? []).Count(asset => asset?.Name == name) == 1 &&
                     (!compatible.TryGetValue(channel.Id, out var old) || version > old.Version))
-                    compatible[channel.Id] = (version, name);
+                    compatible[channel.Id] = (version, name, match.Digest![7..], match.Size);
             }
             if (releases.Length < PageSize) { complete = true; break; }
         }
@@ -122,7 +131,7 @@ internal sealed class WorkerPluginUpdateMonitor
         {
             var installed = baseline.Versions[channel.Id].ToString(3);
             if (compatible.TryGetValue(channel.Id, out var candidate))
-                return new WorkerPluginUpdateStatus(channel.Id, installed, candidate.Version.ToString(3), "Available", candidate.Asset);
+                return new WorkerPluginUpdateStatus(channel.Id, installed, candidate.Version.ToString(3), "Available", candidate.Asset, candidate.Digest, candidate.Bytes);
             if (complete && newerWorkerPackage.TryGetValue(channel.Id, out var newer))
                 return new WorkerPluginUpdateStatus(channel.Id, installed, newer.ToString(3), "BaselineMismatch");
             return new WorkerPluginUpdateStatus(channel.Id, installed, null, complete ? "Current" : "Unknown");

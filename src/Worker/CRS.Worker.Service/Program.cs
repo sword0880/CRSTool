@@ -156,7 +156,7 @@ namespace CRS.Worker.Service
                     new WorkerUpgradeJournal(locations.Data).MarkHealthy(AppContext.BaseDirectory,catalog.Statuses,catalog.ExpectedPlugins);
                     diagnostics.Write("Started", "service", "Running");
                     if (pluginUpdates is not null)
-                        pluginUpdateTask = pluginUpdates.RunAsync(AppContext.BaseDirectory, locations.Trust, catalog.ExpectedPlugins,
+                        pluginUpdateTask = pluginUpdates.RunAsync(locations.Data, AppContext.BaseDirectory, locations.Trust, catalog.ExpectedPlugins,
                             diagnostics.Write, listeners.Token);
                     pipeTask = new BackgroundPipeServer(runtime, locations.Pipe,
                         diagnostic:(command,code)=>diagnostics.Write("PipeRequestFailed",command,code)).RunAsync(listeners.Token);

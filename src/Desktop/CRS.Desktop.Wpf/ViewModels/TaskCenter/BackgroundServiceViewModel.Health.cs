@@ -80,7 +80,9 @@ public partial class BackgroundServiceViewModel
             var name = plugin.PluginId switch { "crs.national-team" => "国家队", "crs.xueqiu-watch" => "观点追踪", _ => plugin.PluginId };
             return plugin.State switch
             {
-                "Available" => $"{name} {plugin.InstalledVersion} → {plugin.ReleasedVersion}：发现匹配基线的安装包，需通过 Worker 安装器验证并升级。",
+                "Available" => $"{name} {plugin.InstalledVersion} → {plugin.ReleasedVersion}：正在下载匹配基线的安装包。",
+                "Downloaded" => $"{name} {plugin.InstalledVersion} → {plugin.ReleasedVersion}：安装包已下载并通过 SHA-256 校验，等待事务式安装。",
+                "DownloadFailed" => $"{name} {plugin.InstalledVersion} → {plugin.ReleasedVersion}：下载或校验未完成，将自动重试。",
                 "BaselineMismatch" => $"{name} {plugin.InstalledVersion}：发现 {plugin.ReleasedVersion}，暂无匹配当前 Worker 发行指纹的安装包。",
                 "Current" => $"{name} {plugin.InstalledVersion}：未发现新版。",
                 _ => $"{name} {plugin.InstalledVersion}：检查结果尚未确认。"

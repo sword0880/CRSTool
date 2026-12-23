@@ -24,7 +24,7 @@ public sealed record BackgroundTaskActivity(DateTimeOffset ObservedAt,IReadOnlyL
 public sealed record BackgroundScheduling(int MaxConcurrency, int Running, int Waiting, int MaxPendingPerPlugin, long CoalescedTriggers,
     long CapacityDeferredTriggers, int PendingManualCommands = 0, IReadOnlyList<BackgroundPluginScheduling>? Plugins = null);
 public sealed record WorkerPluginUpdateStatus(string PluginId, string InstalledVersion, string? ReleasedVersion,
-    string State, string? AssetName = null);
+    string State, string? AssetName = null, string? AssetSha256 = null, long? AssetBytes = null);
 public sealed record WorkerPluginUpdateSnapshot(string State, DateTimeOffset CheckedUtc,
     IReadOnlyList<WorkerPluginUpdateStatus> Plugins);
 
