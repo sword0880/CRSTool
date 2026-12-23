@@ -353,8 +353,11 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         { return false; }
     }
 
+    // This store preserves a synchronous API for the selection lock and atomic transaction.
+    // The underlying shared installer journal is asynchronous and captures its caller's
+    // synchronization context. Start its work on the pool, never on the WPF dispatcher.
     private InstallationJournalEntry? ReadTransaction() =>
-        transactionJournal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+        Task.Run(() => transactionJournal.ReadAsync(CancellationToken.None)).GetAwaiter().GetResult();
 
     private InstallationJournalEntry AdvanceTransaction(InstallationJournalEntry record,
         InstallationStage stage, string eventName)
@@ -381,18 +384,18 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
 
     private void WriteTransaction(InstallationJournalEntry record, string eventName)
     {
-        transactionJournal.WriteAsync(record, CancellationToken.None).GetAwaiter().GetResult();
+        Task.Run(() => transactionJournal.WriteAsync(record, CancellationToken.None)).GetAwaiter().GetResult();
         // The journal above is the authoritative state. A secondary diagnostic log
         // failure must not turn a durable Committed transaction into a rollback.
         try
         {
-            transactionLog.WriteAsync("Information", eventName, record.TransactionId,
+            Task.Run(() => transactionLog.WriteAsync("Information", eventName, record.TransactionId,
                 new Dictionary<string, object?>
                 {
                     ["product"] = record.Product,
                     ["version"] = record.CandidateVersion,
                     ["stage"] = record.Stage.ToString()
-                }, CancellationToken.None).GetAwaiter().GetResult();
+                }, CancellationToken.None)).GetAwaiter().GetResult();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
