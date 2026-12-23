@@ -37,7 +37,7 @@ internal sealed class VerifiedPluginLoad : IDisposable
         else
         {
             var identity = AssemblyName.GetAssemblyName(entryPath);
-            var existing = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => x.GetName().Name == identity.Name);
+            var existing = AssemblyLoadContext.Default.Assemblies.FirstOrDefault(x => string.Equals(x.GetName().Name, identity.Name, StringComparison.OrdinalIgnoreCase));
             if (existing is not null)
             {
                 // Default context cannot replace same-name business code in-process.
@@ -113,7 +113,8 @@ internal sealed class VerifiedPluginLoad : IDisposable
         private static readonly HashSet<string> SharedContractAssemblies = new(StringComparer.OrdinalIgnoreCase)
         {
             "CRS.Plugin.Abstractions",
-            "CRS.Plugin.Wpf"
+            "CRS.Plugin.Wpf",
+            "CRS.Worker.Ipc"
         };
 
         protected override Assembly? Load(AssemblyName assemblyName)
@@ -125,6 +126,19 @@ internal sealed class VerifiedPluginLoad : IDisposable
             if (path is null) return null;
             VerifyAssemblyIdentity(path, assemblyName);
             VerifyPackagePath(path);
+            // Development bundles may include byte-identical copies of host-owned UI libraries.
+            // Never create a second WPF control/resource registration for those assemblies.
+            var hostPath = Path.Combine(AppContext.BaseDirectory, Path.GetFileName(path));
+            if (File.Exists(hostPath))
+            {
+                VerifyAssemblyIdentity(hostPath, assemblyName);
+                using var host = File.OpenRead(hostPath);
+                using var candidate = File.OpenRead(path);
+                if (!SHA256.HashData(host).SequenceEqual(SHA256.HashData(candidate)))
+                    throw new InvalidDataException("插件依赖与宿主共享组件不匹配：" + assemblyName.Name);
+                PackageVerifier.EnsureLoadedAssemblyMatches(hostPath);
+                return Default.LoadFromAssemblyPath(hostPath);
+            }
             return LoadFromAssemblyPath(path);
         }
 
