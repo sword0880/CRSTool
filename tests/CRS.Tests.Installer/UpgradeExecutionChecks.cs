@@ -426,9 +426,11 @@ internal static class UpgradeExecutionChecks
             }
             return Task.CompletedTask;
         }
+        public Action? OnStart { get; init; }
         public async Task EnableStartAndWaitHealthyAsync(string program, TimeSpan timeout, CancellationToken ct)
         {
             StartCalls++;
+            OnStart?.Invoke();
             Disabled = false;
             var r = await journal.ReadAsync(ct) ?? throw new Exception("Missing record.");
             if (r.Stage != "Switched") return;

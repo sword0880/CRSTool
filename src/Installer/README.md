@@ -15,6 +15,8 @@ Windows Worker 的正式安装、升级、恢复、插件包维护和冷备维�
 
 修改 Worker 的命令成功后，管理器把已确认发行写入受保护的 `%ProgramFiles%\CRS\WorkerRecovery`。程序目录和服务都丢失、GitHub 不可用时，修复先使用该缓存。缓存只是额外来源，不能代替独立备份，详见[实现记录](../../docs/implementation/ARCHITECTURE_IMPLEMENTATION.md#worker-upgrade-recovery-slice)。
 
+怀疑安装卡住时，先运行 `status` 查看 `InstallerActivity`。判定为 `TerminationUnsafe` 的阶段禁止结束进程，按事务日志恢复。
+
 用新版管理器的 `status` 分别查看 `ServiceStatus` 和 `UpdateAgentStatus`。若为 `AccessDenied`，需在具备查询权限的会话中核对。若代理为 `NotInstalled`，用包含代理的新版 Setup 修复。旧管理器的 `upgrade` 只更新 Worker 程序。手动维护继续使用原有命令，禁止把服务专用入口当成管理员命令执行。
 
 ## Windows Worker 命令

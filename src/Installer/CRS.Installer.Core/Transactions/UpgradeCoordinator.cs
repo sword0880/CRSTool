@@ -337,6 +337,8 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
     {
         // Worker 持有数据租约核对快照后，在打开数据库前写入 Starting。
         progress?.Report(InstallationProgressStage.CheckingHealth);
+        // Startup and declared migrations run without file progress; declare their bound for monitoring.
+        progress?.Limit(timeout + TimeSpan.FromSeconds(60));
         await platform.EnableStartAndWaitHealthyAsync(program, timeout, ct);
         var current = await journal.ReadAsync(ct) ?? throw new InvalidDataException("Worker did not persist health.");
         Require(current.Id == record.Id && current.Stage == expected && current.ProgramLayout == record.ProgramLayout &&

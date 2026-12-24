@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.ServiceProcess;
 using System.Text.Json;
+using CRS.Installer.Core.Diagnostics;
 using CRS.Installer.Core.Packages;
 using CRS.Installer.Core.Transactions;
 using CRS.Installer.Windows.Security;
@@ -10,14 +11,15 @@ namespace CRS.Installer.Windows.Installation;
 
 internal static class WindowsWorkerMaintenance
 {
-    internal static async Task ExecuteAsync(string action, string? digest)
+    internal static async Task ExecuteAsync(string action, string? digest, InstallationProgress? progress = null)
     {
         var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
         var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
         var executable = UpgradeFiles.Child(program, "CRS.Worker.Service.exe");
         var services = new WindowsServiceManager();
-        var platform = new WindowsUpgradePlatform();
-        var installer = new WindowsFirstInstallPlatform();
+        var platform = new WindowsUpgradePlatform(progress);
+        var installer = new WindowsFirstInstallPlatform(progress);
+        progress?.Report(InstallationProgressStage.Checking);
         services.VerifyRegistration(executable, requireAutomatic: false);
         // Pause only before trying the lock owned by active automatic cleanup.
         // The journal, installed package and marker are still rechecked under the lease.

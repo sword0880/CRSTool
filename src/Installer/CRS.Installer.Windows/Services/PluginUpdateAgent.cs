@@ -151,12 +151,15 @@ internal sealed class PluginUpdateAgent : ServiceBase
             new Dictionary<string, object?> { ["plugin"] = request.Plugin, ["version"] = request.Version,
                 ["baseline"] = request.Baseline, ["candidate"] = candidate.ManifestSha256 }, token);
         // From this point the existing transaction and its journal own the result, even after the client stops.
-        var coordinator = new UpgradeCoordinator(new WindowsUpgradePlatform(), new WorkerPackageVerifier(),
+        // The agent process is long-lived, so each transaction gets its own heartbeat keyed by the service PID.
+        using var progress = InstallationProgress.Silent();
+        progress.Track(WindowsInstallerActivity.Start("agent-plugin"));
+        var coordinator = new UpgradeCoordinator(new WindowsUpgradePlatform(progress), new WorkerPackageVerifier(),
             verifyPrevious: (previous, _) =>
             {
                 if (previous.Manifest?.Development != false || !UpgradeFiles.Equal(previous.ManifestSha256, request.Baseline))
                     throw new InvalidDataException("The reserved Worker baseline is no longer active.");
-            });
+            }, progress: progress);
         WorkerUpgradeRecord result;
         try
         {

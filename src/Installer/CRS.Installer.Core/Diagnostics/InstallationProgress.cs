@@ -19,7 +19,30 @@ public sealed class InstallationProgress(Action<string> write) : IDisposable
     private readonly object gate = new();
     private Timer? heartbeat;
     private InstallationProgressStage? current;
+    private InstallerActivityRecorder? activity;
     private bool disposed;
+
+    /// <summary>Records stages for external monitoring without writing progress lines.</summary>
+    public static InstallationProgress Silent() => new(_ => { });
+
+    /// <summary>Mirrors stages into an activity heartbeat. The progress object owns and disposes it.</summary>
+    public void Track(InstallerActivityRecorder? recorder)
+    {
+        lock (gate)
+        {
+            activity?.Dispose();
+            activity = recorder;
+        }
+    }
+
+    /// <summary>Declares the bounded wait of the current stage, such as a startup and migration budget.</summary>
+    public void Limit(TimeSpan budget)
+    {
+        lock (gate)
+        {
+            if (!disposed) activity?.Limit(budget);
+        }
+    }
 
     public static InstallationProgress? Extract(ref string[] args)
     {
@@ -38,6 +61,7 @@ public sealed class InstallationProgress(Action<string> write) : IDisposable
         {
             if (disposed || current is InstallationProgressStage.Completed or InstallationProgressStage.Failed) return;
             current = stage;
+            activity?.Stage(stage);
             Write(stage);
         }
     }
@@ -62,6 +86,7 @@ public sealed class InstallationProgress(Action<string> write) : IDisposable
         lock (gate)
         {
             if (disposed || current is not (InstallationProgressStage.Staging or InstallationProgressStage.BackingUp)) return;
+            activity?.Progress();
             TryWrite(Prefix + "Files|" + completed.ToString(CultureInfo.InvariantCulture) + "|" +
                 total.ToString(CultureInfo.InvariantCulture));
         }
@@ -92,6 +117,7 @@ public sealed class InstallationProgress(Action<string> write) : IDisposable
         {
             disposed = true;
             heartbeat?.Dispose();
+            activity?.Dispose();
         }
     }
 }

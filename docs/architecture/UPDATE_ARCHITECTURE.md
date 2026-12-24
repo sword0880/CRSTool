@@ -212,6 +212,7 @@ dotnet run --project tests/CRS.Tests.Background -c Release -- --worker-plugin-di
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --repair-checks
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --upgrade-preflight-checks
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --recovery-cache-checks
+dotnet run --project tests/CRS.Tests.Installer -c Release -- --installer-activity-checks
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --installation-lock-checks
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --legacy-baseline-checks
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --progress-checks

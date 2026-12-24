@@ -21,18 +21,22 @@ try
     var options = ParseArgs(args);
     if (progress is not null && options.Command is not ("deploy" or "install" or "upgrade"))
         throw new ArgumentException("Progress is supported for deploy, install and upgrade.");
+    // Every mutating command records an advisory heartbeat. It never changes the transaction path.
+    using var silent = progress is null && WindowsInstallerActivity.Mutating(options.Command) ? InstallationProgress.Silent() : null;
+    var tracked = progress ?? silent;
+    if (WindowsInstallerActivity.Mutating(options.Command)) tracked?.Track(WindowsInstallerActivity.Start(options.Command));
     progress?.Report(InstallationProgressStage.Checking);
     switch (options.Command)
     {
         case "status": await ShowStatusAsync(options); break;
         case "diagnostics": await ShowDiagnosticsAsync(); break;
         case "verify": await VerifyPackageAsync(options); break;
-        case "install": await InstallAsync(options, progress); break;
-        case "recover-first-install": RecoverFirstInstall(options); break;
-        case "deploy": Deploy(options, progress); break;
-        case "deploy-archive": case "upgrade-signed": case "plugin-archive": DeployArchive(options); break;
-        case "uninstall": case "cold-enter": case "cold-resume": Maintain(options); break;
-        case "upgrade": case "recover": case "recover-plugin": await UpgradeOrRecoverAsync(options, progress); break;
+        case "install": await InstallAsync(options, tracked); break;
+        case "recover-first-install": RecoverFirstInstall(options, tracked); break;
+        case "deploy": Deploy(options, tracked); break;
+        case "deploy-archive": case "upgrade-signed": case "plugin-archive": DeployArchive(options, tracked); break;
+        case "uninstall": case "cold-enter": case "cold-resume": Maintain(options, tracked); break;
+        case "upgrade": case "recover": case "recover-plugin": await UpgradeOrRecoverAsync(options, tracked); break;
         case "help": case "--help": case "-h": PrintHelp(); break;
         default: PrintHelp(); Environment.ExitCode = 2; break;
     }
@@ -69,7 +73,8 @@ static async Task ShowStatusAsync(Arguments options)
         UpdateAgentStatus = ReadStatus(CRS.Update.Contracts.PluginActivationRequest.Service),
         ProgramDirectory = program, DataDirectory = data,
         InstalledManifestSha256 = manifestHash, UpgradeJournal = journal,
-        RecoveryCacheDirectory = WindowsRecoveryCache.Root, RecoveryCacheManifestSha256 = WindowsRecoveryCache.Entries() });
+        RecoveryCacheDirectory = WindowsRecoveryCache.Root, RecoveryCacheManifestSha256 = WindowsRecoveryCache.Entries(),
+        InstallerActivity = WindowsInstallerActivity.Read() });
 }
 
 static async Task ShowDiagnosticsAsync()
@@ -151,19 +156,19 @@ static void RunWithDeploymentMutex(Action action)
     finally { mutex.ReleaseMutex(); }
 }
 
-static void DeployArchive(Arguments options)
+static void DeployArchive(Arguments options, InstallationProgress? progress)
 {
     using var identity = WindowsIdentity.GetCurrent();
     if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
         throw new UnauthorizedAccessException("请以管理员身份运行安装管理器。");
     RunWithDeploymentMutex(() =>
     {
-        DeployArchiveAsync(options).GetAwaiter().GetResult();
+        DeployArchiveAsync(options, progress).GetAwaiter().GetResult();
         if (options.Get("--verify-only") is null) RefreshRecoveryCache();
     });
 }
 
-static void Maintain(Arguments options)
+static void Maintain(Arguments options, InstallationProgress? progress)
 {
     using var identity = WindowsIdentity.GetCurrent();
     if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
@@ -173,10 +178,10 @@ static void Maintain(Arguments options)
     if (options.Positionals.Count != 0 || options.Values.Count != (uninstall ? 0 : 1) ||
         (!uninstall && (digest is not { Length: 64 } || !digest.All(char.IsAsciiHexDigit))))
         throw new ArgumentException("维护命令参数无效，冷恢复需要已安装发行的可信清单摘要。");
-    RunWithDeploymentMutex(() => WindowsWorkerMaintenance.ExecuteAsync(options.Command, digest).GetAwaiter().GetResult());
+    RunWithDeploymentMutex(() => WindowsWorkerMaintenance.ExecuteAsync(options.Command, digest, progress).GetAwaiter().GetResult());
 }
 
-static async Task DeployArchiveAsync(Arguments options)
+static async Task DeployArchiveAsync(Arguments options, InstallationProgress? progress)
 {
     var archive = options.Positionals.Single();
     var digest = options.Get("--archive-sha256") ?? throw new ArgumentException("缺少可信压缩包 SHA-256。");
@@ -200,6 +205,7 @@ static async Task DeployArchiveAsync(Arguments options)
     var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
     using var staged = new WindowsWorkerArchive();
     Environment.ExitCode = 2;
+    progress?.Report(InstallationProgressStage.Verifying);
     var candidate = await staged.PrepareAsync(archive, digest, plugin, program, data);
     Action<PackageVerificationResult, WorkerUpgradeRecord?>? verifyPrevious = null;
     if (signed)
@@ -226,15 +232,15 @@ static async Task DeployArchiveAsync(Arguments options)
         WriteJson(new { Success = true, ReadOnly = true, candidate.ManifestSha256, candidate.Manifest!.Version });
     else if (plugin is not null || signed)
     {
-        var coordinator = new UpgradeCoordinator(new WindowsUpgradePlatform(), new WorkerPackageVerifier(),
-            verifyPrevious: verifyPrevious);
+        var coordinator = new UpgradeCoordinator(new WindowsUpgradePlatform(progress), new WorkerPackageVerifier(),
+            verifyPrevious: verifyPrevious, progress: progress);
         var result = await coordinator.UpgradeAsync(staged.Package, candidate.ManifestSha256, program, data,
             TimeSpan.FromSeconds(420), plugin);
         WriteJson(new { Success = true, Transaction = result });
     }
     else
     {
-        await DeployAsync(staged.Package, candidate.ManifestSha256, registerManager is not null);
+        await DeployAsync(staged.Package, candidate.ManifestSha256, registerManager is not null, progress);
         if (registerManager is not null) new WindowsServiceManager().EnsureAgent();
     }
     Environment.ExitCode = 0;
@@ -473,7 +479,7 @@ static void ReportBaselineSource(InstallationProgress? progress, string source)
         : InstallationProgressStage.VerifyingPayload);
 }
 
-static void RecoverFirstInstall(Arguments options)
+static void RecoverFirstInstall(Arguments options, InstallationProgress? progress)
 {
     using var identity = WindowsIdentity.GetCurrent();
     if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
@@ -489,7 +495,7 @@ static void RecoverFirstInstall(Arguments options)
         var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
         var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
         var coordinator = new FirstInstallCoordinator(new WorkerPackageVerifier(), new JsonInstallationJournal(data),
-            new WindowsFirstInstallPlatform(), new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")));
+            new WindowsFirstInstallPlatform(progress), new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl")), progress);
         var result = coordinator.RecoverAsync(program, data, id, stage).GetAwaiter().GetResult();
         WriteJson(new { Success = true, Action = "FirstInstallRecovered", Transaction = result });
     });

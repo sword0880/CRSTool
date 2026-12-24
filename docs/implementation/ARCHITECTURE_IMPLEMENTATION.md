@@ -58,7 +58,23 @@ dotnet run --project tests/CRS.Tests.Installer -c Release -- --upgrade-preflight
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --recovery-cache-checks
 ```
 
-第一组 20 项覆盖空间不足、停服后各阶段失败的自动恢复、数据变化与旧程序损坏时拒绝回退，以及提交后异常。第二组 12 项覆盖缓存复用与淘汰、篡改重建、错误硬链接回退、空间不足、不受信任目录、中断暂存、版本歧义、来源顺序，以及程序与服务同时缺失、GitHub 不可用时“有缓存可修复、无缓存必须拒绝”。两组均使用文件系统实测和服务替身。真机 SCM 停服、强杀与断电模拟、安装超时监控仍待隔离 Windows 环境验证。
+第一组 20 项覆盖空间不足、停服后各阶段失败的自动恢复、数据变化与旧程序损坏时拒绝回退，以及提交后异常。第二组 12 项覆盖缓存复用与淘汰、篡改重建、错误硬链接回退、空间不足、不受信任目录、中断暂存、版本歧义、来源顺序，以及程序与服务同时缺失、GitHub 不可用时“有缓存可修复、无缓存必须拒绝”。两组均使用文件系统实测和服务替身。
+
+### 安装超时监控
+
+[InstallerActivity](../../src/Installer/CRS.Installer.Core/Diagnostics/InstallerActivity.cs) 只做诊断，不结束、不通知任何进程，事务日志仍是唯一依据。
+
+- **心跳。** 所有会修改状态的管理器命令，以及代理每次插件事务，都在 `%ProgramData%\CRS\InstallerActivity\<PID>.json` 原子写入命令、阶段、阶段开始、最近文件进度和心跳时间，每 5 秒刷新一次。目录位于 Worker 数据目录之外，仅 SYSTEM 和 Administrators 可写，LocalService 的 Worker 无法伪造或删除。正常退出时删除记录。已退出超过 7 天的记录在下次启动时清理。没有 `--progress-v1` 时阶段只写心跳，不输出进度行。
+- **判定。** 进程已退出或 PID 已被复用时为 `Exited`，无法查询进程身份时为 `Unverified`。心跳停止 30 秒为 `Unresponsive`。超过阶段上限加 15 秒宽限为 `StageTimeout`，上限沿用现有代码：安装锁 90 秒、暂停清理 60 秒、停服 65 秒、目录切换 12 秒、下载修复基线 4 分钟、启动服务 45 秒、SCM 注册 60 秒。启动健康检查由协调器声明“启动超时加迁移预算加 60 秒”。没有上限的阶段 5 分钟无进度为 `NoProgress`，整体超过 45 分钟为 `OverallTimeout`。
+- **结束进程的边界。** 备份、暂存、目录切换、启动、健康检查、提交、恢复和修复阶段即使判定卡住，也标为 `TerminationUnsafe` 并提示禁止结束进程，按事务日志恢复。`status` 输出 `InstallerActivity`，列出每个活动安装器的判定、阶段时长、静默时长和处理建议。
+
+```powershell
+dotnet run --project tests/CRS.Tests.Installer -c Release -- --installer-activity-checks
+```
+
+5 组检查覆盖各类判定、PID 复用、不可查询进程、禁止结束的阶段、原子写入、阶段切换时重置上限、文件进度、过期清理、非法命令标签，以及真实协调器在等待健康前声明 360 秒上限（300 秒启动超时、无迁移）。
+
+真机 SCM 停服、强杀与断电模拟，以及 Desktop 任务中心展示心跳判定，仍待隔离 Windows 环境验证或后续开发。
 
 ## 联合导入与业务原子性
 
