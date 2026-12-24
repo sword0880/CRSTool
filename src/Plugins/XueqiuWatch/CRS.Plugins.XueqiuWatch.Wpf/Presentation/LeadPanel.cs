@@ -74,7 +74,7 @@ internal sealed class LeadPanel : UserControl
     internal event Action<int>? CountChanged;
     internal event Action<WatchLoginStatus?>? LoginStatusChanged;
     internal bool HasLoadedMessages => loadedMessages;
-    private (DateOnly? From, DateOnly? Before) ActiveRange =>
+    internal (DateOnly? From, DateOnly? Before) ActiveRange =>
         (dateFilter.SelectedItem as DateRangeChoice ?? DateRanges[1]).Resolve(WatchProtocol.BeijingToday);
 
     internal LeadPanel(WorkerWatchClient client, CancellationToken lifetime, Func<Func<Task>, Task> run,
