@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CRS.Installer.Core.Transactions;
+using CRS.Update.Core;
 
 namespace CRS.Installer.Core.Packages;
 
@@ -15,7 +16,7 @@ public static class ReleaseUpgradePolicy
     }
     private static JsonElement Metadata(PackageVerificationResult p) => Read(p.PackageDirectory, "release.json");
     private static void Require(bool value, string message) { if (!value) throw new InvalidDataException(message); }
-    private static readonly string[] Markers = ["xueqiuPluginUpgradeFromSha256", "nationalTeamPluginUpgradeFromSha256"];
+    private static IReadOnlyList<string> Markers => PluginRegistry.UpgradeMarkers;
     public static int? ProgramLayout(PackageVerificationResult package)
     {
         var release = Metadata(package);
@@ -76,15 +77,10 @@ public static class ReleaseUpgradePolicy
                     $"allowed source versions [{string.Join(", ", next.UpgradeFromVersions)}]."));
             return;
         }
-        var (marker, assembly, entryType, schema, migrationType) = pluginId switch
-        {
-            "crs.xueqiu-watch" => (Markers[0], "CRS.Plugins.XueqiuWatch.Jobs.dll",
-                "CRS.Plugins.XueqiuWatch.Jobs.XueqiuBackgroundEntry", 1, (string?)null),
-            "crs.national-team" => (Markers[1], "CRS.Plugins.NationalTeam.Jobs.dll",
-                "CRS.Plugins.NationalTeam.Jobs.NationalTeamBackgroundEntry", 2,
-                "CRS.Plugins.NationalTeam.Jobs.NationalTeamStorageMigrationEntry"),
-            _ => throw new InvalidDataException("Unsupported plugin update channel.")
-        };
+        var plugin = PluginRegistry.FindWorker(pluginId) ?? throw new InvalidDataException("Unsupported plugin update channel.");
+        var contract = plugin.Worker!;
+        var (marker, assembly, entryType, schema, migrationType) =
+            (plugin.UpgradeMarker, contract.Assembly, contract.EntryType, contract.Schema, contract.MigrationEntryType);
         Require(previous.Version == next.Version && UpgradeFiles.Equal(b.GetProperty(marker).GetString(), old.ManifestSha256) &&
             !Markers.Any(x => x != marker && b.TryGetProperty(x, out _)) &&
             MigrationBudget(old) == TimeSpan.Zero && MigrationBudget(candidate) == TimeSpan.Zero, "Plugin baseline or migration contract invalid.");
@@ -126,7 +122,7 @@ public static class ReleaseUpgradePolicy
             var m = Read(p.PackageDirectory, prefix + "plugin.json", 64 * 1024);
             var entry = m.GetProperty("backgroundEntry");
             Require(m.GetProperty("id").GetString() == pluginId && m.GetProperty("version").GetString() == version &&
-                m.GetProperty("hostContract").GetString() == "2.0" && m.GetProperty("schemaVersion").GetInt32() == schema &&
+                m.GetProperty("hostContract").GetString() == contract.HostContract && m.GetProperty("schemaVersion").GetInt32() == schema &&
                 entry.GetProperty("assembly").GetString() == assembly && entry.GetProperty("type").GetString() == entryType,
                 "Plugin host or storage contract mismatch.");
             var hasMigration = m.TryGetProperty("storageMigrationEntry", out var storage);

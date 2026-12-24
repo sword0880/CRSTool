@@ -121,7 +121,7 @@ internal sealed class PluginUpdateAgent : ServiceBase
         var asset = request.Asset(current.Version);
         if (request.Protocol == 2 && !UpgradeFiles.Equal(request.CoreHash, Core.WorkerCoreFingerprint.Compute(ProgramRoot)))
             throw new InvalidDataException("Worker core fingerprint mismatch.");
-        using var response = await http.GetAsync("https://api.github.com/repos/sword0880/CRSTool/releases/tags/" + asset.Tag, token);
+        using var response = await http.GetAsync(Core.ReleaseCatalog.ReleasesApi + "/tags/" + Uri.EscapeDataString(asset.Tag), token);
         response.EnsureSuccessStatusCode();
         request.VerifyPublication(await response.Content.ReadAsByteArrayAsync(token), current.Version);
         using var stage = new WindowsWorkerArchive();

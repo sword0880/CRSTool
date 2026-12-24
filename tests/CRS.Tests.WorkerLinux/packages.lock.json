@@ -170,6 +170,9 @@
       "crs.plugins.xueqiuwatch.core": {
         "type": "Project"
       },
+      "crs.update.core": {
+        "type": "Project"
+      },
       "crs.worker.abstractions": {
         "type": "Project",
         "dependencies": {
@@ -191,7 +194,8 @@
       "crs.worker.service.linux": {
         "type": "Project",
         "dependencies": {
-          "CRS.Worker.Ipc.Linux": "[2.0.1, )",
+          "CRS.Update.Core": "[1.0.0, )",
+          "CRS.Worker.Ipc.Linux": "[2.0.13, )",
           "CRS.Worker.PluginHost": "[2.0.0, )",
           "MailKit": "[4.17.0, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",

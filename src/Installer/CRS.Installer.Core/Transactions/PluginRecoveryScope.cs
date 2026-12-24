@@ -7,7 +7,7 @@ namespace CRS.Installer.Core.Transactions;
 public sealed record PluginRecoveryScope(string TransactionId, string PluginId, string PreviousReleaseHash,
     string CandidateReleaseHash, string PreviousPluginVersion, string CandidatePluginVersion)
 {
-    public static bool Supported(string? id) => id is "crs.xueqiu-watch" or "crs.national-team";
+    public static bool Supported(string? id) => CRS.Update.Core.PluginRegistry.FindWorker(id) is not null;
 
     private static string PathFor(string data, string id) =>
         UpgradeFiles.Child(data, "maintenance/plugin-" + Guid.ParseExact(id, "N").ToString("N") + ".json");

@@ -224,7 +224,7 @@ internal sealed class WorkerAutomaticPluginActivation(string dataDirectory, stri
         if (file.Length > 4096) throw new InvalidDataException("Invalid activation receipt.");
         var attempt = JsonSerializer.Deserialize<Attempt>(file);
         if (attempt is null || !Hash(attempt.Baseline) || !Hash(attempt.Digest) ||
-            attempt.Plugin is not ("crs.national-team" or "crs.xueqiu-watch") ||
+            Update.Core.PluginRegistry.FindWorker(attempt.Plugin) is null ||
             !Version.TryParse(attempt.Version, out _) || attempt.StartedUtc == default ||
             attempt.Number is < 1 or > MaxAttempts ||
             (attempt.RetryUtc is { } retry && (attempt.RequestId == Guid.Empty || retry <= attempt.StartedUtc)))
@@ -292,10 +292,9 @@ internal sealed class WorkerAutomaticPluginActivation(string dataDirectory, stri
             !Version.TryParse(row.ReleasedVersion, out var version) || version.Build < 0 || version.Revision >= 0 ||
             version.ToString(3) != row.ReleasedVersion || !Version.TryParse(row.InstalledVersion, out var installed) ||
             version <= installed || row.State != "Downloaded") return false;
-        var name = row.PluginId switch { "crs.national-team" => "NationalTeam", "crs.xueqiu-watch" => "XueqiuWatch", _ => null };
         workerVersion ??= typeof(BackgroundRuntime).Assembly.GetName().Version!.ToString(3);
-        return name is not null && (coreHash is null || Hash(coreHash)) &&
-            row.AssetName == Update.Core.WorkerCoreFingerprint.AssetName(name, version.ToString(3), workerVersion, baseline, coreHash);
+        return Update.Core.PluginRegistry.FindWorker(row.PluginId) is { } plugin && (coreHash is null || Hash(coreHash)) &&
+            row.AssetName == Update.Core.WorkerCoreFingerprint.AssetName(plugin.Channel, version.ToString(3), workerVersion, baseline, coreHash);
     }
 
     private void Report(string state, string? plugin, string? version, Exception? error = null)

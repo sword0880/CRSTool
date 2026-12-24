@@ -17,15 +17,14 @@ public static class WorkerCoreFingerprint
             writer.WriteStartObject();
             foreach (var property in Ordered(document.RootElement))
             {
-                if (property.Name is "xueqiuPluginUpgradeFromSha256" or "nationalTeamPluginUpgradeFromSha256") continue;
+                if (PluginRegistry.UpgradeMarkers.Contains(property.Name, StringComparer.Ordinal)) continue;
                 writer.WritePropertyName(property.Name);
                 if (property.Name != "files") { WriteMetadata(writer, property.Value); continue; }
                 writer.WriteStartObject();
                 foreach (var file in Ordered(property.Value))
                 {
-                    if (file.Name == "trusted-background-plugins.json" ||
-                        file.Name.StartsWith("Plugins/crs.xueqiu-watch/", StringComparison.Ordinal) ||
-                        file.Name.StartsWith("Plugins/crs.national-team/", StringComparison.Ordinal)) continue;
+                    if (file.Name == "trusted-background-plugins.json" || PluginRegistry.WorkerPlugins.Any(plugin =>
+                        file.Name.StartsWith("Plugins/" + plugin.Id + "/", StringComparison.Ordinal))) continue;
                     writer.WriteString(file.Name, file.Value.GetString()!.ToUpperInvariant());
                 }
                 writer.WriteEndObject();

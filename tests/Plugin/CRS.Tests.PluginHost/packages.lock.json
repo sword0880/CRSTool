@@ -306,7 +306,10 @@
         "type": "Project"
       },
       "crs.installer.core": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "CRS.Update.Core": "[1.0.0, )"
+        }
       },
       "crs.plugin.abstractions": {
         "type": "Project",
@@ -326,8 +329,12 @@
         "dependencies": {
           "CRS.Installer.Core": "[1.0.0, )",
           "CRS.Plugin.Wpf": "[1.0.0, )",
+          "CRS.Update.Core": "[1.0.0, )",
           "Quartz": "[4.1.0, )"
         }
+      },
+      "crs.update.core": {
+        "type": "Project"
       },
       "Quartz": {
         "type": "CentralTransitive",

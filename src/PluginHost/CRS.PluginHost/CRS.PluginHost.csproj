@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework><UseWPF>true</UseWPF></PropertyGroup>
- <ItemGroup><ProjectReference Include="../CRS.Plugin.Wpf/CRS.Plugin.Wpf.csproj" /><ProjectReference Include="../../Installer/CRS.Installer.Core/CRS.Installer.Core.csproj" /><PackageReference Include="Quartz" /></ItemGroup>
+ <ItemGroup><ProjectReference Include="../CRS.Plugin.Wpf/CRS.Plugin.Wpf.csproj" /><ProjectReference Include="../../Installer/CRS.Installer.Core/CRS.Installer.Core.csproj" /><ProjectReference Include="../../Update/CRS.Update.Core/CRS.Update.Core.csproj" /><PackageReference Include="Quartz" /></ItemGroup>
  <ItemGroup><InternalsVisibleTo Include="CRS.Tests.Wpf" /></ItemGroup>
 </Project>

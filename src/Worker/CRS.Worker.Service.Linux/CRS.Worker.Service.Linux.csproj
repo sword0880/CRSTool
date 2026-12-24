@@ -7,6 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="../CRS.Worker.Ipc.Linux/CRS.Worker.Ipc.Linux.csproj" />
     <ProjectReference Include="../CRS.Worker.PluginHost/CRS.Worker.PluginHost.csproj" />
+    <ProjectReference Include="../../Update/CRS.Update.Core/CRS.Update.Core.csproj" />
     <ProjectReference Include="../CRS.Worker.PluginRunner.Linux/CRS.Worker.PluginRunner.Linux.csproj" ReferenceOutputAssembly="false" Private="false" />
     <PackageReference Include="Quartz" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" />
@@ -22,7 +23,7 @@
     <EmbeddedResource Include="../CRS.Worker.Service/Resources/legacy-annual-exchange-rates.json" LogicalName="CRS.Worker.Service.Resources.legacy-annual-exchange-rates.json" />
     <Compile Include="../CRS.Worker.Service/Security/ServiceKeyRecoveryEnvelope.cs" Link="Shared/ServiceKeyRecoveryEnvelope.cs" />
     <!-- Shared Deployment sources reference the Windows agent contract. They return before any pipe or SCM call on Linux. -->
-    <Compile Include="../../Update/CRS.Update.Contracts/PluginActivationRequest.cs;../../Update/CRS.Update.Core/WorkerCoreFingerprint.cs" Link="Shared/Update/%(Filename)%(Extension)" />
+    <Compile Include="../../Update/CRS.Update.Contracts/PluginActivationRequest.cs" Link="Shared/Update/%(Filename)%(Extension)" />
     <Compile Include="../CRS.Worker.Ipc/PipeServerIdentity.cs" Link="Shared/Update/PipeServerIdentity.cs" />
     <Compile Include="../CRS.Worker.Service/Recovery/WindowsSnapshotFormat.cs;../CRS.Worker.Service/Recovery/WindowsSnapshotDatabaseChecks.cs;../CRS.Worker.Service/Recovery/WindowsSnapshotTransfer.cs" Link="Shared/%(Filename)%(Extension)" />
     <Compile Include="../../Shared/CRS.Notifications/Contracts/EmailContracts.cs;../../Shared/CRS.Notifications/Channels/Email/SmtpEmailTransport.cs" Link="Shared/Notifications/%(Filename)%(Extension)" />

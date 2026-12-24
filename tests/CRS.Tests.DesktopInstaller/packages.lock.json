@@ -3,6 +3,12 @@
   "dependencies": {
     "net10.0-windows7.0": {
       "crs.installer.core": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.Update.Core": "[1.0.0, )"
+        }
+      },
+      "crs.update.core": {
         "type": "Project"
       }
     }

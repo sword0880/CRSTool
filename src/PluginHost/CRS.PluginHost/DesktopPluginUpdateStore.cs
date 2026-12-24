@@ -9,10 +9,14 @@ namespace CRS.PluginHost;
 
 public sealed record DesktopPluginChannel(string Id, string Name, string TagPrefix, string AssetName, int Schema, string EntryAssembly)
 {
-    public static DesktopPluginChannel Xueqiu { get; } =
-        new("crs.xueqiu-watch", "观点追踪", "plugin-xueqiu-watch-v", "XueqiuWatch", 1, "CRS.Plugins.XueqiuWatch.Wpf.dll");
-    public static DesktopPluginChannel NationalTeam { get; } =
-        new("crs.national-team", "国家队", "plugin-national-team-v", "NationalTeam", 2, "CRS.Plugins.NationalTeamWatch.dll");
+    public static DesktopPluginChannel Xueqiu { get; } = From("crs.xueqiu-watch");
+    public static DesktopPluginChannel NationalTeam { get; } = From("crs.national-team");
+
+    // The shared registry owns plugin identity; this record only adds the Desktop view of it.
+    public static DesktopPluginChannel From(string id) => CRS.Update.Core.PluginRegistry.Get(id) is
+        { Desktop: { } desktop } plugin
+            ? new(plugin.Id, plugin.DisplayName, plugin.TagPrefix, plugin.Channel, desktop.Schema, desktop.EntryAssembly)
+            : throw new InvalidDataException("插件没有桌面端发行通道：" + id);
 }
 
 /// <summary>Safe, read-only projection of the latest durable transaction for the management UI.</summary>

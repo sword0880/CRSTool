@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
+using CRS.Update.Core;
 using CRS.Worker.Ipc;
 
 namespace CRS.Worker.Service;
@@ -8,8 +9,7 @@ namespace CRS.Worker.Service;
 /// <summary>Bounded, protected cache for official plugin archives. Never extracts or launches a package.</summary>
 internal static class WorkerPluginDownloadCache
 {
-    private const string Root = "https://github.com/sword0880/CRSTool/releases/download/";
-    private static readonly string[] Ids = ["crs.national-team", "crs.xueqiu-watch"];
+    private static readonly string[] Ids = PluginRegistry.WorkerPlugins.Select(x => x.Id).ToArray();
 
     internal static async Task<WorkerPluginUpdateSnapshot> StageAsync(HttpClient http, string dataDirectory,
         WorkerPluginUpdateMonitor.Baseline baseline, WorkerPluginUpdateSnapshot discovery, CancellationToken token)
@@ -56,12 +56,7 @@ internal static class WorkerPluginDownloadCache
     private static async Task PrepareAsync(HttpClient http, string directory, WorkerPluginUpdateMonitor.Baseline baseline,
         WorkerPluginUpdateStatus row, CancellationToken token)
     {
-        var channel = row.PluginId switch
-        {
-            "crs.national-team" => (Name: "NationalTeam", Tag: "plugin-national-team-v"),
-            "crs.xueqiu-watch" => (Name: "XueqiuWatch", Tag: "plugin-xueqiu-watch-v"),
-            _ => throw new InvalidDataException("Unknown plugin channel.")
-        };
+        var plugin = PluginRegistry.GetWorker(row.PluginId);
         if (!Version.TryParse(row.ReleasedVersion, out var version) || version.Build < 0 || version.Revision >= 0 ||
             version.ToString(3) != row.ReleasedVersion || !baseline.Versions.TryGetValue(row.PluginId, out var installed) ||
             version <= installed || row.InstalledVersion != installed.ToString(3) ||
@@ -72,7 +67,7 @@ internal static class WorkerPluginDownloadCache
             row.AssetBytes is not (> 0 and <= WorkerPluginUpdateMonitor.MaxArchiveBytes))
             throw new InvalidDataException("Invalid plugin candidate.");
 
-        var expected = Update.Core.WorkerCoreFingerprint.AssetName(channel.Name, version.ToString(3),
+        var expected = WorkerCoreFingerprint.AssetName(plugin.Channel, version.ToString(3),
             baseline.WorkerVersion, baseline.ReleaseHash, row.AssetName?.Contains("-core-", StringComparison.Ordinal) == true ? baseline.CoreHash : null);
         if (row.AssetName != expected) throw new InvalidDataException("Plugin baseline mismatch.");
 
@@ -91,7 +86,7 @@ internal static class WorkerPluginDownloadCache
         deadline.CancelAfter(TimeSpan.FromMinutes(4));
         try
         {
-            var uri = new Uri(Root + channel.Tag + version.ToString(3) + "/" + Uri.EscapeDataString(expected));
+            var uri = new Uri(ReleaseCatalog.DownloadUrl(plugin.Tag(version.ToString(3)), expected));
             using var response = await OpenAsync(http, uri, deadline.Token).ConfigureAwait(false);
             if (response.Content.Headers.ContentLength is { } length && length != bytes)
                 throw new InvalidDataException("Plugin content length differs from release.");

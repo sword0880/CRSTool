@@ -196,7 +196,7 @@ static async Task DeployArchiveAsync(Arguments options, InstallationProgress? pr
         _ => new[] { "--archive-sha256", "--verify-only", "--register-manager" }
     };
     if (options.Values.Keys.Any(key => !allowed.Contains(key, StringComparer.OrdinalIgnoreCase)) ||
-        (options.Command == "plugin-archive" && plugin is not ("crs.national-team" or "crs.xueqiu-watch")) ||
+        (options.Command == "plugin-archive" && CRS.Update.Core.PluginRegistry.FindWorker(plugin) is null) ||
         (verifyOnly is not null && verifyOnly != "true") ||
         (registerManager is not null && (registerManager != "true" || verifyOnly is not null)))
         throw new ArgumentException("压缩包命令参数无效。");

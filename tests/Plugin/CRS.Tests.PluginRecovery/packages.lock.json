@@ -375,7 +375,7 @@
           "CRS.AI.Contracts": "[0.1.0, )",
           "CRS.AI.Infrastructure": "[0.1.0, )",
           "CRS.AI.Query": "[0.1.0, )",
-          "CRS.Worker.Ipc": "[2.0.5, )",
+          "CRS.Worker.Ipc": "[2.0.13, )",
           "System.ServiceProcess.ServiceController": "[8.0.0, )"
         }
       },
@@ -398,7 +398,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.AI.Contracts": "[0.1.0, )",
-          "CRS.Worker.Ipc": "[2.0.5, )"
+          "CRS.Worker.Ipc": "[2.0.13, )"
         }
       },
       "crs.application": {
@@ -419,7 +419,7 @@
           "CRS.Infrastructure": "[1.0.0, )",
           "CRS.Installer.Core": "[1.0.0, )",
           "CRS.PluginHost": "[1.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.5, )",
+          "CRS.Worker.Ipc": "[2.0.13, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "DataGridExtensions": "[2.9.1, )",
           "LiveChartsCore.SkiaSharpView.WPF": "[2.0.5, )",
@@ -455,7 +455,10 @@
         }
       },
       "crs.installer.core": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "CRS.Update.Core": "[1.0.0, )"
+        }
       },
       "crs.plugin.abstractions": {
         "type": "Project",
@@ -475,6 +478,7 @@
         "dependencies": {
           "CRS.Installer.Core": "[1.0.0, )",
           "CRS.Plugin.Wpf": "[1.0.0, )",
+          "CRS.Update.Core": "[1.0.0, )",
           "Quartz": "[4.1.0, )"
         }
       },
@@ -489,7 +493,7 @@
         "dependencies": {
           "CRS.Plugin.Wpf": "[1.0.0, )",
           "CRS.Plugins.NationalTeam.Core": "[2.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.5, )",
+          "CRS.Worker.Ipc": "[2.0.13, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "DataGridExtensions": "[2.9.1, )",
           "LiveChartsCore.SkiaSharpView.WPF": "[2.0.5, )",
@@ -501,6 +505,9 @@
         "dependencies": {
           "Konscious.Security.Cryptography.Argon2": "[1.3.1, )"
         }
+      },
+      "crs.update.core": {
+        "type": "Project"
       },
       "crs.worker.abstractions": {
         "type": "Project",

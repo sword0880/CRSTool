@@ -13,19 +13,13 @@ public static class WorkerPluginBundle
     public const string Metadata = "plugin-update.json";
     private const string Index = "trusted-background-plugins.json";
     private const string Manifest = "release.json";
-    private const string XueqiuMarker = "xueqiuPluginUpgradeFromSha256";
-    private const string NationalMarker = "nationalTeamPluginUpgradeFromSha256";
-
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     private sealed record Bundle(int Format, string WorkerVersion, string CoreSha256, string PluginId,
         string Version, Dictionary<string, string> Files);
 
-    private static (string Channel, string Marker) Identity(string id) => id switch
-    {
-        "crs.national-team" => ("NationalTeam", NationalMarker),
-        "crs.xueqiu-watch" => ("XueqiuWatch", XueqiuMarker),
-        _ => throw new InvalidDataException("Unknown Worker plugin.")
-    };
+    private static (string Channel, string Marker) Identity(string id) =>
+        PluginRegistry.FindWorker(id) is { } plugin ? (plugin.Channel, plugin.UpgradeMarker) :
+            throw new InvalidDataException("Unknown Worker plugin.");
 
     private static JsonNode Read(string root, string file, string? digest = null)
     {
@@ -108,8 +102,7 @@ public static class WorkerPluginBundle
         entry["directory"] = id + "/" + bundle.Version;
         entry["files"] = JsonSerializer.SerializeToNode(bundle.Files);
         files[Index] = Write(Index, index);
-        release.Remove(NationalMarker);
-        release.Remove(XueqiuMarker);
+        foreach (var other in PluginRegistry.UpgradeMarkers) release.Remove(other);
         release[marker] = current.ManifestSha256;
         var candidate = await new WorkerPackageVerifier().VerifyAsync(target, Write(Manifest, release), token);
         _ = Formal(candidate);

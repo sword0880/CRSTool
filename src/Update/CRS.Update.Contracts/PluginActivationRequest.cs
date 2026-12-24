@@ -24,28 +24,16 @@ internal sealed record PluginActivationRequest(int Protocol, Guid RequestId, str
             RequestId == Guid.Empty || !ValidVersion(Version) || !ValidVersion(workerVersion) ||
             !Hash(Baseline) || !Hash(Digest) || Bytes is <= 0 or > MaxBytes)
             throw new InvalidDataException("Invalid plugin activation identity.");
-        var (tag, name) = Plugin switch
-        {
-            "crs.national-team" => ("plugin-national-team-v", "NationalTeam"),
-            "crs.xueqiu-watch" => ("plugin-xueqiu-watch-v", "XueqiuWatch"),
-            _ => throw new InvalidDataException("Unknown plugin channel.")
-        };
-        return (tag + Version, Core.WorkerCoreFingerprint.AssetName(name, Version, workerVersion, Baseline, CoreHash));
+        var plugin = Core.PluginRegistry.FindWorker(Plugin) ?? throw new InvalidDataException("Unknown plugin channel.");
+        return (plugin.Tag(Version), Core.WorkerCoreFingerprint.AssetName(plugin.Channel, Version, workerVersion, Baseline, CoreHash));
     }
 
+    /// <summary>Re-reads the release independently with the shared catalog rules; caller digests are only compared.</summary>
     internal void VerifyPublication(byte[] json, string workerVersion)
     {
         var asset = Asset(workerVersion);
-        using var doc = JsonDocument.Parse(json);
-        var release = doc.RootElement;
-        if (release.GetProperty("tag_name").GetString() != asset.Tag ||
-            release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean())
-            throw new InvalidDataException("Not a stable release.");
-        var matches = release.GetProperty("assets").EnumerateArray()
-            .Where(x => x.GetProperty("name").GetString() == asset.Name).Take(2).ToArray();
-        if (matches is not [var file] || file.GetProperty("state").GetString() != "uploaded" ||
-            file.GetProperty("size").GetInt64() != Bytes ||
-            !string.Equals(file.GetProperty("digest").GetString(), "sha256:" + Digest, StringComparison.OrdinalIgnoreCase))
+        if (Core.ReleaseCatalog.ReadOne(json, asset.Tag, MaxBytes)?.Single(asset.Name) is not { } file ||
+            file.Size != Bytes || !string.Equals(file.Sha256, Digest, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Asset is not bound to the published release.");
     }
 

@@ -315,7 +315,10 @@
         }
       },
       "crs.installer.core": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "CRS.Update.Core": "[1.0.0, )"
+        }
       },
       "crs.installer.windows": {
         "type": "Project",
@@ -345,6 +348,9 @@
           "SQLitePCLRaw.bundle_e_sqlcipher": "[2.1.11, )"
         }
       },
+      "crs.update.core": {
+        "type": "Project"
+      },
       "crs.worker.abstractions": {
         "type": "Project",
         "dependencies": {
@@ -373,7 +379,8 @@
         "type": "Project",
         "dependencies": {
           "CRS.Notifications": "[1.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.5, )",
+          "CRS.Update.Core": "[1.0.0, )",
+          "CRS.Worker.Ipc": "[2.0.13, )",
           "CRS.Worker.PluginHost": "[2.0.0, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "Microsoft.Extensions.Hosting": "[8.0.0, )",

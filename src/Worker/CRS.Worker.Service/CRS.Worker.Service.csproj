@@ -8,10 +8,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Update/CRS.Update.Contracts/PluginActivationRequest.cs" Link="Contracts/PluginActivationRequest.cs" />
-    <Compile Include="../../Update/CRS.Update.Core/WorkerCoreFingerprint.cs" Link="Updates/WorkerCoreFingerprint.cs" />
     <EmbeddedResource Include="Resources/legacy-annual-exchange-rates.json" LogicalName="CRS.Worker.Service.Resources.legacy-annual-exchange-rates.json" />
     <ProjectReference Include="../CRS.Worker.PluginHost/CRS.Worker.PluginHost.csproj" />
     <ProjectReference Include="../CRS.Worker.Ipc/CRS.Worker.Ipc.csproj" />
+    <ProjectReference Include="../../Update/CRS.Update.Core/CRS.Update.Core.csproj" />
     <ProjectReference Include="../../Shared/CRS.Notifications/CRS.Notifications.csproj" />
     <ProjectReference Include="../CRS.Worker.PluginRunner/CRS.Worker.PluginRunner.csproj" ReferenceOutputAssembly="false" Private="false" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />

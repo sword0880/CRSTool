@@ -37,6 +37,11 @@ try
         await UpgradeExecutionChecks.RunPreflightAsync(root);
         return;
     }
+    if (args is ["--release-catalog-checks"])
+    {
+        await ReleaseCatalogChecks.RunAsync();
+        return;
+    }
     if (args is ["--installer-activity-checks"])
     {
         await InstallerActivityChecks.RunAsync(root);
@@ -126,6 +131,7 @@ try
     passed += await UpgradeExecutionChecks.RunPreflightAsync(root);
     passed += await RecoveryCacheChecks.RunAsync(root);
     passed += await InstallerActivityChecks.RunAsync(root);
+    passed += await ReleaseCatalogChecks.RunAsync();
     passed += await UpgradeExecutionChecks.RunAsync(root);
     passed += await ReleasePolicyChecks.RunAsync(root);
     Console.WriteLine($"PASS: {passed} installer verification checks.");

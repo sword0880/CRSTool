@@ -19,11 +19,13 @@ public static class DesktopPluginChannelRegistry
 
     private static IReadOnlyList<DesktopPluginChannel> Build()
     {
-        DesktopPluginChannel[] registered =
-        [
-            DesktopPluginChannel.NationalTeam,
-            DesktopPluginChannel.Xueqiu
-        ];
+        // Order and identity come from the shared registry; reuse the singletons that other code compares by reference.
+        var registered = CRS.Update.Core.PluginRegistry.DesktopPlugins.Select(plugin => plugin.Id switch
+        {
+            "crs.national-team" => DesktopPluginChannel.NationalTeam,
+            "crs.xueqiu-watch" => DesktopPluginChannel.Xueqiu,
+            _ => DesktopPluginChannel.From(plugin.Id)
+        }).ToArray();
 
         EnsureUnique(registered.Select(x => x.Id), "插件 ID");
         EnsureUnique(registered.Select(x => x.TagPrefix), "Release Tag 前缀");

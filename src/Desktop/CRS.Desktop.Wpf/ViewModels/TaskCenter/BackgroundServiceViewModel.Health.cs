@@ -79,13 +79,15 @@ public partial class BackgroundServiceViewModel
         if (snapshot.State == "Unavailable") return $"后台插件检查失败，将自动重试（{time}）。";
         var lines = snapshot.Plugins.Select(plugin =>
         {
-            var name = plugin.PluginId switch { "crs.national-team" => "国家队", "crs.xueqiu-watch" => "观点追踪", _ => plugin.PluginId };
+            var name = CRS.Update.Core.PluginRegistry.DisplayName(plugin.PluginId);
             return plugin.State switch
             {
                 "Available" => $"{name} {plugin.InstalledVersion} → {plugin.ReleasedVersion}：正在下载匹配基线的安装包。",
                 "Downloaded" => $"{name} {plugin.InstalledVersion} → {plugin.ReleasedVersion}：安装包已下载并通过 SHA-256 校验，等待事务式安装。",
                 "DownloadFailed" => $"{name} {plugin.InstalledVersion} → {plugin.ReleasedVersion}：下载或校验未完成，将自动重试。",
                 "BaselineMismatch" => $"{name} {plugin.InstalledVersion}：发现 {plugin.ReleasedVersion}，暂无匹配当前 Worker 发行指纹的安装包。",
+                "Unverifiable" => $"{name} {plugin.InstalledVersion}：发现 {plugin.ReleasedVersion}，但发行未提供 SHA-256 校验依据，暂不安装。",
+                "Revoked" => $"{name} {plugin.InstalledVersion}：{plugin.ReleasedVersion} 已被撤销，不会安装。",
                 "Current" => $"{name} {plugin.InstalledVersion}：未发现新版。",
                 _ => $"{name} {plugin.InstalledVersion}：检查结果尚未确认。"
             };
@@ -97,7 +99,7 @@ public partial class BackgroundServiceViewModel
 
     private static string DescribePluginActivation(WorkerPluginActivationStatus activation)
     {
-        var name = activation.PluginId switch { "crs.national-team" => "国家队", "crs.xueqiu-watch" => "观点追踪", _ => "后台插件" };
+        var name = activation.PluginId is null ? "后台插件" : CRS.Update.Core.PluginRegistry.DisplayName(activation.PluginId);
         var state = activation.State switch
         {
             "WaitingForIdle" => "等待当前任务、查询及清理结束后自动安装。",

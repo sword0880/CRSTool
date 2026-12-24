@@ -555,12 +555,15 @@
         "dependencies": {
           "CRS.Plugin.Wpf": "[1.0.0, )",
           "CRS.Plugins.NationalTeam.Core": "[2.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.1, )",
+          "CRS.Worker.Ipc": "[2.0.13, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "DataGridExtensions": "[2.9.1, )",
           "LiveChartsCore.SkiaSharpView.WPF": "[2.0.5, )",
           "WPF-UI": "[4.3.0, )"
         }
+      },
+      "crs.update.core": {
+        "type": "Project"
       },
       "crs.worker.abstractions": {
         "type": "Project",
@@ -571,7 +574,7 @@
       "crs.worker.etffixture": {
         "type": "Project",
         "dependencies": {
-          "CRS.Plugins.NationalTeam.Jobs": "[2.0.0, )"
+          "CRS.Plugins.NationalTeam.Jobs": "[2.0.6, )"
         }
       },
       "crs.worker.ipc": {
@@ -590,7 +593,8 @@
         "type": "Project",
         "dependencies": {
           "CRS.Notifications": "[1.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.1, )",
+          "CRS.Update.Core": "[1.0.0, )",
+          "CRS.Worker.Ipc": "[2.0.13, )",
           "CRS.Worker.PluginHost": "[2.0.0, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "Microsoft.Extensions.Hosting": "[8.0.0, )",
