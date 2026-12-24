@@ -276,7 +276,8 @@ internal sealed class LeadPanel : UserControl
             var current = (await client.AskAsync(new("leads", new(Account: account, Offset: pageOffset)
                 { AuthorGroup = group, PublishedFrom = range.From, PublishedBefore = range.Before, PagedAuthors = true }), lifetime)).Leads
                 ?? throw new InvalidDataException("缺少发言线索。");
-            return current;
+            return current.AppliedPublishedFrom == range.From && current.AppliedPublishedBefore == range.Before
+                ? current : throw new ArgumentException("请升级后台服务以使用消息日期范围筛选。");
         }
     }
 
