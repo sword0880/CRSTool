@@ -76,6 +76,24 @@ dotnet run --project tests/CRS.Tests.Installer -c Release -- --installer-activit
 
 真机 SCM 停服、强杀与断电模拟，以及 Desktop 任务中心展示心跳判定，仍待隔离 Windows 环境验证或后续开发。
 
+<a id="update-catalog-slice"></a>
+
+## 统一插件注册、发行目录与兼容性解析
+
+对应[第三期](../architecture/ARCHITECTURE_REMEDIATION_PLAN.md#update-remediation)（ARCH-206、301、302）的首个切片。新增仅依赖 BCL 的 `CRS.Update.Core` 项目，替换原先以源码链接共享的宿主核心指纹。
+
+- **插件注册表。** [PluginRegistry](../../src/Update/CRS.Update.Core/PluginRegistry.cs) 是独立发版插件的唯一列表，记录插件 ID、显示名、发行标签前缀、资产通道名、升级来源标记，以及 Worker 入口、存储契约和 Desktop 入口。这些标识已写入已安装清单、标签和资产名，不得改动。启动时校验格式和唯一性。Worker 发现与下载、自动激活、升级代理契约、安装器策略、V2 插件包、插件恢复命令、`plugin-archive` 参数校验、宿主核心指纹排除项、Desktop 插件通道和任务中心显示名都改为读取注册表，不再各自维护插件列表。测试同时核对插件发布工作流的选项和打包脚本的 `ValidateSet` 与注册表一致。
+- **发行目录。** [ReleaseCatalog](../../src/Update/CRS.Update.Core/ReleaseCatalog.cs) 统一读取固定仓库的 GitHub 发行列表。各组件使用同一套过滤规则：排除草稿、预发行和未完成上传的资产，限制分页和响应大小，只保留 `sha256:` 形式的摘要。分页未读完时标记为不完整。403 和 429 抛出带重试时间的限流异常，重试时间来自 `Retry-After` 或 `x-ratelimit-reset`。代理按标签单独回读发行时使用同一规则。
+- **兼容性解析。** [WorkerPluginCompatibility](../../src/Update/CRS.Update.Core/WorkerPluginCompatibility.cs) 在新版本中优先选 V2（宿主核心指纹）资产，没有时选 V1（完整清单）资产，同名资产重复时拒绝。最高版本需要更高 Worker 时，选取更低的兼容版本，同时报告最新版本和受限原因。没有 Worker 包的发行（例如只含桌面包）不算 Worker 更新。缺少摘要时报 `Unverifiable`，已撤销报 `Revoked`，分页不完整时报 `Unknown`，均不推定为已是最新。任务中心为两种新状态增加了说明文字。
+
+```powershell
+dotnet run --project tests/CRS.Tests.Installer -c Release -- --release-catalog-checks
+```
+
+7 组检查覆盖注册标识稳定、V1 资产名不变、回退到较低兼容版、仅桌面发行、旧客户端仍选 V1、缺少摘要、重复资产、撤销、不完整分页、分页读取与单标签回读结论一致、限流重置时间，以及发布工作流与注册表一致。原有 `--worker-plugin-discovery` 在新实现下全部通过，行为不变。
+
+未完成：Desktop 插件与 Desktop 主程序的发现仍有独立的 Git 标签、Atom 订阅与 API 回退路径，尚未迁移到共享目录。撤销清单的可信来源尚未确定，当前只提供解析参数，生产路径未接入。发布后回读标签、提交、资产和摘要尚未加入发布脚本。缓存损坏与旧格式由现有下载缓存和 V1 测试覆盖，没有新增。
+
 ## 联合导入与业务原子性
 
 `DesktopWorkflow`显式建立`IDesktopCalculationSession`。解析同源回调只准备绩效投影，计算成功后适配器在同一连接和事务内保存原件、版本、税务结果及归档；提交前检查取消和原保险库会话。任一必需投影失败则整次联合导入失败，不以警告掩盖半份提交。

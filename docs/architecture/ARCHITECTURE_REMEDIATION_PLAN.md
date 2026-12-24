@@ -201,6 +201,8 @@ ARCH-209（P1-09）In Progress：宿主共享来源预算已接入正式网关�
 
 第二期已实现停服前空间预检、启动前自动恢复、本地恢复缓存和安装超时监控（心跳与阶段上限判定，不自动结束进程），证据与未覆盖范围见[切片记录](../implementation/ARCHITECTURE_IMPLEMENTATION.md#worker-upgrade-recovery-slice)。真机强杀与断电模拟尚未验证，第二期保持开放。
 
+第三期首个切片已将插件身份、GitHub 发行目录和 Worker 插件兼容性解析收敛到 `CRS.Update.Core`，见[切片记录](../implementation/ARCHITECTURE_IMPLEMENTATION.md#update-catalog-slice)。Desktop 插件发现迁移、撤销清单来源和发布后回读尚未完成，第三期保持开放。
+
 首个开发切片从[真实服务交接验收](UPDATE_ARCHITECTURE.md#first-slice)开始。各期新增的故障用例随代码进入对应 CI，不能延后到第五期集中补测。
 
 ## 6. 通用验收要求

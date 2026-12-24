@@ -103,6 +103,23 @@ internal static class ReleaseCatalogChecks
             "https://github.com/sword0880/CRSTool/releases/download/plugin-national-team-v1.0.3/a%20b.zip", "Download URL changed.");
         passed++;
 
+        // The publishing side must offer exactly the registered plugins, so release and runtime cannot drift apart.
+        var repository = new DirectoryInfo(AppContext.BaseDirectory);
+        while (repository is not null && !File.Exists(Path.Combine(repository.FullName, "CRS.sln"))) repository = repository.Parent;
+        if (repository is not null)
+        {
+            var ids = PluginRegistry.WorkerPlugins.Select(x => x.Id).Order(StringComparer.Ordinal).ToArray();
+            var workflow = File.ReadAllText(Path.Combine(repository.FullName, ".github", "workflows", "plugin-release.yml"));
+            var options = System.Text.RegularExpressions.Regex.Match(workflow, @"options:\s*\n((?:\s*-\s*\S+\s*\n)+)").Groups[1].Value
+                .Split('\n').Select(x => x.Trim().TrimStart('-').Trim()).Where(x => x.Length > 0).Order(StringComparer.Ordinal).ToArray();
+            var script = File.ReadAllText(Path.Combine(repository.FullName, "tools", "background", "New-WorkerPluginRelease.ps1"));
+            var allowed = System.Text.RegularExpressions.Regex.Match(script, @"ValidateSet\(([^)]*)\)\]\[string\]\$PluginId").Groups[1].Value
+                .Split(',').Select(x => x.Trim().Trim('\'')).Order(StringComparer.Ordinal).ToArray();
+            Check(options.SequenceEqual(ids) && allowed.SequenceEqual(ids),
+                "Plugin release workflow or packaging script offers plugins that differ from PluginRegistry.");
+            passed++;
+        }
+
         Console.WriteLine($"PASS {passed} plugin registry, release catalog, compatibility fallback, revocation and paging checks.");
         return passed;
     }

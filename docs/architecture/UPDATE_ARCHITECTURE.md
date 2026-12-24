@@ -138,7 +138,7 @@ GitHub Actions 负责版本预检、构建、验收、发布和回读。保留�
 
 当前实现使用已提交或已回滚事务记录中的完整清单摘要作为校验依据，从已核验的清单重算宿主指纹。安装目录尚未单独保存核心指纹与插件状态的映射。协议、排除项、回归测试与现场验收边界见[实现记录](../implementation/ARCHITECTURE_IMPLEMENTATION.md#worker-plugin-bundle)。
 
-将 Desktop 通道、Worker 发现与缓存、安装器允许列表、CI 的插件标识和资产规则统一到宿主维护的注册定义。发布时校验 ID 唯一性、契约版本、能力和文件范围。下载的插件不得为自己新增权限。
+将 Desktop 通道、Worker 发现与缓存、安装器允许列表、CI 的插件标识和资产规则统一到宿主维护的注册定义。发布时校验 ID 唯一性、契约版本、能力和文件范围。下载的插件不得为自己新增权限。当前注册定义为 [PluginRegistry](../../src/Update/CRS.Update.Core/PluginRegistry.cs)，进度见[切片记录](../implementation/ARCHITECTURE_IMPLEMENTATION.md#update-catalog-slice)。
 
 ## 5. 计划、事务与恢复
 
@@ -213,6 +213,7 @@ dotnet run --project tests/CRS.Tests.Installer -c Release -- --repair-checks
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --upgrade-preflight-checks
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --recovery-cache-checks
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --installer-activity-checks
+dotnet run --project tests/CRS.Tests.Installer -c Release -- --release-catalog-checks
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --installation-lock-checks
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --legacy-baseline-checks
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --progress-checks
