@@ -227,7 +227,23 @@ internal sealed partial class WatchStore
             condition += $" AND {publishedExpression}>=$start AND {publishedExpression}<$end";
             scope = [.. scope, ("$start", start), ("$end", start + 86_400)];
         }
-        var countSource = filter.PublishedOn is null ? "FROM post_leads p" : joins;
+        else if (filter.PublishedFrom is not null || filter.PublishedBefore is not null)
+        {
+            if (filter.PublishedFrom is { } startDate)
+            {
+                var start = new DateTimeOffset(startDate.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(8)).ToUnixTimeSeconds();
+                condition += $" AND {publishedExpression}>=$start";
+                scope = [.. scope, ("$start", start)];
+            }
+            if (filter.PublishedBefore is { } beforeDate)
+            {
+                var end = new DateTimeOffset(beforeDate.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(8)).ToUnixTimeSeconds();
+                condition += $" AND {publishedExpression}<$end";
+                scope = [.. scope, ("$end", end)];
+            }
+        }
+        var hasDateFilter = filter.PublishedOn is not null || filter.PublishedFrom is not null || filter.PublishedBefore is not null;
+        var countSource = hasDateFilter ? joins : "FROM post_leads p";
         var total = Convert.ToInt32(Scalar($"SELECT count(*) {countSource} {condition}", null, scope));
         var query = $"""
             SELECT p.account,p.url,p.first_seen,p.title,p.summary,p.content,{publishedExpression},
@@ -260,7 +276,9 @@ internal sealed partial class WatchStore
             {
                 TimelineSupported = true, BackfillSupported = true,
                 AccessRestrictedUntil = login is { HttpStatus: 405 } ? login.RestrictedUntil : null, Login = login,
-                AppliedPublishedOn = filter.PublishedOn
+                AppliedPublishedOn = filter.PublishedOn,
+                AppliedPublishedFrom = filter.PublishedFrom,
+                AppliedPublishedBefore = filter.PublishedBefore
             });
     }
 
