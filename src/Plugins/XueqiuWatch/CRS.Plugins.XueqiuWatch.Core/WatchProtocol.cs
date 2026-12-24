@@ -190,6 +190,10 @@ public sealed record LeadPage(Author[] Authors, AuthorCoverage[] Coverage, PostL
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateOnly? AppliedPublishedOn { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? AppliedPublishedFrom { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? AppliedPublishedBefore { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WatchLoginStatus? Login { get; init; }
 }
 
