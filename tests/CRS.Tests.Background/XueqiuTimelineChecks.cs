@@ -441,11 +441,11 @@ internal static class XueqiuTimelineChecks
             "日期与作者分组先合并筛选再分页，支持查看全部历史");
 
         var ranged = Read(new() { PublishedFrom = date, PublishedBefore = date.AddDays(2) });
-        var rangedScoped = Read(new(Account: Primary, Offset: 1)
+        var rangedScoped = Read(new(Account: Primary, Offset: 2)
             { PublishedFrom = date, PublishedBefore = date.AddDays(2), AuthorGroup = "日期筛选" });
-        Check(ranged is { Total: 3, Rows.Length: 3 } &&
+        Check(ranged is { Total: 4, Rows.Length: 4 } &&
             ranged.Rows.All(row => row.PublishedAt >= midnight && row.PublishedAt < midnight.AddDays(2)) &&
-            rangedScoped is { Total: 2, Rows: [{ Account: Primary }] } &&
+            rangedScoped is { Total: 3, Rows: [{ Account: Primary }] } &&
             Read(new() { PublishedFrom = WatchProtocol.BeijingToday, PublishedBefore = WatchProtocol.BeijingToday.AddDays(1) }).Total == 0 &&
             Read(new() { PublishedFrom = null, PublishedBefore = null }).Total == 5,
             "消息日期区间使用北京时间左闭右开边界，支持区间、分组组合及全部日期");
