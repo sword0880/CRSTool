@@ -450,7 +450,7 @@ public partial class WatchPage : UserControl
     {
         if (sender is not Button anchor) return;
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        var collection = new MenuItem { Header = "后台采集频率" };
+        var collection = new MenuItem { Header = "后台采集设置" };
         collection.Click += async (_, _) => await RunAsync(async () =>
         {
             var reply = await client.AskAsync(new("collection-frequency"), lifetime);
