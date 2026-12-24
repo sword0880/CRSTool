@@ -276,7 +276,9 @@ internal sealed partial class WatchStore
             {
                 TimelineSupported = true, BackfillSupported = true,
                 AccessRestrictedUntil = login is { HttpStatus: 405 } ? login.RestrictedUntil : null, Login = login,
-                AppliedPublishedOn = filter.PublishedOn
+                AppliedPublishedOn = filter.PublishedOn,
+                AppliedPublishedFrom = filter.PublishedFrom,
+                AppliedPublishedBefore = filter.PublishedBefore
             });
     }
 
