@@ -37,6 +37,11 @@ try
         await UpgradeExecutionChecks.RunPreflightAsync(root);
         return;
     }
+    if (args is ["--recovery-cache-checks"])
+    {
+        await RecoveryCacheChecks.RunAsync(root);
+        return;
+    }
     if (args is ["--plugin-bundle-checks"])
     {
         Console.WriteLine($"PASS {await ReleasePolicyChecks.RunAsync(root)} Worker release and plugin checks.");
@@ -114,6 +119,7 @@ try
     await TestUpgradeStateMachineMarksIrreversibleBoundaryAsync();
     await TestUpgradeStateMachineAllowsOnlyPreFactRollbackAsync();
     passed += await UpgradeExecutionChecks.RunPreflightAsync(root);
+    passed += await RecoveryCacheChecks.RunAsync(root);
     passed += await UpgradeExecutionChecks.RunAsync(root);
     passed += await ReleasePolicyChecks.RunAsync(root);
     Console.WriteLine($"PASS: {passed} installer verification checks.");

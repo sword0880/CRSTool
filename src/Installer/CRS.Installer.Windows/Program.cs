@@ -68,7 +68,8 @@ static async Task ShowStatusAsync(Arguments options)
         ServiceStatus = ReadStatus(WindowsServiceManager.DefaultServiceName),
         UpdateAgentStatus = ReadStatus(CRS.Update.Contracts.PluginActivationRequest.Service),
         ProgramDirectory = program, DataDirectory = data,
-        InstalledManifestSha256 = manifestHash, UpgradeJournal = journal });
+        InstalledManifestSha256 = manifestHash, UpgradeJournal = journal,
+        RecoveryCacheDirectory = WindowsRecoveryCache.Root, RecoveryCacheManifestSha256 = WindowsRecoveryCache.Entries() });
 }
 
 static async Task ShowDiagnosticsAsync()
@@ -129,8 +130,13 @@ static void Deploy(Arguments options, InstallationProgress? progress)
     {
         DeployAsync(options.Positionals.Single(), digest, registerManager is not null, progress, repairFromVersion, recoverRetainedData is not null).GetAwaiter().GetResult();
         if (registerManager is not null) new WindowsServiceManager().EnsureAgent();
+        RefreshRecoveryCache();
     });
 }
+
+static void RefreshRecoveryCache() => WindowsRecoveryCache.Refresh(
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background"),
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background"));
 
 static void RunWithDeploymentMutex(Action action)
 {
@@ -150,7 +156,11 @@ static void DeployArchive(Arguments options)
     using var identity = WindowsIdentity.GetCurrent();
     if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
         throw new UnauthorizedAccessException("请以管理员身份运行安装管理器。");
-    RunWithDeploymentMutex(() => DeployArchiveAsync(options).GetAwaiter().GetResult());
+    RunWithDeploymentMutex(() =>
+    {
+        DeployArchiveAsync(options).GetAwaiter().GetResult();
+        if (options.Get("--verify-only") is null) RefreshRecoveryCache();
+    });
 }
 
 static void Maintain(Arguments options)
@@ -309,8 +319,9 @@ static async Task DeployAsync(string package, string digest, bool registerManage
         if (repairFromVersion != manifest.Version)
         {
             progress?.ReportVersions(repairFromVersion, manifest.Version);
-            progress?.Report(InstallationProgressStage.DownloadingRepairBaseline);
-            baseline = await archive.DownloadAdministratorConfirmedBaselineAsync(repairFromVersion);
+            baseline = await WorkerRecoveryCache.ResolveBaselineAsync(program, repairFromVersion, null, allowInstalled: false,
+                WindowsRecoveryCache.Create(), archive.CopyRepairBaselineAsync,
+                () => archive.DownloadAdministratorConfirmedBaselineAsync(repairFromVersion), source => ReportBaselineSource(progress, source));
             ReleaseUpgradePolicy.Check(baseline, candidate, null);
         }
         var repaired = await coordinator.RepairAsync(baseline.PackageDirectory, baseline.ManifestSha256,
@@ -441,20 +452,11 @@ static async Task RepairThenUpgradeAsync(string package, string digest, PackageV
         throw new InvalidDataException($"Worker repair needs the original verified {previousVersion} release; the supplied package does not support upgrading from it.");
     progress?.ReportVersions(previousVersion, manifest.Version);
     using var archive = new WindowsWorkerArchive();
-    var installed = await new WorkerPackageVerifier().VerifyAsync(program, previousDigest);
-    PackageVerificationResult baseline;
-    if (!requirePublishedBaseline && installed is { IsValid: true, Manifest: { Development: false } } &&
-        installed.Manifest.Version == previousVersion)
-    {
-        // Missing SCM registration with a complete old payload can be repaired entirely offline.
-        progress?.Report(InstallationProgressStage.VerifyingPayload);
-        baseline = await archive.CopyRepairBaselineAsync(installed);
-    }
-    else
-    {
-        progress?.Report(InstallationProgressStage.DownloadingRepairBaseline);
-        baseline = await archive.DownloadRepairBaselineAsync(previousVersion, previousDigest);
-    }
+    // A surviving manifest without a journal only names a release. The cache holds journal-confirmed
+    // releases, so it may stand in for the published copy; the unconfirmed program tree may not.
+    var baseline = await WorkerRecoveryCache.ResolveBaselineAsync(program, previousVersion, previousDigest,
+        allowInstalled: !requirePublishedBaseline, WindowsRecoveryCache.Create(), archive.CopyRepairBaselineAsync,
+        () => archive.DownloadRepairBaselineAsync(previousVersion, previousDigest), source => ReportBaselineSource(progress, source));
     ReleaseUpgradePolicy.Check(baseline, candidate, null);
     await repair(baseline);
     // The exact old generation is now healthy; normal upgrade still takes a snapshot and enforces migration gates.
@@ -462,6 +464,13 @@ static async Task RepairThenUpgradeAsync(string package, string digest, PackageV
         .UpgradeAsync(package, digest, program, data, TimeSpan.FromSeconds(420));
     if (registerManager) WindowsManagerRegistration.Register(AppContext.BaseDirectory);
     WriteJson(new { Success = true, Action = "InstallationRepairedAndUpgraded", Transaction = result });
+}
+
+static void ReportBaselineSource(InstallationProgress? progress, string source)
+{
+    Console.Error.WriteLine("Worker 修复基线来源：" + source);
+    progress?.Report(source == "PublishedRelease" ? InstallationProgressStage.DownloadingRepairBaseline
+        : InstallationProgressStage.VerifyingPayload);
 }
 
 static void RecoverFirstInstall(Arguments options)
@@ -528,6 +537,12 @@ static async Task UpgradeOrRecoverAsync(Arguments options, InstallationProgress?
         : await coordinator.UpgradeAsync(options.Positionals.Single(), options.Get("--manifest-sha256") ??
             throw new ArgumentException("upgrade requires an independently trusted manifest digest."), program, data, timeout,
             options.Get("--plugin-update"));
+    if (!readOnly)
+    {
+        // The transaction has already finished. A concurrent deployment refreshes the cache itself.
+        try { RunWithDeploymentMutex(RefreshRecoveryCache); }
+        catch (InvalidOperationException) { Console.Error.WriteLine("Worker 本地恢复缓存留待正在进行的部署更新。"); }
+    }
     WriteJson(new { Success = true, ReadOnly = readOnly, Transaction = result });
 }
 

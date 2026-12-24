@@ -2,7 +2,7 @@
 
 > **后续整改开发基线** · 2026-12-24 · 审查基线 `main@3e0bbf74`
 >
-> 适用范围为 Desktop、Windows Worker、两端业务插件、安装管理器及 GitHub 发行链路。本文描述目标行为。首期代理交接的代码与验证边界见[实施记录](../implementation/ARCHITECTURE_IMPLEMENTATION.md#worker-agent-handoff)。统一升级计划和 Desktop 启动回执仍待开发。
+> 适用范围为 Desktop、Windows Worker、两端业务插件、安装管理器及 GitHub 发行链路。本文描述目标行为。首期代理交接的代码与验证边界见[实施记录](../implementation/ARCHITECTURE_IMPLEMENTATION.md#worker-agent-handoff)，第二期停服前预检与本地恢复缓存见[切片记录](../implementation/ARCHITECTURE_IMPLEMENTATION.md#worker-upgrade-recovery-slice)。统一升级计划和 Desktop 启动回执仍待开发。
 
 | 开发时要回答的问题 | 查阅位置 |
 | --- | --- |
@@ -210,6 +210,8 @@ Desktop 文件事务和运行确认应分开记录，避免改变旧版 `Committ
 ```powershell
 dotnet run --project tests/CRS.Tests.Background -c Release -- --worker-plugin-discovery
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --repair-checks
+dotnet run --project tests/CRS.Tests.Installer -c Release -- --upgrade-preflight-checks
+dotnet run --project tests/CRS.Tests.Installer -c Release -- --recovery-cache-checks
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --installation-lock-checks
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --legacy-baseline-checks
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --progress-checks

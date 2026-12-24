@@ -171,6 +171,10 @@ internal sealed class PluginUpdateAgent : ServiceBase
         }
         await log.WriteAsync("Information", "AgentPluginCommitted", request.RequestId,
             new Dictionary<string, object?> { ["transaction"] = result.Id, ["stage"] = result.Stage }, CancellationToken.None);
+        // Still inside the deployment mutex. A cache failure is logged and never undoes the commit.
+        var cached = await WindowsRecoveryCache.Create().RefreshAsync(ProgramRoot, DataRoot);
+        await log.WriteAsync(cached ? "Information" : "Warning", "RecoveryCacheRefreshed", request.RequestId,
+            new Dictionary<string, object?> { ["verified"] = cached }, CancellationToken.None);
     }
 
     private static void VerifyWorker(NamedPipeServerStream pipe)

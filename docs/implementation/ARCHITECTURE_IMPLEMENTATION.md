@@ -42,6 +42,24 @@ dotnet run --project tests/CRS.Tests.Installer -c Release -- --plugin-bundle-che
 
 第二组测试从相同原始发行生成六个独立包，依次更新观点追踪三次，再按国家队、观点追踪、国家队的顺序切换。文件、快照、事务日志及策略走实际实现，服务控制和健康回报使用测试替身。该测试不代表 Windows 真机停服、重启及业务健康验收。
 
+<a id="worker-upgrade-recovery-slice"></a>
+
+## Worker 升级停服前预检与本地恢复缓存
+
+对应[第二期](../architecture/ARCHITECTURE_REMEDIATION_PLAN.md#update-remediation)（ARCH-101、102、303）的首个切片。本节只记录已实现的代码和测试替身结果，第二期关闭条件仍开放。
+
+- **空间预检。** [UpgradeSpacePreflight](../../src/Installer/CRS.Installer.Core/Transactions/UpgradeSpacePreflight.cs) 按程序卷和数据卷分别估算暂存与快照空间，候选声明存储迁移时数据空间按两倍计算，另留 64 MB 余量。预检在暂停清理前、取得维护锁后和停服后各执行一次。前两次失败时不停服、不写事务。
+- **启动前自动恢复。** 停服后、请求启动候选前失败时，仅在平台声明 `SupportsAutomaticRestore` 且日志仍为 `Prepared`、`BackedUp`、`Staged` 或 `Switched`，同时 `NewFactsPossible=false`、无迁移回执、恢复目录无冲突的情况下，才在原维护锁内恢复旧程序并按 `RolledBack` 启动。原始错误仍向调用方抛出。数据与快照不一致、旧程序校验失败或候选已开始启动时进入 `NeedsManualRepair`。提交后的清理异常不再停掉已健康的 Worker。
+- **本地恢复缓存。** [WorkerRecoveryCache](../../src/Installer/CRS.Installer.Core/Packages/WorkerRecoveryCache.cs) 位于 `%ProgramFiles%\CRS\WorkerRecovery`，与程序目录同级。目录仅允许 SYSTEM 和 Administrators 写入，以发行清单 SHA-256 命名，每次读取都完整复验。部署、升级、恢复和代理插件提交后，管理器在部署互斥锁内按事务日志缓存已确认的当前发行；已提交的升级同时保留上一代。当前发行在缓存中核验通过后，才淘汰其他条目。相同文件在缓存条目之间硬链接，硬链接失败或内容不符时改为复制，不链接活动程序目录。空间不足 1 GB 余量、目录 ACL 不受信任或日志未决时不写入，也不影响事务结果。
+- **修复基线来源。** 修复按已验证的现有程序、本地恢复缓存、固定仓库的正式发行包的顺序取得原发行。只有残留清单而无事务日志时，不信任现有程序，但仍可使用缓存。缓存条目来自日志确认的发行。管理员以 `--repair-from-version` 指定版本时，缓存只在该版本唯一对应一个有效条目时使用。全部来源不可用时报错，程序、服务、日志和数据均不变。`status` 输出 `RecoveryCacheDirectory` 与 `RecoveryCacheManifestSha256`。
+
+```powershell
+dotnet run --project tests/CRS.Tests.Installer -c Release -- --upgrade-preflight-checks
+dotnet run --project tests/CRS.Tests.Installer -c Release -- --recovery-cache-checks
+```
+
+第一组 20 项覆盖空间不足、停服后各阶段失败的自动恢复、数据变化与旧程序损坏时拒绝回退，以及提交后异常。第二组 12 项覆盖缓存复用与淘汰、篡改重建、错误硬链接回退、空间不足、不受信任目录、中断暂存、版本歧义、来源顺序，以及程序与服务同时缺失、GitHub 不可用时“有缓存可修复、无缓存必须拒绝”。两组均使用文件系统实测和服务替身。真机 SCM 停服、强杀与断电模拟、安装超时监控仍待隔离 Windows 环境验证。
+
 ## 联合导入与业务原子性
 
 `DesktopWorkflow`显式建立`IDesktopCalculationSession`。解析同源回调只准备绩效投影，计算成功后适配器在同一连接和事务内保存原件、版本、税务结果及归档；提交前检查取消和原保险库会话。任一必需投影失败则整次联合导入失败，不以警告掩盖半份提交。

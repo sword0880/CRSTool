@@ -48,6 +48,35 @@ public static class WindowsDirectoryAcl
             throw new InvalidOperationException("Worker directory ACL inheritance protection was not applied.");
     }
 
+    /// <summary>Creates or checks a directory writable only by SYSTEM and Administrators.</summary>
+    public static bool EnsureAdministratorsOnly(string directory, bool create)
+    {
+        var fullPath = Path.GetFullPath(directory);
+        EnsureNoReparsePoint(fullPath);
+        if (!Directory.Exists(fullPath))
+        {
+            if (!create) return false;
+            var security = new DirectorySecurity();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            security.SetOwner(new SecurityIdentifier(AdministratorsSid));
+            var inheritance = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+            AddRule(security, new SecurityIdentifier(SystemSid), FileSystemRights.FullControl, inheritance, PropagationFlags.None);
+            AddRule(security, new SecurityIdentifier(AdministratorsSid), FileSystemRights.FullControl, inheritance, PropagationFlags.None);
+            new DirectoryInfo(fullPath).Create(security);
+        }
+        EnsureNoReparsePoint(fullPath);
+        var applied = new DirectoryInfo(fullPath).GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner);
+        var trusted = new[] { new SecurityIdentifier(SystemSid), new SecurityIdentifier(AdministratorsSid) };
+        const FileSystemRights write = FileSystemRights.WriteData | FileSystemRights.AppendData |
+            FileSystemRights.WriteAttributes | FileSystemRights.WriteExtendedAttributes | FileSystemRights.Delete |
+            FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
+        return applied.AreAccessRulesProtected &&
+            applied.GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier owner && trusted.Contains(owner) &&
+            applied.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().All(rule =>
+                rule.AccessControlType == AccessControlType.Deny || (rule.FileSystemRights & write) == 0 ||
+                trusted.Contains((SecurityIdentifier)rule.IdentityReference));
+    }
+
     public static SecurityIdentifier ResolveServiceSid() =>
         (SecurityIdentifier)new NTAccount("NT SERVICE", ServiceName).Translate(typeof(SecurityIdentifier));
 

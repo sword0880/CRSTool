@@ -32,6 +32,7 @@ internal sealed class WorkerAutomaticPluginActivation(string dataDirectory, stri
         }
     }
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static async Task<NamedPipeClientStream> ConnectAsync(CancellationToken token)
     {
         var pipe = new NamedPipeClientStream(".", Request.Pipe, PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize,
@@ -112,6 +113,7 @@ internal sealed class WorkerAutomaticPluginActivation(string dataDirectory, stri
         }
     }
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private async Task ActivateAsync(BackgroundRuntime runtime, Request request, CancellationToken token)
     {
         var archive = Path.Combine(Cache, request.Plugin + ".zip");
