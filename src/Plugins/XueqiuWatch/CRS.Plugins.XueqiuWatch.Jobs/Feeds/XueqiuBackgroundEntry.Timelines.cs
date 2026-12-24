@@ -6,7 +6,9 @@ public sealed partial class XueqiuBackgroundEntry
 {
     private sealed partial class Session
     {
-        private const int PagesPerBatch = 10;
+        // Large watchlists need a wider page budget: at 10 pages, an 8-page backfill
+        // can process only one author every continuation interval.
+        private const int PagesPerBatch = 30;
         private const int PagesPerAuthor = 8;
         private sealed record TimelineRun(int Attempted, int Completed, int PartiallyRead, TimeSpan? RetryAfter, string Note,
             int OriginalLimit = 20);
@@ -57,11 +59,11 @@ public sealed partial class XueqiuBackgroundEntry
             if (pending.Count == 0)
             {
                 await SaveBatchAsync();
-                return new(0, 0, 0, batchInterval, priorityScheduling ? $" 暂无到期作者，{frequency.ContinueMinutes} 分钟后复查。" : " 上轮待查作者已移除，稍后按最新观察名单开始新一轮。", OriginalLimit: priorityScheduling ? 5 : 20);
+                return new(0, 0, 0, batchInterval, priorityScheduling ? $" 暂无到期作者，{frequency.ContinueMinutes} 分钟后复查。" : " 上轮待查作者已移除，稍后按最新观察名单开始新一轮。", OriginalLimit: priorityScheduling ? 10 : 20);
             }
             // Persist the recalculated queue before any network call; a crash cannot lose pending work.
             if (priorityScheduling) await SaveBatchAsync();
-            var originalLimit = batch is null ? 20 : 5;
+            var originalLimit = batch is null ? 20 : 10;
             var probeAuthor = pending.OrderByDescending(account => byAccount[account].LastComplete).First();
             var recovery = await CheckTimelineRecoveryAsync(probeAuthor, FetchAsync, token);
             if (recovery.RetryAfter is { } wait)
@@ -81,7 +83,7 @@ public sealed partial class XueqiuBackgroundEntry
                 if (requestedPages + reservedPages > PagesPerBatch)
                 {
                     retry = batchInterval;
-                    originalLimit = 5;
+                    originalLimit = 10;
                     await SaveBatchAsync(WatchProtocol.BeijingNow.Add(batchInterval));
                     pause = $" 本批已请求 {requestedPages}/{PagesPerBatch} 页，为下位作者保留分页额度。剩余 {pending.Count} 位将在 {frequency.ContinueMinutes} 分钟后续查。";
                     break;

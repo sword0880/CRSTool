@@ -34,12 +34,18 @@ internal sealed partial class WatchStore
 
     internal OriginalPageLead[] OriginalPageQueue(DateTimeOffset now, int limit)
     {
-        // 排入启用作者尚未存有正文、且已到重试时间的线索。优先核对从未读取的近期动态。
+        // 与动态回补使用同一配置窗口，避免回补正文范围仍残留固定天数。
+        var historySeconds = checked(ReadCollectionFrequency().NewAuthorHistoryDays * 24 * 60 * 60);
+        (string Name, object Value)[] args =
+        [
+            ("$now", now.ToUnixTimeSeconds()), ("$limit", limit), ("$historySeconds", historySeconds)
+        ];
         using var command = Command("""
             SELECT p.account,p.url,COALESCE(p.timeline_published,p.first_seen),COALESCE(s.checked,0),
-                CASE WHEN
-            """ + " " + BackfillPost + """
-                AND (s.checked IS NULL OR s.state='RateLimited') THEN 1 ELSE 0 END AS pending_backfill
+                CASE WHEN f.window_end IS NOT NULL
+                    AND p.timeline_published >= f.window_end - $historySeconds
+                    AND p.timeline_published <= f.window_end
+                    AND (s.checked IS NULL OR s.state='RateLimited') THEN 1 ELSE 0 END AS pending_backfill
             FROM post_leads p JOIN authors a ON a.account=p.account
             LEFT JOIN author_backfill f ON f.account=p.account
             LEFT JOIN original_page_checks s ON s.account=p.account AND s.url=p.url
@@ -47,7 +53,7 @@ internal sealed partial class WatchStore
                 AND COALESCE(s.retry,0)<=$now
                 AND NOT EXISTS(SELECT 1 FROM post_bodies b WHERE b.account=p.account AND b.url=p.url)
             ORDER BY pending_backfill DESC,COALESCE(s.checked,0),COALESCE(p.timeline_published,p.first_seen) DESC,p.url,p.account LIMIT $limit
-            """, null, ("$now", now.ToUnixTimeSeconds()), ("$limit", limit));
+            """, null, args);
         using var rows = command.ExecuteReader();
         var posts = new List<OriginalPageLead>();
         while (rows.Read()) posts.Add(new(rows.GetString(0), rows.GetString(1), rows.GetInt64(2), rows.GetInt64(3), rows.GetBoolean(4)));

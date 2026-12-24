@@ -543,11 +543,11 @@ internal static class XueqiuTimelineChecks
 
     private static async Task RunTimelineBatchAsync()
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         var token = deadline.Token;
         var context = new FixtureContext(Path.Combine(Path.GetTempPath(), "CRS.XueqiuBatch", Guid.NewGuid().ToString("N")));
         var api = new EmptyTimelineFixture();
-        var enabled = new[] { Primary }.Concat(Enumerable.Range(1, 8)
+        var enabled = new[] { Primary }.Concat(Enumerable.Range(1, 39)
             .Select(index => $"90000001{index:D2}")).ToHashSet(StringComparer.Ordinal);
         using (var initial = new WatchStore(context.DataDirectory, context.OpenDataKey()))
         {
@@ -564,20 +564,17 @@ internal static class XueqiuTimelineChecks
         await session.StartAsync(token);
         var first = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
         Check(first is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 5 } &&
-            api.Accounts.Count == 3 && first.Checkpoint?.Contains("剩余 6 位", StringComparison.Ordinal) == true,
-            "动态请求达分批边界后登记剩余作者和 5 分钟间隔");
+            api.Accounts.Count == 23 && first.Checkpoint?.Contains("剩余 17 位", StringComparison.Ordinal) == true,
+            "30 页批次预算扩大后可连续处理更多作者，并保留剩余队列");
         await session.StopAsync(token);
         await session.StartAsync(token);
-        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.Accounts.Count == 3,
-            "重启后分批间隔仍生效");
+        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.Accounts.Count == 23,
+            "重启后分批间隔仍生效且不会重复采集");
 
-        ExpireBatch();
-        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.Accounts.Count == 6,
-            "第二批继续检查下一组作者");
         ExpireBatch();
         Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "Succeeded" &&
             api.Accounts.Count == enabled.Count && enabled.SetEquals(api.Accounts),
-            "所有批次完成后，每位作者只检查一次");
+            "第二批完成剩余作者，每位作者只检查一次");
 
         void ExpireBatch()
         {
