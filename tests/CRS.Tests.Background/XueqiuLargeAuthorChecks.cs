@@ -10,7 +10,7 @@ internal static class XueqiuLargeAuthorChecks
         using var store = new WatchStore(path, key);
         var now = WatchProtocol.BeijingNow;
         WatchReply Ask(WatchRequest request) => store.Access(request, WatchProtocol.Encode(request), CancellationToken.None);
-        Ask(new("collection-frequency-save", ChangeId: Guid.NewGuid()) { Frequency = CollectionFrequency.Default });
+        Ask(new("collection-frequency-save", ChangeId: Guid.NewGuid()) { Frequency = CollectionFrequency.Default with { NewAuthorHistoryDays = 45 } });
         for (var i = 1; i <= 6; i++)
             Ask(new("author-save", Author: new Author((9000000000L + i).ToString(), $"监控作者{i}", Active: i != 5) { Priority = AuthorPriority.High }, ChangeId: Guid.NewGuid()));
         for (var i = 1; i <= 4; i++)
