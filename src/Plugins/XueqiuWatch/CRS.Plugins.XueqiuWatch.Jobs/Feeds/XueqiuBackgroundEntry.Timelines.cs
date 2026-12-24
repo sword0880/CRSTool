@@ -93,7 +93,7 @@ public sealed partial class XueqiuBackgroundEntry
                 {
                     scan = backfill is null
                         ? await ScanAuthorAsync(account, lastComplete, await ReadContinuationAsync(account), ReadPageAsync, token)
-                        : await ReadBackfillAsync(account, backfill, PagesPerAuthor, ReadPageAsync, token);
+                        : await ReadBackfillAsync(account, backfill, PagesPerAuthor, frequency.NewAuthorHistoryDays, ReadPageAsync, token);
                 }
                 finally { Volatile.Write(ref runningTimelineAccount, null); }
                 var needsContinuation = scan.Continuation is not null || scan.RestartFromFirstPage;
@@ -243,10 +243,10 @@ public sealed partial class XueqiuBackgroundEntry
         }
 
         private static async Task<TimelineScan> ReadBackfillAsync(string account, AuthorBackfill current, int batchSize,
-            Func<string, int, CancellationToken, Task<TimelinePage>> read, CancellationToken token)
+            int historyDays, Func<string, int, CancellationToken, Task<TimelinePage>> read, CancellationToken token)
         {
             var end = current.WindowEnd ?? WatchProtocol.BeijingNow;
-            var cutoff = end.AddDays(-WatchProtocol.NewAuthorHistoryDays);
+            var cutoff = end.AddDays(-historyDays);
             var saved = current with { WindowEnd = end };
             var joined = current.Page == 0;
             var first = Math.Max(1, current.Page - 1);
