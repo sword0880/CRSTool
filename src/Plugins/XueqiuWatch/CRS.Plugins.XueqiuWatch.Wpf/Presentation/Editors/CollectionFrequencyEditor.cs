@@ -69,7 +69,7 @@ internal sealed class CollectionFrequencyEditor : WatchEditor
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var box = new TextBox { Text = minutes.ToString(CultureInfo.InvariantCulture), MaxLength = 4,
             Height = 34, VerticalContentAlignment = VerticalAlignment.Center, Margin = new(0, 5, 0, 5) };
-        AutomationProperties.SetName(box, label + "间隔（分钟）");
+        AutomationProperties.SetName(box, $"{label}（{unitText}）");
         var caption = new Label { Content = label, Target = box, VerticalAlignment = VerticalAlignment.Center, Padding = new(0) };
         var unit = new TextBlock { Text = unitText, VerticalAlignment = VerticalAlignment.Center, Margin = new(8, 0, 0, 0) };
         unit.SetResourceReference(StyleProperty, "UiHintText");
