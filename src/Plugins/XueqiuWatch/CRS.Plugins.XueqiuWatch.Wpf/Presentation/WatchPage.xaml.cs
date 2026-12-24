@@ -187,10 +187,14 @@ public partial class WatchPage : UserControl
     {
         try
         {
-            var date = messages.ActiveDate;
-            var leads = (await client.AskAsync(new("leads", new() { PublishedOn = date, PagedAuthors = true }), lifetime)).Leads;
+            var range = messages.ActiveRange;
+            var leads = (await client.AskAsync(new("leads", new()
+            {
+                PublishedFrom = range.From, PublishedBefore = range.Before, PagedAuthors = true
+            }), lifetime)).Leads;
             if (!messages.HasLoadedMessages)
-                SetLeadCount(leads?.AppliedPublishedOn == date ? leads?.Total ?? 0 : 0);
+                SetLeadCount(leads?.AppliedPublishedFrom == range.From &&
+                    leads?.AppliedPublishedBefore == range.Before ? leads?.Total ?? 0 : 0);
             if (leads is not null)
             {
                 var login = leads.Login ?? (await client.AskAsync(new("login-status"), lifetime)).Login;
@@ -450,7 +454,7 @@ public partial class WatchPage : UserControl
     {
         if (sender is not Button anchor) return;
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        var collection = new MenuItem { Header = "后台采集频率" };
+        var collection = new MenuItem { Header = "后台采集设置" };
         collection.Click += async (_, _) => await RunAsync(async () =>
         {
             var reply = await client.AskAsync(new("collection-frequency"), lifetime);

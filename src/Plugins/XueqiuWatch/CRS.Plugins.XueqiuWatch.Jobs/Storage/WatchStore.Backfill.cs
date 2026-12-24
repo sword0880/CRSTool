@@ -39,10 +39,9 @@ internal sealed partial class WatchStore
             """, transaction, ("$a", account), ("$end", progress.WindowEnd!.Value.ToUnixTimeSeconds()),
             ("$page", progress.Page), ("$anchors", string.Join(',', progress.Anchors)), ("$finished", progress.Discovered ? 1 : 0));
 
-    private const int HistorySeconds = WatchProtocol.NewAuthorHistoryDays * 24 * 60 * 60;
-    private static readonly string BackfillPost = $"f.window_end IS NOT NULL AND p.timeline_published BETWEEN f.window_end - {HistorySeconds} AND f.window_end";
-
-    private static readonly string UncheckedBackfillBody = BackfillPost + """
+    private static readonly string UncheckedBackfillBody = """
+         f.window_end IS NOT NULL AND p.timeline_published >= f.window_end - $historySeconds
+         AND p.timeline_published <= f.window_end
          AND (s.checked IS NULL OR s.state='RateLimited')
          AND NOT EXISTS(SELECT 1 FROM post_bodies b WHERE b.account=p.account AND b.url=p.url)
         """;
@@ -50,12 +49,14 @@ internal sealed partial class WatchStore
     internal HashSet<string> PendingBackfillAccounts(string[]? accounts = null)
     {
         var args = accounts?.Select((account, i) => ("$a" + i, (object)account)).ToArray() ?? [];
+        var historySeconds = checked(ReadCollectionFrequency().NewAuthorHistoryDays * 24 * 60 * 60);
+        var parameters = args.Append(("$historySeconds", (object)historySeconds)).ToArray();
         var scope = accounts is null ? "1=1" : $"f.account IN ({string.Join(',', args.Select(a => a.Item1))})";
         using var command = Command($"""
             SELECT f.account FROM author_backfill f WHERE {scope} AND (f.discovered=0 OR EXISTS(
                 SELECT 1 FROM post_leads p LEFT JOIN original_page_checks s ON p.account=s.account AND p.url=s.url
                 WHERE p.account=f.account AND
-            """ + " " + UncheckedBackfillBody + "))", null, args);
+            """ + " " + UncheckedBackfillBody + "))", null, parameters);
         using var rows = command.ExecuteReader();
         var result = new HashSet<string>(StringComparer.Ordinal);
         while (rows.Read()) result.Add(rows.GetString(0));

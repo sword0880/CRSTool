@@ -543,11 +543,11 @@ internal static class XueqiuTimelineChecks
 
     private static async Task RunTimelineBatchAsync()
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         var token = deadline.Token;
         var context = new FixtureContext(Path.Combine(Path.GetTempPath(), "CRS.XueqiuBatch", Guid.NewGuid().ToString("N")));
         var api = new EmptyTimelineFixture();
-        var enabled = new[] { Primary }.Concat(Enumerable.Range(1, 8)
+        var enabled = new[] { Primary }.Concat(Enumerable.Range(1, 39)
             .Select(index => $"90000001{index:D2}")).ToHashSet(StringComparer.Ordinal);
         using (var initial = new WatchStore(context.DataDirectory, context.OpenDataKey()))
         {
@@ -564,20 +564,17 @@ internal static class XueqiuTimelineChecks
         await session.StartAsync(token);
         var first = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
         Check(first is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 5 } &&
-            api.Accounts.Count == 3 && first.Checkpoint?.Contains("剩余 6 位", StringComparison.Ordinal) == true,
-            "动态请求达分批边界后登记剩余作者和 5 分钟间隔");
+            api.Accounts.Count == 23 && first.Checkpoint?.Contains("剩余 17 位", StringComparison.Ordinal) == true,
+            "30 页批次预算扩大后可连续处理更多作者，并保留剩余队列");
         await session.StopAsync(token);
         await session.StartAsync(token);
-        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.Accounts.Count == 3,
-            "重启后分批间隔仍生效");
+        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.Accounts.Count == 23,
+            "重启后分批间隔仍生效且不会重复采集");
 
-        ExpireBatch();
-        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.Accounts.Count == 6,
-            "第二批继续检查下一组作者");
         ExpireBatch();
         Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "Succeeded" &&
             api.Accounts.Count == enabled.Count && enabled.SetEquals(api.Accounts),
-            "所有批次完成后，每位作者只检查一次");
+            "第二批完成剩余作者，每位作者只检查一次");
 
         void ExpireBatch()
         {
@@ -604,12 +601,17 @@ internal static class XueqiuTimelineChecks
             await ((IBackgroundPrivateDataSession)session).AccessPrivateDataAsync(WatchProtocol.Encode(request), token));
         var defaults = (await Ask(new("collection-frequency"))).Frequency;
         Check(defaults == new CollectionFrequency(15, 60, 90, 5), "collection frequency defaults");
-        var configured = new CollectionFrequency(10, 20, 30, 7);
+        var configured = new CollectionFrequency(10, 20, 30, 7) { NewAuthorHistoryDays = 60 };
         var write = new WatchRequest("collection-frequency-save", ChangeId: Guid.NewGuid()) { Frequency = configured };
         Check((await Ask(write)).Error is null && (await Ask(write)).Error is null, "frequency save is idempotent");
         Check((await Ask(write with { ChangeId = Guid.NewGuid() })).Error is not null, "stale revision rejected");
         Check((await Ask(new("collection-frequency-save", ChangeId: Guid.NewGuid())
-            { Frequency = configured with { ContinueMinutes = 1, Revision = 1 } })).Error is not null, "invalid frequency rejected");
+            { Frequency = configured with { ContinueMinutes = 1, Revision = 1 } })).Error is not null &&
+            (await Ask(new("collection-frequency-save", ChangeId: Guid.NewGuid())
+            { Frequency = configured with { NewAuthorHistoryDays = 0, Revision = 1 } })).Error is not null &&
+            (await Ask(new("collection-frequency-save", ChangeId: Guid.NewGuid())
+            { Frequency = configured with { NewAuthorHistoryDays = 366, Revision = 1 } })).Error is not null,
+            "invalid collection intervals and history ranges rejected");
         var author = (await Ask(new("authors"))).Authors!.Single();
         Check((await Ask(new("author-save", Author: author with { Priority = AuthorPriority.High }, ChangeId: Guid.NewGuid()))).Error is null,
             "configured high priority author");
@@ -807,11 +809,16 @@ internal static class XueqiuTimelineChecks
         var token = deadline.Token;
         var directory = Path.Combine(Path.GetTempPath(), "CRS.XueqiuBackfill", Guid.NewGuid().ToString("N"));
         var context = new FixtureContext(directory);
-        var api = new BackfillFixture(account);
+        const int historyDays = 45;
+        var api = new BackfillFixture(account, historyDays);
         await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
         await session.StartAsync(token);
         async Task<WatchReply> Ask(WatchRequest request) => WatchProtocol.Decode<WatchReply>(
             await ((IBackgroundPrivateDataSession)session).AccessPrivateDataAsync(WatchProtocol.Encode(request), token));
+        var defaults = (await Ask(new("collection-frequency"))).Frequency!;
+        Check((await Ask(new("collection-frequency-save", ChangeId: Guid.NewGuid())
+            { Frequency = defaults with { NewAuthorHistoryDays = historyDays } })).Error is null,
+            "配置新增作者历史回补天数");
         async Task<LeadPage> Leads() => (await Ask(new("leads", new(Account: account)))).Leads!;
         async Task Save(Author author)
         {
@@ -825,7 +832,7 @@ internal static class XueqiuTimelineChecks
         using (var store = new WatchStore(directory, context.OpenDataKey()))
             api.WindowEnd = store.PendingBackfill(account)!.WindowEnd!.Value;
         Check((await Leads()).Coverage.Single(row => row.Account == account).BackfillPending,
-            "保存新作者即登记近 30 天回补");
+            $"保存新作者即登记近 {historyDays} 天回补");
 
         var first = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
         var partial = await Leads();
@@ -841,12 +848,12 @@ internal static class XueqiuTimelineChecks
         var completed = await Leads();
         Check(second.Status == "Succeeded" && api.Pages.SequenceEqual(new[] { 7, 8, 9, 10, 11 }) &&
             completed.Total == 9 && completed.Rows.All(row => row.PostBodyRevision == 1) &&
-            completed.Rows.Any(row => row.PublishedAt == api.WindowEnd.AddDays(-WatchProtocol.NewAuthorHistoryDays)) &&
+            completed.Rows.Any(row => row.PublishedAt == api.WindowEnd.AddDays(-historyDays)) &&
             !completed.Coverage.Single(row => row.Account == account).BackfillPending,
-            "重启后通过锚点续页，正确处理页码变化，纳入第 30 天边界并排除更早的帖子");
+            $"重启后通过锚点续页，正确处理页码变化，纳入第 {historyDays} 天边界并排除更早的帖子");
     }
 
-    private sealed class BackfillFixture(string account) : IAuthorTimelineReader, IOriginalPageReader
+    private sealed class BackfillFixture(string account, int historyDays) : IAuthorTimelineReader, IOriginalPageReader
     {
         internal DateTimeOffset WindowEnd { get; set; }
         internal bool Shifted { get; set; }
@@ -867,7 +874,7 @@ internal static class XueqiuTimelineChecks
                 Published(int.Parse(post.Url[(post.Url.LastIndexOf('/') + 1)..]) - 100)));
 
         private DateTimeOffset Published(int position) => position < 9 ? WindowEnd.AddDays(-2 * position) :
-            WindowEnd.AddDays(-WatchProtocol.NewAuthorHistoryDays - (position - 9));
+            WindowEnd.AddDays(-historyDays - (position - 9));
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
