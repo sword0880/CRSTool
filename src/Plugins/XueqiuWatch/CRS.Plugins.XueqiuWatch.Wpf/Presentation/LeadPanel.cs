@@ -136,9 +136,6 @@ internal sealed class LeadPanel : UserControl
         var toolbar = CreateToolbar();
         DockPanel.SetDock(toolbar, Dock.Top);
         panel.Children.Add(toolbar);
-        var dates = CreateDateFilter();
-        DockPanel.SetDock(dates, Dock.Top);
-        panel.Children.Add(dates);
         panel.Children.Add(surface);
         Content = panel;
     }
@@ -159,14 +156,7 @@ internal sealed class LeadPanel : UserControl
         return button;
     }
 
-    private WrapPanel CreateDateFilter()
-    {
-        var label = new TextBlock { Text = "发布日期范围", VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 8, 0) };
-        label.SetResourceReference(StyleProperty, "UiHintText");
-        return new() { Margin = new(0, 0, 0, 7), Children = { label, dateFilter } };
-    }
-
-    private DockPanel CreateToolbar()
+private DockPanel CreateToolbar()
     {
         var toolbar = new DockPanel { Margin = new(0, 0, 0, 7) };
         var refresh = AsyncAction("刷新消息", () => run(RefreshAsync));
@@ -191,7 +181,17 @@ internal sealed class LeadPanel : UserControl
         coverageToggle.Click += (_, _) => new LeadCoverageDetails(Window.GetWindow(this), client, lifetime).ShowDialog();
         DockPanel.SetDock(coverageToggle, Dock.Right);
         toolbar.Children.Add(coverageToggle);
-        toolbar.Children.Add(new WrapPanel { Children = { groupFilter, filter, refresh } });
+        var dateLabel = new TextBlock
+        {
+            Text = "发布日期", VerticalAlignment = VerticalAlignment.Center,
+            Margin = new(2, 0, 8, 0)
+        };
+        dateLabel.SetResourceReference(StyleProperty, "UiHintText");
+        toolbar.Children.Add(new WrapPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { groupFilter, filter, dateLabel, dateFilter, refresh }
+        });
         return toolbar;
     }
 
