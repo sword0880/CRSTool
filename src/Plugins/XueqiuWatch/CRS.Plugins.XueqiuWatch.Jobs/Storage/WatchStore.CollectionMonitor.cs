@@ -56,6 +56,7 @@ internal sealed partial class WatchStore
         (string Name, object Value)[] args = [("$now", now.ToUnixTimeSeconds()), ("$scheduled", scheduling ? 1 : 0),
             ("$continue", 60 * frequency.ContinueMinutes), ("$high", 60 * frequency.HighMinutes), ("$normal", 60 * frequency.NormalMinutes),
             ("$low", 60 * frequency.LowMinutes), ("$resume", resume), ("$running", runningAccount ?? ""),
+            ("$historySeconds", checked(frequency.NewAuthorHistoryDays * 24 * 60 * 60)),
             ("$search", filter.Search.Trim()), ("$state", filter.State is { } st ? (int)st : -1),
             ("$priority", filter.Priority is { } pr ? (int)pr : -1), ("$limit", filter.PageSize), ("$offset", filter.Offset)];
         var counts = new List<CollectionStateCount>();
