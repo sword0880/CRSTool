@@ -227,7 +227,7 @@ internal sealed partial class WatchStore
             condition += $" AND {publishedExpression}>=$start AND {publishedExpression}<$end";
             scope = [.. scope, ("$start", start), ("$end", start + 86_400)];
         }
-        else if (filter.PublishedFrom is { } from || filter.PublishedBefore is { })
+        else if (filter.PublishedFrom is not null || filter.PublishedBefore is not null)
         {
             if (filter.PublishedFrom is { } startDate)
             {
