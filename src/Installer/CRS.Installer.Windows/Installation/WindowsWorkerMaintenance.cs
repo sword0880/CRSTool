@@ -47,6 +47,7 @@ internal static class WindowsWorkerMaintenance
             using var owner = OpenOwner(data);
             services.VerifyRegistration(executable, requireAutomatic: false);
             _ = UpgradeFiles.Inventory(program, live: false);
+            services.RemoveAgent();
             services.Delete();
             Directory.Delete(program, recursive: true);
             Console.WriteLine("Worker 服务和程序已卸载，数据目录与密钥予以保留。");

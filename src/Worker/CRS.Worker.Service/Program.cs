@@ -139,13 +139,14 @@ namespace CRS.Worker.Service
                 // Only installed Windows Worker hosts discover official Windows plugin releases.
                 // Isolated test/console sessions never contact GitHub.
                 var pluginUpdates = locations.Console ? null : new WorkerPluginUpdateMonitor();
-                using var pluginActivation = pluginUpdates is null ? null : new WorkerAutomaticPluginActivation(
+                var pluginActivation = pluginUpdates is null ? null : new WorkerAutomaticPluginActivation(
                     locations.Data, AppContext.BaseDirectory, pluginUpdates, diagnostics.Write);
                 var runtime = new BackgroundRuntime(repository, catalog, diagnostics.Write, lifetime.StopApplication,
                     executionSettings: WorkerExecutionSettings.Read(locations.Data),notifications:notifications,sources:sources,cleanup:cleanup,
                     documentInbox:new WorkerDocumentInbox(locations.Data),annualRates:annualRates,financialData:financialData) { Vpn = vpn, PluginUpdateMonitor = pluginUpdates, PluginActivation = pluginActivation };
                 Task? pipeTask = null;
                 Task? pluginUpdateTask = null;
+                Task? pluginActivationTask = null;
                 using var listeners = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 var securityTask=StorageSecurity.MonitorAsync(locations.Data,locations.Console,
                     count=>diagnostics.Write("StorageCapacityWarning","service","Entries="+count),listeners.Token,
@@ -163,6 +164,7 @@ namespace CRS.Worker.Service
                     pipeTask = new BackgroundPipeServer(runtime, locations.Pipe,
                         diagnostic:(command,code)=>diagnostics.Write("PipeRequestFailed",command,code)).RunAsync(listeners.Token);
                     logger.LogInformation("CRS 后台服务已启动，加载 {Count} 个后台任务。", catalog.Jobs.Count);
+                    pluginActivationTask = pluginActivation?.RunAsync(runtime, listeners.Token);
                     using var interval = new PeriodicTimer(TimeSpan.FromSeconds(30));
                     while (true)
                     {
@@ -175,7 +177,6 @@ namespace CRS.Worker.Service
                             throw new IOException("后台监听或权限巡检意外结束。");
                         }
                         if (!await tick) break;
-                        if (pluginActivation is not null) await pluginActivation.TickAsync(runtime, stoppingToken);
                         await runtime.ReconcileAsync(stoppingToken);
                     }
                 }
@@ -190,6 +191,8 @@ namespace CRS.Worker.Service
                         try{await securityTask;}catch(OperationCanceledException) when(listeners.IsCancellationRequested){}
                         if (pluginUpdateTask is not null)
                             try { await pluginUpdateTask; } catch (OperationCanceledException) when (listeners.IsCancellationRequested) { }
+                        if (pluginActivationTask is not null)
+                            try { await pluginActivationTask; } catch (OperationCanceledException) when (listeners.IsCancellationRequested) { }
                     }
                     finally
                     {

@@ -29,6 +29,7 @@ internal sealed class WindowsWorkerArchive : IDisposable
     }
 
     internal string Package => UpgradeFiles.Child(stage, "package");
+    internal string AgentArchive => UpgradeFiles.Child(stage, "plugin.zip");
 
     internal async Task<PackageVerificationResult> CopyRepairBaselineAsync(PackageVerificationResult installed)
     {
@@ -81,10 +82,22 @@ internal sealed class WindowsWorkerArchive : IDisposable
     }
 
     internal async Task<PackageVerificationResult> PrepareAsync(string archive, string sha256,
-        string? pluginId, string active)
+        string? pluginId, string active, string data, int? protocol = null, CancellationToken token = default)
     {
         var source = pluginId is null ? Package : UpgradeFiles.Child(stage, "delta");
-        await WorkerArchive.ExtractAsync(archive, sha256, source);
+        await WorkerArchive.ExtractAsync(archive, sha256, source, token);
+        var bundle = pluginId is not null && File.Exists(UpgradeFiles.Child(source, WorkerPluginBundle.Metadata));
+        if (protocol.HasValue && protocol != (bundle ? 2 : 1))
+            throw new InvalidDataException("插件包与代理请求协议不一致。");
+        if (bundle)
+        {
+            var confirmed = InstallationRepairCoordinator.ConfirmedRelease(
+                await new JsonInstallationJournal(data).ReadAsync(token),
+                await new WorkerUpgradeJournalStore(data).ReadAsync(token))
+                ?? throw new InvalidDataException("缺少已确认的 Worker 发行记录。");
+            var installed = await verifier.VerifyAsync(active, confirmed.Digest, token);
+            return await WorkerPluginBundle.MaterializeAsync(installed, source, pluginId!, Package, token);
+        }
         var manifest = UpgradeFiles.Child(source, ManifestName);
         if (new FileInfo(manifest).Length is <= 0 or > 2 * 1024 * 1024)
             throw new InvalidDataException("Worker 发行清单大小无效。");

@@ -8,6 +8,40 @@
 
 本文归纳已经进入实现的机制；项目清单和依赖以[当前架构](../architecture/CURRENT_ARCHITECTURE.md)为准，未关闭风险以[架构状态](../architecture/ARCHITECTURE_STATUS.md)及[发布验收](../validation/RELEASE_ACCEPTANCE.md)为准，不另维护一份完成状态台账。
 
+<a id="worker-agent-handoff"></a>
+
+## Worker 插件升级代理交接
+
+对应 [ARCH-101、206、207、301 的第一期](../architecture/ARCHITECTURE_REMEDIATION_PLAN.md#update-remediation)，遵循[版本升级目标架构](../architecture/UPDATE_ARCHITECTURE.md)。本次先按命名空间拆分。代理复用管理器自包含载荷，在独立 Windows 服务进程中运行。
+
+- **安装与权限。** Setup 通过 `--register-manager true` 安装或修复 `CRSUpdateAgent`。服务以 LocalSystem 运行固定的已安装管理器 `--update-agent` 入口。Worker 继续以 LocalService 运行。单独运行旧管理器的 `upgrade` 不会新增服务，旧安装需通过新版 Setup 注册代理。管理器 `status` 分别报告两个服务，将权限不足与服务不存在区分开。
+- **交接。** 本机管道仅开放给 Worker 服务 SID 和系统账户，双方核对 SCM 进程。代理自行获取固定仓库的正式发行元数据，根据已确认基线校验目标资产，接收有上限的包字节，在受保护目录完成校验。仅在代理就绪、Worker 空闲且事务已终结后提交。现有升级事务负责停服、快照、启动、指纹和插件健康验证。
+- **故障隔离。** 新旧尝试回执按基线、插件 ID、版本和摘要匹配。交接失败后在维护锁下核对事务，未决事务禁止重开业务准入。代理失联或 GitHub 不可用时保持业务服务原有权限，不回退到直接启动管理员进程。
+- **验证范围。** `--worker-plugin-discovery` 覆盖发现、缓存、代理协议、错误资产、回执隔离及预约释放。Windows Setup 验收加入真实服务握手及非 Worker 客户端拒绝检查。仍需隔离 SCM 实测自动安装、强杀恢复及插件连续和交替更新。
+
+<a id="worker-plugin-bundle"></a>
+
+### Worker 插件连续升级
+
+[WorkerCoreFingerprint](../../src/Update/CRS.Update.Core/WorkerCoreFingerprint.cs) 由 Worker 和安装器共享。按序列化前的属性名做 Ordinal 排序，保持数组顺序，文件摘要统一大写。计算 SHA-256 时排除两个插件的升级来源标记、受信索引文件摘要以及 `Plugins/crs.national-team/` 和 `Plugins/crs.xueqiu-watch/` 两个目录。宿主版本、协议、Runner、共享依赖和心跳插件仍参与计算。此值只用于兼容性匹配。
+
+| 环节 | V1 | V2 |
+| --- | --- | --- |
+| 发行 | 保留完整清单、索引及已有配套包 | 从已验证的基线和候选生成 `plugin-update.json` 与目标插件目录，解压复验后加入同一发行的摘要列表 |
+| 发现 | 文件名匹配当前完整清单摘要前 12 位 | 文件名匹配 `core-` 和全部 64 位核心摘要。同版本优先选择 V2 |
+| 安装 | 保持原完整清单和来源标记校验 | 根据事务记录验证本机当前发行和索引，保留其他插件，就地读取、在私有目录中合成候选 |
+
+[WorkerPluginBundle](../../src/Installer/CRS.Installer.Core/Packages/WorkerPluginBundle.cs) 将本机完整摘要写入候选来源标记，复用全量文件校验、插件契约校验和事务恢复。代理复核正式资产、协议、实际核心和完整基线。未确认的基线、同版或降级、夹带文件、核心变化和不支持的迁移均拒绝安装。旧机器先通过新版 Setup 更新管理器与代理，再使用 V2。旧客户端仍可使用与自身完整清单匹配的 V1 包。
+
+回归命令在仓库根目录执行。
+
+```powershell
+dotnet run --project tests/CRS.Tests.Background -c Release -- --worker-plugin-discovery
+dotnet run --project tests/CRS.Tests.Installer -c Release -- --plugin-bundle-checks
+```
+
+第二组测试从相同原始发行生成六个独立包，依次更新观点追踪三次，再按国家队、观点追踪、国家队的顺序切换。文件、快照、事务日志及策略走实际实现，服务控制和健康回报使用测试替身。该测试不代表 Windows 真机停服、重启及业务健康验收。
+
 ## 联合导入与业务原子性
 
 `DesktopWorkflow`显式建立`IDesktopCalculationSession`。解析同源回调只准备绩效投影，计算成功后适配器在同一连接和事务内保存原件、版本、税务结果及归档；提交前检查取消和原保险库会话。任一必需投影失败则整次联合导入失败，不以警告掩盖半份提交。

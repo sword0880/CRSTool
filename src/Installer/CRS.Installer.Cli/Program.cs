@@ -6,6 +6,7 @@ using CRS.Installer.Core.Transactions;
 if (args.Length == 0 || args[0] is "help" or "--help")
 {
     Console.WriteLine("CRS.Installer.Cli verify <package-directory> --manifest-sha256 <trusted-sha256>");
+    Console.WriteLine("CRS.Installer.Cli pack-plugin <baseline> <baseline-sha256> <merged> <merged-sha256> <plugin-id> <output>");
     Console.WriteLine("CRS.Installer.Cli journal <data-directory>");
     Console.WriteLine("CRS.Installer.Cli diagnostics <worker-data-directory> <desktop-install-root>");
     return;
@@ -20,6 +21,18 @@ try
         var result = await new WorkerPackageVerifier().VerifyAsync(args[1], args[3]);
         Console.WriteLine(JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }));
         if (!result.IsValid) Environment.ExitCode = 1;
+    }
+    else if (args is ["pack-plugin", var source, var sourceHash, var merged, var mergedHash, var id, var output])
+    {
+        var verifier = new WorkerPackageVerifier();
+        var baseline = await verifier.VerifyAsync(source, sourceHash);
+        var next = await verifier.VerifyAsync(merged, mergedHash);
+        var archive = WorkerPluginBundle.Create(baseline, next, id, output);
+        using var stage = OwnedStagingDirectory.Create(output);
+        var delta = Path.Combine(stage.Path, "delta");
+        await WorkerArchive.ExtractAsync(archive, UpgradeFiles.Hash(archive), delta);
+        await WorkerPluginBundle.MaterializeAsync(baseline, delta, id, Path.Combine(stage.Path, "candidate"));
+        Console.WriteLine(archive);
     }
     else if (args[0] == "diagnostics")
     {

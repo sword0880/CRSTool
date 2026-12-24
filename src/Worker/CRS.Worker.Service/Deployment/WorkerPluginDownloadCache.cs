@@ -72,7 +72,8 @@ internal static class WorkerPluginDownloadCache
             row.AssetBytes is not (> 0 and <= WorkerPluginUpdateMonitor.MaxArchiveBytes))
             throw new InvalidDataException("Invalid plugin candidate.");
 
-        var expected = $"CRS.{channel.Name}.Worker-{version}-worker-{baseline.WorkerVersion}-{baseline.ReleaseHash[..12].ToLowerInvariant()}-win-x64.zip";
+        var expected = Update.Core.WorkerCoreFingerprint.AssetName(channel.Name, version.ToString(3),
+            baseline.WorkerVersion, baseline.ReleaseHash, row.AssetName?.Contains("-core-", StringComparison.Ordinal) == true ? baseline.CoreHash : null);
         if (row.AssetName != expected) throw new InvalidDataException("Plugin baseline mismatch.");
 
         var bytes = row.AssetBytes.Value;

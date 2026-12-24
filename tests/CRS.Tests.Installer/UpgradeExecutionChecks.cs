@@ -7,6 +7,84 @@ using System.Diagnostics;
 
 internal static class UpgradeExecutionChecks
 {
+    public static async Task<int> RunPreflightAsync(string root)
+    {
+        const long reserve = 64L * 1024 * 1024;
+        long free = reserve + 300;
+        var space = new UpgradeSpacePreflight(volume => volume == "program" ? reserve + 100 : free);
+        space.CheckVolumes("program", "data", 100, 150, true);
+        space.CheckVolumes("data", "DATA", 100, 200, false);
+        void Denied(string programRoot, long staging, bool migration)
+        {
+            try { space.CheckVolumes(programRoot, "data", staging, 200, migration); }
+            catch (IOException) { return; }
+            throw new Exception("Insufficient disk space accepted.");
+        }
+        Denied("data", 101, false);
+        Denied("program", 101, false);
+        Denied("program", 100, true);
+        int passed = 5;
+        foreach (var scenario in new[] { "NoSpace", "LockSpace", "StoppedSpace", "Stopped", "BackupCopied",
+            "BackedUp", "PartialCopy", "Staged", "PreviousMoved", "CandidateMoved", "Switched",
+            "ChangedData", "BrokenOriginal", "FailHealth", "Committed" })
+        {
+            var dir = Path.Combine(root, scenario + Guid.NewGuid().ToString("N"));
+            var program = Path.Combine(dir, "Background");
+            var candidate = Path.Combine(dir, "candidate");
+            var data = Directory.CreateDirectory(Path.Combine(dir, "data")).FullName;
+            var db = Path.Combine(data, "scheduler-config.db");
+            var key = Path.Combine(data, "service-key.dpapi");
+            File.WriteAllText(db, "db");
+            File.WriteAllText(key, "key");
+            var original = Package(program, "2.0.4", "old");
+            var target = Package(candidate, "2.0.5", "new");
+            var store = new WorkerUpgradeJournalStore(data);
+            var platform = new FakePlatform(store)
+            {
+                SupportsAutomaticRestore = true, FailStageWrite = scenario == "PartialCopy", FailHealth = scenario == "FailHealth"
+            };
+            free = scenario == "NoSpace" ? 0 : long.MaxValue;
+            if (scenario == "LockSpace") platform.OnPauseCleanup = () => free = 0;
+            void Inject(string stage)
+            {
+                if (stage == "Stopped" && scenario == "StoppedSpace") free = 0;
+                if (stage == "Staged" && scenario is "ChangedData" or "BrokenOriginal")
+                {
+                    File.AppendAllText(scenario == "ChangedData" ? db : Path.Combine(program, "CRS.Worker.Service.exe"), "-changed");
+                    throw new IOException("Injected conflict");
+                }
+                if (stage == scenario) throw new IOException("Injected failure " + stage);
+            }
+            var coordinator = new UpgradeCoordinator(platform, new WorkerPackageVerifier(), Inject,
+                spacePreflight: new UpgradeSpacePreflight(_ => free));
+            try
+            {
+                await coordinator.UpgradeAsync(candidate, target, program, data, TimeSpan.FromMinutes(5));
+                throw new Exception("Failed upgrade reported success: " + scenario);
+            }
+            catch (IOException) { }
+            catch (AggregateException) when (scenario is "ChangedData" or "BrokenOriginal") { }
+            var record = await store.ReadAsync();
+            if (scenario is "NoSpace" or "LockSpace")
+                Check(record is null && platform.StopCalls == 0 && platform.PauseCalls == (scenario == "NoSpace" ? 0 : 1),
+                    "Preflight changed a running installation: " + scenario);
+            else if (scenario is "ChangedData" or "BrokenOriginal" or "FailHealth")
+                Check(platform.Disabled && record is { Stage: "NeedsManualRepair" } &&
+                    record.NewFactsPossible == (scenario == "FailHealth"), "Unsafe automatic recovery: " + scenario);
+            else if (scenario == "Committed")
+                Check(!platform.Disabled && record is { Stage: "Committed" } && platform.StopCalls == 1,
+                    "Post-commit exception stopped a healthy Worker.");
+            else
+                Check(!platform.Disabled && platform.StartCalls == 1 && record is { Stage: "RolledBack", NewFactsPossible: false } &&
+                    UpgradeFiles.Hash(Path.Combine(program, "release.json")) == original, "Failed to restore Worker: " + scenario);
+            Check(File.ReadAllText(db) == (scenario == "ChangedData" ? "db-changed" : "db") && File.ReadAllText(key) == "key",
+                "Data was overwritten: " + scenario);
+            passed++;
+        }
+        Console.WriteLine($"PASS {passed} Worker volume, pre-stop, rollback, conflict and data-open boundary checks.");
+        return passed;
+    }
+
     public static async Task<int> RunLegacyBaselineAsync(string root)
     {
         int passed = 0;
@@ -321,6 +399,9 @@ internal static class UpgradeExecutionChecks
 
     internal sealed class FakePlatform(WorkerUpgradeJournalStore journal) : IUpgradePlatform
     {
+        public bool SupportsAutomaticRestore { get; init; }
+        public int StopCalls { get; private set; }
+        public int StartCalls { get; private set; }
         public bool Disabled { get; private set; }
         public bool FailHealth { get; set; }
         public bool FailStageWrite { get; set; }
@@ -328,7 +409,7 @@ internal static class UpgradeExecutionChecks
         public Action? OnPauseCleanup { get; set; }
         public int PauseCalls { get; private set; }
         public Task PauseCleanupAsync(string program, CancellationToken ct) { PauseCalls++; OnPauseCleanup?.Invoke(); return Task.CompletedTask; }
-        public Task DisableAndStopAsync(CancellationToken ct) { Disabled = true; return Task.CompletedTask; }
+        public Task DisableAndStopAsync(CancellationToken ct) { StopCalls++; Disabled = true; return Task.CompletedTask; }
         public Task StageAsync(PackageVerificationResult package, string stage, string active, CancellationToken ct)
         {
             Directory.CreateDirectory(stage);
@@ -347,6 +428,7 @@ internal static class UpgradeExecutionChecks
         }
         public async Task EnableStartAndWaitHealthyAsync(string program, TimeSpan timeout, CancellationToken ct)
         {
+            StartCalls++;
             Disabled = false;
             var r = await journal.ReadAsync(ct) ?? throw new Exception("Missing record.");
             if (r.Stage != "Switched") return;

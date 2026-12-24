@@ -12,6 +12,7 @@ namespace CRS.Installer.Windows.Installation;
 
 public sealed class WindowsUpgradePlatform(InstallationProgress? progress = null) : IUpgradePlatform
 {
+    public bool SupportsAutomaticRestore => true;
     private readonly WindowsServiceManager _services = new();
     private readonly WindowsFirstInstallPlatform _files = new(progress);
     private static string Exe(string program) => UpgradeFiles.Child(program, "CRS.Worker.Service.exe");

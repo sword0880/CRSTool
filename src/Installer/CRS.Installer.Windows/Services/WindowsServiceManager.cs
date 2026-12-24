@@ -24,7 +24,7 @@ public enum WorkerServiceRegistrationState
     Paused
 }
 
-public sealed class WindowsServiceManager
+public sealed partial class WindowsServiceManager
 {
     public const string DefaultServiceName = "CRSBackgroundService";
     private const uint ScManagerConnect = 0x0001;
@@ -147,8 +147,10 @@ public sealed class WindowsServiceManager
     }
 
     public void VerifyRegistration(string executablePath, string serviceName = DefaultServiceName, bool requireAutomatic = true)
+        => VerifyService(serviceName, string.Concat('"', Path.GetFullPath(executablePath), '"'), "NT AUTHORITY\\LocalService", requireAutomatic);
+
+    private static void VerifyService(string serviceName, string expectedBinary, string expectedAccount, bool requireAutomatic)
     {
-        var expectedBinary = string.Concat('"', Path.GetFullPath(executablePath), '"');
         using var service = OpenServiceHandle(serviceName, ServiceQueryConfig);
         if (!QueryServiceConfig(service, IntPtr.Zero, 0, out var required) &&
             Marshal.GetLastWin32Error() != 122) // ERROR_INSUFFICIENT_BUFFER
@@ -163,9 +165,9 @@ public sealed class WindowsServiceManager
             var account = Marshal.PtrToStringUni(config.ServiceStartName) ?? string.Empty;
             if (config.ServiceType != ServiceWin32OwnProcess ||
                 !string.Equals(binary, expectedBinary, StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(account, "NT AUTHORITY\\LocalService", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(account, expectedAccount, StringComparison.OrdinalIgnoreCase) ||
                 (requireAutomatic ? config.StartType != ServiceAutoStart : config.StartType != ServiceAutoStart && config.StartType != ServiceDisabled))
-                throw new InvalidOperationException("Worker service registration does not match the expected executable, LocalService identity, or automatic start policy.");
+                throw new InvalidOperationException($"{serviceName} registration does not match the expected executable, {expectedAccount} identity, or automatic start policy.");
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }

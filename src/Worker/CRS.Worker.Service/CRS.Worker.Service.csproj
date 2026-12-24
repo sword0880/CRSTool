@@ -7,6 +7,8 @@
     <PublishSingleFile>false</PublishSingleFile><PublishTrimmed>false</PublishTrimmed><PublishAot>false</PublishAot>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Update/CRS.Update.Contracts/PluginActivationRequest.cs" Link="Contracts/PluginActivationRequest.cs" />
+    <Compile Include="../../Update/CRS.Update.Core/WorkerCoreFingerprint.cs" Link="Updates/WorkerCoreFingerprint.cs" />
     <EmbeddedResource Include="Resources/legacy-annual-exchange-rates.json" LogicalName="CRS.Worker.Service.Resources.legacy-annual-exchange-rates.json" />
     <ProjectReference Include="../CRS.Worker.PluginHost/CRS.Worker.PluginHost.csproj" />
     <ProjectReference Include="../CRS.Worker.Ipc/CRS.Worker.Ipc.csproj" />

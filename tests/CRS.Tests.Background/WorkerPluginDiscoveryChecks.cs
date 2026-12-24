@@ -5,6 +5,7 @@ using System.Text.Json;
 using CRS.Worker.Ipc;
 using CRS.Worker.PluginHost;
 using CRS.Worker.Service;
+using Request = CRS.Update.Contracts.PluginActivationRequest;
 
 internal static class WorkerPluginDiscoveryChecks
 {
@@ -78,6 +79,30 @@ internal static class WorkerPluginDiscoveryChecks
             throw new Exception("Worker discovery did not automatically retry and resume its normal schedule.");
         await VerifyDownloadAsync(baseline, snapshot, national);
         await VerifyActivationAsync(baseline, national);
+        var core = new string('C', 64);
+        var v2 = Name("NationalTeam", "1.0.2", "core-" + core.ToLowerInvariant());
+        using var variants = new HttpClient(new ReleasesHandler([
+            Release("plugin-national-team-v1.0.2", [Asset(good), Asset(v2)]),
+            Release("plugin-national-team-v1.0.3", [Asset(Name("NationalTeam", "1.0.3", "core-" + hash))])
+        ]));
+        var changed = baseline with { CoreHash = core, ReleaseHash = new string('D', 64) };
+        foreach (var (installed, expected) in new[] { (baseline, good), (baseline with { CoreHash = core }, v2),
+            (changed, v2), (changed with { CoreHash = new string('F', 64) }, (string?)null) })
+        {
+            var candidates = await WorkerPluginUpdateMonitor.DiscoverAsync(variants, installed, default);
+            var selected = candidates.Plugins.Single(row => row.PluginId == national.PluginId);
+            if (selected.AssetName != expected || (expected is null && selected.State != "BaselineMismatch"))
+                throw new Exception("Incorrect Worker plugin compatibility selector.");
+        }
+        var next = national with { AssetName = v2 };
+        await VerifyDownloadAsync(changed, snapshot, next);
+        var ready = next with { State = "Downloaded" };
+        if (!WorkerAutomaticPluginActivation.ValidCandidate(ready, changed.ReleaseHash, changed.WorkerVersion, core) ||
+            WorkerAutomaticPluginActivation.ValidCandidate(ready, changed.ReleaseHash, changed.WorkerVersion, hash))
+            throw new Exception("Incorrect Worker activation core binding.");
+        await CheckAgentContractAsync(new Request(2, Guid.NewGuid(), next.PluginId, next.ReleasedVersion!,
+            changed.ReleaseHash, next.AssetSha256!, next.AssetBytes!.Value, core), changed.WorkerVersion, v2);
+        Console.WriteLine("PASS core fingerprint selection, full manifest drift, V1 fallback and V2 activation.");
         Console.WriteLine("PASS automatic Worker plugin discovery: exact baseline name, release channel, digest metadata and rate-limit handling.");
     }
 
@@ -137,10 +162,9 @@ internal static class WorkerPluginDiscoveryChecks
             WorkerAutomaticPluginActivation.ValidCandidate(row, new string('b', 64), baseline.WorkerVersion) ||
             WorkerAutomaticPluginActivation.ValidCandidate(national, baseline.ReleaseHash, baseline.WorkerVersion))
             throw new Exception("Automatic activation accepted an unverified or stale package.");
-        var start = WorkerAutomaticPluginActivation.CreateStartInfo("installer.exe", "C:\\protected cache\\plugin.zip", row);
-        if (start.UseShellExecute || !start.ArgumentList.SequenceEqual(new[] { "plugin-archive", "C:\\protected cache\\plugin.zip",
-                "--archive-sha256", row.AssetSha256!, "--plugin", row.PluginId }))
-            throw new Exception("Activation did not use the unsigned transactional installer route.");
+        var request = new Request(1, Guid.NewGuid(), row.PluginId, row.ReleasedVersion!, baseline.ReleaseHash,
+            row.AssetSha256!, row.AssetBytes!.Value);
+        await CheckAgentContractAsync(request, baseline.WorkerVersion, row.AssetName!);
 
         var root = Path.Combine(Path.GetTempPath(), "CRS.ActivationGate." + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -150,16 +174,43 @@ internal static class WorkerPluginDiscoveryChecks
             var cache = Path.Combine(root, "maintenance", "plugin-downloads");
             Directory.CreateDirectory(cache);
             var activationFile = Path.Combine(cache, "activation.json");
-            using (var activation = new WorkerAutomaticPluginActivation(root, root, new WorkerPluginUpdateMonitor(), (_, _, _) => { }))
             {
-                if (activation.BlockedByAttempt(baseline.ReleaseHash)) throw new Exception("An unattempted baseline was blocked.");
+                var activation = new WorkerAutomaticPluginActivation(root, root, new WorkerPluginUpdateMonitor(), (_, _, _) => { });
+                if (activation.BlockedByAttempt(request)) throw new Exception("An unattempted baseline was blocked.");
                 File.WriteAllText(activationFile, JsonSerializer.Serialize(new
                 {
                     Baseline = baseline.ReleaseHash, Plugin = row.PluginId, Version = row.ReleasedVersion,
                     Digest = row.AssetSha256, StartedUtc = DateTimeOffset.UtcNow
                 }));
-                if (!activation.BlockedByAttempt(baseline.ReleaseHash) || activation.BlockedByAttempt(new string('b', 64)))
-                    throw new Exception("A recorded installation attempt was not scoped to the original full baseline.");
+                var other = request with { Plugin = "crs.xueqiu-watch" };
+                if (!activation.BlockedByAttempt(request) || activation.BlockedByAttempt(other) ||
+                    activation.BlockedByAttempt(request with { Version = "2.0.1" }) ||
+                    activation.BlockedByAttempt(request with { Digest = new string('c', 64) }) ||
+                    activation.BlockedByAttempt(request with { Baseline = new string('b', 64) }))
+                    throw new Exception("Legacy receipt blocked an unrelated candidate.");
+                activation.WriteAttempt(other);
+                if (!activation.BlockedByAttempt(other with { RequestId = Guid.NewGuid() }) ||
+                    !activation.BlockedByAttempt(request) || activation.BlockedByAttempt(other with { Version = "2.0.1" }))
+                    throw new Exception("New receipts did not isolate plugin candidates.");
+                var now = DateTimeOffset.UtcNow;
+                var second = other with { RequestId = Guid.NewGuid() };
+                if (activation.ScheduleRetry(second, now) || !activation.ScheduleRetry(other, now) ||
+                    activation.ScheduleRetry(other, now) || !activation.BlockedByAttempt(second, now.AddMinutes(4)))
+                    throw new Exception("Unexpected retry ownership or backoff.");
+                var restarted = new WorkerAutomaticPluginActivation(root, root, new WorkerPluginUpdateMonitor(), (_, _, _) => { });
+                if (restarted.BlockedByAttempt(second, now.AddMinutes(5))) throw new Exception("Lost retry across restart.");
+                restarted.WriteAttempt(second, now.AddMinutes(5));
+                if (!restarted.BlockedByAttempt(second, now.AddDays(1)) ||
+                    !restarted.ScheduleRetry(second, now.AddMinutes(5)) ||
+                    !restarted.BlockedByAttempt(second, now.AddMinutes(19)))
+                    throw new Exception("Unacknowledged handoff or second retry was unsafe.");
+                var third = other with { RequestId = Guid.NewGuid() };
+                restarted.WriteAttempt(third, now.AddMinutes(20));
+                if (restarted.ScheduleRetry(third, now.AddMinutes(20)) ||
+                    !restarted.BlockedByAttempt(third, now.AddDays(1)) ||
+                    restarted.BlockedByAttempt(third with { Version = "2.0.2" }))
+                    throw new Exception("Plugin retry limit or candidate isolation failed.");
+                Console.WriteLine("PASS persistent plugin retry backoff, restart, ownership and attempt limit.");
             }
             await using var catalog = new BackgroundPluginCatalog();
             using var repository = new EncryptedTaskRepository(Path.Combine(root, "scheduler.db"), key);
@@ -168,17 +219,61 @@ internal static class WorkerPluginDiscoveryChecks
             if (!await runtime.TryReserveIdlePluginUpgradeAsync(default))
                 throw new Exception("Idle Worker did not grant the automatic upgrade reservation.");
             var caller = new BackgroundCaller("S-1-5-18", true);
-            var request = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "GetJobs");
-            var blocked = await runtime.HandleAsync(request, caller, default);
-            var health = await runtime.HandleAsync(request with { Command = "GetHealth" }, caller, default);
+            var business = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "GetJobs");
+            var blocked = await runtime.HandleAsync(business, caller, default);
+            var health = await runtime.HandleAsync(business with { Command = "GetHealth" }, caller, default);
             if (blocked.Code != "Maintenance" || health.Health?.State != "Maintenance")
                 throw new Exception("Reserved Worker admitted business work or hid its maintenance state.");
             await runtime.ReleaseIdlePluginUpgradeAsync(default);
-            var resumed = await runtime.HandleAsync(request, caller, default);
+            var resumed = await runtime.HandleAsync(business, caller, default);
             if (resumed.Code != "Ok") throw new Exception("Worker admissions did not resume after failed handoff.");
         }
         finally { CryptographicOperations.ZeroMemory(key); Directory.Delete(root, true); }
-        Console.WriteLine("PASS automatic activation idle reservation, unsigned installer arguments and admission recovery.");
+        Console.WriteLine("PASS agent contract, per-candidate receipts, idle reservation and admission recovery.");
+    }
+
+    private static async Task CheckAgentContractAsync(Request request, string workerVersion, string assetName)
+    {
+        using var wire = new MemoryStream();
+        await request.SendAsync(wire, default);
+        wire.Position = 0;
+        if (await Request.ReceiveAsync(wire, default) != request || request.Asset(workerVersion).Name != assetName)
+            throw new Exception("Agent request round trip failed.");
+        var extra = JsonSerializer.SerializeToUtf8Bytes(new { request.Protocol, request.RequestId, request.Plugin,
+            request.Version, request.Baseline, request.Digest, request.Bytes, Command = "unexpected" });
+        using var invalid = new MemoryStream();
+        invalid.Write(BitConverter.GetBytes(extra.Length));
+        invalid.Write(extra);
+        invalid.Position = 0;
+        try { await Request.ReceiveAsync(invalid, default); throw new Exception("Accepted an extra command field."); }
+        catch (JsonException) { }
+        using var oversized = new MemoryStream(BitConverter.GetBytes(int.MaxValue));
+        try { await Request.ReceiveAsync(oversized, default); throw new Exception("Accepted a large message."); }
+        catch (InvalidDataException) { }
+        var asset = new { name = assetName, size = request.Bytes, state = "uploaded", digest = "sha256:" + request.Digest };
+        byte[] Publication(bool draft, params object[] assets) => JsonSerializer.SerializeToUtf8Bytes(new
+            { tag_name = "plugin-national-team-v" + request.Version, draft, prerelease = false, assets });
+        var published = Publication(false, asset);
+        request.VerifyPublication(published, workerVersion);
+        static void Reject(Action action)
+        {
+            try { action(); } catch (InvalidDataException) { return; }
+            throw new Exception("Invalid automatic update accepted.");
+        }
+        Reject(() => request.VerifyPublication(Publication(true, asset), workerVersion));
+        Reject(() => request.VerifyPublication(Publication(false, asset, asset), workerVersion));
+        Reject(() => (request with { Digest = new string('b', 64) }).VerifyPublication(published, workerVersion));
+        Reject(() => (request with { Plugin = "../other" }).Asset(workerVersion));
+        Reject(() => (request with { Protocol = 0 }).Asset(workerVersion));
+        Reject(() => (request with { Protocol = 1, CoreHash = new string('a', 64) }).Asset(workerVersion));
+        Reject(() => (request with { Protocol = 2, CoreHash = null }).Asset(workerVersion));
+        Reject(() => (request with { Version = "1.0.0/other" }).Asset(workerVersion));
+        Reject(() => (request with { Bytes = Request.MaxBytes + 1 }).Asset(workerVersion));
+        using var input = new MemoryStream(new byte[request.Bytes + 1]);
+        await request.CopyArchiveAsync(input, Stream.Null, default);
+        if (input.Position != request.Bytes) throw new Exception("Upload exceeded declared size.");
+        try { await request.CopyArchiveAsync(input, Stream.Null, default); throw new Exception("Accepted short upload."); }
+        catch (EndOfStreamException) { }
     }
 
     private sealed class AssetHandler(byte[] data, string redirect = "https://release-assets.githubusercontent.com/test.zip") : HttpMessageHandler

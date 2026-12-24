@@ -168,8 +168,12 @@ jobs:
             $delta = Join-Path $root 'worker-delta'
             $archive = (Get-ChildItem -LiteralPath $output -Filter '*.zip' -File).FullName
             Expand-VerifiedArchive $archive $delta (Get-FileHash -LiteralPath $archive).Hash
-            Merge-WorkerPluginDelta $worker $delta (Join-Path $root 'worker-candidate') $env:PLUGIN_ID
+            $merged = Merge-WorkerPluginDelta $worker $delta (Join-Path $root 'worker-candidate') $env:PLUGIN_ID
             $outputs += $output
+            $coreAssets = Join-Path $root 'worker-core-assets'
+            dotnet run --project src/Installer/CRS.Installer.Cli -c Release --no-restore -- pack-plugin $worker $workerHash (Join-Path $root 'worker-candidate') $merged.ManifestSha256 $env:PLUGIN_ID $coreAssets
+            if ($LASTEXITCODE -ne 0) { throw 'Worker plugin bundle verification failed.' }
+            $outputs += $coreAssets
             $companionId = if ($env:PLUGIN_ID -eq 'crs.xueqiu-watch') { 'crs.national-team' } else { 'crs.xueqiu-watch' }
             $bundledVersion = (Get-WorkerPluginIndex $worker $companionId).Entry.version
             $companion = Find-CrsCompanionWorkerDelta @(Get-CrsPublishedReleaseCatalog $env:GITHUB_REPOSITORY) $env:PLUGIN_ID $env:WORKER_VERSION $workerHash $bundledVersion
@@ -203,6 +207,9 @@ jobs:
           $assets += $checksums
           $notes = "$env:PLUGIN_ID $env:PLUGIN_VERSION 独立更新包。桌面插件在小财牛的插件管理中更新。Windows Worker 插件用 C# 安装管理器的 plugin-archive 命令，要求与包声明的基线发行一致。请核对 SHA256SUMS.txt。"
           $notes += " Target Desktop $env:DESKTOP_VERSION and Worker $env:WORKER_VERSION."
+          if ($env:WORKER_VERSION) {
+            $notes += " 支持 V2 的 Worker 安装管理器可使用 core- 开头的宿主指纹包连续更新。旧版管理器仍需选择与 release.json 指纹前缀匹配的包。"
+          }
           if ($companion) {
             $notes += " If $($companion.PluginId) $($companion.Version) is already installed, select the additional archive whose fingerprint prefix matches the installed release.json."
           }

@@ -5,6 +5,7 @@
 - [项目目录](PROJECT_STRUCTURE.md)：Solution、项目和源码布局。
 - [WPF 桌面生命周期](DESKTOP_LIFECYCLE.md)：锁定、认证、退出、更新重启及 Windows 会话事件边界。
 - [插件化总体架构](PLUGIN_ARCHITECTURE.md)：WPF/Worker 双宿主、插件契约、生命周期和故障边界。
+- [版本升级目标架构](UPDATE_ARCHITECTURE.md) · [升级整改顺序与验收条件](ARCHITECTURE_REMEDIATION_PLAN.md#update-remediation)
 - [后台任务服务设计](BACKGROUND_SERVICE_DESIGN.md)：Windows Service、Quartz.NET、IPC 和恢复边界。
 - [Linux 兼容性审计与迁移计划](DEBIAN_MIGRATION_PLAN.md)
 - [AI Gateway / MCP 双入口架构](AI_GATEWAY_MCP_ARCHITECTURE.md)：当前 AI 项目结构、目标连接方式、安全和发布门槛。

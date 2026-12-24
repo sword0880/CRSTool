@@ -32,6 +32,16 @@ Directory.CreateDirectory(root);
 var passed = 0;
 try
 {
+    if (args is ["--upgrade-preflight-checks"])
+    {
+        await UpgradeExecutionChecks.RunPreflightAsync(root);
+        return;
+    }
+    if (args is ["--plugin-bundle-checks"])
+    {
+        Console.WriteLine($"PASS {await ReleasePolicyChecks.RunAsync(root)} Worker release and plugin checks.");
+        return;
+    }
     if (args is ["--installation-lock-checks"])
     {
         var lockPath = Path.Combine(root, "maintenance.lock");
@@ -103,6 +113,7 @@ try
     TestRecoveryPolicyRequiresMatchingSnapshot();
     await TestUpgradeStateMachineMarksIrreversibleBoundaryAsync();
     await TestUpgradeStateMachineAllowsOnlyPreFactRollbackAsync();
+    passed += await UpgradeExecutionChecks.RunPreflightAsync(root);
     passed += await UpgradeExecutionChecks.RunAsync(root);
     passed += await ReleasePolicyChecks.RunAsync(root);
     Console.WriteLine($"PASS: {passed} installer verification checks.");

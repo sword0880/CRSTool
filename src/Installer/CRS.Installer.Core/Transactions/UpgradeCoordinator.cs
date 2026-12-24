@@ -6,7 +6,8 @@ namespace CRS.Installer.Core.Transactions;
 
 /// <summary>安装管理器独占维护锁并提交事务。Worker 写入 Starting 和 Healthy，恢复时保留现有数据。</summary>
 public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageVerifier verifier, Action<string>? checkpoint = null,
-    Action<PackageVerificationResult, WorkerUpgradeRecord?>? verifyPrevious = null, InstallationProgress? progress = null, TimeSpan? maintenanceLockTimeout = null)
+    Action<PackageVerificationResult, WorkerUpgradeRecord?>? verifyPrevious = null, InstallationProgress? progress = null, TimeSpan? maintenanceLockTimeout = null,
+    UpgradeSpacePreflight? spacePreflight = null)
 {
     private static string Executable(string program) => UpgradeFiles.Child(program, "CRS.Worker.Service.exe");
     private static FileStream Lock(string data, string name) =>
@@ -55,7 +56,9 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         var beforePause = await new WorkerUpgradeJournalStore(data).ReadAsync(ct);
         Require(beforePause is null || Terminal(beforePause), "An unresolved upgrade exists.");
         progress?.Report(InstallationProgressStage.Verifying);
-        _ = await Verify(source, digest, ct, role: "candidate");
+        var preflight = spacePreflight ?? new UpgradeSpacePreflight();
+        var incoming = await Verify(source, digest, ct, role: "candidate");
+        preflight.Check(program, data, incoming, ct);
         progress?.Report(InstallationProgressStage.PausingCleanup);
         await platform.PauseCleanupAsync(program, ct);
         using var operation = await InstallationLock.AcquireAsync(UpgradeFiles.Child(data, "maintenance.lock"), progress, maintenanceLockTimeout, ct);
@@ -87,6 +90,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         progress?.ReportVersions(previous.Manifest.Version, candidate.Manifest!.Version);
         var migrationTime = ReleaseUpgradePolicy.MigrationBudget(candidate);
         var programLayout = ReleaseUpgradePolicy.ProgramLayout(candidate);
+        preflight.Check(program, data, candidate, ct);
         Directory.CreateDirectory(UpgradeFiles.Child(data, "maintenance"));
         if (existing is not null)
         {
@@ -106,14 +110,18 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         var machine = new WorkerUpgradeStateMachine(journal);
         if (pluginId is not null) PluginRecoveryScope.Create(data, record, pluginId, previous, candidate);
         await journal.WriteAsync(record, ct);
+        var stopped = false;
+        var startingCandidate = false;
         try
         {
             checkpoint?.Invoke("Prepared");
             progress?.Report(InstallationProgressStage.StoppingService);
             await platform.DisableAndStopAsync(ct);
+            stopped = true;
             using (Lock(data, "owner.lock"))
             {
                 checkpoint?.Invoke("Stopped");
+                preflight.Check(program, data, candidate, ct);
                 progress?.Report(InstallationProgressStage.BackingUp);
                 record = UpgradeFiles.Snapshot(data, record, ct, progress);
                 checkpoint?.Invoke("BackupCopied");
@@ -137,15 +145,89 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                 record = await machine.AdvanceAsync(record, "Switched", ct);
                 checkpoint?.Invoke("Switched");
             }
+            startingCandidate = true;
             return await StartAndConfirm(journal, record, program, data, timeout + migrationTime, "Healthy", ct);
         }
         catch (Exception error)
         {
             if (error is DirectoryActivationException activation)
                 await LogActivationFailure(data, record.Id, activation);
-            await PreserveForRepair(journal);
+            if (stopped && !startingCandidate && platform.SupportsAutomaticRestore)
+            {
+                try
+                {
+                    await RestoreBeforeStartupAsync(record, journal, program, data, pluginId, timeout);
+                }
+                catch (Exception recoveryError)
+                {
+                    await PreserveForRepair(journal);
+                    throw new AggregateException("Worker 升级失败，自动恢复未完成。请核对事务日志。", error, recoveryError);
+                }
+                // A healthy old generation is not a successful upgrade. Keep the original failure visible.
+                throw;
+            }
+            if ((await journal.ReadAsync(CancellationToken.None)) is not { Stage: "Committed" })
+                await PreserveForRepair(journal);
             throw;
         }
+    }
+
+    // Called only inside the original maintenance lock, after a confirmed stop and before any start request.
+    private async Task RestoreBeforeStartupAsync(WorkerUpgradeRecord expected, WorkerUpgradeJournalStore journal,
+        string program, string data, string? pluginId, TimeSpan timeout)
+    {
+        var ct = CancellationToken.None;
+        progress?.Report(InstallationProgressStage.Recovering);
+        await platform.ValidateRegistrationAsync(program, false, ct);
+        WorkerUpgradeRecord restored;
+        using (Lock(data, "owner.lock"))
+        {
+            ColdGate(data);
+            var current = await journal.ReadAsync(ct) ?? throw new InvalidDataException("Missing Worker journal.");
+            Require(current.Stage is "Prepared" or "BackedUp" or "Staged" or "Switched" &&
+                !current.NewFactsPossible && current.StorageMigrationReceiptHash is null &&
+                (current == expected || (current.Stage == "Prepared" && current.BackupManifestHash is null &&
+                    current == (expected with { BackupManifestHash = null }))), "Unexpected Worker transaction state.");
+            PluginRecoveryScope.RequireRecoverySelection(data, current, UpgradeRecoveryAction.RestorePrevious, pluginId);
+            var paths = UpgradeFiles.Paths(program, current);
+            Require(!Path.Exists(paths.Failed) && (current.Stage is "Staged" or "Switched" || !Path.Exists(paths.Previous)),
+                "Conflicting Worker recovery directories.");
+            if (expected.BackupManifestHash is null) _ = UpgradeFiles.LiveBytes(data, ct);
+            restored = await RestoreProgramAsync(expected, journal, program, data, ct);
+        }
+        await StartAndConfirm(journal, restored, program, data, timeout, "RolledBack", ct);
+    }
+
+    private async Task<WorkerUpgradeRecord> RestoreProgramAsync(WorkerUpgradeRecord record, WorkerUpgradeJournalStore journal,
+        string program, string data, CancellationToken ct)
+    {
+        var paths = UpgradeFiles.Paths(program, record);
+        var machine = new WorkerUpgradeStateMachine(journal);
+        Require(!Terminal(record) && !record.NewFactsPossible, "Rollback no longer safe.");
+        var old = Directory.Exists(paths.Previous) ? paths.Previous : paths.Active;
+        await Verify(old, record.PreviousReleaseHash, ct, allowDevelopment: true);
+        var backup = record.BackupManifestHash is not null;
+        var same = backup && UpgradeFiles.Same(UpgradeFiles.VerifySnapshot(data, record, ct), UpgradeFiles.Inventory(data, true, ct));
+        var decision = UpgradeRecoveryPolicy.Evaluate(record, UpgradeRecoveryAction.RestorePrevious, new("", false, true, backup, same));
+        Require(decision.Allowed, decision.Reason);
+        if (Directory.Exists(paths.Failed)) await Verify(paths.Failed, record.CandidateReleaseHash, ct);
+        if (Directory.Exists(paths.Previous))
+        {
+            if (Directory.Exists(paths.Active))
+            {
+                await Verify(paths.Active, record.CandidateReleaseHash, ct);
+                Require(!Directory.Exists(paths.Failed), "Conflicting failed candidate directory.");
+            }
+            record = await machine.AdvanceAsync(record, "RollingBack", ct);
+            if (Directory.Exists(paths.Active))
+            { DirectoryActivation.Move(Path.GetDirectoryName(program)!, paths.Active, paths.Failed, progress, InstallationProgressStage.Recovering, ct); checkpoint?.Invoke("RollbackCandidateMoved"); }
+            DirectoryActivation.Move(Path.GetDirectoryName(program)!, paths.Previous, paths.Active, progress, InstallationProgressStage.Recovering, ct);
+            checkpoint?.Invoke("RollbackPreviousMoved");
+        }
+        else if (record.Stage != "RollingBack")
+            record = await machine.AdvanceAsync(record, "RollingBack", ct);
+        await Verify(paths.Active, record.PreviousReleaseHash, ct, allowDevelopment: true);
+        return await machine.AdvanceAsync(record, "RolledBack", ct);
     }
 
     public async Task<WorkerUpgradeRecord> RecoverAsync(string program, string data, UpgradeRecoveryAction action,
@@ -189,34 +271,9 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                 Require(current.Id == record.Id, "Maintenance generation changed.");
                 record = current;
                 var paths = UpgradeFiles.Paths(program, record);
-                var machine = new WorkerUpgradeStateMachine(journal);
                 if (action == UpgradeRecoveryAction.RestorePrevious)
                 {
-                    Require(!Terminal(record) && !record.NewFactsPossible, "Rollback no longer safe.");
-                    var old = Directory.Exists(paths.Previous) ? paths.Previous : paths.Active;
-                    await Verify(old, record.PreviousReleaseHash, ct, allowDevelopment: true);
-                    var backup = record.BackupManifestHash is not null;
-                    var same = backup && UpgradeFiles.Same(UpgradeFiles.VerifySnapshot(data, record, ct), UpgradeFiles.Inventory(data, true, ct));
-                    var decision = UpgradeRecoveryPolicy.Evaluate(record, action, new("", false, true, backup, same));
-                    Require(decision.Allowed, decision.Reason);
-                    if (Directory.Exists(paths.Failed)) await Verify(paths.Failed, record.CandidateReleaseHash, ct);
-                    if (Directory.Exists(paths.Previous))
-                    {
-                        if (Directory.Exists(paths.Active))
-                        {
-                            await Verify(paths.Active, record.CandidateReleaseHash, ct);
-                            Require(!Directory.Exists(paths.Failed), "Conflicting failed candidate directory.");
-                        }
-                        record = await machine.AdvanceAsync(record, "RollingBack", ct);
-                        if (Directory.Exists(paths.Active))
-                        { DirectoryActivation.Move(Path.GetDirectoryName(program)!, paths.Active, paths.Failed, progress, InstallationProgressStage.Recovering, ct); checkpoint?.Invoke("RollbackCandidateMoved"); }
-                        DirectoryActivation.Move(Path.GetDirectoryName(program)!, paths.Previous, paths.Active, progress, InstallationProgressStage.Recovering, ct);
-                        checkpoint?.Invoke("RollbackPreviousMoved");
-                    }
-                    else if (record.Stage != "RollingBack")
-                        record = await machine.AdvanceAsync(record, "RollingBack", ct);
-                    await Verify(paths.Active, record.PreviousReleaseHash, ct, allowDevelopment: true);
-                    record = await machine.AdvanceAsync(record, "RolledBack", ct);
+                    record = await RestoreProgramAsync(record, journal, program, data, ct);
                 }
                 else if (action == UpgradeRecoveryAction.RetryCandidate)
                 {

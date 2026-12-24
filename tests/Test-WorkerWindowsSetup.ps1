@@ -248,6 +248,45 @@ Assert-InstalledWorker $Version
 if ((Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash) { throw '重复运行更换了服务密钥。' }
 'PASS 重复运行通过服务健康检查并保留密钥。'
 
+if ($ManagerPath) {
+    # Only the real LocalService Worker may connect. Never simulate its identity from the elevated test process.
+    $agent = Get-CimInstance Win32_Service -Filter "Name='CRSUpdateAgent'"
+    $worker = Get-CimInstance Win32_Service -Filter "Name='CRSBackgroundService'"
+    $expectedAgent = '"' + (Join-Path (Split-Path -Parent $program) 'WorkerInstaller\CRS.Installer.Windows.exe') + '" --update-agent'
+    if ($agent.State -ne 'Running' -or $agent.StartName -ne 'LocalSystem' -or $agent.PathName -ne $expectedAgent -or
+        $worker.StartName -ne 'NT AUTHORITY\LocalService' -or $worker.ProcessId -eq $agent.ProcessId) {
+        throw 'Worker/agent SCM registration, identity or isolation check failed.'
+    }
+    $limit = [DateTimeOffset]::UtcNow.AddSeconds(75)
+    do {
+        $probe = & (Get-WorkerChild $program 'CRS.Worker.Service.exe') --health-probe
+        if ($LASTEXITCODE -ne 0) { throw 'Worker stopped during agent handshake.' }
+        $health = ($probe -join "`n" | ConvertFrom-Json).Health
+        if ($health.PluginActivation.State -eq 'AgentReady' -and $health.ProcessId -eq $worker.ProcessId) { break }
+        if ([DateTimeOffset]::UtcNow -ge $limit) { throw "Worker agent handshake failed: $($health.PluginActivation.State)" }
+        Start-Sleep -Seconds 2
+    } while ($true)
+    'PASS actual LocalService Worker authenticated its independent Windows update agent.'
+    $foreign = [IO.Pipes.NamedPipeClientStream]::new('.', 'CRS.Update.Agent.v1', [IO.Pipes.PipeDirection]::InOut,
+        [IO.Pipes.PipeOptions]::Asynchronous, [Security.Principal.TokenImpersonationLevel]::Identification)
+    try {
+        try {
+            $foreign.Connect(3000)
+            $foreign.WriteByte(5)
+            $probeResult = [byte[]]::new(1)
+            $read = $foreign.ReadAsync($probeResult, 0, 1)
+            $received = $read.WaitAsync([TimeSpan]::FromSeconds(3)).GetAwaiter().GetResult()
+            if ($received -ne 0 -and $probeResult[0] -ne 3) { throw 'Agent accepted a caller outside the SCM Worker process.' }
+        } catch [UnauthorizedAccessException] {
+            # Preferred denial by the service SID ACL.
+        } catch [IO.IOException] {
+            if (($_.Exception.HResult -band 65535) -notin @(109, 232, 233)) { throw }
+        }
+    } finally { $foreign.Dispose() }
+    if ((Get-Service -Name CRSUpdateAgent).Status -ne 'Running') { throw 'Agent stopped after an unauthorized connection.' }
+    'PASS elevated test process cannot impersonate the Worker to the agent.'
+}
+
 if ($ManagedDeployKit) {
     $installedManager = Join-Path (Split-Path -Parent $program) 'WorkerInstaller/CRS.Installer.Windows.exe'
     if ((Get-FileHash -LiteralPath $installedManager).Hash -ne (Get-FileHash -LiteralPath $ManagerPath).Hash) {

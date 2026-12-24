@@ -8,6 +8,7 @@
     <AssemblyName>CRS.Installer.Windows</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Update/CRS.Update.Contracts/PluginActivationRequest.cs" Link="Contracts/PluginActivationRequest.cs" />
     <ProjectReference Include="../CRS.Installer.Core/CRS.Installer.Core.csproj" />
     <PackageReference Include="System.ServiceProcess.ServiceController" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" />

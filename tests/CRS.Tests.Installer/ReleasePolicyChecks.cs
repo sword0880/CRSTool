@@ -2,6 +2,7 @@ using System.Text.Json;
 using CRS.Installer.Core.Packages;
 using CRS.Installer.Core.Transactions;
 using CRS.Installer.Core.Diagnostics;
+using CRS.Update.Core;
 
 internal static class ReleasePolicyChecks
 {
@@ -150,7 +151,84 @@ internal static class ReleasePolicyChecks
         release = await Verified(migration);
         Reject(() => ReleaseUpgradePolicy.MigrationBudget(release));
         passed++;
+        await CheckBundlesAsync();
         return passed;
+
+        async Task CheckBundlesAsync()
+        {
+            const string x = "crs.xueqiu-watch", etf = "crs.national-team", index = "trusted-background-plugins.json";
+            string NewPath() => Path.Combine(root, Guid.NewGuid().ToString("N"));
+            string Both(string id, string version, string? digest)
+            {
+                var left = Fixture(x, id == x ? version : "1.0.0", id == x ? digest : null);
+                var right = Fixture(etf, id == etf ? version : "1.0.0", null);
+                Directory.Move(Path.Combine(right, "Plugins", etf), Path.Combine(left, "Plugins", etf));
+                JsonElement ReadEntry(string dir) => JsonSerializer.Deserialize<JsonElement[]>(File.ReadAllText(Path.Combine(dir, index)))!.Single();
+                File.WriteAllText(Path.Combine(left, index), JsonSerializer.Serialize(new[] { ReadEntry(left), ReadEntry(right) }));
+                if (id == etf) SetProperty(left, "nationalTeamPluginUpgradeFromSha256", digest!);
+                RefreshInventory(left);
+                return left;
+            }
+            async Task MustReject(PackageVerificationResult previous, string delta, string id)
+            {
+                try { await WorkerPluginBundle.MaterializeAsync(previous, delta, id, NewPath()); }
+                catch (InvalidDataException) { passed++; return; }
+                throw new Exception("Unsafe plugin bundle accepted.");
+            }
+
+            var original = await Verified(Both(x, "1.0.0", null));
+            var core = WorkerCoreFingerprint.Compute(original.PackageDirectory);
+            var active = Both(x, "1.0.0", null);
+            var dataRoot = Directory.CreateDirectory(NewPath()).FullName;
+            var key = Path.Combine(dataRoot, "service-key.dpapi");
+            var database = Path.Combine(dataRoot, "scheduler-config.db");
+            File.WriteAllText(key, "test-key");
+            File.WriteAllText(database, "test-database");
+            var journal = new WorkerUpgradeJournalStore(dataRoot);
+            var coordinator = new UpgradeCoordinator(new UpgradeExecutionChecks.FakePlatform(journal), new WorkerPackageVerifier());
+            var expected = new Dictionary<string,string> { [x] = "1.0.0", [etf] = "1.0.0" };
+            foreach (var (id, version) in new[] { (x, "1.0.1"), (x, "1.0.2"), (x, "1.0.3"),
+                (etf, "1.0.1"), (x, "1.0.4"), (etf, "1.0.2") })
+            {
+                // All six artifacts are built independently against the same published Worker.
+                var merged = await Verified(Both(id, version, original.ManifestSha256));
+                var zip = WorkerPluginBundle.Create(original, merged, id, NewPath());
+                var delta = NewPath();
+                await WorkerArchive.ExtractAsync(zip, UpgradeFiles.Hash(zip), delta);
+                if (!zip.EndsWith("-core-" + core.ToLowerInvariant() + "-win-x64.zip", StringComparison.Ordinal) ||
+                    File.Exists(Path.Combine(delta, index)) || File.Exists(Path.Combine(delta, "release.json")))
+                    throw new Exception("Bundle exposed unrelated Worker metadata.");
+                var previous = await Verified(active);
+                if (version == "1.0.1")
+                {
+                    var incompatible = Both(x, "1.0.0", null);
+                    File.AppendAllText(Path.Combine(incompatible, "CRS.Worker.Service.exe"), "-different");
+                    RefreshInventory(incompatible);
+                    await MustReject(await Verified(incompatible), delta, id);
+                    await MustReject(previous, delta, id == x ? etf : x);
+                }
+                var candidate = await WorkerPluginBundle.MaterializeAsync(previous, delta, id, NewPath());
+                if (candidate.ManifestSha256 == previous.ManifestSha256 || (await Verified(active)).ManifestSha256 != previous.ManifestSha256)
+                    throw new Exception("Materialization modified the live Worker or reused its digest.");
+                await coordinator.UpgradeAsync(candidate.PackageDirectory, candidate.ManifestSha256, active, dataRoot, TimeSpan.FromMinutes(5), id);
+                expected[id] = version;
+                var live = await Verified(active);
+                var installed = JsonSerializer.Deserialize<JsonElement[]>(File.ReadAllText(Path.Combine(active, index)))!;
+                if (File.ReadAllText(key) != "test-key" || File.ReadAllText(database) != "test-database" ||
+                    live.ManifestSha256 != candidate.ManifestSha256 || WorkerCoreFingerprint.Compute(active) != core ||
+                    (await journal.ReadAsync()) is not { Stage: "Committed" } || installed.Length != 2 ||
+                    installed.Any(p => expected[p.GetProperty("id").GetString()!] != p.GetProperty("version").GetString()))
+                    throw new Exception("Plugin update lost another plugin or changed its Worker core.");
+                passed++;
+                await MustReject(live, delta, id);
+                File.WriteAllText(Path.Combine(delta, "other.dll"), "extra");
+                await MustReject(original, delta, id);
+                File.Delete(Path.Combine(delta, "other.dll"));
+                File.AppendAllText(Path.Combine(delta, "Plugins", id, version, "plugin.json"), "tampered");
+                await MustReject(original, delta, id);
+            }
+            Console.WriteLine("PASS six consecutive and interleaved Worker plugin transactions, wrong core, replay, extra and altered payloads.");
+        }
 
         string Fixture(string id, string version, string? baseline)
         {

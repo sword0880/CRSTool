@@ -6,6 +6,14 @@ using CRS.Installer.Core.Transactions;
 using CRS.Installer.Core.Diagnostics;
 using CRS.Installer.Windows.Installation;
 using CRS.Installer.Windows.Services;
+using CRS.Update.Agent;
+
+if (args is ["--update-agent"])
+{
+    using var agent = new PluginUpdateAgent(RunWithDeploymentMutex);
+    ServiceBase.Run(agent);
+    return;
+}
 
 using var progress = InstallationProgress.Extract(ref args);
 try
@@ -41,9 +49,15 @@ static async Task ShowStatusAsync(Arguments options)
 {
     var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
     var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
-    string serviceStatus;
-    try { using var service = new ServiceController("CRSBackgroundService"); serviceStatus = service.Status.ToString(); }
-    catch (InvalidOperationException) { serviceStatus = "NotInstalled"; }
+    static string ReadStatus(string name)
+    {
+        try
+        {
+            var state = new WindowsServiceManager().GetRegistrationState(name);
+            return state == WorkerServiceRegistrationState.Missing ? "NotInstalled" : state.ToString();
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 5) { return "AccessDenied"; }
+    }
 
     var journal = await new LegacyUpgradeJournalReader().ReadAsync(data);
     var manifestPath = Path.Combine(program, "release.json");
@@ -51,7 +65,9 @@ static async Task ShowStatusAsync(Arguments options)
         ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(manifestPath)))
         : null;
     WriteJson(new { Success = true, ReadOnly = true, ServiceName = "CRSBackgroundService",
-        ServiceStatus = serviceStatus, ProgramDirectory = program, DataDirectory = data,
+        ServiceStatus = ReadStatus(WindowsServiceManager.DefaultServiceName),
+        UpdateAgentStatus = ReadStatus(CRS.Update.Contracts.PluginActivationRequest.Service),
+        ProgramDirectory = program, DataDirectory = data,
         InstalledManifestSha256 = manifestHash, UpgradeJournal = journal });
 }
 
@@ -112,6 +128,7 @@ static void Deploy(Arguments options, InstallationProgress? progress)
     RunWithDeploymentMutex(() =>
     {
         DeployAsync(options.Positionals.Single(), digest, registerManager is not null, progress, repairFromVersion, recoverRetainedData is not null).GetAwaiter().GetResult();
+        if (registerManager is not null) new WindowsServiceManager().EnsureAgent();
     });
 }
 
@@ -173,7 +190,7 @@ static async Task DeployArchiveAsync(Arguments options)
     var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
     using var staged = new WindowsWorkerArchive();
     Environment.ExitCode = 2;
-    var candidate = await staged.PrepareAsync(archive, digest, plugin, program);
+    var candidate = await staged.PrepareAsync(archive, digest, plugin, program, data);
     Action<PackageVerificationResult, WorkerUpgradeRecord?>? verifyPrevious = null;
     if (signed)
     {
@@ -208,6 +225,7 @@ static async Task DeployArchiveAsync(Arguments options)
     else
     {
         await DeployAsync(staged.Package, candidate.ManifestSha256, registerManager is not null);
+        if (registerManager is not null) new WindowsServiceManager().EnsureAgent();
     }
     Environment.ExitCode = 0;
 }

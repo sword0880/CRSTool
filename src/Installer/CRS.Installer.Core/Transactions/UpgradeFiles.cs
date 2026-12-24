@@ -70,8 +70,25 @@ public static class UpgradeFiles
 
     public static Dictionary<string,string> Inventory(string root, bool live, CancellationToken ct = default)
     {
-        RejectLinks(root);
         var result = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (relative, entry) in PayloadFiles(root, live, ct))
+            if (!result.TryAdd(relative, Hash(entry))) throw new InvalidDataException("Duplicate maintenance path.");
+        return result;
+    }
+
+    // Measure open databases without opening their contents. The snapshot will hash them under the owner lock.
+    internal static long LiveBytes(string data, CancellationToken ct)
+    {
+        var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (relative, entry) in PayloadFiles(data, true, ct))
+            if (!sizes.TryAdd(relative, new FileInfo(entry).Length)) throw new InvalidDataException("Duplicate maintenance path.");
+        RequireEssential(sizes);
+        return sizes.Values.Sum();
+    }
+
+    private static IEnumerable<(string Relative, string Path)> PayloadFiles(string root, bool live, CancellationToken ct)
+    {
+        RejectLinks(root);
         var pending = new Stack<string>();
         pending.Push(root);
         int count = 0;
@@ -87,9 +104,8 @@ public static class UpgradeFiles
                 relative.Equals("maintenance.lock", StringComparison.OrdinalIgnoreCase))) continue;
             if (++count > 100000) throw new InvalidDataException("Maintenance tree exceeds limit.");
             if ((attr & FileAttributes.Directory) != 0) pending.Push(entry);
-            else if (!result.TryAdd(relative, Hash(entry))) throw new InvalidDataException("Duplicate maintenance path.");
+            else yield return (relative, entry);
         }
-        return result;
     }
 
     public static bool Same(IReadOnlyDictionary<string,string> a, IReadOnlyDictionary<string,string> b) =>
@@ -158,7 +174,7 @@ public static class UpgradeFiles
         return actual;
     }
 
-    private static void RequireEssential(IReadOnlyDictionary<string,string> files)
+    private static void RequireEssential<T>(IReadOnlyDictionary<string,T> files)
     {
         if (!files.ContainsKey("service-key.dpapi") || !files.ContainsKey("scheduler-config.db"))
             throw new InvalidDataException("Worker key or scheduler database missing.");

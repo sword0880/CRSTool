@@ -9,6 +9,12 @@ Windows Worker 的正式安装、升级、恢复、插件包维护和冷备维�
 - `CRS.Installer.Cli`：跨平台只读诊断和发行包核验。
 - `CRS.Desktop.Installer`：独立精简的 Windows x64 桌面安装入口，不包含 Worker SCM、DPAPI 或插件 Runner 依赖。
 
+## Windows Worker 插件升级代理
+
+在本次源码中，正式 Setup 通过 `deploy --register-manager true` 安装管理器并注册 `CRSUpdateAgent`。代理以独立的 LocalSystem 服务进程托管在已安装的 `CRS.Installer.Windows.exe`，只接受真实 Worker 服务进程通过受限本机管道发起的插件请求。业务 Worker 继续使用 LocalService。自动激活需要代理复核 GitHub 正式发行资产、当前基线、包摘要和插件变更范围，并等待 Worker 确认空闲。
+
+用新版管理器的 `status` 分别查看 `ServiceStatus` 和 `UpdateAgentStatus`。若为 `AccessDenied`，需在具备查询权限的会话中核对。若代理为 `NotInstalled`，用包含代理的新版 Setup 修复。旧管理器的 `upgrade` 只更新 Worker 程序。手动维护继续使用原有命令，禁止把服务专用入口当成管理员命令执行。
+
 ## Windows Worker 命令
 
 从独立可信渠道取得发行包 SHA-256；不得仅信任与下载包放在同一位置的未认证摘要。

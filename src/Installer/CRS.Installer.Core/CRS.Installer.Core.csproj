@@ -5,4 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Update/CRS.Update.Core/WorkerCoreFingerprint.cs" Link="Updates/WorkerCoreFingerprint.cs" />
+  </ItemGroup>
 </Project>

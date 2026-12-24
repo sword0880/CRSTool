@@ -1,6 +1,7 @@
 using System.Security.AccessControl;
 using System.Security.Principal;
 using CRS.Installer.Core.Transactions;
+using CRS.Installer.Windows.Services;
 
 namespace CRS.Installer.Windows.Installation;
 
@@ -41,13 +42,18 @@ internal static class WindowsManagerRegistration
                 if (!UpgradeFiles.Equal(hash, UpgradeFiles.Hash(candidate)))
                     throw new InvalidDataException("安装管理器复制后的文件指纹不符。");
             }
-            if (Directory.Exists(active))
-                DirectoryActivation.Move(parent, active, previous);
-            try { DirectoryActivation.Move(parent, staged, active); }
+            var services = new WindowsServiceManager();
+            var restart = services.StopAgentForReplacement();
+            try
+            {
+                if (Directory.Exists(active)) DirectoryActivation.Move(parent, active, previous);
+                DirectoryActivation.Move(parent, staged, active);
+            }
             catch
             {
                 if (Directory.Exists(previous))
                     DirectoryActivation.Move(parent, previous, active);
+                if (restart) services.EnsureAgent();
                 throw;
             }
         }

@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using CRS.Common.Net;
 using CRS.Worker.Ipc;
+using CRS.Update.Core;
 
 namespace CRS.Worker.Service;
 
@@ -84,12 +85,13 @@ internal sealed class WorkerPluginUpdateMonitor
             versions.Add(channel.Id, version);
         }
         return new(typeof(BackgroundRuntime).Assembly.GetName().Version!.ToString(3),
-            WorkerUpgradeJournal.ReleaseHash(directory), versions);
+            WorkerUpgradeJournal.ReleaseHash(directory), versions, WorkerCoreFingerprint.Compute(directory));
     }
 
     internal static async Task<WorkerPluginUpdateSnapshot> DiscoverAsync(HttpClient http, Baseline baseline, CancellationToken token)
     {
-        if (ParseVersion(baseline.WorkerVersion) is null || !IsHash(baseline.ReleaseHash))
+        if (ParseVersion(baseline.WorkerVersion) is null || !IsHash(baseline.ReleaseHash) ||
+            (baseline.CoreHash is not null && !IsHash(baseline.CoreHash)))
             throw new InvalidDataException("Unknown Worker release baseline.");
         var current = Channels.Where(channel => baseline.Versions.ContainsKey(channel.Id)).ToArray();
         if (current.Length == 0) return new("Checked", DateTimeOffset.UtcNow, []);
@@ -112,7 +114,11 @@ internal sealed class WorkerPluginUpdateMonitor
                     ParseVersion(release.Tag[channel.Tag.Length..]) is not { } version ||
                     version <= baseline.Versions[channel.Id]) continue;
                 var prefix = $"CRS.{channel.Asset}.Worker-{version}-worker-";
-                var name = $"{prefix}{baseline.WorkerVersion}-{baseline.ReleaseHash[..12].ToLowerInvariant()}-win-x64.zip";
+                string Name(string? core) => WorkerCoreFingerprint.AssetName(channel.Asset, version.ToString(3),
+                    baseline.WorkerVersion, baseline.ReleaseHash, core);
+                var name = Name(baseline.CoreHash);
+                if (baseline.CoreHash is not null && !(release.Assets ?? []).Any(asset => asset?.Name == name))
+                    name = Name(null);
                 var assets = (release.Assets ?? []).Where(asset => asset is not null && asset.Name is not null && asset.State == "uploaded" &&
                     asset.Size is > 0 and <= MaxArchiveBytes && asset.Digest is { Length: 71 } digest &&
                     digest.StartsWith("sha256:", StringComparison.Ordinal) && IsHash(digest[7..])).ToArray();
@@ -143,7 +149,8 @@ internal sealed class WorkerPluginUpdateMonitor
     private static Version? ParseVersion(string? text) => Version.TryParse(text, out var version) &&
         version.Build >= 0 && version.Revision < 0 && version.ToString(3) == text ? version : null;
 
-    internal sealed record Baseline(string WorkerVersion, string ReleaseHash, IReadOnlyDictionary<string, Version> Versions);
+    internal sealed record Baseline(string WorkerVersion, string ReleaseHash, IReadOnlyDictionary<string, Version> Versions,
+        string? CoreHash = null);
     private sealed record Channel(string Id, string Asset, string Tag);
     private sealed record IndexEntry(string Id, string Version);
     private sealed record Publication([property: JsonPropertyName("tag_name")] string? Tag, bool Draft, bool Prerelease, Asset[]? Assets);
