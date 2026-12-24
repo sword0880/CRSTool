@@ -9,11 +9,11 @@ namespace CRS.Plugins.XueqiuWatch.Wpf;
 internal sealed class CollectionFrequencyEditor : WatchEditor
 {
     internal CollectionFrequencyEditor(Window? owner, WorkerWatchClient client, CollectionFrequency settings,
-        CancellationToken lifetime) : base(owner, "后台采集频率", 440)
+        CancellationToken lifetime) : base(owner, "后台采集设置", 460)
     {
         var hint = new TextBlock
         {
-            Text = "各优先级到期后进入采集队列，单位为分钟。保存后适用于所有作者名单；实际采集时间仍受请求额度、任务状态和接口退避影响。",
+            Text = "可配置作者采集频率，以及新增作者首次加入观察名单时向前回补的历史天数。实际采集时间仍受请求额度、任务状态和接口退避影响。",
             TextWrapping = TextWrapping.Wrap,
             Margin = new(0, 0, 0, 10)
         };
@@ -28,9 +28,10 @@ internal sealed class CollectionFrequencyEditor : WatchEditor
         var normal = AddInterval(intervals, "普通采集", settings.NormalMinutes);
         var low = AddInterval(intervals, "低活跃采集", settings.LowMinutes);
         var continuation = AddInterval(intervals, "续采及到期复查", settings.ContinueMinutes);
+        var historyDays = AddInterval(intervals, "新作者历史回补范围", settings.NewAuthorHistoryDays, "天");
         var limits = new TextBlock
         {
-            Text = "采集间隔 5–1440 分钟；续采 5–60 分钟，且不得大于重点间隔。后台任务需处于启用或已提交状态。",
+            Text = "采集间隔 5–1440 分钟；续采 5–60 分钟，且不得大于重点间隔。新作者历史回补范围 1–365 天。后台任务需处于启用或已提交状态。",
             TextWrapping = TextWrapping.Wrap,
             Margin = new(0, 12, 0, 0)
         };
@@ -44,12 +45,16 @@ internal sealed class CollectionFrequencyEditor : WatchEditor
             normal.Text = defaults.NormalMinutes.ToString(CultureInfo.InvariantCulture);
             low.Text = defaults.LowMinutes.ToString(CultureInfo.InvariantCulture);
             continuation.Text = defaults.ContinueMinutes.ToString(CultureInfo.InvariantCulture);
+            historyDays.Text = defaults.NewAuthorHistoryDays.ToString(CultureInfo.InvariantCulture);
             ErrorText.Text = "";
         });
         restore.SetResourceReference(StyleProperty, "UiGhostButton");
         var save = AsyncAction("保存", () => WithFeedbackAsync(async () =>
         {
-            var draft = new CollectionFrequency(Read(high), Read(normal), Read(low), Read(continuation), settings.Revision);
+            var draft = new CollectionFrequency(Read(high), Read(normal), Read(low), Read(continuation), settings.Revision)
+            {
+                NewAuthorHistoryDays = Read(historyDays)
+            };
             draft.Validate();
             await client.SaveAsync(new("collection-frequency-save") { Frequency = draft }, lifetime);
             CloseAfterSave();
@@ -58,7 +63,7 @@ internal sealed class CollectionFrequencyEditor : WatchEditor
         Finish(restore, Action("取消", Close), save);
     }
 
-    private static TextBox AddInterval(Grid grid, string label, int minutes)
+    private static TextBox AddInterval(Grid grid, string label, int minutes, string unitText = "分钟")
     {
         var row = grid.RowDefinitions.Count;
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -66,7 +71,7 @@ internal sealed class CollectionFrequencyEditor : WatchEditor
             Height = 34, VerticalContentAlignment = VerticalAlignment.Center, Margin = new(0, 5, 0, 5) };
         AutomationProperties.SetName(box, label + "间隔（分钟）");
         var caption = new Label { Content = label, Target = box, VerticalAlignment = VerticalAlignment.Center, Padding = new(0) };
-        var unit = new TextBlock { Text = "分钟", VerticalAlignment = VerticalAlignment.Center, Margin = new(8, 0, 0, 0) };
+        var unit = new TextBlock { Text = unitText, VerticalAlignment = VerticalAlignment.Center, Margin = new(8, 0, 0, 0) };
         unit.SetResourceReference(StyleProperty, "UiHintText");
         Grid.SetRow(caption, row);
         Grid.SetRow(box, row);
