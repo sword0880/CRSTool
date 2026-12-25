@@ -137,6 +137,27 @@ internal static class DesktopPluginUpdateChecks
             .Single(path=>path.StartsWith(Id+"/",StringComparison.Ordinal));
         var bundledVersion=Version.Parse(bundledDirectory.Split('/')[1]);
         Version Newer(int builds)=>new(bundledVersion.Major,bundledVersion.Minor,bundledVersion.Build+builds);
+        var bundledPackages = JsonSerializer.Deserialize<TrustedPackage[]>(File.ReadAllText(Path.Combine(bundled,"trusted-plugins.json")),PackageVerifier.Json)
+            ?? throw new Exception("Bundled plugin index is invalid.");
+        var bundledPackage = bundledPackages.Single(package=>package.Directory==bundledDirectory);
+        var bundledManifestPath = Path.Combine(bundled,bundledDirectory,"plugin.json");
+        var bundledManifestHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(bundledManifestPath)));
+        var revocationStore = Store(Path.Combine(storage,"revocation-test"));
+        var revocationTime = DateTimeOffset.UtcNow;
+        var revocation = new DesktopPluginRevocationDocument(1,revocationTime,
+            [new(Id,bundledVersion.ToString(3),DesktopPluginChannel.Xueqiu.TagPrefix+bundledVersion.ToString(3),
+                bundledManifestHash,"Acceptance test revocation",revocationTime)]);
+        revocationStore.UpdateRevocations(revocation);
+        if (!revocationStore.IsRevoked(bundledVersion.ToString(3),bundled,bundledPackage) ||
+            revocationStore.IsRevoked(Newer(1).ToString(3),bundled,bundledPackage))
+            throw new Exception("Revocation must match the exact plugin ID, version and manifest fingerprint.");
+        try
+        {
+            new DesktopPluginRevocationDocument(2,revocationTime,[]).Validate();
+            throw new Exception("Unsupported revocation schema was accepted.");
+        }
+        catch (InvalidDataException) { }
+        Console.WriteLine("PASS exact-version and manifest-fingerprint desktop plugin revocation.");
         var first = Newer(1);
         var second = Newer(2);
         var third = Newer(3);
