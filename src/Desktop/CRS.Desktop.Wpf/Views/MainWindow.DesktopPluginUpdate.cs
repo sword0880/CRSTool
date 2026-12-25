@@ -102,7 +102,8 @@ public partial class MainWindow
     {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(taskPageLifetime.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(25));
-        var releases=DesktopPluginReleaseService.Shared.BrowseAsync(desktopPluginUpdates!.Values.Select(store=>store.Channel),timeout.Token);
+        await DesktopPluginReleaseService.Shared.RefreshRevocationsAsync(desktopPluginUpdates!.Values, timeout.Token);
+        var releases=DesktopPluginReleaseService.Shared.BrowseAsync(desktopPluginUpdates.Values.Select(store=>store.Channel),timeout.Token);
         var worker=ReadPluginWorkerVersionAsync(timeout.Token);
         await Task.WhenAll(releases,worker);
         return (await releases).Select(item=>CreateCatalogRow(item,worker.Result)).ToArray();
