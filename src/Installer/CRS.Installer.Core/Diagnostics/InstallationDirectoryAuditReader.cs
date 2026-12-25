@@ -184,7 +184,7 @@ public sealed record InstallationDirectoryAuditReport(
     IReadOnlyList<InstallationDirectoryTransaction> Transactions,
     IReadOnlyList<string> Warnings)
 {
-    public bool HasUnknownOrUnresolved => Transactions.Any(x =>
+    public bool HasUnknownOrUnresolved => Warnings.Count > 0 || Transactions.Any(x =>
         x.Classification is "UnknownKeep" or "UnresolvedKeep" || x.InventoryStatus != "Complete");
 }
 
