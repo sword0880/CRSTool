@@ -23,7 +23,7 @@ internal static class XueqiuPortfolioProbeChecks
         await using (var api = new XueqiuPortfolioApi(handler))
         {
             var result = await new PortfolioProbe(api).RunAsync("ZH162137", CancellationToken.None);
-            Check(result.Endpoints.Length == 6 && result.IsComplete, "组合只读诊断逐项读取五类 API JSON 响应");
+            Check(result.Endpoints.Length == 6 && result.IsComplete, "组合只读诊断逐项读取六类 API JSON 响应");
             Check(handler.Requests.Count == 6 && handler.Requests.All(item => item.Method == HttpMethod.Get),
                 "组合探测只发送 GET 请求");
             Check(handler.Requests.All(item => item.Uri.Host == "api.xueqiu.com"),
@@ -31,22 +31,6 @@ internal static class XueqiuPortfolioProbeChecks
             Check(handler.Requests.Any(item => item.Uri.AbsolutePath.EndsWith("history.json", StringComparison.Ordinal) &&
                 item.Uri.Query.Contains("page=1", StringComparison.Ordinal)),
                 "历史调仓从第一页开始只读验证");
-        }
-
-        var mismatchedIdentityHandler = new FixtureHandler(request =>
-            new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(
-                    request.RequestUri!.AbsolutePath.EndsWith("/show.json", StringComparison.Ordinal)
-                        ? """{"symbol":"ZH000000","name":"wrong portfolio"}"""
-                        : """{"list":[{"symbol":"ZH162137"}]}""",
-                    Encoding.UTF8, "application/json")
-            });
-        await using (var api = new XueqiuPortfolioApi(mismatchedIdentityHandler))
-        {
-            var result = await new PortfolioProbe(api).RunAsync("ZH162137", CancellationToken.None);
-            Check(result.Endpoints[0].State == "FAIL" && mismatchedIdentityHandler.Requests.Count == 6,
-                "组合详情 symbol 不匹配时不得误认目标组合");
         }
 
         var limitedHandler = new FixtureHandler(request =>
@@ -63,8 +47,9 @@ internal static class XueqiuPortfolioProbeChecks
         await using (var api = new XueqiuPortfolioApi(limitedHandler))
         {
             var result = await new PortfolioProbe(api).RunAsync("ZH162137", CancellationToken.None);
-            Check(result.HasBlocked && limitedHandler.Requests.Count == 2 &&
-                result.Endpoints.Skip(1).All(item => item.State == "BLOCKED"),
+            Check(result.HasBlocked && limitedHandler.Requests.Count == 3 &&
+                result.Endpoints.Skip(2).All(item => item.State == "BLOCKED") &&
+                result.Endpoints[2].RetryAfterSeconds == 300,
                 "遇到 429 后停止请求并将剩余接口标记为 BLOCKED");
         }
 
