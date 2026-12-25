@@ -13,7 +13,8 @@ internal static class XueqiuPortfolioProbeChecks
                 path.EndsWith("/search.json", StringComparison.Ordinal) ? """{"list":[{"symbol":"ZH162137"}]}""" :
                 path.EndsWith("/current.json", StringComparison.Ordinal) ? """{"last_rb":{"holdings":[{"stock_symbol":"SH600000","stock_name":"sample","weight":0.25}],"cash":0}}""" :
                 path.EndsWith("/history.json", StringComparison.Ordinal) ? """{"list":[{"id":123456,"status":"success"}],"total_count":1}""" :
-                path.EndsWith("/show_origin.json", StringComparison.Ordinal) ? """{"rebalancing_histories":[{"stock_symbol":"SH600000","target_weight":0.25}]}""" :\n                path.EndsWith("/quote.json", StringComparison.Ordinal) ? """{"symbol":"ZH162137","net_value":1}""" :
+                path.EndsWith("/show_origin.json", StringComparison.Ordinal) ? """{"rebalancing_histories":[{"stock_symbol":"SH600000","target_weight":0.25}]}""" :
+                path.EndsWith("/quote.json", StringComparison.Ordinal) ? """{"symbol":"ZH162137","net_value":1}""" :
                 """{"list":[]}""";
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -23,7 +24,8 @@ internal static class XueqiuPortfolioProbeChecks
         await using (var api = new XueqiuPortfolioApi(handler))
         {
             var result = await new PortfolioProbe(api).RunAsync("ZH162137", CancellationToken.None);
-            Check(result.Endpoints.Any(x => x.Name == "HistoryPage1" && x.State == "PASS") && result.IsComplete, "组合只读诊断读取历史分页和调仓详情");\n            Check(result.HistoryValidation is { PagesRead: 1, SuccessfulRecords: 1, DetailSuccesses: 1, ConsistencyState: "MATCH" }, "最新调仓详情与当前持仓逐标的权重一致");
+            Check(result.Endpoints.Any(x => x.Name == "HistoryPage1" && x.State == "PASS") && result.IsComplete, "组合只读诊断读取历史分页和调仓详情");
+            Check(result.HistoryValidation is { PagesRead: 1, SuccessfulRecords: 1, DetailSuccesses: 1, ConsistencyState: "MATCH" }, "最新调仓详情与当前持仓逐标的权重一致");
             Check(handler.Requests.Count >= 8 && handler.Requests.All(item => item.Method == HttpMethod.Get),
                 "组合探测只发送 GET 请求");
             Check(handler.Requests.All(item => item.Uri.Host == "api.xueqiu.com"),
