@@ -263,7 +263,7 @@ Phase 1 和数据层验收后再开发：
 |---|---|---|
 | Phase 1A | 代码架构和候选接口调研 | 已完成（静态审查） |
 | Phase 1B | ZH162137 真实接口、Cookie、字段和分页验证 | 待执行 |
-| Phase 1C | 只读诊断入口及验收报告 | 待实施 |
+| Phase 1C | 只读诊断入口及离线测试代码 | 已实现第一版；CI 与真实接口验收待完成 |
 | Phase 2 | 数据库迁移与持久化 | 等待 Phase 1 通过 |
 | Phase 3 | 后台采集与差异识别 | 等待 Phase 2 |
 | Phase 4 | WPF 组合追踪页面 | 等待数据契约稳定 |
@@ -446,7 +446,7 @@ Phase 1 和数据层验收后再开发：
 - [x] 已完成 CRS 现有 Cookie、SQLCipher 存储、API HttpClient、代理注入和错误模型的静态审查。
 - [x] 已确认无需新增 Cookie 管理页面或单独保存组合 Cookie。
 - [x] 已确认组合 API 应独立于作者时间线会话和退避状态。
-- [ ] 尚未新增组合 API 适配器或 Worker 诊断入口。
+- [x] 已新增组合 API 适配器和 Worker 手动诊断任务（Phase 1C 第一版）。
 - [ ] 尚未在用户 Worker 上发出真实雪球请求；当前 GitHub 连接只能读取/修改仓库文件，不能进入用户运行中的 Worker 进程或解密本机 SQLCipher 凭据。
 - [ ] 尚未取得 `ZH162137` 的真实响应；不能将公开项目记录的接口行为标记为 CRS 实测通过。
 
@@ -474,7 +474,7 @@ Phase 1 和数据层验收后再开发：
 
 | 项目 | 请求 |
 |---|---|
-| BasicInfo | `/query/v1/cube/search.json?q=ZH162137&count=5` |
+| BasicInfo | `/cubes/show.json?symbol=ZH162137` | 精确核对组合 symbol 与基本资料 |\n| CubeSearch | `/query/v1/cube/search.json?q=ZH162137&count=5` | 搜索结果必须精确匹配 symbol |
 | CurrentHolding | `/cubes/rebalancing/current.json?cube_symbol=ZH162137` |
 | History | `/cubes/rebalancing/history.json?cube_symbol=ZH162137&page=1&count=20` |
 | Quote | `/cubes/quote.json?code=ZH162137&cube_symbol=ZH162137` |
@@ -498,7 +498,7 @@ Phase 1 和数据层验收后再开发：
 dotnet run --project tests/CRS.Tests.Background -- --xueqiu-portfolio-probe
 ```
 
-覆盖只读 GET、API 域名、五类端点、历史第一页、429 停止后续请求、HTTP 200 HTML 挑战页及组合代码输入校验。
+覆盖只读 GET、API 域名、六类端点、历史第一页、HTTP 429、HTTP 400 + 110017、停止后续请求、HTTP 200 HTML 挑战页及组合代码输入校验。
 
 ### 13.4 状态说明
 
@@ -506,8 +506,23 @@ dotnet run --project tests/CRS.Tests.Background -- --xueqiu-portfolio-probe
 - [x] 新增组合只读诊断器。
 - [x] 注册 Worker 手动诊断任务，并复用现有 Cookie 存储和代理路由。
 - [x] 新增离线 fixture 测试入口。
-- [ ] 尚未在本地或 CI 实际编译运行；当前 GitHub 文件编辑连接不提供仓库构建执行能力。
+- [ ] 尚未在本地或 CI 实际编译运行；本轮将通过 PR 检查触发仓库 CI。
 - [ ] 尚未在用户运行中的 Worker 上执行真实请求；必须先构建、发布并部署测试 Worker。
 - [ ] 尚未验证真实响应字段、分页完整性、Cookie 权限和组合当前持仓/最新调仓一致性。
 
 **重要：当前所有 PASS 仅指离线 fixture 的预期行为设计，不代表雪球线上接口已通过。不得据此开始 Phase 2 数据库迁移。下一步先运行 CI/本地编译测试，修复所有编译与 fixture 问题，再部署测试 Worker 手动执行该诊断任务。**
+
+
+### 13.5 本轮代码复核修订
+
+复核发现原始第一版将 cube search 误用为组合基本资料接口，现已调整为：
+
+- BasicInfo：`/cubes/show.json?symbol=ZH162137`；
+- CubeSearch：`/query/v1/cube/search.json?q=ZH162137&count=5`，必须在结果中精确匹配组合代码；
+- CurrentHolding：必须存在 `last_rb.holdings` 数组，不再把任意 `data` 属性当成成功；
+- History：要求列表结构；
+- Quote：要求非空对象；
+- NavHistory：要求数组或明确的列表包装；
+- HTTP 400 + `error_code=110017` 与 HTTP 429 均识别为限流并停止后续请求。
+
+当前探测器仍未解析历史调仓的 `rb_id` 并读取 `show_origin.json` 调仓详情，也没有完成 history 全分页与持仓/最新调仓一致性核对。这些属于 Phase 1B 验收缺口，不能因六个基础端点返回 PASS 就宣布 Phase 1 通过。
