@@ -281,6 +281,8 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
     private PluginManifest Verify(string packageRoot, TrustedPackage package, bool activating)
     {
         var manifest = activating ? PackageVerifier.Verify(packageRoot, package, hostVersion) : PackageVerifier.VerifyForStaging(packageRoot, package, hostVersion);
+        if (IsRevoked(manifest.Version, packageRoot, package))
+            throw new InvalidDataException("此桌面插件版本已被管理员撤销，禁止安装或加载。");
         var expectedHost = hostVersion.ToString(3);
         if (manifest.Id != channel.Id || manifest.SchemaVersion != channel.Schema || manifest.WorkerProtocol != workerProtocol ||
             manifest.MinHostVersion != expectedHost || manifest.MaxHostVersion != expectedHost ||
