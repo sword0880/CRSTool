@@ -187,16 +187,16 @@ internal static class DesktopPluginUpdateChecks
         }
         Console.WriteLine("PASS revoked startup rejection and fail-closed behavior without a verified revocation snapshot.");
 
-        var liveStorage = Path.Combine(storage, "live-revocation");
-        var liveStore = Store(liveStorage);
-        await using (var liveRuntime = new PluginRuntime(bundled, liveStorage,
+        var revokedLiveStorage = Path.Combine(storage, "live-revocation");
+        var revokedLiveStore = Store(revokedLiveStorage);
+        await using (var liveRuntime = new PluginRuntime(bundled, revokedLiveStorage,
             hostVersion: Host, desktopUpdates: new Dictionary<string, DesktopPluginUpdateStore>
-            { [Id] = liveStore }))
+            { [Id] = revokedLiveStore }))
         {
             await liveRuntime.StartAsync();
             if (liveRuntime.Statuses.Single(status => status.Id == Id).State != PluginState.Started)
                 throw new Exception("Live revocation fixture did not start its baseline plugin.");
-            liveStore.UpdateRevocations(revocation);
+            revokedLiveStore.UpdateRevocations(revocation);
             var stopped = await liveRuntime.StopRevokedPluginsAsync();
             var liveStatus = liveRuntime.Statuses.Single(status => status.Id == Id);
             if (!stopped.Contains(Id, StringComparer.Ordinal) || liveStatus.State != PluginState.Failed ||
