@@ -70,7 +70,6 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             ("BasicInfo", $"cubes/show.json?symbol={encoded}"),
             ("CubeSearch", $"query/v1/cube/search.json?q={encoded}&count=5"),
             ("CurrentHolding", $"cubes/rebalancing/current.json?cube_symbol={encoded}"),
-            ("History", $"cubes/rebalancing/history.json?cube_symbol={encoded}&page=1&count=20"),
             ("Quote", $"cubes/quote.json?code={encoded}&cube_symbol={encoded}"),
             ("NavHistory", $"cubes/nav_daily/all.json?cube_symbol={encoded}")
         };
