@@ -67,7 +67,15 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         foreach (var (name, path) in requests)
         {
             token.ThrowIfCancellationRequested();
-            results.Add(await ReadEndpointAsync(name, new Uri(ApiRoot, path), token));
+            var endpoint = await ReadEndpointAsync(name, new Uri(ApiRoot, path), token);
+            results.Add(endpoint);
+            if (endpoint.State == "BLOCKED")
+            {
+                foreach (var remaining in requests.Skip(results.Count))
+                    results.Add(new PortfolioEndpointResult(remaining.Name, ApiRoot.Host, "BLOCKED", null, null, null, null,
+                        endpoint.RetryAfterSeconds, 0, "上游访问受限，已停止后续请求。"));
+                break;
+            }
         }
         return new PortfolioProbeResult(symbol, DateTimeOffset.UtcNow, results.ToArray());
     }
