@@ -17,6 +17,7 @@ public sealed partial class XueqiuBackgroundEntry
         private async Task<BackgroundJobResult> ExecuteCoreAsync(string jobId, IWebProxy? proxy, CancellationToken token)
         {
             if (jobId == StockDirectoryJobId) return await RefreshStockDirectoryAsync(token);
+            if (jobId == PortfolioProbeJobId) return await ExecutePortfolioProbeAsync(proxy, token);
             if (jobId != WatchProtocol.LeadJobId) return new("Rejected");
 
             (Author Author, DateTimeOffset? LastComplete, AuthorBackfill? Backfill)[] sources;
@@ -46,5 +47,36 @@ public sealed partial class XueqiuBackgroundEntry
                 return new("Failed", checkpoint + " 本轮未取得完整或部分可用的作者动态，已保留历史线索。");
             return BackgroundJobResult.Success(checkpoint);
         }
+        private async Task<BackgroundJobResult> ExecutePortfolioProbeAsync(IWebProxy? proxy, CancellationToken token)
+        {
+            string? loginCookie;
+            await gate.WaitAsync(token);
+            try
+            {
+                var current = store ?? throw new InvalidOperationException("观点追踪尚未启动。");
+                loginCookie = current.ReadLoginCookie();
+            }
+            finally { gate.Release(); }
+
+            await using var api = XueqiuPortfolioApi.Open(proxy, loginCookie);
+            var result = await new PortfolioProbe(api).RunAsync("ZH162137", token);
+            var detail = string.Join("；", result.Endpoints.Select(item =>
+                $"{item.Name}: {item.State}, HTTP {item.HttpStatus?.ToString() ?? "N/A"}, " +
+                $"records {item.RecordCount?.ToString() ?? "N/A"}, {item.ElapsedMilliseconds}ms" +
+                (item.BusinessCode is { } code ? $", code {code}" : "") +
+                (item.Detail is { Length: > 0 } message ? $", {message}" : "")));
+            var blocked = result.HasBlocked;
+            var retry = result.Endpoints.Where(item => item.RetryAfterSeconds.HasValue)
+                .Select(item => TimeSpan.FromSeconds(item.RetryAfterSeconds!.Value)).DefaultIfEmpty().Max();
+            if (blocked)
+                return new BackgroundJobResult("RetryDeferred", result.Summary + " " + detail,
+                    retry > TimeSpan.Zero ? retry : TimeSpan.FromMinutes(30));
+            if (!result.IsComplete)
+                return new BackgroundJobResult("Failed", result.Summary + " " + detail);
+            return BackgroundJobResult.Success(result.Summary + " " + detail);
+        }
+
     }
 }
+
+
