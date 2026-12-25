@@ -56,7 +56,8 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         var encoded = Uri.EscapeDataString(symbol);
         var requests = new (string Name, string Path)[]
         {
-            ("BasicInfo", $"query/v1/cube/search.json?q={encoded}&count=5"),
+            ("BasicInfo", $"cubes/show.json?symbol={encoded}"),
+            ("CubeSearch", $"query/v1/cube/search.json?q={encoded}&count=5"),
             ("CurrentHolding", $"cubes/rebalancing/current.json?cube_symbol={encoded}"),
             ("History", $"cubes/rebalancing/history.json?cube_symbol={encoded}&page=1&count=20"),
             ("Quote", $"cubes/quote.json?code={encoded}&cube_symbol={encoded}"),
@@ -119,7 +120,8 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             var count = CountRecords(root);
             var valid = name switch
             {
-                "BasicInfo" => HasSearchResult(root),
+                "BasicInfo" => HasPortfolioIdentity(root, symbol),
+                "CubeSearch" => HasExactSearchResult(root, symbol),
                 "CurrentHolding" => HasPropertyPath(root, "last_rb") && HasHoldings(root),
                 "History" => HasArrayProperty(root, "list") || HasArrayProperty(root, "data"),
                 "Quote" => root.ValueKind == JsonValueKind.Object && root.EnumerateObject().Any(),
@@ -180,6 +182,37 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             value.ValueKind == JsonValueKind.Null) return null;
         var raw = value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText();
         return int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var code) ? code : null;
+    }
+
+
+    private static bool HasPortfolioIdentity(JsonElement root, string symbol)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return false;
+        foreach (var property in root.EnumerateObject())
+        {
+            if (property.Name.Equals("symbol", StringComparison.OrdinalIgnoreCase) &&
+                property.Value.ValueKind == JsonValueKind.String &&
+                string.Equals(property.Value.GetString(), symbol, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (property.Value.ValueKind == JsonValueKind.Object && HasPortfolioIdentity(property.Value, symbol))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool HasExactSearchResult(JsonElement root, string symbol)
+    {
+        if (root.ValueKind == JsonValueKind.Array)
+            return root.EnumerateArray().Any(item => HasPortfolioIdentity(item, symbol));
+        foreach (var name in new[] { "list", "data", "result" })
+            if (root.TryGetProperty(name, out var value))
+            {
+                if (value.ValueKind == JsonValueKind.Array && value.EnumerateArray().Any(item => HasPortfolioIdentity(item, symbol)))
+                    return true;
+                if (value.ValueKind == JsonValueKind.Object && HasPortfolioIdentity(value, symbol))
+                    return true;
+            }
+        return false;
     }
 
     private static bool HasSearchResult(JsonElement root)
