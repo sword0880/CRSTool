@@ -133,7 +133,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             foreach (var item in list.Value.EnumerateArray())
             {
                 if (item.ValueKind != JsonValueKind.Object) continue;
-                var id = ReadString(item, "id") ?? ReadString(item, "rb_id");
+                var id = ReadIdentifier(item, "id") ?? ReadIdentifier(item, "rb_id");
                 if (string.IsNullOrWhiteSpace(id) || !seen.Add(id)) continue;
                 totalRecords++;
                 if (string.Equals(ReadString(item, "status"), "success", StringComparison.OrdinalIgnoreCase))
@@ -163,7 +163,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         JsonElement? latestDetail = null;
         foreach (var record in details)
         {
-            var rbId = ReadString(record, "rb_id") ?? ReadString(record, "id");
+            var rbId = ReadIdentifier(record, "rb_id") ?? ReadIdentifier(record, "id");
             if (string.IsNullOrWhiteSpace(rbId)) continue;
             var address = new Uri(ApiRoot,
                 $"cubes/rebalancing/show_origin.json?rb_id={Uri.EscapeDataString(rbId)}&cube_symbol={Uri.EscapeDataString(symbol)}");
@@ -343,6 +343,17 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             data.TryGetProperty(parent, out var nested) && nested.ValueKind == JsonValueKind.Object &&
             nested.TryGetProperty(property, out var nestedArray) && nestedArray.ValueKind == JsonValueKind.Array) return nestedArray;
         return null;
+    }
+
+    private static string? ReadIdentifier(JsonElement root, string property)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(property, out var value)) return null;
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            _ => null
+        };
     }
 
     private static string? ReadString(JsonElement root, string property) =>
