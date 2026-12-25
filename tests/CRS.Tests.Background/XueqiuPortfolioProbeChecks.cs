@@ -52,6 +52,24 @@ internal static class XueqiuPortfolioProbeChecks
                 "遇到 429 后停止请求并将剩余接口标记为 BLOCKED");
         }
 
+        var businessLimitedHandler = new FixtureHandler(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("search.json", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent("""{"error_code":110017}""", Encoding.UTF8, "application/json")
+                }
+                : new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"symbol":"ZH162137"}""", Encoding.UTF8, "application/json")
+                });
+        await using (var api = new XueqiuPortfolioApi(businessLimitedHandler))
+        {
+            var result = await new PortfolioProbe(api).RunAsync("ZH162137", CancellationToken.None);
+            Check(result.HasBlocked && businessLimitedHandler.Requests.Count == 2 &&
+                result.Endpoints[1].BusinessCode == 110017,
+                "HTTP 400 + error_code 110017 识别为限流并停止后续请求");
+        }
+
         var htmlHandler = new FixtureHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("<html>challenge</html>", Encoding.UTF8, "text/html")
