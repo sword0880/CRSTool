@@ -12,7 +12,7 @@ internal static class XueqiuPortfolioProbeChecks
             var json = path.EndsWith("/show.json", StringComparison.Ordinal) ? """{"symbol":"ZH162137","name":"sample"}""" :
                 path.EndsWith("/search.json", StringComparison.Ordinal) ? """{"list":[{"symbol":"ZH162137"}]}""" :
                 path.EndsWith("/current.json", StringComparison.Ordinal) ? """{"last_rb":{"holdings":[{"stock_symbol":"SH600000","stock_name":"sample","weight":0.25}],"cash":0}}""" :
-                path.EndsWith("/history.json", StringComparison.Ordinal) ? """{"list":[{"id":"rb-1","status":"success"}],"total_count":1}""" :
+                path.EndsWith("/history.json", StringComparison.Ordinal) ? """{"list":[{"id":123456,"status":"success"}],"total_count":1}""" :
                 path.EndsWith("/show_origin.json", StringComparison.Ordinal) ? """{"rebalancing_histories":[{"stock_symbol":"SH600000","target_weight":0.25}]}""" :\n                path.EndsWith("/quote.json", StringComparison.Ordinal) ? """{"symbol":"ZH162137","net_value":1}""" :
                 """{"list":[]}""";
             return new HttpResponseMessage(HttpStatusCode.OK)
