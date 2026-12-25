@@ -107,7 +107,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         return false;
     }
     public bool RestartRequired => restartRequired;
-    internal bool HasRevocationSnapshot => File.Exists(RevocationPath);
+    public bool HasRevocationSnapshot => File.Exists(RevocationPath);
     public DesktopPluginTransactionStatus? ReadLatestTransaction()
     {
         var record = ReadTransaction();
