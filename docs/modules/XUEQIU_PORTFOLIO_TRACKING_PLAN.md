@@ -539,3 +539,17 @@ PR #105 首轮 Worker recovery build 已成功 Restore，但编译失败，定�
 修复提交：`cae10e7451815283c57d8a200877c1726e2f5b46`（main）。
 
 PR #105 已同步修复并重新触发检查。第二轮 CI 尚在排队/运行中，当前不能标记编译通过。待 Worker recovery build 完成后，还需确认新增的 `--xueqiu-portfolio-probe` fixture 步骤实际执行通过。
+
+
+### 13.7 第二轮 CI：编译通过，限流断言修正（2026-12-25）
+
+第二轮 Worker recovery CI 已确认：
+
+- Restore：PASS；
+- Build Worker recovery tests：PASS，0 warning / 0 error；
+- 六类基础接口 Fixture 前五项通过，包括 GET-only、API 域、历史第一页、组合身份精确匹配；
+- 随后在 429 限流断言失败。复核确认是测试预期错误：请求顺序为 BasicInfo、CubeSearch、CurrentHolding，因此限流发生在第 3 次请求，而测试仍按旧的第 2 次请求计数；
+- 已修正为请求数 3、从第 3 个结果开始检查 BLOCKED，并验证 Retry-After=300 秒；
+- 修正已同步 main 与 PR #105，PR 已重新触发 CI。
+
+这次失败属于 Fixture 断言边界错误，不是 API 实现编译错误。仍须等待重跑后的 Fixture 实际通过，不能提前标记 Phase 1C 验收完成。
