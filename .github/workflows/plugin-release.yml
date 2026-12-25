@@ -271,7 +271,1144 @@ jobs:
             if ($asset.state -cne 'uploaded' -or $asset.size -ne $file.Length) {
               throw "Published asset state or size mismatch: $($file.Name)"
             }
-            if ($asset.digest -cnotmatch '^sha256:([0-9a-f]{64})) {
+            if ($asset.digest -cnotmatch '^sha256:([0-9a-f]{64})
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+)
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
+              throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
+            }
+            $remoteHash = $Matches[1]
+            $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($localHash -cne $remoteHash) { throw "GitHub digest does not match the build output: $($file.Name)" }
+            gh release download $env:PLUGIN_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $file.Name --dir $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published asset: $($file.Name)" }
+            $downloaded = Join-Path $download $file.Name
+            if (!(Test-Path -LiteralPath $downloaded -PathType Leaf)) { throw "Readback file is missing: $($file.Name)" }
+            if ((Get-Item -LiteralPath $downloaded).Length -ne $file.Length) { throw "Downloaded asset size mismatch: $($file.Name)" }
+            $downloadHash = (Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadHash -cne $localHash) { throw "Downloaded asset differs from the build output: $($file.Name)" }
+          }
+
+          if ($remote.Count -ne $expected.Count) {
+            throw "Published release contains unexpected or missing assets: expected $($expected.Count), found $($remote.Count)."
+          }
+          $checksumPath = Join-Path $download 'SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          $checksums = @{}
+          foreach ($line in Get-Content -LiteralPath $checksumPath) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+) -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+ -or $checksums.ContainsKey($Matches[2])) {
+              throw 'Published SHA256SUMS.txt contains an invalid or duplicate entry.'
+            }
+            $checksums[$Matches[2]] = $Matches[1]
+          }
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)? }) {
+            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
+          }
+          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json }) {
+            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
+            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+ -or
+                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
+              throw "Published compatibility metadata is invalid: $($metadata.Name)"
+            }
+            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
+            if ($checksums.ContainsKey($archiveName)) {
+              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+              if ($compatibility.packageBytes -ne $archive.Length) {
+                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
+              }
+            }
+          }
+          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
+            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
+          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
+) {
               throw "GitHub did not provide a valid SHA-256 digest for $($file.Name)."
             }
             $remoteHash = $Matches[1]
