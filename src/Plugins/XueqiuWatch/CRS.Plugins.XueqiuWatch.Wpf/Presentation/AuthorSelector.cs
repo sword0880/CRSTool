@@ -225,10 +225,10 @@ internal sealed class AuthorPicker : WatchEditor
         style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
         style.Setters.Add(new Setter(Control.FocusVisualStyleProperty, null));
         var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(Control.BackgroundProperty, new SolidColorBrush(Color.FromArgb(18, 70, 110, 170))));
+        hover.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("BrandHoverSurfaceBrush")));
         style.Triggers.Add(hover);
         var selected = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
-        selected.Setters.Add(new Setter(Control.BackgroundProperty, new SolidColorBrush(Color.FromArgb(32, 70, 110, 170))));
+        selected.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("BrandAccentPaleBrush")));
         style.Triggers.Add(selected);
         return style;
     }
