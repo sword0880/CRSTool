@@ -526,3 +526,16 @@ dotnet run --project tests/CRS.Tests.Background -- --xueqiu-portfolio-probe
 - HTTP 400 + `error_code=110017` 与 HTTP 429 均识别为限流并停止后续请求。
 
 当前探测器仍未解析历史调仓的 `rb_id` 并读取 `show_origin.json` 调仓详情，也没有完成 history 全分页与持仓/最新调仓一致性核对。这些属于 Phase 1B 验收缺口，不能因六个基础端点返回 PASS 就宣布 Phase 1 通过。
+
+
+### 13.6 CI 首轮编译反馈与修复（2026-12-25）
+
+PR #105 首轮 Worker recovery build 已成功 Restore，但编译失败，定位为：
+
+- `XueqiuPortfolioApi.ReadEndpointAsync` 的响应结构校验使用了组合代码 `symbol`，但该参数未传入方法作用域；
+- 已修复：调用端显式传入 `symbol`，方法签名接收该参数；
+- 同时将 `Retry-After` 的 Delta 与 HTTP Date 两种格式都纳入退避秒数解析。
+
+修复提交：`cae10e7451815283c57d8a200877c1726e2f5b46`（main）。
+
+PR #105 已同步修复并重新触发检查。第二轮 CI 尚在排队/运行中，当前不能标记编译通过。待 Worker recovery build 完成后，还需确认新增的 `--xueqiu-portfolio-probe` fixture 步骤实际执行通过。
