@@ -118,6 +118,20 @@ public partial class MainWindow : FluentWindow
             PluginUiResources.Validate(System.Windows.Application.Current.Resources);
             if(!startupEnablement.TryGetValue(storage,out var enablement)) startupEnablement[storage]=enablement=CRS.PluginHost.PluginRuntime.ReadStartupEnablement(storage);
             desktopPluginUpdates = !smoke && System.Windows.Application.Current is App app ? app.GetDesktopPluginUpdates(storage) : null;
+            if (desktopPluginUpdates is not null)
+            {
+                // Refresh the administrator feed before loading plugin code. Offline startup keeps the last verified cache.
+                using var revocationTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                try
+                {
+                    await DesktopPluginReleaseService.Shared.RefreshRevocationsAsync(desktopPluginUpdates.Values, revocationTimeout.Token);
+                }
+                catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException or
+                    System.Text.Json.JsonException or OperationCanceledException)
+                {
+                    System.Diagnostics.Trace.TraceWarning("Desktop plugin revocation feed unavailable; using last verified cache: {0}", error.GetType().Name);
+                }
+            }
             plugins=new(root,storage,enablement,ValidatePluginPageAsync,DesktopUpdateService.CurrentVersion,desktopPluginUpdates);
             pluginHotSwapHost=plugins;
             await plugins.StartAsync();
