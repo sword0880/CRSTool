@@ -168,6 +168,55 @@ public sealed partial class PluginRuntime
         static PluginHotSwapResult Deferred(string message) => new(PluginHotSwapState.Deferred, message);
     }
 
+    /// <summary>Immediately stops any currently running plugin whose exact active package has been revoked.</summary>
+    public async Task<IReadOnlyList<string>> StopRevokedPluginsAsync(CancellationToken token = default)
+    {
+        if (stopped || cancelled || startup is not { IsCompletedSuccessfully: true }) return [];
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, runtimeLifetime.Token);
+        await hotSwapGate.WaitAsync(linked.Token);
+        try
+        {
+            var stoppedIds = new List<string>();
+            foreach (var item in sessions.Where(item => item.Status.State == PluginState.Started).ToArray())
+            {
+                linked.Token.ThrowIfCancellationRequested();
+                if (desktopUpdates?.GetValueOrDefault(item.Status.Id) is not { } store ||
+                    !store.IsRevoked(item.Manifest.Version, item.PackageRoot, item.Package))
+                    continue;
+
+                Pages.RemoveAll(page => page.PluginId == item.Status.Id);
+                item.Status.State = PluginState.Stopping;
+                item.Status.Error = nameof(InvalidDataException);
+                item.Status.RecoveryMessage = "当前运行版本已被管理员撤销，正在停止插件。";
+                try
+                {
+                    item.Lifetime.Cancel();
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    await item.Session.StopAsync(timeout.Token).AsTask().WaitAsync(timeout.Token);
+                    await item.Session.DisposeAsync().AsTask().WaitAsync(timeout.Token);
+                    sessions.Remove(item);
+                    item.Http.Dispose();
+                    item.Lifetime.Dispose();
+                    item.Load.Dispose();
+                    item.Lease.Dispose();
+                    item.Status.State = PluginState.Failed;
+                    item.Status.RecoveryMessage = "当前版本已被管理员撤销，插件已停止。安装未撤销版本后重启 WPF。";
+                    stoppedIds.Add(item.Status.Id);
+                }
+                catch (Exception error)
+                {
+                    store.RequireRestart();
+                    item.Status.State = PluginState.Failed;
+                    item.Status.Failure = error;
+                    item.Status.RecoveryMessage = "插件版本已撤销，但停止过程未能确认完成；已取消插件任务并隐藏页面，请立即重启 WPF。";
+                    stoppedIds.Add(item.Status.Id);
+                }
+            }
+            return stoppedIds;
+        }
+        finally { hotSwapGate.Release(); }
+    }
+
     private static bool StableNativeDependencies(Running old, TrustedPackage candidate, string root)
     {
         // A process-global native module may still be in use. Changed or newly introduced native
