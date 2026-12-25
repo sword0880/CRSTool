@@ -81,8 +81,10 @@ static async Task ShowDiagnosticsAsync()
 {
     var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
     var workerData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
+    var workerProgram = Path.Combine(programFiles, "CRS", "Background");
     var desktopRoot = Path.Combine(programFiles, "CRS", "Desktop");
     var report = await new InstallationDiagnosticsReader().ReadAsync(workerData, desktopRoot);
+    var directoryAudit = await new InstallationDirectoryAuditReader().ReadAsync(workerProgram, workerData, desktopRoot);
     WriteJson(new
     {
         Success = true,
@@ -91,8 +93,10 @@ static async Task ShowDiagnosticsAsync()
         report.HasUnresolvedTransactions,
         report.Transactions,
         report.Errors,
-        RecoveryNote = "诊断命令只读，不会自动执行恢复。Worker 恢复必须根据事务阶段和 NewFactsPossible 选择；Desktop/插件请重新运行对应安装程序完成续作或恢复。"
+        DirectoryAudit = directoryAudit,
+        RecoveryNote = "诊断命令只读，不会自动执行恢复或清理。UnknownKeep、UnresolvedKeep、Incomplete 和 TerminalNeedsRetentionReview 均不是删除授权；须结合回执、进程/服务占用和恢复策略人工判定。"
     });
+    if (directoryAudit.HasUnknownOrUnresolved) Environment.ExitCode = 2;
 }
 
 static async Task InstallAsync(Arguments options, InstallationProgress? progress = null)

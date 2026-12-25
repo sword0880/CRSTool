@@ -191,7 +191,29 @@ C:\\ProgramData\\CRS\\
 | DIR-010 | 清理策略配置与日志 | 对可再生成缓存、已完成事务元数据、日志分别定义保留规则；记录删除数量/大小/跳过原因 | 重复执行安全；清理失败不会覆盖安装成功状态；日志可追踪到事务和文件路径 |
 | DIR-011 | 发布包体积回归门禁 | CI 记录 Windows Desktop、Worker、插件包文件数量和体积，设置经基线确认的阈值/增幅告警 | RID/PDB 回归能在 PR 或发布前发现；体积变化有可解释的差异报告 |
 
-## 5. 实施顺序
+## 5. DIR-001 第一轮实施：只读事务目录审计
+
+分支 `fix/installation-directory-audit-dir001` 已加入只读审计实现，作为 DIR-001 的第一步，不会执行清理：
+
+- 新增 `InstallationDirectoryAuditReader`，扫描 `Maintenance/Background/<GUID>` 和 `Maintenance/Desktop/<GUID>`。
+- 分别读取 Worker ProgramData 下的 `maintenance/upgrade.json`、Desktop 安装根目录下的 `maintenance/desktop-installation.json`，按事务 GUID 关联现场目录。
+- 输出每个事务目录的产品、GUID、日志阶段、前后版本、更新时间、直接子项、文件数和字节数。
+- 分类规则：日志阶段未终结为 `UnresolvedKeep`；日志明确为 Committed/RolledBack 也只标为 `TerminalNeedsRetentionReview`；找不到对应日志、日志损坏或无法完整盘点时标为 `UnknownKeep` / `Incomplete`。
+- 对重解析点、路径异常、访问错误和文件数超限采取 fail-closed；任何分类都不触发删除。
+- CLI 新增只读命令：
+
+```powershell
+dotnet run --project src/Installer/CRS.Installer.Cli -- directory-audit `
+  "C:\\Program Files\\CRS\\Background" `
+  "C:\\ProgramData\\CRS\\Background" `
+  "C:\\Program Files\\CRS\\Desktop"
+```
+
+命令输出 JSON。已安装的 Windows Worker 安装器也将通过 `CRS.Installer.Windows.exe diagnostics` 返回同一目录审计结果。退出码 2 表示发现未决/未知/不完整事务；退出码 0 仅表示扫描到的事务均可识别且日志为终态，**仍不代表可以删除**。运行前不要求修改或停止服务；建议保存输出文件并在只读管理员终端执行，以确保能读取全部目录。审计实现的隔离回归入口为 `CRS.Tests.Installer --directory-audit-checks`，默认 Installer 回归也包含该检查。
+
+**本轮尚未获得用户现场机器的审计 JSON**，因此不能判定现场 GUID `faed163d9a42468f91e4663f762a4093` 和 `3bc3383cc3964f5da5666968a86dca5d` 是否已提交，也不能授权清理。DIR-001 只有在取得现场回执并解释所有目录后才能关闭。
+
+## 6. 实施顺序
 
 1. **只读现场取证（DIR-001）**：读取两个 Maintenance GUID 事务及所有安装日志、回执、进程和服务路径；不执行删除。
 2. **解释 Desktop 保留异常（DIR-003）**：追踪安装提交和后台资料清理调用链，确定 1.0.13/1.0.14 未被清理的真实原因。
@@ -202,7 +224,7 @@ C:\\ProgramData\\CRS\\
 
 每项任务单独提交，先测试后修改。不得把现场清理、目录迁移、RID 发布调整和事务状态机重构混成一次不可回滚的大改动。
 
-## 6. 测试与验收矩阵
+## 7. 测试与验收矩阵
 
 至少覆盖：
 
@@ -218,7 +240,7 @@ C:\\ProgramData\\CRS\\
 
 验收证据必须包含提交、测试命令、结果、关键日志/测试夹具、未覆盖范围和回滚办法。CI 通过不等于现场目录已清理；现场目录清理完成也不等于发布包瘦身已完成。
 
-## 7. 现场清理决策（当前结论）
+## 8. 现场清理决策（当前结论）
 
 | 路径/对象 | 当前决定 | 原因 |
 | --- | --- | --- |
@@ -233,7 +255,7 @@ C:\\ProgramData\\CRS\\
 | `Maintenance\\WorkerInstaller` | 无需清理动作 | 本次统计为空；不是一级 WorkerInstaller |
 | `.so`、`.dylib`、`.pdb` | 不在现场手工删除 | 应从构建/打包链路整改并重新发布 |
 
-## 8. 非目标与禁止事项
+## 9. 非目标与禁止事项
 
 - 不改变 Worker/ Desktop 的业务数据目录、数据库格式、密钥保护方式或 Windows 服务身份。
 - 不把 Desktop 与 Worker 的事务状态机强行合并；共享锁、日志、诊断和清理安全契约即可。
@@ -244,7 +266,7 @@ C:\\ProgramData\\CRS\\
 - 不在安装/更新/恢复事务执行期间清理。
 - 不清理数据库、密钥、配置、日志、业务证据或无法归属的文件。
 
-## 9. 与现有文档的关系
+## 10. 与现有文档的关系
 
 - 本文件只定义安装目录治理专项的现场证据、任务和验收条件。
 - [Windows 安装与维护架构](WINDOWS_INSTALLER_REFACTOR.md)继续作为当前安装器职责、事务和恢复行为的架构说明。

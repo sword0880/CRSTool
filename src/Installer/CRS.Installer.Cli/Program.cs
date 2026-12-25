@@ -9,6 +9,7 @@ if (args.Length == 0 || args[0] is "help" or "--help")
     Console.WriteLine("CRS.Installer.Cli pack-plugin <baseline> <baseline-sha256> <merged> <merged-sha256> <plugin-id> <output>");
     Console.WriteLine("CRS.Installer.Cli journal <data-directory>");
     Console.WriteLine("CRS.Installer.Cli diagnostics <worker-data-directory> <desktop-install-root>");
+    Console.WriteLine("CRS.Installer.Cli directory-audit <worker-program-root> <worker-data-directory> <desktop-install-root>");
     return;
 }
 
@@ -41,6 +42,15 @@ try
         var report = await new InstallationDiagnosticsReader().ReadAsync(args[1], args[2]);
         Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         if (report.HasUnresolvedTransactions) Environment.ExitCode = 2;
+    }
+    else if (args[0] == "directory-audit")
+    {
+        if (args.Length != 4)
+            throw new ArgumentException("Expected: directory-audit <worker-program-root> <worker-data-directory> <desktop-install-root>");
+        var report = await new InstallationDirectoryAuditReader().ReadAsync(args[1], args[2], args[3]);
+        Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        // Unknown/unresolved transactions and incomplete inventories are explicitly non-cleanable.
+        if (report.HasUnknownOrUnresolved) Environment.ExitCode = 2;
     }
     else if (args[0] == "journal")
     {
