@@ -33,6 +33,22 @@ internal static class XueqiuPortfolioProbeChecks
                 "历史调仓从第一页开始只读验证");
         }
 
+        var mismatchedIdentityHandler = new FixtureHandler(request =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    request.RequestUri!.AbsolutePath.EndsWith("/show.json", StringComparison.Ordinal)
+                        ? """{"symbol":"ZH000000","name":"wrong portfolio"}"""
+                        : """{"list":[{"symbol":"ZH162137"}]}""",
+                    Encoding.UTF8, "application/json")
+            });
+        await using (var api = new XueqiuPortfolioApi(mismatchedIdentityHandler))
+        {
+            var result = await new PortfolioProbe(api).RunAsync("ZH162137", CancellationToken.None);
+            Check(result.Endpoints[0].State == "FAIL" && mismatchedIdentityHandler.Requests.Count == 6,
+                "组合详情 symbol 不匹配时不得误认目标组合");
+        }
+
         var limitedHandler = new FixtureHandler(request =>
             request.RequestUri!.AbsolutePath.EndsWith("current.json", StringComparison.Ordinal)
                 ? new HttpResponseMessage((HttpStatusCode)429)
