@@ -8,6 +8,7 @@ namespace CRS.Plugins.XueqiuWatch.Jobs;
 public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginEntry
 {
     internal const string StockDirectoryJobId = "refresh-stock-directory";
+    internal const string PortfolioProbeJobId = "portfolio-readonly-probe";
 
     // Leave room for the Worker RPC envelope around the escaped JSON payload.
     internal static bool FitsPrivateFrame(string payload) =>
