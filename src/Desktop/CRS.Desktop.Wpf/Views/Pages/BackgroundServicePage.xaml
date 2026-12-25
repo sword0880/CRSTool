@@ -18,7 +18,7 @@
    <TextBlock Text="任务中心" FontSize="24"/>
    <TextBlock Text="查看当前任务、服务计划、执行记录和后台服务状态。" Margin="0,8,0,12" TextWrapping="Wrap"/>
   </StackPanel>
-  <TabControl x:Name="TaskCenterTabs" Grid.Row="1">
+  <TabControl x:Name="TaskCenterTabs" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
    <TabItem x:Name="CurrentTasksTab" Header="当前任务"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="0,8,0,0">
     <Button Content="刷新当前任务" Command="{Binding RefreshTaskActivityCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
     <TextBlock Text="{Binding ActivityStatus}" TextWrapping="Wrap" Margin="0,0,0,8"/>
