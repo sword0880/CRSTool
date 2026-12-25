@@ -224,7 +224,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         return selected;
     }
 
-    internal void UpdateRevocations(DesktopPluginRevocationDocument document)
+    public void UpdateRevocations(DesktopPluginRevocationDocument document)
     {
         document.Validate();
         Directory.CreateDirectory(root);
