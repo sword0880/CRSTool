@@ -21,3 +21,4 @@ jobs:
           ./tests/Test-ReleaseAvailability.ps1
           ./tests/Test-AutomaticReleasePreparation.ps1
           ./tests/Test-PluginReleaseBaselines.ps1
+          ./tests/Test-PluginReleaseReadback.ps1

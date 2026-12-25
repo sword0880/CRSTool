@@ -43,6 +43,8 @@ if(args is ["--desktop-plugin-package-checks",var pluginPackageBaseline,var plug
 {await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-package-probe",pluginPackageBaseline,pluginArchive,pluginPackageVersion);return;}
 if(args is ["--desktop-plugin-update-probe",var pluginUpdateStorage,var pluginUpdateSource])
 {await DesktopPluginUpdateChecks.RunAsync(pluginUpdateStorage,pluginUpdateSource);return;}
+if(args is ["--desktop-plugin-revocation-probe",var revocationStorage,var revocationSource])
+{await DesktopPluginUpdateChecks.RunRevocationAsync(revocationStorage,revocationSource);return;}
 if(args is ["--desktop-plugin-journal-sta-probe",var journalStorage,var journalBundled])
 {Environment.ExitCode=RunHotSwapOnSta(()=>DesktopPluginUpdateChecks.RunStaJournalAsync(journalStorage,journalBundled));return;}
 if(args is ["--desktop-plugin-crash-probe",var recoveryStorage,var recoveryBundled])

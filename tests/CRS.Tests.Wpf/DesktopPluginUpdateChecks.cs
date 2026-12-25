@@ -25,6 +25,7 @@ internal static class DesktopPluginUpdateChecks
         var cases = new (string Mode, string[] Arguments)[]
         {
             ("--desktop-plugin-journal-sta-probe", [bundled]),
+            ("--desktop-plugin-revocation-probe", [bundled]),
             ("--desktop-plugin-update-probe", [bundled]),
             ("--desktop-plugin-crash-probe", [bundled])
         };
@@ -128,14 +129,20 @@ internal static class DesktopPluginUpdateChecks
         }
     }
 
-    internal static async Task RunAsync(string storage, string bundledRoot)
+    private static (string Root, string Directory, Version Version) ReadBundledPlugin(string bundledRoot)
     {
-        CheckAutomaticDiscoverySchedule();
         var bundled = Path.GetFullPath(bundledRoot);
         using var trusted=JsonDocument.Parse(File.ReadAllText(Path.Combine(bundled,"trusted-plugins.json")));
         var bundledDirectory=trusted.RootElement.EnumerateArray().Select(entry=>entry.GetProperty("Directory").GetString()!)
             .Single(path=>path.StartsWith(Id+"/",StringComparison.Ordinal));
-        var bundledVersion=Version.Parse(bundledDirectory.Split('/')[1]);
+        return (bundled, bundledDirectory, Version.Parse(bundledDirectory.Split('/')[1]));
+    }
+
+    // 撤销、首次安装与运行中暂存使用同一个宿主，后续回滚测试使用另一进程的独立超时预算。
+    internal static async Task RunRevocationAsync(string storage, string bundledRoot)
+    {
+        CheckAutomaticDiscoverySchedule();
+        var (bundled, bundledDirectory, bundledVersion) = ReadBundledPlugin(bundledRoot);
         Version Newer(int builds)=>new(bundledVersion.Major,bundledVersion.Minor,bundledVersion.Build+builds);
         var bundledPackages = JsonSerializer.Deserialize<TrustedPackage[]>(File.ReadAllText(Path.Combine(bundled,"trusted-plugins.json")),PackageVerifier.Json)
             ?? throw new Exception("Bundled plugin index is invalid.");
@@ -207,17 +214,25 @@ internal static class DesktopPluginUpdateChecks
 
         var first = Newer(1);
         var second = Newer(2);
-        var third = Newer(3);
         var store = Store(storage);
         using var http = new FakeGitHub(first, MakeArchive(Path.Combine(bundled,bundledDirectory), first));
-        using var client = new HttpClient(http);
-        var service = new DesktopPluginReleaseService(client, Host);
         using var catalogHttp = new HttpClient(new FakeGitHub(first, http.Bytes) { DesktopRelease = true, RateLimited = true });
         var catalogService = new DesktopPluginReleaseService(catalogHttp, Host);
         var catalog = await catalogService.BrowseAsync([store.Channel], default);
         if (catalog is not [{ DesktopVersion: var desktop, MinimumWorkerVersion: var worker, Release.Version: var offered }] ||
             desktop != Host || worker != new Version(2, 0, 6) || offered != first)
             throw new Exception("GitHub catalog did not list the compatible official plugin for an empty installation.");
+        using var apiHttp = new HttpClient(new FakeGitHub(first, http.Bytes) { DesktopRelease = true, FailTagQuery = true });
+        var apiCatalog = await new DesktopPluginReleaseService(apiHttp, Host).BrowseAsync([store.Channel], default);
+        if (!apiCatalog.SequenceEqual(catalog))
+            throw new Exception("公开标签与 API 应给出相同的桌面插件候选及兼容要求。");
+        using var fallbackHttp = new HttpClient(new FakeGitHub(first, http.Bytes)
+            { DesktopRelease = true, FailTagQuery = true, NewerVersion = second });
+        var fallback = await new DesktopPluginReleaseService(fallbackHttp, Host)
+            .BrowseAsync([store.Channel], default, new Version(2, 0, 6));
+        if (fallback is not [{ Release.Version: var compatible, Restriction: { } reason }] ||
+            compatible != first || !reason.Contains("2.0.15", StringComparison.Ordinal))
+            throw new Exception("应选择较低的兼容版本，并说明最新版要求的 Worker 版本。");
         // A cached/bundled release must not masquerade as a successful check for new versions.
         using var unavailableHttp = new HttpClient(new FakeGitHub(first, http.Bytes)
             { DesktopRelease = true, RateLimited = true, FailTagQuery = true });
@@ -268,6 +283,19 @@ internal static class DesktopPluginUpdateChecks
             await runtime.StartAsync();
             if(runtime.Statuses.Count!=0)throw new Exception("First installation was activated before restarting WPF.");
         }
+    }
+
+    internal static async Task RunAsync(string storage, string bundledRoot)
+    {
+        var (bundled, bundledDirectory, bundledVersion) = ReadBundledPlugin(bundledRoot);
+        Version Newer(int builds) => new(bundledVersion.Major, bundledVersion.Minor, bundledVersion.Build + builds);
+        var first = Newer(1);
+        var second = Newer(2);
+        var third = Newer(3);
+        var store = Store(storage);
+        using var http = new FakeGitHub(first, MakeArchive(Path.Combine(bundled,bundledDirectory), first));
+        using var client = new HttpClient(http);
+        var service = new DesktopPluginReleaseService(client, Host);
         var release = await service.CheckAsync(bundledVersion, store, default);
         if (release?.Version != first) throw new Exception("Plugin discovery selected the wrong tag, host or asset.");
 
@@ -880,6 +908,7 @@ internal static class DesktopPluginUpdateChecks
         internal bool DesktopRelease { get; init; }
         internal bool RateLimited { get; init; }
         internal bool FailTagQuery { get; init; }
+        internal Version? NewerVersion { get; init; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -892,7 +921,10 @@ internal static class DesktopPluginUpdateChecks
             var digest = "sha256:" + Convert.ToHexString(SHA256.HashData(Bytes)).ToLowerInvariant();
             var metadata = JsonSerializer.SerializeToUtf8Bytes(new { minimumWorkerVersion = "2.0.6", packageBytes = Bytes.Length });
             var metadataHash = Convert.ToHexString(SHA256.HashData(metadata));
-            object Asset(string asset) => new { name = asset, state = "uploaded", size = Bytes.Length, digest };
+            var newerName = $"CRS.{releaseChannel.AssetName}.Desktop-{NewerVersion}-wpf-{Host}-win-x64.zip";
+            var newerMetadata = JsonSerializer.SerializeToUtf8Bytes(new { minimumWorkerVersion = "2.0.15", packageBytes = Bytes.Length });
+            object Asset(string asset, byte[]? sidecar = null) => new { name = asset, state = "uploaded",
+                size = sidecar?.Length ?? Bytes.Length, digest = sidecar is null ? digest : "sha256:" + Convert.ToHexString(SHA256.HashData(sidecar)) };
             HttpContent content;
             if (url == "https://raw.githubusercontent.com/sword0880/CRSTool/main/release/plugin-revocations.json")
                 content = new StringContent("{\"schemaVersion\":1,\"updatedAt\":\"2026-12-25T00:00:00Z\",\"revocations\":[]}");
@@ -903,11 +935,15 @@ internal static class DesktopPluginUpdateChecks
             else if (!PublicOnly && request.RequestUri?.Host == "api.github.com")
                 content = JsonContent.Create(new[]
                 {
-                    new { tag_name = tag, draft = false, prerelease = false, assets = DesktopRelease ? new[] { Asset(name), Asset(name+".json") } : new[] { Asset(name) } },
+                    new { tag_name = tag, draft = false, prerelease = false, assets = DesktopRelease ? new[] { Asset(name), Asset(name+".json", metadata) } : new[] { Asset(name) } },
+                    new { tag_name = releaseChannel.TagPrefix + NewerVersion, draft = NewerVersion is null, prerelease = false,
+                        assets = new[] { Asset(newerName), Asset(newerName+".json", newerMetadata) } },
                     new { tag_name = "plugin-xueqiu-watch-v99.0.0", draft = false, prerelease = true, assets = new[] { Asset(name) } },
-                    new { tag_name = "plugin-xueqiu-watch-v98.0.0", draft = false, prerelease = false, assets = new[] { Asset("CRS.XueqiuWatch.Desktop-98.0.0-wpf-99.0.0-win-x64.zip") } },
+                    new { tag_name = "plugin-xueqiu-watch-v98.0.0", draft = DesktopRelease, prerelease = false, assets = new[] { Asset("CRS.XueqiuWatch.Desktop-98.0.0-wpf-99.0.0-win-x64.zip") } },
                     new { tag_name = "worker-v99.0.0", draft = false, prerelease = false, assets = new[] { Asset(name) } }
                 });
+            else if (NewerVersion is not null && url == $"{WorkerGitHubReleases.ReleasesPage}/download/{releaseChannel.TagPrefix}{NewerVersion}/{newerName}.json")
+                content = new ByteArrayContent(newerMetadata);
             else if (url == $"{WorkerGitHubReleases.ReleasesPage}/download/{tag}/{name}.json")
                 content = new ByteArrayContent(metadata);
             else if (url == $"{WorkerGitHubReleases.ReleasesPage}/download/{tag}/{name}")

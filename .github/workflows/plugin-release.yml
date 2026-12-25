@@ -239,6 +239,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_COMMIT: ${{ needs.preflight.outputs.commit || github.sha }}
         run: |
           $ErrorActionPreference = 'Stop'
           $root = Join-Path $env:RUNNER_TEMP 'plugin-release'
@@ -259,6 +260,11 @@ jobs:
           }
           if ($release.draft -or $release.prerelease -or $release.tag_name -cne $env:PLUGIN_RELEASE_TAG) {
             throw 'Published release is draft, prerelease, or has an unexpected tag.'
+          }
+          # 解析标签实际指向的提交，不能用可能为分支名的 target_commitish 替代。
+          $commit = gh api "repos/$env:GITHUB_REPOSITORY/commits/$env:PLUGIN_RELEASE_TAG" --jq .sha
+          if ($LASTEXITCODE -ne 0 -or $commit -cnotmatch '^[0-9a-f]{40}$' -or $commit -cne $env:EXPECTED_COMMIT) {
+            throw "Published tag does not resolve to the prepared commit: $env:PLUGIN_RELEASE_TAG"
           }
 
           $expected = @(Get-ChildItem -LiteralPath $distribution -File | Sort-Object Name)
@@ -291,6 +297,7 @@ jobs:
           }
           $checksumPath = Join-Path $download 'SHA256SUMS.txt'
           if (!(Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'Published SHA256SUMS.txt is missing.' }
+          ./tools/background/Test-ReleaseAssetChecksums.ps1 -ReleaseDirectory $download
           $checksums = @{}
           foreach ($line in Get-Content -LiteralPath $checksumPath) {
             if ($line -cnotmatch '^([0-9a-f]{64})  (.+)$' -or $checksums.ContainsKey($Matches[2])) {
@@ -303,6 +310,10 @@ jobs:
             $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
           }
+          $desktop = @($expected | Where-Object { $_.Name -cmatch '\.Desktop-.+\.zip$' })
+          if ($desktop.Count -ne 1 -or !$checksums.ContainsKey($desktop[0].Name + '.json')) {
+            throw 'Expected one Desktop package and its compatibility metadata.'
+          }
           foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json$' }) {
             $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
             if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+$' -or
@@ -310,11 +321,10 @@ jobs:
               throw "Published compatibility metadata is invalid: $($metadata.Name)"
             }
             $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
-            if ($checksums.ContainsKey($archiveName)) {
-              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
-              if ($compatibility.packageBytes -ne $archive.Length) {
-                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
-              }
+            if (!$checksums.ContainsKey($archiveName)) { throw "Orphan compatibility metadata: $($metadata.Name)" }
+            $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
+            if ($compatibility.packageBytes -ne $archive.Length) {
+              throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
             }
           }
           "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |

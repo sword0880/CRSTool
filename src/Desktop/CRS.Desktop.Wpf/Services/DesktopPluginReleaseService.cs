@@ -6,12 +6,13 @@ using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using CRS.Common.Integrity;
 using CRS.PluginHost;
+using CRS.Update.Core;
 
 namespace CRS.DesktopClient.Services;
 
 internal sealed record DesktopPluginRelease(Version Version, string Tag, string Asset, long Size, string Sha256);
 internal sealed record DesktopPluginListing(DesktopPluginChannel Channel, DesktopPluginRelease Release,
-    Version DesktopVersion, Version MinimumWorkerVersion);
+    Version DesktopVersion, Version MinimumWorkerVersion, string? Restriction = null);
 
 internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostVersion)
 {
@@ -28,23 +29,23 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
     }
 
     internal async Task<IReadOnlyList<DesktopPluginListing>> BrowseAsync(IEnumerable<DesktopPluginChannel> channels,
-        CancellationToken token)
+        CancellationToken token, Version? worker = null)
     {
         var official = channels.ToArray();
         try
         {
-            var listings=await BrowsePublicAsync(official,token).ConfigureAwait(false);
+            var listings=await BrowsePublicAsync(official,token,worker).ConfigureAwait(false);
             if(listings.Count>0)return listings;
         }
         catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException)
         {
             // 与插件更新共用公开 Git 标签和发行附件，失败时兼容 GitHub API。
         }
-        return await BrowseApiAsync(official,token).ConfigureAwait(false);
+        return ChooseListings(await BrowseApiAsync(official, token).ConfigureAwait(false), worker);
     }
 
     private async Task<IReadOnlyList<DesktopPluginListing>> BrowsePublicAsync(DesktopPluginChannel[] channels,
-        CancellationToken token)
+        CancellationToken token, Version? worker)
     {
         var desktopTag = $"desktop-v{hostVersion.ToString(3)}";
         var bundled = await ReadPublicListingsAsync(desktopTag, channels, token).ConfigureAwait(false);
@@ -55,15 +56,18 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
         foreach (var channel in channels)
         {
             var versions = tags.Select(tag=>ReadVersion(tag,channel.TagPrefix)).OfType<Version>().Distinct().OrderDescending();
-            foreach (var version in versions.Take(3))
+            var inspected = 0;
+            foreach (var version in versions)
             {
-                if (bundled.Any(item=>item.Channel.Id==channel.Id && item.DesktopVersion==hostVersion && item.Release.Version>=version)) break;
+                if (bundled.Any(item=>item.Channel.Id==channel.Id && Compatible(item, worker) && item.Release.Version>=version)) break;
+                // 单个标签逐次探测达到预算后转向分页目录，避免把只读了前八个标签当作完整结果。
+                if (++inspected > 8) throw new InvalidDataException("需要从发行目录继续查找兼容插件。");
                 var listings = await ReadPublicListingsAsync(channel.TagPrefix+version.ToString(3), [channel], token).ConfigureAwait(false);
                 bundled.AddRange(listings);
-                if (listings.Any(item=>item.DesktopVersion==hostVersion)) break;
+                if (listings.Any(item => Compatible(item, worker))) break;
             }
         }
-        return ChooseListings(bundled);
+        return ChooseListings(bundled, worker);
     }
 
     private async Task<List<DesktopPluginListing>> ReadPublicListingsAsync(string tag, DesktopPluginChannel[] channels,
@@ -72,7 +76,8 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
         var manifest = await GitHubPublicUpdates.ReadAssetAsync(http,tag,"SHA256SUMS.txt",8192,token).ConfigureAwait(false);
         var listings = new List<DesktopPluginListing>();
         if (manifest is null) return listings;
-        foreach (var line in System.Text.Encoding.UTF8.GetString(manifest).Split('\n',StringSplitOptions.TrimEntries))
+        var rows = System.Text.Encoding.UTF8.GetString(manifest).Split('\n', StringSplitOptions.TrimEntries);
+        foreach (var line in rows)
         {
             var separator=line.IndexOf("  ",StringComparison.Ordinal);
             if(separator!=64 || !ContentFingerprint.IsSha256Hex(line[..separator]))continue;
@@ -80,8 +85,12 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
             foreach (var channel in channels)
             {
                 if (!ReadListingIdentity(tag,channel,name,out var plugin,out var desktop)) continue;
+                if (GitHubPublicUpdates.FindChecksum(manifest, name) is null)
+                    throw new InvalidDataException($"插件包 {name} 的校验记录重复或无效。");
                 var metadataName=name+".json";
                 var metadataHash=GitHubPublicUpdates.FindChecksum(manifest,metadataName);
+                if (metadataHash is null && rows.Any(row => row.EndsWith("  " + metadataName, StringComparison.Ordinal)))
+                    throw new InvalidDataException($"插件兼容说明 {metadataName} 的校验记录重复或无效。");
                 (Version Worker,long? PackageBytes)? compatibility=metadataHash is null ? null
                     : await ReadCompatibilityAsync(tag,metadataName,token,metadataHash).ConfigureAwait(false);
                 var size=compatibility?.PackageBytes;
@@ -92,7 +101,7 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
                     size=asset.Length;
                 }
                 if(size is >0 and <=MaxArchive)
-                    listings.Add(new(channel,new(plugin,tag,name,size.Value,line[..separator]),desktop,compatibility?.Worker??LegacyMinimumWorker));
+                    listings.Add(new(channel,new(plugin,tag,name,size.Value,line[..separator].ToUpperInvariant()),desktop,compatibility?.Worker??LegacyMinimumWorker));
             }
         }
         return listings;
@@ -102,44 +111,48 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
         CancellationToken token)
     {
         var found = new List<DesktopPluginListing>();
-        var metadataAssets = new HashSet<(string Tag, string Name)>();
-        for (var page = 1; page <= 10; page++)
+        var catalog = await ReleaseCatalog.ReadAsync(http, token, 50, 10).ConfigureAwait(false);
+        if (!catalog.Complete) throw new InvalidDataException("GitHub 插件发行列表不完整，无法确认最新版本。");
+        foreach (var publication in catalog.Releases)
+        foreach (var channel in official)
+        foreach (var asset in publication.Assets)
         {
-            var releases = await http.GetFromJsonAsync<Publication[]>(
-                $"https://api.github.com/repos/{WorkerGitHubReleases.Repository}/releases?per_page=50&page={page}", token)
-                .ConfigureAwait(false) ?? throw new InvalidDataException("GitHub 未返回插件发行列表。");
-            foreach (var publication in releases.Where(release => !release.Draft && !release.Prerelease && release.Tag is not null))
+            var tag = publication.Tag;
+            if (!ReadListingIdentity(tag, channel, asset.Name, out var plugin, out var desktop)) continue;
+            if (asset.Size > MaxArchive || asset.Sha256 is null || publication.Single(asset.Name) is null)
+                throw new InvalidDataException($"插件包 {asset.Name} 重复、超限或缺少可信摘要。");
+            var minimum = LegacyMinimumWorker;
+            var metadata = asset.Name + ".json";
+            if (publication.Assets.Any(entry => entry.Name == metadata))
             {
-                var tag = publication.Tag!;
-                foreach (var asset in publication.Assets ?? [])
-                    if (asset is { State: "uploaded", Name: { } metadataName } && metadataName.EndsWith(".zip.json", StringComparison.Ordinal))
-                        metadataAssets.Add((tag, metadataName));
-                foreach (var channel in official)
-                foreach (var asset in publication.Assets ?? [])
-                {
-                    if (asset is not { Name: { } name, State: "uploaded", Size: > 0 and <= MaxArchive,
-                        Digest: { Length: 71 } digest } || !digest.StartsWith("sha256:", StringComparison.Ordinal) ||
-                        !ContentFingerprint.IsSha256Hex(digest[7..]) || !ReadListingIdentity(tag,channel,name,out var plugin,out var desktop)) continue;
-                    found.Add(new(channel, new(plugin, tag, name, asset.Size, digest[7..]), desktop, LegacyMinimumWorker));
-                }
+                if (publication.Single(metadata) is not { Sha256: { } hash, Size: <= 2048 })
+                    throw new InvalidDataException($"插件兼容说明 {metadata} 重复、超限或缺少可信摘要。");
+                var compatibility = await ReadCompatibilityAsync(tag, metadata, token, hash).ConfigureAwait(false);
+                if (compatibility.PackageBytes is long bytes && bytes != asset.Size)
+                    throw new InvalidDataException($"插件包 {asset.Name} 与兼容说明中的大小不一致。");
+                minimum = compatibility.Worker;
             }
-            if (releases.Length < 50) break;
+            found.Add(new(channel, new(plugin, tag, asset.Name, asset.Size, asset.Sha256), desktop, minimum));
         }
-        var selected = ChooseListings(found);
-        for (var i = 0; i < selected.Length; i++)
-        {
-            var item = selected[i];
-            var metadataName = item.Release.Asset + ".json";
-            if (!metadataAssets.Contains((item.Release.Tag, metadataName))) continue;
-            var compatibility=await ReadCompatibilityAsync(item.Release.Tag,metadataName,token).ConfigureAwait(false);
-            selected[i] = item with { MinimumWorkerVersion = compatibility.Worker };
-        }
-        return selected;
+        return found;
     }
 
-    private DesktopPluginListing[] ChooseListings(IEnumerable<DesktopPluginListing> found)=>found.GroupBy(item => item.Channel.Id)
-        .Select(group => group.OrderByDescending(item => item.DesktopVersion==hostVersion).ThenByDescending(item => item.Release.Version)
-            .ThenByDescending(item => item.DesktopVersion).First()).OrderBy(item=>item.Channel.Name).ToArray();
+    private bool Compatible(DesktopPluginListing item, Version? worker) =>
+        item.DesktopVersion == hostVersion && (worker is null || worker >= item.MinimumWorkerVersion);
+
+    private DesktopPluginListing[] ChooseListings(IEnumerable<DesktopPluginListing> found, Version? worker) =>
+        found.GroupBy(item => item.Channel.Id).Select(group =>
+        {
+            var ordered = group.OrderByDescending(item => item.Release.Version)
+                .ThenByDescending(item => item.DesktopVersion).ToArray();
+            var latest = ordered[0];
+            var selected = ordered.FirstOrDefault(item => Compatible(item, worker))
+                ?? ordered.FirstOrDefault(item => item.DesktopVersion == hostVersion) ?? latest;
+            if (selected.Release.Version == latest.Release.Version) return selected;
+            var reason = latest.DesktopVersion != hostVersion
+                ? $"需要 Desktop {latest.DesktopVersion}" : $"需要 Worker {latest.MinimumWorkerVersion} 或更高版本";
+            return selected with { Restriction = $"最新版 {latest.Release.Version} {reason}。" };
+        }).OrderBy(item => item.Channel.Name).ToArray();
 
     private static bool ReadListingIdentity(string tag,DesktopPluginChannel channel,string name,out Version plugin,out Version desktop)
     {
@@ -196,32 +209,11 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
 
     private async Task<DesktopPluginRelease?> CheckApiAsync(Version current, DesktopPluginUpdateStore store, CancellationToken token)
     {
-        const int size = 30;
-        var prefix = store.Channel.TagPrefix;
-        DesktopPluginRelease? latest = null;
-        for (var page = 1; page <= 20; page++)
-        {
-            var releases = await http.GetFromJsonAsync<Publication[]>(
-                $"https://api.github.com/repos/{WorkerGitHubReleases.Repository}/releases?per_page={size}&page={page}", token)
-                .ConfigureAwait(false) ?? throw new InvalidDataException("GitHub 未返回插件发行列表。");
-            foreach (var release in releases)
-            {
-                if (release.Draft || release.Prerelease || release.Tag is not { } tag ||
-                    ReadVersion(tag, prefix) is not { } version ||
-                    latest is not null && latest.Version >= version)
-                    continue;
-
-                var name = ArchiveName(store.Channel, version);
-                var assets = release.Assets?.Where(asset => asset.Name == name).Take(2).ToArray();
-                if (assets is not [{ State: "uploaded", Size: > 0 and <= MaxArchive, Digest: { Length: 71 } digest } asset] ||
-                    !digest.StartsWith("sha256:", StringComparison.Ordinal) || !ContentFingerprint.IsSha256Hex(digest[7..]) ||
-                    !store.CanOffer(version, current))
-                    continue;
-                latest = new(version, tag, name, asset.Size, digest[7..]);
-            }
-            if (releases.Length < size) return latest;
-        }
-        throw new InvalidDataException("GitHub 发行列表超出插件更新检查范围。");
+        var listings = await BrowseApiAsync([store.Channel], token).ConfigureAwait(false);
+        return listings.Where(item => item.DesktopVersion == hostVersion &&
+                item.Release.Tag.StartsWith(store.Channel.TagPrefix, StringComparison.Ordinal) &&
+                store.CanOffer(item.Release.Version, current))
+            .OrderByDescending(item => item.Release.Version).FirstOrDefault()?.Release;
     }
 
     internal async Task RefreshRevocationsAsync(IEnumerable<DesktopPluginUpdateStore> stores, CancellationToken token)
@@ -299,8 +291,6 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
         tag.StartsWith(prefix, StringComparison.Ordinal) && Version.TryParse(tag[prefix.Length..], out var version) &&
         version.Build >= 0 && version.Revision < 0 && tag == prefix + version.ToString(3) ? version : null;
 
-    private sealed record Publication([property: JsonPropertyName("tag_name")] string? Tag, bool Draft, bool Prerelease, Asset[]? Assets);
-    private sealed record Asset(string? Name, string? State, long Size, string? Digest);
     private sealed record Compatibility([property: JsonPropertyName("minimumWorkerVersion")] string? MinimumWorkerVersion,
         [property: JsonPropertyName("packageBytes")] long? PackageBytes);
 }

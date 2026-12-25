@@ -298,8 +298,8 @@ internal static class DesktopUpdateChecks
         => new { tag_name = tag, assets, prerelease, draft };
 
     private static object[] Assets(string version) =>
-        [new { name = $"CRS.Desktop.Wpf-{version}-win-x64.zip", size = 500 },
-            new { name = "SHA256SUMS.txt", size = 200 }, new { name = "SHA256SUMS.txt.p7s", size = 1500 }];
+        [new { name = $"CRS.Desktop.Wpf-{version}-win-x64.zip", size = 500, state = "uploaded" },
+            new { name = "SHA256SUMS.txt", size = 200, state = "uploaded" }, new { name = "SHA256SUMS.txt.p7s", size = 1500, state = "uploaded" }];
 
     private sealed class RateLimitedHttp(HttpStatusCode apiStatus, string? feed) : HttpMessageHandler
     {

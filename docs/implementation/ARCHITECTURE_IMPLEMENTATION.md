@@ -92,7 +92,20 @@ dotnet run --project tests/CRS.Tests.Installer -c Release -- --release-catalog-c
 
 7 组检查覆盖注册标识稳定、V1 资产名不变、回退到较低兼容版、仅桌面发行、旧客户端仍选 V1、缺少摘要、重复资产、撤销、不完整分页、分页读取与单标签回读结论一致、限流重置时间，以及发布工作流与注册表一致。原有 `--worker-plugin-discovery` 在新实现下全部通过，行为不变。
 
-未完成：Desktop 插件与 Desktop 主程序的发现仍有独立的 Git 标签、Atom 订阅与 API 回退路径，尚未迁移到共享目录。撤销清单的可信来源尚未确定，当前只提供解析参数，生产路径未接入。发布后回读标签、提交、资产和摘要尚未加入发布脚本。缓存损坏与旧格式由现有下载缓存和 V1 测试覆盖，没有新增。
+### 第三期后续验证（2026-12-25）
+
+以 [PR #102](https://github.com/sword0880/CRSTool/pull/102) 合并提交 `482b0077` 为基线。Desktop 主程序和插件的 API 发现均使用 `ReleaseCatalog`，公开 Git 标签和校验清单路径保留，Atom 仅供查看。插件目录和自动检查按实际 Desktop 和 Worker 版本选包，优先显示能安装的最高版本，并说明更新版本的限制。旧包无兼容说明时沿用 Worker 2.0.5 下限。带兼容说明的包须校验说明摘要，API 返回的附件长度与说明中的包长度必须一致。
+
+撤销来源为主分支的 [撤销清单](../../release/plugin-revocations.json)，操作和离线规则见[撤销说明](../DESKTOP_PLUGIN_REVOCATION.md)。清单绑定插件 ID、版本、标签和插件清单摘要。安装前必须联网刷新，已有插件可用上次验证的快照离线启动。
+
+本机 Windows 上以原始 Actions 构建产物为基准，执行插件发布工作流的回读步骤。重新查询标签指向的提交，核对 GitHub 资产清单、长度和摘要，逐个重新下载并验证文件、校验清单和兼容说明。
+
+| 原始构建 | 标签 | 构建提交 | 验证结果 |
+| --- | --- | --- | --- |
+| [雪球](https://github.com/sword0880/CRSTool/actions/runs/51280276613) | `plugin-xueqiu-watch-v1.0.5` | `4e133ea0` | 5 个文件通过 |
+| [国家队](https://github.com/sword0880/CRSTool/actions/runs/51276995388) | `plugin-national-team-v2.0.6` | `5a0e864e` | 4 个文件通过 |
+
+本次仅回读已有发行，未创建新标签或公开新版本。版本检查工作流执行 `tests/Test-PluginReleaseReadback.ps1`，模拟正常发行、错误提交、缺失兼容说明、包长度不符和额外附件。真实发布后的首次执行仍需在下一次正式发版时核对。
 
 ## 联合导入与业务原子性
 

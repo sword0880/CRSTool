@@ -4,11 +4,10 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Json;
+using CRS.Update.Core;
 
 using CRS.Installer.Core.Packages;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Xml;
 using Microsoft.Win32;
 
@@ -138,45 +137,31 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
 
     private async Task<DesktopRelease?> CheckApiAsync(CancellationToken token)
     {
-        const int pageSize = 30;
+        var catalog = await ReleaseCatalog.ReadAsync(http, token, 30, 20).ConfigureAwait(false);
+        if (!catalog.Complete) throw new InvalidDataException("GitHub 发行列表不完整，请打开发行页。");
         DesktopRelease? latest = null;
-        for (var page = 1; page <= 20; page++)
+        foreach (var release in catalog.Releases)
         {
-            var releases = await http.GetFromJsonAsync<Release[]>(
-                $"https://api.github.com/repos/{WorkerGitHubReleases.Repository}/releases?per_page={pageSize}&page={page}", token)
-                .ConfigureAwait(false) ?? throw new InvalidDataException("GitHub 未返回桌面发行列表。");
-            foreach (var release in releases)
-            {
-                if (release.Draft || release.Prerelease || ParseDesktopVersion(release.Tag) is not { } version ||
-                    version <= CurrentVersion || (latest is not null && version <= latest.Version))
-                    continue;
-
-                var candidate = new DesktopRelease(version, Prefix + version.ToString(3), 0, false, null);
-                var assets = release.Assets ?? [];
-                var archive = FindAsset(assets, candidate.Archive, MaxArchive);
-                if (archive is null || FindAsset(assets, Manifest, 4096) is null)
-                    continue;
-                var hasSignature = assets.Any(asset => asset.Name == Signature);
-                if (hasSignature && FindAsset(assets, Signature, 128 * 1024) is null) continue;
-                var setup=FindAsset(assets,DesktopRelease.Setup,MaxArchive);
-                latest = candidate with { ArchiveBytes = archive.Size, HasSignature = hasSignature, Digest = archive.Digest,
-                    SetupBytes=setup?.Size??0,SetupDigest=setup?.Digest };
-            }
-            if (releases.Length < pageSize) return latest;
+            if (ParseDesktopVersion(release.Tag) is not { } version || version <= CurrentVersion ||
+                latest is not null && version <= latest.Version) continue;
+            var candidate = new DesktopRelease(version, release.Tag, 0, false, null);
+            if (release.Single(candidate.Archive) is not { Size: <= MaxArchive } archive ||
+                release.Single(Manifest) is not { Size: <= 4096 }) continue;
+            var signed = release.Assets.Any(asset => asset.Name == Signature);
+            if (signed && release.Single(Signature) is not { Size: <= 128 * 1024 }) continue;
+            var setup = release.Single(DesktopRelease.Setup) is { Size: <= MaxArchive } installer ? installer : null;
+            latest = candidate with { ArchiveBytes = archive.Size, HasSignature = signed, Digest = Digest(archive),
+                SetupBytes = setup?.Size ?? 0, SetupDigest = Digest(setup) };
         }
-        throw new InvalidDataException("GitHub 发行列表超出检查范围。请打开发行页。");
+        return latest;
+
+        static string? Digest(ReleaseAsset? asset) => asset?.Sha256 is { } hash ? "sha256:" + hash : null;
     }
 
     private static Version? ParseDesktopVersion(string? tag) =>
         tag is not null && tag.StartsWith(Prefix, StringComparison.Ordinal) &&
         Version.TryParse(tag[Prefix.Length..], out var version) && version.Build >= 0 &&
         version.Revision < 0 && tag == Prefix + version.ToString(3) ? version : null;
-
-    private static Asset? FindAsset(Asset[] assets, string name, long limit)
-    {
-        var matches = assets.Where(asset => asset.Name == name).Take(2).ToArray();
-        return matches.Length == 1 && matches[0].Size > 0 && matches[0].Size <= limit ? matches[0] : null;
-    }
 
     internal async Task<DownloadedDesktopUpdate> DownloadUpdateAsync(DesktopRelease release, CancellationToken token, IProgress<DesktopDownloadProgress>? progress = null)
         => await DownloadUpdateAsync(release,false,token,progress).ConfigureAwait(false);
@@ -495,7 +480,5 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         progress?.Report(new(length, total));
     }
 
-    private sealed record Release([property: JsonPropertyName("tag_name")] string? Tag, bool Draft, bool Prerelease, Asset[]? Assets);
-    private sealed record Asset(string? Name, long Size, string? Digest);
     private sealed record PublicUpdateInfo(string? Tag,string? Archive,long Size,string? Sha256,long SetupSize=0,string? SetupSha256=null);
 }

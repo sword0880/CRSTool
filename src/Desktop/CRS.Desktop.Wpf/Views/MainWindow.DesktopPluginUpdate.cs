@@ -106,10 +106,10 @@ public partial class MainWindow
         if (plugins is not null)
             foreach (var revokedId in await plugins.StopRevokedPluginsAsync(timeout.Token))
                 RefreshPluginNavigation(revokedId);
-        var releases=DesktopPluginReleaseService.Shared.BrowseAsync(desktopPluginUpdates.Values.Select(store=>store.Channel),timeout.Token);
-        var worker=ReadPluginWorkerVersionAsync(timeout.Token);
-        await Task.WhenAll(releases,worker);
-        return (await releases).Select(item=>CreateCatalogRow(item,worker.Result)).ToArray();
+        var worker = await ReadPluginWorkerVersionAsync(timeout.Token);
+        var releases = await DesktopPluginReleaseService.Shared.BrowseAsync(
+            desktopPluginUpdates.Values.Select(store => store.Channel), timeout.Token, worker);
+        return releases.Select(item => CreateCatalogRow(item, worker)).ToArray();
     }
 
     private PluginCatalogRow CreateCatalogRow(DesktopPluginListing item,Version? worker)
@@ -118,13 +118,13 @@ public partial class MainWindow
         if(store.PendingVersion is { } pending)return new(item,$"{pending} 已下载，等待应用。",PluginUpdateAction(item.Channel.Id) ?? "应用更新",true,true);
         if(store.RestartRequired || store.HasUnresolvedTransaction)return new(item,"需重启以恢复插件版本。","重启 WPF",true,true);
         var installed=InstalledPluginVersion(item.Channel.Id);
-        if(installed>=item.Release.Version)return new(item,$"已安装 {installed.ToString(3)}。","已安装",false);
+        if(installed>=item.Release.Version)return new(item,$"已安装 {installed.ToString(3)}。{item.Restriction}","已安装",false);
         if(item.DesktopVersion!=DesktopUpdateService.CurrentVersion)
             return new(item,$"当前 Desktop {DesktopUpdateService.CurrentVersion}，暂无匹配安装包。","无法安装",false);
         if(worker is null)return new(item,"无法读取 Worker 版本，请启动后台服务后刷新。","无法安装",false);
         if(worker<item.MinimumWorkerVersion)return new(item,$"当前 Worker {worker}，请先升级后台服务。","无法安装",false);
         if(!store.CanOffer(item.Release.Version,installed))return new(item,"此版本已排队或曾启动失败。","无法安装",false);
-        return new(item,installed.Major==0?"未安装。":$"已安装 {installed.ToString(3)}。",installed.Major==0?"安装":"更新",true);
+        return new(item,(installed.Major==0?"未安装。":$"已安装 {installed.ToString(3)}。")+item.Restriction,installed.Major==0?"安装":"更新",true);
     }
 
     private Version InstalledPluginVersion(string id) =>
@@ -213,10 +213,10 @@ public partial class MainWindow
                 return $"请先启用并启动{store.Channel.Name}插件。";
             automaticPluginChecks.RecordCheck(id, DateTimeOffset.UtcNow);
             pluginUpdateNotices[id] = interactive ? "正在检查插件更新…" : "正在自动检查插件更新…";
-            var listings = await service.BrowseAsync([store.Channel], timeout.Token);
-            var listing = listings.FirstOrDefault(item => item.Channel.Id == id && item.DesktopVersion == DesktopUpdateService.CurrentVersion && store.CanOffer(item.Release.Version, current));
-            if (listing is null) return $"当前版本 {current}，未发现适用于此 WPF 版本的更新。";
             var worker = await ReadPluginWorkerVersionAsync(timeout.Token);
+            var listings = await service.BrowseAsync([store.Channel], timeout.Token, worker);
+            var listing = listings.FirstOrDefault(item => item.Channel.Id == id && item.DesktopVersion == DesktopUpdateService.CurrentVersion && store.CanOffer(item.Release.Version, current));
+            if (listing is null) return listings.FirstOrDefault()?.Restriction ?? $"当前版本 {current}，未发现适用于此 WPF 版本的更新。";
             if (worker is null)
             {
                 automaticPluginChecks.RecordFailure(id, DateTimeOffset.UtcNow);
