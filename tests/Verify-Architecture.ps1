@@ -114,6 +114,9 @@ foreach($name in @('Abstractions','PluginHost','Ipc','Service','PluginRunner')){
         Assert-Boundary ($reference.Include -match 'CRS\.Worker\.' -or $sharedNotification -or $sharedUpdateCore -or $sharedTime) "后台项目越过服务边界：$name"
     }
 }
+# Update.Core 是 Desktop、Worker 与安装器共享的纯 BCL 更新规则，不属于 Worker 业务实现。
+[xml]$updateCore=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Update/CRS.Update.Core/CRS.Update.Core.csproj')
+Assert-Boundary ($updateCore.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '共享更新核心必须保持纯 BCL，不得依赖宿主、UI 或外部包。'
 [xml]$backgroundContract=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Abstractions/CRS.Worker.Abstractions.csproj')
 Assert-Boundary ($backgroundContract.SelectNodes('//PackageReference').Count -eq 0 -and @($backgroundContract.SelectNodes('//ProjectReference') | Where-Object {$_.Include -ne '../../Shared/CRS.Common/CRS.Common.csproj'}).Count -eq 0) '后台契约只能依赖纯BCL时间策略。'
 # 通知组件保持独立，SMTP依赖只能在这里出现，宿主仅保留契约适配。
