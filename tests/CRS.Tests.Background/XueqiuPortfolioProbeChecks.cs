@@ -64,10 +64,10 @@ internal static class XueqiuPortfolioProbeChecks
             {
                 var records = page == "2"
                     ? """[{"id":"rb-21","status":"success"}]"""
-                    : "[" + string.Join(",", Enumerable.Range(1, 20).Select(i => $"""{"id":"rb-{{i}}","status":"success"}""")) + "]";
+                    : "[" + string.Join(",", Enumerable.Range(1, 20).Select(i => "{\"id\":\"rb-" + i + "\",\"status\":\"success\"}")) + "]";
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
-                    Content = new StringContent($"""{"list":{{records}}}""", Encoding.UTF8, "application/json")
+                    Content = new StringContent("{\"list\":" + records + "}", Encoding.UTF8, "application/json")
                 };
             }
             if (path.EndsWith("show_origin.json", StringComparison.Ordinal))
