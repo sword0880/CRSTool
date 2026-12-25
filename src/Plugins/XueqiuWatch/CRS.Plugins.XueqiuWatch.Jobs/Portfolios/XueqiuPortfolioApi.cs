@@ -19,7 +19,8 @@ internal sealed record PortfolioProbeResult(
 {
     internal bool HasBlocked => Endpoints.Any(x => x.State == "BLOCKED");
     internal bool IsComplete => Endpoints.All(x => x.State == "PASS") &&
-        HistoryValidation is { PagesRead: > 0, DetailAttempts: > 0 };
+        HistoryValidation is { PagesRead: > 0 } history &&
+        (history.SuccessfulRecords == 0 || history.DetailAttempts > 0 && history.DetailSuccesses == history.DetailAttempts);
     internal string Summary =>
         $"雪球组合只读诊断 {Symbol}：{string.Join("；", Endpoints.Select(x => $"{x.Name}={x.State}" + (x.HttpStatus is { } s ? $"(HTTP {s})" : "")))}" +
         (HistoryValidation is { } h ? $"；历史页数={h.PagesRead}，成功调仓={h.SuccessfulRecords}，详情={h.DetailSuccesses}/{h.DetailAttempts}，持仓核对={h.ConsistencyState}" : "") +
@@ -131,8 +132,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
                     successful.Add(item.Clone());
             }
 
-            var total = ReadInteger(payload.Value, "total_count") ?? ReadInteger(payload.Value, "total") ??
-                        ReadInteger(payload.Value, "count");
+            var total = ReadInteger(payload.Value, "total_count") ?? ReadInteger(payload.Value, "total");
             var hasMoreByTotal = total is > 0 && page * pageSize < total.Value;
             if (!hasMoreByTotal && list.Value.GetArrayLength() < pageSize) break;
             if (total is > 0 && page * pageSize >= total.Value) break;
@@ -202,8 +202,18 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
                     ? (int?)Math.Clamp((date - DateTimeOffset.UtcNow).TotalSeconds, 1, 86400)
                     : null;
             if (status == 429 || status is 401 or 403 or 405 or 418 or 432 or 446 or 451 or 567 ||
-                status is >= 300 and < 400 || status == 400)
-                return (Make(status == 429 || status == 400 ? "BLOCKED" : "BLOCKED", status, mediaType, null, null, retryAfter, "历史接口限流或访问受限。"), null);
+                status is >= 300 and < 400)
+                return (Make("BLOCKED", status, mediaType, null, null, retryAfter, "历史接口限流或访问受限。"), null);
+            if (status == 400 && mediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                var errorBytes = await ReadBoundedAsync(response.Content, deadline.Token);
+                using var errorDocument = JsonDocument.Parse(errorBytes);
+                var errorCode = ReadBusinessCode(errorDocument.RootElement);
+                return (Make(errorCode == 110017 ? "BLOCKED" : "FAIL", status, mediaType, errorCode, null,
+                    retryAfter, errorCode == 110017 ? "雪球业务限流，停止历史采集。" : "历史接口 HTTP 400 业务错误。"), null);
+            }
+            if (status == 400)
+                return (Make("FAIL", status, mediaType, null, null, retryAfter, "历史接口 HTTP 400。"), null);
             if (status != 200)
                 return (Make("FAIL", status, mediaType, null, null, retryAfter, "历史接口 HTTP 请求失败。"), null);
             if (mediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true)
