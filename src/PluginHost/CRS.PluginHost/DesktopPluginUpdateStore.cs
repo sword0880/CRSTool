@@ -31,16 +31,17 @@ public sealed record DesktopPluginRevocationDocument(int SchemaVersion, DateTime
 {
     public void Validate()
     {
-        if (SchemaVersion != 1 || Revocations is null || Revocations.Count > 10000)
-            throw new InvalidDataException("桌面插件撤销清单版本或条目数量无效。");
+        if (SchemaVersion != 1 || UpdatedAt == default || Revocations is null || Revocations.Count > 10000)
+            throw new InvalidDataException("桌面插件撤销清单版本、更新时间或条目数量无效。");
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in Revocations)
         {
-            if (CRS.Update.Core.PluginRegistry.Find(entry.PluginId)?.Desktop is null ||
+            var plugin = CRS.Update.Core.PluginRegistry.Find(entry.PluginId);
+            if (plugin?.Desktop is null || string.IsNullOrWhiteSpace(entry.Tag) ||
                 !Version.TryParse(entry.Version, out var version) || version.Build < 0 || version.Revision >= 0 ||
                 version.ToString(3) != entry.Version ||
-                !entry.Tag.StartsWith(CRS.Update.Core.PluginRegistry.Get(entry.PluginId).TagPrefix, StringComparison.Ordinal) ||
-                entry.Tag != CRS.Update.Core.PluginRegistry.Get(entry.PluginId).Tag(entry.Version) ||
+                !entry.Tag.StartsWith(plugin.TagPrefix, StringComparison.Ordinal) ||
+                entry.Tag != plugin.Tag(entry.Version) ||
                 !CRS.Common.Integrity.ContentFingerprint.IsSha256Hex(entry.ManifestSha256) ||
                 string.IsNullOrWhiteSpace(entry.Reason) || entry.Reason.Length > 500 ||
                 entry.RevokedAt == default ||
