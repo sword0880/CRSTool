@@ -158,6 +158,35 @@ internal static class DesktopPluginUpdateChecks
         }
         catch (InvalidDataException) { }
         Console.WriteLine("PASS exact-version and manifest-fingerprint desktop plugin revocation.");
+
+        await using (var revokedRuntime = new PluginRuntime(bundled, Path.Combine(storage, "revoked-startup"),
+            hostVersion: Host, desktopUpdates: new Dictionary<string, DesktopPluginUpdateStore>
+            { [Id] = revocationStore }))
+        {
+            await revokedRuntime.StartAsync();
+            var revokedStatus = revokedRuntime.Statuses.Single(status => status.Id == Id);
+            if (revokedStatus.State != PluginState.Failed ||
+                !revokedStatus.Error.Contains("撤销", StringComparison.Ordinal))
+                throw new Exception("A revoked bundled plugin was not blocked during runtime startup.");
+        }
+
+        var noSnapshotRoot = Path.Combine(storage, "no-revocation-snapshot");
+        var noSnapshotStore = new DesktopPluginUpdateStore(noSnapshotRoot, Host, HostBuild,
+            WorkerProtocol.Version, DesktopPluginChannel.Xueqiu);
+        if (noSnapshotStore.HasRevocationSnapshot)
+            throw new Exception("The fail-closed fixture unexpectedly contains a revocation snapshot.");
+        await using (var offlineRuntime = new PluginRuntime(bundled, noSnapshotRoot,
+            hostVersion: Host, desktopUpdates: new Dictionary<string, DesktopPluginUpdateStore>
+            { [Id] = noSnapshotStore }))
+        {
+            await offlineRuntime.StartAsync();
+            var offlineStatus = offlineRuntime.Statuses.Single(status => status.Id == Id);
+            if (offlineStatus.State != PluginState.Failed ||
+                !offlineStatus.Error.Contains("没有已验证缓存", StringComparison.Ordinal))
+                throw new Exception("Plugin loading did not fail closed without a verified revocation snapshot.");
+        }
+        Console.WriteLine("PASS revoked startup rejection and fail-closed behavior without a verified revocation snapshot.");
+
         var first = Newer(1);
         var second = Newer(2);
         var third = Newer(3);
