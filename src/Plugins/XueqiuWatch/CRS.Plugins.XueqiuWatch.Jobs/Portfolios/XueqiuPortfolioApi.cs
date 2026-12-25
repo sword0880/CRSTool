@@ -158,6 +158,11 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         if (successful.Count == 0)
             return new PortfolioHistoryValidation(pagesRead, 0, 0, 0, "NO_HISTORY", "历史接口未返回成功调仓记录；当前组合可继续作为空历史样本核验。");
 
+        if (expectedTotal is > 0 && totalRecords < expectedTotal.Value)
+            results.Add(new PortfolioEndpointResult("HistoryCoverage", ApiRoot.Host, "INCOMPLETE",
+                200, "application/json", null, totalRecords, null, 0,
+                $"接口声明历史记录 {expectedTotal.Value} 条，实际仅取得 {totalRecords} 条；不允许将部分历史标记为完整。"));
+
         var details = successful.Take(maximumDetails).ToArray();
         var detailSuccesses = 0;
         JsonElement? latestDetail = null;
