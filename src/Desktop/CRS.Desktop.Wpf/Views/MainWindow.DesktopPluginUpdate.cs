@@ -175,7 +175,6 @@ public partial class MainWindow
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
         try
         {
-            if (!interactive && plugins?.IsEnabledForNextStart(id) != true) return "";
             var service = DesktopPluginReleaseService.Shared;
             await service.RefreshRevocationsOrUseCacheAsync([store], timeout.Token);
             if (plugins is not null)
@@ -186,6 +185,7 @@ public partial class MainWindow
                     status.RecoveryMessage?.Contains("版本已被管理员撤销", StringComparison.Ordinal) == true))
                     return "当前插件版本已被管理员撤销，插件已停止；请安装未撤销版本并重启 WPF。";
             }
+            if (!interactive && plugins?.IsEnabledForNextStart(id) != true) return "";
             if (store.RestartRequired || store.PendingVersion is not null || store.HasUnresolvedTransaction)
             {
                 if (store.PendingVersion is not null && store.PendingSupportsHotSwap && !restartOnlyPlugins.Contains(id) && !store.RestartRequired)
