@@ -30,7 +30,7 @@ public sealed class InstallationDirectoryAuditReader
                 journals[worker.Id] = new JournalSnapshot("Worker", worker.Stage, worker.UpdatedUtc,
                     worker.PreviousVersion, worker.CandidateVersion);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException or System.Text.Json.JsonException)
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.Security.SecurityException or System.Text.Json.JsonException)
         {
             warnings.Add($"Worker upgrade journal 无法核验：{error.GetType().Name}；相关目录全部按 Unknown 保留。");
         }
@@ -78,6 +78,14 @@ public sealed class InstallationDirectoryAuditReader
             {
                 token.ThrowIfCancellationRequested();
                 var id = Path.GetFileName(path);
+                var directoryAttributes = File.GetAttributes(path);
+                if ((directoryAttributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    warnings.Add($"{product} Maintenance 事务目录是重解析点，禁止跟随或清理：{path}");
+                    output.Add(new InstallationDirectoryTransaction(product, id, path, null, null, null, null,
+                        "UnknownKeep", "Incomplete", 0, 0, []));
+                    continue;
+                }
                 if (!Guid.TryParseExact(id, "N", out _))
                 {
                     warnings.Add($"{product} Maintenance 中存在非 GUID 事务目录，未作清理判断：{path}");
@@ -97,6 +105,8 @@ public sealed class InstallationDirectoryAuditReader
                     {
                         token.ThrowIfCancellationRequested();
                         var attributes = File.GetAttributes(entry);
+                        if ((attributes & FileAttributes.ReparsePoint) != 0)
+                            throw new InvalidDataException($"Maintenance tree contains a reparse point: {entry}");
                         var isDirectory = (attributes & FileAttributes.Directory) != 0;
                         var stats = Measure(entry, isDirectory, token);
                         totalBytes = checked(totalBytes + stats.Bytes);
