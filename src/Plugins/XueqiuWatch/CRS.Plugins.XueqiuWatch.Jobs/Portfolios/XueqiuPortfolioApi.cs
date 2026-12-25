@@ -20,7 +20,8 @@ internal sealed record PortfolioProbeResult(
     internal bool HasBlocked => Endpoints.Any(x => x.State == "BLOCKED");
     internal bool IsComplete => Endpoints.All(x => x.State == "PASS") &&
         HistoryValidation is { PagesRead: > 0 } history &&
-        (history.SuccessfulRecords == 0 || history.DetailAttempts > 0 && history.DetailSuccesses == history.DetailAttempts);
+        (history.SuccessfulRecords == 0 && history.ConsistencyState == "NO_HISTORY" ||
+         history.DetailAttempts > 0 && history.DetailSuccesses == history.DetailAttempts && history.ConsistencyState == "MATCH");
     internal string Summary =>
         $"雪球组合只读诊断 {Symbol}：{string.Join("；", Endpoints.Select(x => $"{x.Name}={x.State}" + (x.HttpStatus is { } s ? $"(HTTP {s})" : "")))}" +
         (HistoryValidation is { } h ? $"；历史页数={h.PagesRead}，成功调仓={h.SuccessfulRecords}，详情={h.DetailSuccesses}/{h.DetailAttempts}，持仓核对={h.ConsistencyState}" : "") +
@@ -147,6 +148,9 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
                     null, null, null, totalRecords, null, 0, "达到最多 5 页安全上限；需后续低频补采剩余历史。"));
         }
 
+        if (successful.Count == 0)
+            return new PortfolioHistoryValidation(pagesRead, 0, 0, 0, "NO_HISTORY", "历史接口未返回成功调仓记录；当前组合可继续作为空历史样本核验。");
+
         var details = successful.Take(maximumDetails).ToArray();
         var detailSuccesses = 0;
         JsonElement? latestDetail = null;
@@ -224,10 +228,16 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             var code = ReadBusinessCode(root);
             if (code is { } business && business != 0)
                 return (Make(business == 110017 ? "BLOCKED" : "FAIL", status, mediaType, business, null, retryAfter, "雪球业务错误码。"), null);
-            var list = FindArray(root, "list");
-            if (list is null)
-                return (Make("FAIL", status, mediaType, code, null, retryAfter, "历史响应缺少 list 数组。"), root);
-            return (Make("PASS", status, mediaType, code, list.Value.GetArrayLength(), retryAfter, null), root);
+            if (name.StartsWith("HistoryPage", StringComparison.Ordinal))
+            {
+                var list = FindArray(root, "list");
+                if (list is null)
+                    return (Make("FAIL", status, mediaType, code, null, retryAfter, "历史响应缺少 list 数组。"), root);
+                return (Make("PASS", status, mediaType, code, list.Value.GetArrayLength(), retryAfter, null), root);
+            }
+            var detailRows = FindArray(root, "rebalancing_histories");
+            var count = detailRows?.GetArrayLength() ?? CountRecords(root);
+            return (Make("PASS", status, mediaType, code, count, retryAfter, null), root);
 
             PortfolioEndpointResult Make(string state, int? httpStatus, string? contentType,
                 int? businessCode, int? count, int? retry, string? detail) =>
@@ -264,7 +274,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         // 详情只要含 prev_weight/target_weight 的变动行，就不能冒充完整持仓快照。
         var rows = historyRows.Value.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).ToArray();
         if (rows.Length == 0 || rows.Any(x => !TryReadNumber(x, "target_weight", out _) ||
-                !TryReadNumber(x, "stock_symbol", out _) && ReadString(x, "stock_symbol") is null))
+                (ReadString(x, "stock_symbol") is null && ReadString(x, "symbol") is null)))
             return ("INCONCLUSIVE", "调仓详情缺少完整股票代码或目标权重。");
         if (rows.Any(x => TryReadNumber(x, "prev_weight", out _)))
             return ("INCONCLUSIVE", "详情包含前后权重变动行，无法确认它是全量目标持仓快照。");
