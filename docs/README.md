@@ -13,6 +13,7 @@
 | 是否允许发布 | [发布验收](validation/RELEASE_ACCEPTANCE.md) | ReleaseApproved 与 No-Go/Go 判断 |
 | 架构整改 | [唯一整改主计划](architecture/ARCHITECTURE_REMEDIATION_PLAN.md) | ARCH 编号、整改顺序和关闭条件 |
 | 版本升级设计 | [版本升级目标架构](architecture/UPDATE_ARCHITECTURE.md) | Desktop、Worker、插件的升级职责、兼容性与故障恢复 |
+| 安装目录治理 | [Windows 安装目录治理与清理整改方案](architecture/INSTALLATION_DIRECTORY_CLEANUP_PLAN.md) | 现场目录审计、事务副本清理、版本保留和 Windows 发布包瘦身 |
 | Linux 迁移 | [Linux 兼容性审计与迁移计划](architecture/DEBIAN_MIGRATION_PLAN.md) | 代码复用边界、迁移顺序与验证门槛 |
 | AI 目标架构 | [AI Gateway / MCP 架构](architecture/AI_GATEWAY_MCP_ARCHITECTURE.md) | 双入口、安全域、外部连接与目标边界 |
 | AI 当前实现 | [AI 双入口与附件实现](implementation/AI_DUAL_ENTRY_POC.md) | 当前工具映射、Gateway、MCP、模型适配、附件与测试 |
