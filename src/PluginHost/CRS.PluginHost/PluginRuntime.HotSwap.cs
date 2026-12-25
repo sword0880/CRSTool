@@ -98,7 +98,7 @@ public sealed partial class PluginRuntime
                 }
                 var replacement = new Running(candidateSession, candidateLifetime, candidateHttp, old.Status, candidateLoad,
                     old.Lease, pending, manifest, store.PackageRoot);
-                store.Confirm(pending);
+                store.Confirm(pending, sideBySide: true);
                 sessions[sessions.IndexOf(old)] = replacement;
                 Pages.RemoveAll(page => page.PluginId == id);
                 if (!cancelled) Pages.AddRange(hosted);
