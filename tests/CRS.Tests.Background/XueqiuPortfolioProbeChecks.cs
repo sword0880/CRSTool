@@ -63,7 +63,7 @@ internal static class XueqiuPortfolioProbeChecks
             if (path.EndsWith("history.json", StringComparison.Ordinal))
             {
                 var records = page == "2"
-                    ? """[{"id":"rb-21","status":"success"}]"""
+                    ? """[{"id":"rb-20","status":"success"},{"id":"rb-21","status":"success"}]"""
                     : "[" + string.Join(",", Enumerable.Range(1, 20).Select(i => "{\"id\":\"rb-" + i + "\",\"status\":\"success\"}")) + "]";
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
