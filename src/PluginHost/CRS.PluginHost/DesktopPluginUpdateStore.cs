@@ -253,13 +253,13 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
     internal PluginManifest VerifySelected(TrustedPackage package) => Verify(root, package, activating: true);
     internal string PackageRoot => root;
 
-    internal void Confirm(TrustedPackage package, Action? afterHealthy = null)
+    internal void Confirm(TrustedPackage package, Action? afterHealthy = null, bool sideBySide = false)
     {
         using var fileLock = AcquireSelectionLock();
         var state = Read();
         if (state.Starting?.Directory == package.Directory)
         {
-            _ = Verify(root, package, activating: true); // A newly revoked candidate cannot be committed healthy.
+            _ = Verify(root, package, activating: !sideBySide); // Recheck integrity and revocation; isolated generations must not be rejected for the old Default-context assembly.
             Write(state with { Active = package, Previous = state.Active, Starting = null, Rejected = null });
             AdvanceTransactionFor(package, InstallationStage.Healthy, "PluginUpdateHealthy");
             afterHealthy?.Invoke(); // Internal checkpoint for hard-termination acceptance.
