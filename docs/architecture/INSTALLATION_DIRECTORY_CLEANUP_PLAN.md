@@ -209,7 +209,7 @@ dotnet run --project src/Installer/CRS.Installer.Cli -- directory-audit `
   "C:\\Program Files\\CRS\\Desktop"
 ```
 
-命令输出 JSON。退出码 2 表示发现未决/未知/不完整事务；退出码 0 仅表示扫描到的事务均可识别且日志为终态，**仍不代表可以删除**。运行前不要求修改或停止服务；建议保存输出文件并在只读管理员终端执行，以确保能读取全部目录。审计实现的隔离回归入口为 `CRS.Tests.Installer --directory-audit-checks`，默认 Installer 回归也包含该检查。
+命令输出 JSON。已安装的 Windows Worker 安装器也将通过 `CRS.Installer.Windows.exe diagnostics` 返回同一目录审计结果。退出码 2 表示发现未决/未知/不完整事务；退出码 0 仅表示扫描到的事务均可识别且日志为终态，**仍不代表可以删除**。运行前不要求修改或停止服务；建议保存输出文件并在只读管理员终端执行，以确保能读取全部目录。审计实现的隔离回归入口为 `CRS.Tests.Installer --directory-audit-checks`，默认 Installer 回归也包含该检查。
 
 **本轮尚未获得用户现场机器的审计 JSON**，因此不能判定现场 GUID `faed163d9a42468f91e4663f762a4093` 和 `3bc3383cc3964f5da5666968a86dca5d` 是否已提交，也不能授权清理。DIR-001 只有在取得现场回执并解释所有目录后才能关闭。
 
