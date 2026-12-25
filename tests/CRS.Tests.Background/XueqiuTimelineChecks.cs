@@ -678,6 +678,9 @@ internal static class XueqiuTimelineChecks
         using (var store = OpenStore())
         {
             saved = store.ReadTimelineContinuation(Primary) ?? throw new Exception("缺少增量续查位置");
+            var batch = store.ReadTimelineBatch();
+            Check(batch?.PendingAccounts.SequenceEqual([Primary]) == true && batch.ResumeAt > WatchProtocol.BeijingNow,
+                "仅将未完成作者持久化到下一批，并保存续查等待时间");
             Check(saved.Page == 8 && store.TimelineCompleted(Primary) == previous,
                 "单批未接回旧边界时保存尾部动态和页码，保持原增量基准");
         }
@@ -847,9 +850,25 @@ internal static class XueqiuTimelineChecks
         await session.StartAsync(token);
         api.Pages.Clear();
         api.Shifted = true;
+        // 修改历史天数后启用优先级调度，重启不会提前到期。只推进隔离测试库中的采集时间。
+        var waiting = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
+        Check(waiting.Status == "RetryDeferred" && api.Pages.Count == 0, "重启后未到续查时间不重复请求回补页");
+        using (var database = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(directory, "opinions.db"), Password = Convert.ToHexString(context.OpenDataKey()), Pooling = false
+        }.ToString()))
+        {
+            database.Open();
+            using var command = database.CreateCommand();
+            command.CommandText = "UPDATE author_timeline SET observed=$old WHERE account=$account";
+            command.Parameters.AddWithValue("$old", WatchProtocol.BeijingNow.AddMinutes(-defaults.ContinueMinutes - 1).ToUnixTimeSeconds());
+            command.Parameters.AddWithValue("$account", account);
+            Check(command.ExecuteNonQuery() == 1, "推进到历史回补的下一次调度时间");
+        }
         var second = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
         var completed = await Leads();
-        Check(second.Status == "Succeeded" && api.Pages.SequenceEqual(new[] { 7, 8, 9, 10, 11 }) &&
+        Check(second.Status == "RetryDeferred" && second.RetryAfter == TimeSpan.FromMinutes(defaults.ContinueMinutes) &&
+            api.Pages.SequenceEqual(new[] { 7, 8, 9, 10, 11 }) &&
             completed.Total == 9 && completed.Rows.All(row => row.PostBodyRevision == 1) &&
             completed.Rows.Any(row => row.PublishedAt == api.WindowEnd.AddDays(-historyDays)) &&
             !completed.Coverage.Single(row => row.Account == account).BackfillPending,

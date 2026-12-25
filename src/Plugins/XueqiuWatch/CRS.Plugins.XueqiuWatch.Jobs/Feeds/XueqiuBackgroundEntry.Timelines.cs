@@ -56,6 +56,8 @@ public sealed partial class XueqiuBackgroundEntry
             var deferredPending = priorityScheduling
                 ? (batch?.PendingAccounts ?? []).Where(account => byAccount.ContainsKey(account) && !dueAccounts.Contains(account)).ToArray()
                 : [];
+            // 续查只进入持久化的下一批队列，不能在本批剩余额度内再次读取同一作者。
+            var continuations = new List<string>();
             if (pending.Count == 0)
             {
                 await SaveBatchAsync();
@@ -117,8 +119,9 @@ public sealed partial class XueqiuBackgroundEntry
                     added += store?.SaveTimeline(account, scan, token) ?? 0;
                     pending.Dequeue();
                     if (needsContinuation)
-                        pending.Enqueue(account);
-                    store?.SaveTimelineBatch(new Queue<string>(pending.Concat(deferredPending)));
+                        continuations.Add(account);
+                    SavePending(pending.Count == 0 && continuations.Count > 0
+                        ? WatchProtocol.BeijingNow.Add(batchInterval) : null);
                     if (repeatedRestrictions >= 3 && firstPageRestriction is not null && !XueqiuApiFailure.IsGlobalPause(scan.HttpStatus, scan.Failure))
                         store?.PauseEndpoint(XueqiuEndpoint.Timeline, WatchProtocol.BeijingNow.Add(XueqiuApiFailure.EndpointDelay), firstPageRestriction);
                 }
@@ -155,10 +158,13 @@ public sealed partial class XueqiuBackgroundEntry
                 $"雪球动态 API 检查 {attempted.Count}/{authors.Length} 位作者，完成 {completed} 位，部分读取 {partiallyRead} 位，新增 {added} 条。{recovery.Note}{details}{pause}",
                 originalLimit);
 
+            void SavePending(DateTimeOffset? resume) =>
+                store?.SaveTimelineBatch(new Queue<string>(pending.Concat(continuations).Concat(deferredPending)), resume);
+
             async Task SaveBatchAsync(DateTimeOffset? resume = null)
             {
                 await gate.WaitAsync(token);
-                try { store?.SaveTimelineBatch(new Queue<string>(pending.Concat(deferredPending)), resume); }
+                try { SavePending(resume); }
                 finally { gate.Release(); }
             }
 
