@@ -101,6 +101,14 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
                 return Result("BLOCKED", status, mediaType, null, null, retryAfter, "雪球限流，停止本轮探测。");
             if (status is 401 or 403 or 405 or 418 or 432 or 446 or 451 or 567 || status is >= 300 and < 400)
                 return Result("BLOCKED", status, mediaType, null, null, retryAfter, "接口拒绝访问或需要身份验证。");
+            if (status == 400 && mediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                var errorBytes = await ReadBoundedAsync(response.Content, deadline.Token);
+                using var errorDocument = JsonDocument.Parse(errorBytes);
+                var errorCode = ReadBusinessCode(errorDocument.RootElement);
+                return Result(errorCode == 110017 ? "BLOCKED" : "FAIL", status, mediaType, errorCode, null,
+                    retryAfter, errorCode == 110017 ? "雪球业务限流，停止本轮探测。" : "HTTP 400 业务错误。");
+            }
             if (status != 200)
                 return Result("FAIL", status, mediaType, null, null, retryAfter, "HTTP 请求未成功。");
             if (mediaType is null || (!mediaType.Contains("json", StringComparison.OrdinalIgnoreCase)))
