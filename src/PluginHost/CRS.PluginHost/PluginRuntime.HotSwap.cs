@@ -98,7 +98,7 @@ public sealed partial class PluginRuntime
                 }
                 var replacement = new Running(candidateSession, candidateLifetime, candidateHttp, old.Status, candidateLoad,
                     old.Lease, pending, manifest, store.PackageRoot);
-                store.Confirm(pending);
+                store.Confirm(pending, sideBySide: true);
                 sessions[sessions.IndexOf(old)] = replacement;
                 Pages.RemoveAll(page => page.PluginId == id);
                 if (!cancelled) Pages.AddRange(hosted);
@@ -166,6 +166,71 @@ public sealed partial class PluginRuntime
         }
         finally { hotSwapGate.Release(); }
         static PluginHotSwapResult Deferred(string message) => new(PluginHotSwapState.Deferred, message);
+    }
+
+    /// <summary>Immediately stops any currently running plugin whose exact active package has been revoked.</summary>
+    public async Task<IReadOnlyList<string>> StopRevokedPluginsAsync(CancellationToken token = default)
+    {
+        if (stopped || cancelled || startup is not { IsCompletedSuccessfully: true }) return [];
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, runtimeLifetime.Token);
+        await hotSwapGate.WaitAsync(linked.Token);
+        try
+        {
+            var stoppedIds = new List<string>();
+            foreach (var item in sessions.Where(item => item.Status.State == PluginState.Started).ToArray())
+            {
+                linked.Token.ThrowIfCancellationRequested();
+                if (desktopUpdates?.GetValueOrDefault(item.Status.Id) is not { } store)
+                    continue;
+                var revocationInvalid = false;
+                try
+                {
+                    if (!store.IsRevoked(item.Manifest.Version, item.PackageRoot, item.Package))
+                        continue;
+                }
+                catch (Exception error) when (error is InvalidDataException or IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
+                {
+                    // An unreadable or corrupted revocation snapshot must not leave an active plugin running.
+                    revocationInvalid = true;
+                    store.RequireRestart();
+                    item.Status.Failure = error;
+                }
+
+                Pages.RemoveAll(page => page.PluginId == item.Status.Id);
+                item.Status.State = PluginState.Stopping;
+                item.Status.Error = nameof(InvalidDataException);
+                item.Status.RecoveryMessage = revocationInvalid
+                    ? "管理员撤销清单缓存无法验证，正在停止插件。"
+                    : "当前运行版本已被管理员撤销，正在停止插件。";
+                try
+                {
+                    item.Lifetime.Cancel();
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    await item.Session.StopAsync(timeout.Token).AsTask().WaitAsync(timeout.Token);
+                    await item.Session.DisposeAsync().AsTask().WaitAsync(timeout.Token);
+                    sessions.Remove(item);
+                    item.Http.Dispose();
+                    item.Lifetime.Dispose();
+                    item.Load.Dispose();
+                    item.Lease.Dispose();
+                    item.Status.State = PluginState.Failed;
+                    item.Status.RecoveryMessage = revocationInvalid
+                        ? "管理员撤销清单缓存无法验证，插件已停止。修复缓存并重启 WPF。"
+                        : "当前版本已被管理员撤销，插件已停止。安装未撤销版本后重启 WPF。";
+                    stoppedIds.Add(item.Status.Id);
+                }
+                catch (Exception error)
+                {
+                    store.RequireRestart();
+                    item.Status.State = PluginState.Failed;
+                    item.Status.Failure = error;
+                    item.Status.RecoveryMessage = "插件版本已撤销，但停止过程未能确认完成；已取消插件任务并隐藏页面，请立即重启 WPF。";
+                    stoppedIds.Add(item.Status.Id);
+                }
+            }
+            return stoppedIds;
+        }
+        finally { hotSwapGate.Release(); }
     }
 
     private static bool StableNativeDependencies(Running old, TrustedPackage candidate, string root)

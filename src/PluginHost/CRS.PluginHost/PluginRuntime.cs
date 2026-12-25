@@ -138,6 +138,10 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
                 }
             }
             if(selected.Manifest is null)throw new InvalidDataException("没有通过验证的插件安装包。");
+            if(desktopUpdate is not null && !desktopUpdate.HasRevocationSnapshot)
+                throw new InvalidDataException("无法取得管理员撤销清单且本机没有已验证缓存，已阻止加载桌面插件。");
+            if(desktopUpdate?.IsRevoked(selected.Manifest.Version,packageRoot,selected.Package)==true)
+                throw new InvalidDataException("当前桌面插件版本已被管理员撤销，已阻止加载。");
             status.Version=selected.Manifest.Version;
             var generation=active?.DbGeneration??"legacy";
             if(active is not null && !File.Exists(layout.Database(generation)))throw new InvalidDataException("当前数据库代次缺失，拒绝创建空库替代。");

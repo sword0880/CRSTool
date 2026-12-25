@@ -137,6 +137,74 @@ internal static class DesktopPluginUpdateChecks
             .Single(path=>path.StartsWith(Id+"/",StringComparison.Ordinal));
         var bundledVersion=Version.Parse(bundledDirectory.Split('/')[1]);
         Version Newer(int builds)=>new(bundledVersion.Major,bundledVersion.Minor,bundledVersion.Build+builds);
+        var bundledPackages = JsonSerializer.Deserialize<TrustedPackage[]>(File.ReadAllText(Path.Combine(bundled,"trusted-plugins.json")),PackageVerifier.Json)
+            ?? throw new Exception("Bundled plugin index is invalid.");
+        var bundledPackage = bundledPackages.Single(package=>package.Directory==bundledDirectory);
+        var bundledManifestPath = Path.Combine(bundled,bundledDirectory,"plugin.json");
+        var bundledManifestHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(bundledManifestPath)));
+        var revocationStore = Store(Path.Combine(storage,"revocation-test"));
+        var revocationTime = DateTimeOffset.UtcNow;
+        var revocation = new DesktopPluginRevocationDocument(1,revocationTime,
+            [new(Id,bundledVersion.ToString(3),DesktopPluginChannel.Xueqiu.TagPrefix+bundledVersion.ToString(3),
+                bundledManifestHash,"Acceptance test revocation",revocationTime)]);
+        revocationStore.UpdateRevocations(revocation);
+        if (!revocationStore.IsRevoked(bundledVersion.ToString(3),bundled,bundledPackage) ||
+            revocationStore.IsRevoked(Newer(1).ToString(3),bundled,bundledPackage))
+            throw new Exception("Revocation must match the exact plugin ID, version and manifest fingerprint.");
+        try
+        {
+            new DesktopPluginRevocationDocument(2,revocationTime,[]).Validate();
+            throw new Exception("Unsupported revocation schema was accepted.");
+        }
+        catch (InvalidDataException) { }
+        Console.WriteLine("PASS exact-version and manifest-fingerprint desktop plugin revocation.");
+
+        await using (var revokedRuntime = new PluginRuntime(bundled, Path.Combine(storage, "revoked-startup"),
+            hostVersion: Host, desktopUpdates: new Dictionary<string, DesktopPluginUpdateStore>
+            { [Id] = revocationStore }))
+        {
+            await revokedRuntime.StartAsync();
+            var revokedStatus = revokedRuntime.Statuses.Single(status => status.Id == Id);
+            if (revokedStatus.State != PluginState.Failed ||
+                revokedStatus.Failure?.Message.Contains("撤销", StringComparison.Ordinal) != true)
+                throw new Exception("A revoked bundled plugin was not blocked during runtime startup.");
+        }
+
+        var noSnapshotRoot = Path.Combine(storage, "no-revocation-snapshot");
+        var noSnapshotStore = new DesktopPluginUpdateStore(noSnapshotRoot, Host, HostBuild,
+            WorkerProtocol.Version, DesktopPluginChannel.Xueqiu);
+        if (noSnapshotStore.HasRevocationSnapshot)
+            throw new Exception("The fail-closed fixture unexpectedly contains a revocation snapshot.");
+        await using (var offlineRuntime = new PluginRuntime(bundled, noSnapshotRoot,
+            hostVersion: Host, desktopUpdates: new Dictionary<string, DesktopPluginUpdateStore>
+            { [Id] = noSnapshotStore }))
+        {
+            await offlineRuntime.StartAsync();
+            var offlineStatus = offlineRuntime.Statuses.Single(status => status.Id == Id);
+            if (offlineStatus.State != PluginState.Failed ||
+                offlineStatus.Failure?.Message.Contains("没有已验证缓存", StringComparison.Ordinal) != true)
+                throw new Exception("Plugin loading did not fail closed without a verified revocation snapshot.");
+        }
+        Console.WriteLine("PASS revoked startup rejection and fail-closed behavior without a verified revocation snapshot.");
+
+        var revokedLiveStorage = Path.Combine(storage, "live-revocation");
+        var revokedLiveStore = Store(revokedLiveStorage);
+        await using (var liveRuntime = new PluginRuntime(bundled, revokedLiveStorage,
+            hostVersion: Host, desktopUpdates: new Dictionary<string, DesktopPluginUpdateStore>
+            { [Id] = revokedLiveStore }))
+        {
+            await liveRuntime.StartAsync();
+            if (liveRuntime.Statuses.Single(status => status.Id == Id).State != PluginState.Started)
+                throw new Exception("Live revocation fixture did not start its baseline plugin.");
+            revokedLiveStore.UpdateRevocations(revocation);
+            var stopped = await liveRuntime.StopRevokedPluginsAsync();
+            var liveStatus = liveRuntime.Statuses.Single(status => status.Id == Id);
+            if (!stopped.Contains(Id, StringComparer.Ordinal) || liveStatus.State != PluginState.Failed ||
+                liveRuntime.Pages.Any(page => page.PluginId == Id))
+                throw new Exception("A newly revoked running plugin was not stopped and removed from navigation.");
+        }
+        Console.WriteLine("PASS live revocation stops an already-running plugin and removes its navigation pages.");
+
         var first = Newer(1);
         var second = Newer(2);
         var third = Newer(3);
@@ -709,8 +777,16 @@ internal static class DesktopPluginUpdateChecks
         return path;
     }
 
-    private static DesktopPluginUpdateStore Store(string storage, DesktopPluginChannel? channel = null) =>
-        new(storage, Host, HostBuild, WorkerProtocol.Version, channel ?? DesktopPluginChannel.Xueqiu);
+    private static DesktopPluginUpdateStore Store(string storage, DesktopPluginChannel? channel = null)
+    {
+        var store = new DesktopPluginUpdateStore(storage, Host, HostBuild, WorkerProtocol.Version,
+            channel ?? DesktopPluginChannel.Xueqiu);
+        // Test hosts do not run MainWindow's network bootstrap. Seed the same valid empty administrator feed
+        // that a successful production bootstrap would persist, rather than weakening production fail-closed behavior.
+        if (!store.HasRevocationSnapshot)
+            store.UpdateRevocations(new DesktopPluginRevocationDocument(1, DateTimeOffset.UtcNow, []));
+        return store;
+    }
 
     private static InstallationJournalEntry? ReadPluginJournal(string storage, DesktopPluginChannel? channel = null)
     {
@@ -818,7 +894,9 @@ internal static class DesktopPluginUpdateChecks
             var metadataHash = Convert.ToHexString(SHA256.HashData(metadata));
             object Asset(string asset) => new { name = asset, state = "uploaded", size = Bytes.Length, digest };
             HttpContent content;
-            if ((PublicOnly || DesktopRelease) && url == $"{WorkerGitHubReleases.ReleasesPage}/download/{tag}/SHA256SUMS.txt")
+            if (url == "https://raw.githubusercontent.com/sword0880/CRSTool/main/release/plugin-revocations.json")
+                content = new StringContent("{\"schemaVersion\":1,\"updatedAt\":\"2026-12-25T00:00:00Z\",\"revocations\":[]}");
+            else if ((PublicOnly || DesktopRelease) && url == $"{WorkerGitHubReleases.ReleasesPage}/download/{tag}/SHA256SUMS.txt")
                 content = new StringContent($"{digest[7..]}  {name}\n"+(DesktopRelease?$"{metadataHash}  {name}.json\n":""));
             else if (RateLimited && request.RequestUri?.Host == "api.github.com")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));

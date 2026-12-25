@@ -23,6 +23,35 @@ public sealed record DesktopPluginChannel(string Id, string Name, string TagPref
 public sealed record DesktopPluginTransactionStatus(string PreviousVersion, string CandidateVersion,
     InstallationStage Stage, DateTimeOffset UpdatedAt);
 
+/// <summary>Repository-controlled revocation feed. Entries are bound to an exact plugin version and plugin.json manifest SHA-256.</summary>
+public sealed record DesktopPluginRevocationEntry(string PluginId, string Version, string Tag, string ManifestSha256,
+    string Reason, DateTimeOffset RevokedAt);
+public sealed record DesktopPluginRevocationDocument(int SchemaVersion, DateTimeOffset UpdatedAt,
+    IReadOnlyList<DesktopPluginRevocationEntry> Revocations)
+{
+    public void Validate()
+    {
+        if (SchemaVersion != 1 || UpdatedAt == default || Revocations is null || Revocations.Count > 10000)
+            throw new InvalidDataException("桌面插件撤销清单版本、更新时间或条目数量无效。");
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in Revocations)
+        {
+            if (entry is null) throw new InvalidDataException("桌面插件撤销清单包含空记录。");
+            var plugin = CRS.Update.Core.PluginRegistry.Find(entry.PluginId);
+            if (plugin?.Desktop is null || string.IsNullOrWhiteSpace(entry.Tag) ||
+                !Version.TryParse(entry.Version, out var version) || version.Build < 0 || version.Revision >= 0 ||
+                version.ToString(3) != entry.Version ||
+                !entry.Tag.StartsWith(plugin.TagPrefix, StringComparison.Ordinal) ||
+                entry.Tag != plugin.Tag(entry.Version) ||
+                !CRS.Common.Integrity.ContentFingerprint.IsSha256Hex(entry.ManifestSha256) ||
+                string.IsNullOrWhiteSpace(entry.Reason) || entry.Reason.Length > 500 ||
+                entry.RevokedAt == default ||
+                !keys.Add(entry.PluginId + "|" + entry.Version + "|" + entry.ManifestSha256.ToLowerInvariant()))
+                throw new InvalidDataException("桌面插件撤销清单包含无效或重复记录。");
+        }
+    }
+}
+
 /// <summary>Owns per-user code selection for a desktop plugin and a specific WPF build.</summary>
 public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVersion, Guid hostBuild, int workerProtocol, DesktopPluginChannel channel)
 {
@@ -32,6 +61,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
     private readonly InstallerLog transactionLog =
         new(Path.Combine(PackageVerifier.Resolve(storageRoot, $"desktop-updates/{hostVersion.ToString(3)}/{hostBuild:N}"), "maintenance", "plugin-updates.jsonl"));
     private readonly string transactionProduct = "CRS.Plugin." + channel.Id;
+    private string RevocationPath => PackageVerifier.Resolve(storageRoot, "desktop-updates/revocations.json");
     public DesktopPluginChannel Channel => channel;
     private string SelectionName => channel == DesktopPluginChannel.Xueqiu ? "selection" : channel.Id;
     private bool selectedThisProcess;
@@ -62,6 +92,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         if (restartRequired || state.Starting is not null || state.Pending?.Directory != package.Directory ||
             ReadTransaction() is not { Stage: InstallationStage.Staged })
             throw new InvalidOperationException("插件候选事务已变化，不能热切换。");
+        _ = Verify(root, package, activating: false); // Re-check revocation immediately before the code switch.
         Write(state with { Pending = null, Starting = package });
         selected = package;
         selectedThisProcess = true;
@@ -76,6 +107,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         return false;
     }
     public bool RestartRequired => restartRequired;
+    public bool HasRevocationSnapshot => File.Exists(RevocationPath);
     public DesktopPluginTransactionStatus? ReadLatestTransaction()
     {
         var record = ReadTransaction();
@@ -192,15 +224,42 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         return selected;
     }
 
+    public void UpdateRevocations(DesktopPluginRevocationDocument document)
+    {
+        document.Validate();
+        Directory.CreateDirectory(root);
+        var temp = PackageVerifier.Resolve(root, ".revocations-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(document, PackageVerifier.Json));
+            File.Move(temp, RevocationPath, overwrite: true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
+    internal bool IsRevoked(string version, string packageRoot, TrustedPackage package)
+    {
+        var path = RevocationPath;
+        if (!File.Exists(path)) return false; // Existing installations remain usable offline before the first successful feed read.
+        using var input = File.OpenRead(path);
+        var document = JsonSerializer.Deserialize<DesktopPluginRevocationDocument>(input, PackageVerifier.Json)
+            ?? throw new InvalidDataException("本地桌面插件撤销缓存损坏。");
+        document.Validate();
+        var digest = PackageManifestHash(packageRoot, package);
+        return document.Revocations.Any(entry => entry.PluginId == channel.Id &&
+            entry.Version == version && entry.ManifestSha256.Equals(digest, StringComparison.OrdinalIgnoreCase));
+    }
+
     internal PluginManifest VerifySelected(TrustedPackage package) => Verify(root, package, activating: true);
     internal string PackageRoot => root;
 
-    internal void Confirm(TrustedPackage package, Action? afterHealthy = null)
+    internal void Confirm(TrustedPackage package, Action? afterHealthy = null, bool sideBySide = false)
     {
         using var fileLock = AcquireSelectionLock();
         var state = Read();
         if (state.Starting?.Directory == package.Directory)
         {
+            _ = Verify(root, package, activating: !sideBySide); // Recheck integrity and revocation; isolated generations must not be rejected for the old Default-context assembly.
             Write(state with { Active = package, Previous = state.Active, Starting = null, Rejected = null });
             AdvanceTransactionFor(package, InstallationStage.Healthy, "PluginUpdateHealthy");
             afterHealthy?.Invoke(); // Internal checkpoint for hard-termination acceptance.
@@ -227,6 +286,8 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
     private PluginManifest Verify(string packageRoot, TrustedPackage package, bool activating)
     {
         var manifest = activating ? PackageVerifier.Verify(packageRoot, package, hostVersion) : PackageVerifier.VerifyForStaging(packageRoot, package, hostVersion);
+        if (IsRevoked(manifest.Version, packageRoot, package))
+            throw new InvalidDataException("此桌面插件版本已被管理员撤销，禁止安装或加载。");
         var expectedHost = hostVersion.ToString(3);
         if (manifest.Id != channel.Id || manifest.SchemaVersion != channel.Schema || manifest.WorkerProtocol != workerProtocol ||
             manifest.MinHostVersion != expectedHost || manifest.MaxHostVersion != expectedHost ||

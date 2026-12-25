@@ -224,8 +224,42 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
         throw new InvalidDataException("GitHub 发行列表超出插件更新检查范围。");
     }
 
+    internal async Task RefreshRevocationsAsync(IEnumerable<DesktopPluginUpdateStore> stores, CancellationToken token)
+    {
+        const string feed = "https://raw.githubusercontent.com/sword0880/CRSTool/main/release/plugin-revocations.json";
+        var document = await http.GetFromJsonAsync<DesktopPluginRevocationDocument>(feed, token).ConfigureAwait(false)
+            ?? throw new InvalidDataException("GitHub 未返回桌面插件撤销清单。");
+        document.Validate();
+        foreach (var store in stores) store.UpdateRevocations(document);
+    }
+
+    private Task RefreshRevocationsAsync(DesktopPluginUpdateStore store, CancellationToken token) =>
+        RefreshRevocationsAsync([store], token);
+
+    internal async Task RefreshRevocationsOrUseCacheAsync(IEnumerable<DesktopPluginUpdateStore> stores, CancellationToken token)
+    {
+        var snapshot = stores.ToArray();
+        try
+        {
+            await RefreshRevocationsAsync(snapshot, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            if (snapshot.Any(store => !store.HasRevocationSnapshot)) throw;
+            System.Diagnostics.Trace.TraceWarning("Desktop plugin revocation feed timed out; using last verified cache.");
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            if (snapshot.Any(store => !store.HasRevocationSnapshot)) throw;
+            System.Diagnostics.Trace.TraceWarning("Desktop plugin revocation feed unavailable or invalid; using last verified cache: {0}", error.GetType().Name);
+        }
+    }
+
     internal async Task DownloadAndStageAsync(DesktopPluginRelease release, Version current, DesktopPluginUpdateStore store, CancellationToken token)
     {
+        // Refresh immediately before staging. If the feed is unavailable, fail closed for new installs/updates;
+        // the last verified local snapshot remains available for startup and recovery decisions.
+        await RefreshRevocationsAsync(store, token).ConfigureAwait(false);
         if (release.Version <= current || release.Version.Revision >= 0 || release.Version.Build < 0 ||
             (release.Tag != store.Channel.TagPrefix + release.Version.ToString(3) && release.Tag != $"desktop-v{hostVersion.ToString(3)}") ||
             release.Asset != ArchiveName(store.Channel, release.Version) ||
