@@ -89,6 +89,14 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
                 break;
             }
         }
+        if (results.Any(x => x.State == "BLOCKED"))
+        {
+            var blocked = results.First(x => x.State == "BLOCKED");
+            var historyValidation = new PortfolioHistoryValidation(0, 0, 0, 0, "BLOCKED",
+                "基础接口已触发限流或访问拒绝；已停止全部后续历史分页和详情请求。");
+            return new PortfolioProbeResult(symbol, DateTimeOffset.UtcNow, results.ToArray(), historyValidation);
+        }
+
         var historyValidation = await ProbeHistoryDetailsAsync(symbol, results, token);
         return new PortfolioProbeResult(symbol, DateTimeOffset.UtcNow, results.ToArray(), historyValidation);
     }
