@@ -224,14 +224,17 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
         throw new InvalidDataException("GitHub 发行列表超出插件更新检查范围。");
     }
 
-    private async Task RefreshRevocationsAsync(DesktopPluginUpdateStore store, CancellationToken token)
+    internal async Task RefreshRevocationsAsync(IEnumerable<DesktopPluginUpdateStore> stores, CancellationToken token)
     {
         const string feed = "https://raw.githubusercontent.com/sword0880/CRSTool/main/release/plugin-revocations.json";
         var document = await http.GetFromJsonAsync<DesktopPluginRevocationDocument>(feed, token).ConfigureAwait(false)
             ?? throw new InvalidDataException("GitHub 未返回桌面插件撤销清单。");
         document.Validate();
-        store.UpdateRevocations(document);
+        foreach (var store in stores) store.UpdateRevocations(document);
     }
+
+    private Task RefreshRevocationsAsync(DesktopPluginUpdateStore store, CancellationToken token) =>
+        RefreshRevocationsAsync([store], token);
 
     internal async Task DownloadAndStageAsync(DesktopPluginRelease release, Version current, DesktopPluginUpdateStore store, CancellationToken token)
     {
