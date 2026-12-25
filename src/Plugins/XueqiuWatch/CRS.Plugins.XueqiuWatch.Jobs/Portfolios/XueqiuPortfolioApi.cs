@@ -9,12 +9,21 @@ internal sealed record PortfolioEndpointResult(
     string Name, string Host, string State, int? HttpStatus, string? ContentType,
     int? BusinessCode, int? RecordCount, int? RetryAfterSeconds, long ElapsedMilliseconds, string? Detail = null);
 
-internal sealed record PortfolioProbeResult(string Symbol, DateTimeOffset CheckedAt, PortfolioEndpointResult[] Endpoints)
+internal sealed record PortfolioHistoryValidation(
+    int PagesRead, int SuccessfulRecords, int DetailAttempts, int DetailSuccesses,
+    string ConsistencyState, string ConsistencyDetail);
+
+internal sealed record PortfolioProbeResult(
+    string Symbol, DateTimeOffset CheckedAt, PortfolioEndpointResult[] Endpoints,
+    PortfolioHistoryValidation? HistoryValidation = null)
 {
     internal bool HasBlocked => Endpoints.Any(x => x.State == "BLOCKED");
-    internal bool IsComplete => Endpoints.All(x => x.State == "PASS");
+    internal bool IsComplete => Endpoints.All(x => x.State == "PASS") &&
+        HistoryValidation is { PagesRead: > 0, DetailAttempts: > 0 };
     internal string Summary =>
-        $"雪球组合只读诊断 {Symbol}：{string.Join("；", Endpoints.Select(x => $"{x.Name}={x.State}" + (x.HttpStatus is { } s ? $"(HTTP {s})" : "")))}。未执行任何组合写入或交易操作。";
+        $"雪球组合只读诊断 {Symbol}：{string.Join("；", Endpoints.Select(x => $"{x.Name}={x.State}" + (x.HttpStatus is { } s ? $"(HTTP {s})" : "")))}" +
+        (HistoryValidation is { } h ? $"；历史页数={h.PagesRead}，成功调仓={h.SuccessfulRecords}，详情={h.DetailSuccesses}/{h.DetailAttempts}，持仓核对={h.ConsistencyState}" : "") +
+        "。未执行任何组合写入或交易操作。";
 }
 
 /// <summary>独立组合 API 会话；仅发起 GET，不与作者时间线会话或退避状态共享。</summary>
@@ -78,7 +87,256 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
                 break;
             }
         }
-        return new PortfolioProbeResult(symbol, DateTimeOffset.UtcNow, results.ToArray());
+        var historyValidation = await ProbeHistoryDetailsAsync(symbol, results, token);
+        return new PortfolioProbeResult(symbol, DateTimeOffset.UtcNow, results.ToArray(), historyValidation);
+    }
+
+    private async Task<PortfolioHistoryValidation> ProbeHistoryDetailsAsync(
+        string symbol, List<PortfolioEndpointResult> results, CancellationToken token)
+    {
+        const int pageSize = 20;
+        const int maximumPages = 5;
+        const int maximumDetails = 3;
+        var successful = new List<JsonElement>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pagesRead = 0;
+        var totalRecords = 0;
+        for (var page = 1; page <= maximumPages; page++)
+        {
+            token.ThrowIfCancellationRequested();
+            var address = new Uri(ApiRoot,
+                $"cubes/rebalancing/history.json?cube_symbol={Uri.EscapeDataString(symbol)}&page={page}&count={pageSize}");
+            var (endpoint, payload) = await ReadJsonPayloadAsync($"HistoryPage{page}", address, token);
+            results.Add(endpoint);
+            if (endpoint.State == "BLOCKED")
+            {
+                AddRemainingHistoryBlocked(results, page + 1, maximumPages, endpoint.RetryAfterSeconds);
+                return new PortfolioHistoryValidation(pagesRead, successful.Count, 0, 0, "BLOCKED", "历史接口受到限流或访问拒绝。");
+            }
+            if (endpoint.State != "PASS" || payload is null)
+                return new PortfolioHistoryValidation(pagesRead, successful.Count, 0, 0, "INCOMPLETE", "历史分页响应无效，停止完整性推断。");
+
+            pagesRead++;
+            var list = FindArray(payload.Value, "list");
+            if (list is null)
+                return new PortfolioHistoryValidation(pagesRead, successful.Count, 0, 0, "INCOMPLETE", "历史记录列表结构缺失。");
+
+            foreach (var item in list.Value.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                var id = ReadString(item, "id") ?? ReadString(item, "rb_id");
+                if (string.IsNullOrWhiteSpace(id) || !seen.Add(id)) continue;
+                totalRecords++;
+                if (string.Equals(ReadString(item, "status"), "success", StringComparison.OrdinalIgnoreCase))
+                    successful.Add(item.Clone());
+            }
+
+            var total = ReadInteger(payload.Value, "total_count") ?? ReadInteger(payload.Value, "total") ??
+                        ReadInteger(payload.Value, "count");
+            var hasMoreByTotal = total is > 0 && page * pageSize < total.Value;
+            if (!hasMoreByTotal && list.Value.GetArrayLength() < pageSize) break;
+            if (total is > 0 && page * pageSize >= total.Value) break;
+            if (list.Value.GetArrayLength() == 0) break;
+        }
+
+        if (pagesRead == maximumPages)
+        {
+            var last = results.LastOrDefault(x => x.Name == $"HistoryPage{maximumPages}");
+            if (last?.RecordCount == pageSize)
+                results.Add(new PortfolioEndpointResult("HistoryPageLimit", ApiRoot.Host, "INCOMPLETE",
+                    null, null, null, totalRecords, null, 0, "达到最多 5 页安全上限；需后续低频补采剩余历史。"));
+        }
+
+        var details = successful.Take(maximumDetails).ToArray();
+        var detailSuccesses = 0;
+        JsonElement? latestDetail = null;
+        foreach (var record in details)
+        {
+            var rbId = ReadString(record, "rb_id") ?? ReadString(record, "id");
+            if (string.IsNullOrWhiteSpace(rbId)) continue;
+            var address = new Uri(ApiRoot,
+                $"cubes/rebalancing/show_origin.json?rb_id={Uri.EscapeDataString(rbId)}&cube_symbol={Uri.EscapeDataString(symbol)}");
+            var (endpoint, payload) = await ReadJsonPayloadAsync($"RebalanceDetail_{rbId}", address, token);
+            results.Add(endpoint);
+            if (endpoint.State == "BLOCKED")
+                return new PortfolioHistoryValidation(pagesRead, successful.Count, details.Length, detailSuccesses, "BLOCKED", "调仓详情接口受到限流或访问拒绝。");
+            if (endpoint.State == "PASS" && payload is { } detail && HasRebalanceDetails(detail))
+            {
+                detailSuccesses++;
+                if (latestDetail is null) latestDetail = detail.Clone();
+            }
+            else if (endpoint.State == "PASS")
+            {
+                results[^1] = endpoint with { State = "FAIL", Detail = "调仓详情 JSON 未包含可识别的 rebalancing_histories 数组。" };
+            }
+        }
+
+        var (consistencyState, consistencyDetail) = await CompareLatestDetailWithCurrentAsync(symbol, latestDetail, token);
+        return new PortfolioHistoryValidation(pagesRead, successful.Count, details.Length, detailSuccesses,
+            consistencyState, consistencyDetail);
+    }
+
+    private void AddRemainingHistoryBlocked(List<PortfolioEndpointResult> results, int fromPage, int maximumPages, int? retryAfter)
+    {
+        for (var page = fromPage; page <= maximumPages; page++)
+            results.Add(new PortfolioEndpointResult($"HistoryPage{page}", ApiRoot.Host, "BLOCKED",
+                null, null, null, null, retryAfter, 0, "上游访问受限，已停止后续请求。"));
+    }
+
+    private async Task<(PortfolioEndpointResult Result, JsonElement? Payload)> ReadJsonPayloadAsync(
+        string name, Uri address, CancellationToken token)
+    {
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(12));
+            using var request = new HttpRequestMessage(HttpMethod.Get, address);
+            request.Headers.Accept.ParseAdd("application/json");
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+            var status = (int)response.StatusCode;
+            var mediaType = response.Content.Headers.ContentType?.MediaType;
+            var retryAfter = response.Headers.RetryAfter?.Delta is { } delta
+                ? (int?)Math.Clamp(delta.TotalSeconds, 1, 86400)
+                : response.Headers.RetryAfter?.Date is { } date
+                    ? (int?)Math.Clamp((date - DateTimeOffset.UtcNow).TotalSeconds, 1, 86400)
+                    : null;
+            if (status == 429 || status is 401 or 403 or 405 or 418 or 432 or 446 or 451 or 567 ||
+                status is >= 300 and < 400 || status == 400)
+                return (Make(status == 429 || status == 400 ? "BLOCKED" : "BLOCKED", status, mediaType, null, null, retryAfter, "历史接口限流或访问受限。"), null);
+            if (status != 200)
+                return (Make("FAIL", status, mediaType, null, null, retryAfter, "历史接口 HTTP 请求失败。"), null);
+            if (mediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true)
+                return (Make("BLOCKED", status, mediaType, null, null, retryAfter, "响应不是 JSON，可能为挑战页。"), null);
+            var bytes = await ReadBoundedAsync(response.Content, deadline.Token);
+            using var document = JsonDocument.Parse(bytes);
+            var root = document.RootElement.Clone();
+            var code = ReadBusinessCode(root);
+            if (code is { } business && business != 0)
+                return (Make(business == 110017 ? "BLOCKED" : "FAIL", status, mediaType, business, null, retryAfter, "雪球业务错误码。"), null);
+            var list = FindArray(root, "list");
+            if (list is null)
+                return (Make("FAIL", status, mediaType, code, null, retryAfter, "历史响应缺少 list 数组。"), root);
+            return (Make("PASS", status, mediaType, code, list.Value.GetArrayLength(), retryAfter, null), root);
+
+            PortfolioEndpointResult Make(string state, int? httpStatus, string? contentType,
+                int? businessCode, int? count, int? retry, string? detail) =>
+                new(name, address.Host, state, httpStatus, contentType, businessCode, count, retry,
+                    started.ElapsedMilliseconds, detail);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return (new(name, address.Host, "FAIL", null, null, null, null, null, started.ElapsedMilliseconds, "请求超时。"), null);
+        }
+        catch (JsonException)
+        {
+            return (new(name, address.Host, "FAIL", 200, "application/json", null, null, null, started.ElapsedMilliseconds, "JSON 格式无效。"), null);
+        }
+        catch (HttpRequestException)
+        {
+            return (new(name, address.Host, "FAIL", null, null, null, null, null, started.ElapsedMilliseconds, "网络请求失败。"), null);
+        }
+        catch (InvalidDataException)
+        {
+            return (new(name, address.Host, "FAIL", 200, null, null, null, null, started.ElapsedMilliseconds, "响应超过大小限制。"), null);
+        }
+    }
+
+    private async Task<(string State, string Detail)> CompareLatestDetailWithCurrentAsync(
+        string symbol, JsonElement? latestDetail, CancellationToken token)
+    {
+        if (latestDetail is null)
+            return ("INCONCLUSIVE", "没有成功解析的调仓详情，不能推断历史与当前持仓一致。");
+        var historyRows = FindArray(latestDetail.Value, "rebalancing_histories");
+        if (historyRows is null || historyRows.Value.GetArrayLength() == 0)
+            return ("INCONCLUSIVE", "详情未提供完整持仓行，无法与 current 快照进行逐标的核对。");
+
+        // 详情只要含 prev_weight/target_weight 的变动行，就不能冒充完整持仓快照。
+        var rows = historyRows.Value.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).ToArray();
+        if (rows.Length == 0 || rows.Any(x => !TryReadNumber(x, "target_weight", out _) ||
+                !TryReadNumber(x, "stock_symbol", out _) && ReadString(x, "stock_symbol") is null))
+            return ("INCONCLUSIVE", "调仓详情缺少完整股票代码或目标权重。");
+        if (rows.Any(x => TryReadNumber(x, "prev_weight", out _)))
+            return ("INCONCLUSIVE", "详情包含前后权重变动行，无法确认它是全量目标持仓快照。");
+
+        var currentAddress = new Uri(ApiRoot, $"cubes/rebalancing/current.json?cube_symbol={Uri.EscapeDataString(symbol)}");
+        var (currentResult, currentPayload) = await ReadJsonPayloadAsync("CurrentHoldingConsistency", currentAddress, token);
+        if (currentResult.State != "PASS" || currentPayload is null)
+            return ("INCONCLUSIVE", "一致性核对所需 current 快照读取失败。");
+        var currentRows = FindNestedArray(currentPayload.Value, "last_rb", "holdings");
+        if (currentRows is null)
+            return ("INCONCLUSIVE", "current 快照缺少 last_rb.holdings。");
+
+        var expected = ToWeightMap(rows);
+        var actual = ToWeightMap(currentRows.Value.EnumerateArray().ToArray());
+        if (expected.Count != actual.Count || expected.Keys.Except(actual.Keys, StringComparer.OrdinalIgnoreCase).Any())
+            return ("MISMATCH", $"历史详情标的数 {expected.Count} 与 current 标的数 {actual.Count} 不一致。");
+        var mismatches = expected.Where(pair => !actual.TryGetValue(pair.Key, out var weight) ||
+            Math.Abs(weight - pair.Value) > 0.02).Select(x => x.Key).Take(5).ToArray();
+        return mismatches.Length == 0
+            ? ("MATCH", $"逐标的核对 {expected.Count} 个标的，权重容差 0.02 个百分点。")
+            : ("MISMATCH", $"权重不一致标的：{string.Join(", ", mismatches)}。");
+
+        static Dictionary<string, double> ToWeightMap(IEnumerable<JsonElement> elements)
+        {
+            var map = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in elements)
+            {
+                var stock = ReadString(row, "stock_symbol");
+                if (string.IsNullOrWhiteSpace(stock)) stock = ReadString(row, "symbol");
+                if (string.IsNullOrWhiteSpace(stock)) continue;
+                if (!TryReadNumber(row, "target_weight", out var weight) &&
+                    !TryReadNumber(row, "weight", out weight)) continue;
+                map[stock] = weight;
+            }
+            return map;
+        }
+    }
+
+    private static bool HasRebalanceDetails(JsonElement root) =>
+        FindArray(root, "rebalancing_histories") is not null ||
+        FindNestedArray(root, "data", "rebalancing_histories") is not null;
+
+    private static JsonElement? FindArray(JsonElement root, string property)
+    {
+        if (root.ValueKind == JsonValueKind.Array) return root;
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        if (root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Array) return value;
+        if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object &&
+            data.TryGetProperty(property, out var nested) && nested.ValueKind == JsonValueKind.Array) return nested;
+        return null;
+    }
+
+    private static JsonElement? FindNestedArray(JsonElement root, string parent, string property)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        if (root.TryGetProperty(parent, out var value) && value.ValueKind == JsonValueKind.Object &&
+            value.TryGetProperty(property, out var array) && array.ValueKind == JsonValueKind.Array) return array;
+        if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object &&
+            data.TryGetProperty(parent, out var nested) && nested.ValueKind == JsonValueKind.Object &&
+            nested.TryGetProperty(property, out var nestedArray) && nestedArray.ValueKind == JsonValueKind.Array) return nestedArray;
+        return null;
+    }
+
+    private static string? ReadString(JsonElement root, string property) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty(property, out var value) &&
+        value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static int? ReadInteger(JsonElement root, string property)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(property, out var value)) return null;
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)) return number;
+        if (value.ValueKind == JsonValueKind.String && int.TryParse(value.GetString(), out number)) return number;
+        return null;
+    }
+
+    private static bool TryReadNumber(JsonElement root, string property, out double number)
+    {
+        number = 0;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(property, out var value)) return false;
+        if (value.ValueKind == JsonValueKind.Number) return value.TryGetDouble(out number);
+        return value.ValueKind == JsonValueKind.String &&
+            double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out number);
     }
 
     private async Task<PortfolioEndpointResult> ReadEndpointAsync(string name, Uri address, string symbol, CancellationToken token)
