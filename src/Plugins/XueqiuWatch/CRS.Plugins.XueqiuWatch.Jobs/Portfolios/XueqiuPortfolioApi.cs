@@ -120,10 +120,10 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             var valid = name switch
             {
                 "BasicInfo" => HasSearchResult(root),
-                "CurrentHolding" => HasPropertyPath(root, "last_rb") || HasPropertyPath(root, "data"),
+                "CurrentHolding" => HasPropertyPath(root, "last_rb") && HasHoldings(root),
                 "History" => HasArrayProperty(root, "list") || HasArrayProperty(root, "data"),
-                "Quote" => root.ValueKind == JsonValueKind.Object,
-                "NavHistory" => root.ValueKind == JsonValueKind.Array || HasPropertyPath(root, "data"),
+                "Quote" => root.ValueKind == JsonValueKind.Object && root.EnumerateObject().Any(),
+                "NavHistory" => root.ValueKind == JsonValueKind.Array || HasArrayProperty(root, "list") || HasArrayProperty(root, "data"),
                 _ => false
             };
             return Result(valid ? "PASS" : "FAIL", status, mediaType, businessCode, count, retryAfter,
@@ -197,6 +197,22 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         root.ValueKind == JsonValueKind.Object &&
         (root.TryGetProperty(property, out _) ||
          root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object && data.TryGetProperty(property, out _));
+
+
+    private static bool HasHoldings(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return false;
+        if (root.TryGetProperty("last_rb", out var rebalance) &&
+            rebalance.ValueKind == JsonValueKind.Object &&
+            rebalance.TryGetProperty("holdings", out var holdings) &&
+            holdings.ValueKind == JsonValueKind.Array) return true;
+        return root.TryGetProperty("data", out var data) &&
+            data.ValueKind == JsonValueKind.Object &&
+            data.TryGetProperty("last_rb", out var nested) &&
+            nested.ValueKind == JsonValueKind.Object &&
+            nested.TryGetProperty("holdings", out var nestedHoldings) &&
+            nestedHoldings.ValueKind == JsonValueKind.Array;
+    }
 
     private static bool HasArrayProperty(JsonElement root, string property) =>
         root.ValueKind == JsonValueKind.Object &&
