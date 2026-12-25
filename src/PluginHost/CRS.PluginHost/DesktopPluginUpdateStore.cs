@@ -60,7 +60,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
     private readonly InstallerLog transactionLog =
         new(Path.Combine(PackageVerifier.Resolve(storageRoot, $"desktop-updates/{hostVersion.ToString(3)}/{hostBuild:N}"), "maintenance", "plugin-updates.jsonl"));
     private readonly string transactionProduct = "CRS.Plugin." + channel.Id;
-    private string RevocationPath => PackageVerifier.Resolve(root, "revocations.json");
+    private string RevocationPath => PackageVerifier.Resolve(storageRoot, "desktop-updates/revocations.json");
     public DesktopPluginChannel Channel => channel;
     private string SelectionName => channel == DesktopPluginChannel.Xueqiu ? "selection" : channel.Id;
     private bool selectedThisProcess;
