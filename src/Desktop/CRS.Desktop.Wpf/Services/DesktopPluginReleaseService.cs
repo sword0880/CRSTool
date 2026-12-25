@@ -236,6 +236,25 @@ internal sealed class DesktopPluginReleaseService(HttpClient http, Version hostV
     private Task RefreshRevocationsAsync(DesktopPluginUpdateStore store, CancellationToken token) =>
         RefreshRevocationsAsync([store], token);
 
+    internal async Task RefreshRevocationsOrUseCacheAsync(IEnumerable<DesktopPluginUpdateStore> stores, CancellationToken token)
+    {
+        var snapshot = stores.ToArray();
+        try
+        {
+            await RefreshRevocationsAsync(snapshot, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            if (snapshot.Any(store => !store.HasRevocationSnapshot)) throw;
+            System.Diagnostics.Trace.TraceWarning("Desktop plugin revocation feed timed out; using last verified cache.");
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            if (snapshot.Any(store => !store.HasRevocationSnapshot)) throw;
+            System.Diagnostics.Trace.TraceWarning("Desktop plugin revocation feed unavailable or invalid; using last verified cache: {0}", error.GetType().Name);
+        }
+    }
+
     internal async Task DownloadAndStageAsync(DesktopPluginRelease release, Version current, DesktopPluginUpdateStore store, CancellationToken token)
     {
         // Refresh immediately before staging. If the feed is unavailable, fail closed for new installs/updates;
