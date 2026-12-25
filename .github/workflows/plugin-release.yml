@@ -247,9 +247,16 @@ jobs:
           New-Item -ItemType Directory -Path $download -Force | Out-Null
 
           # Read the release independently after the publisher has returned.
-          $response = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:PLUGIN_RELEASE_TAG" 2>&1
-          if ($LASTEXITCODE -ne 0) { throw "Published release readback failed for $env:PLUGIN_RELEASE_TAG`: $response" }
-          $release = ($response -join "`n") | ConvertFrom-Json
+          $release = $null
+          for ($attempt = 1; $attempt -le 6; $attempt++) {
+            $response = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:PLUGIN_RELEASE_TAG" 2>&1
+            if ($LASTEXITCODE -eq 0) {
+              try { $release = ($response -join "`n") | ConvertFrom-Json } catch { $release = $null }
+              if ($release -and $release.tag_name -ceq $env:PLUGIN_RELEASE_TAG) { break }
+            }
+            if ($attempt -eq 6) { throw "Published release readback failed for $env:PLUGIN_RELEASE_TAG`: $response" }
+            Start-Sleep -Seconds 5
+          }
           if ($release.draft -or $release.prerelease -or $release.tag_name -cne $env:PLUGIN_RELEASE_TAG) {
             throw 'Published release is draft, prerelease, or has an unexpected tag.'
           }
