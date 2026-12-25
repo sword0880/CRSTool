@@ -16,6 +16,8 @@ if ((Test-Path -LiteralPath $output) -or $output.StartsWith($boundary, [StringCo
 }
 
 $repository = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+Import-Module (Join-Path $repository 'tools/release/WindowsPayload.psm1') -Force
+Assert-CrsWindowsPayload $package 'desktop-release' 200MB
 $project = [xml](Get-Content -LiteralPath (Join-Path $repository 'src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj') -Raw)
 $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
 $desktop = Join-Path $package 'CRS.Desktop.Wpf.exe'
@@ -52,6 +54,7 @@ function Write-DesktopArchive {
     $archiveName = "CRS.Desktop.Wpf-$version-win-x64.zip"
     $archive = Join-Path $output $archiveName
     [IO.Compression.ZipFile]::CreateFromDirectory($package, $archive, [IO.Compression.CompressionLevel]::Optimal, $false)
+    Assert-CrsWindowsArchive $archive
     $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     $checksums = Join-Path $output 'SHA256SUMS.txt'
     [IO.File]::WriteAllText($checksums, "$digest  $archiveName`n", [Text.Encoding]::ASCII)

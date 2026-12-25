@@ -193,7 +193,7 @@ internal static class UpgradeExecutionChecks
             {
                 var finished = await coordinator.UpgradeAsync(candidate, newHash, program, data, timeout);
                 Check(progressEvents.Where(line => !line.StartsWith("CRS_PROGRESS_V1|Files|")).Select(line => line.Split('|')[1]).SequenceEqual(new[] {
-                    "Checking", "Verifying", "PausingCleanup", "Verifying", "Versions", "StoppingService", "BackingUp", "Staging", "VerifyingPayload", "Activating", "CheckingHealth", "Finalizing", "CleaningOldVersions" }),
+                    "Checking", "Verifying", "PausingCleanup", "Verifying", "Versions", "StoppingService", "BackingUp", "Staging", "VerifyingPayload", "Activating", "CheckingHealth", "Finalizing" }),
                     "Worker upgrade progress must follow real transaction stages.");
                 Check(finished.Stage == "Committed" && finished.NewFactsPossible, "成功升级应提交。");
                 var layout = UpgradeFiles.Paths(program, finished);
@@ -212,6 +212,24 @@ internal static class UpgradeExecutionChecks
                 var resumed = await coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.ResumeConfirmed, timeout,
                     expectedTransactionId: finished.Id, expectedStage: finished.Stage);
                 Check(resumed.Stage == "Committed", "Confirmed generation resumes.");
+                var older = finished with { Id=Guid.NewGuid().ToString("N"), UpdatedUtc=finished.UpdatedUtc.AddDays(-3) };
+                var olderPath = UpgradeFiles.Paths(program,older).Previous;
+                var olderHash = Package(olderPath,"2.0.4","old");
+                older = older with { PreviousReleaseHash=olderHash };
+                var archive = Path.Combine(data,"maintenance",older.Id+".json");
+                UpgradeFiles.WriteNewJson(archive,older);
+                InstallationMaintenance.RememberWorker(program,older);
+                Task<MaintenanceResult> Maintain(int days) => new InstallationMaintenance(program,
+                    Path.Combine(dir,"ledger"),true,_=>"identity",DateTimeOffset.UtcNow.AddDays(days),default)
+                    .WorkerAsync(data,()=>Task.CompletedTask);
+                Check((await Maintain(0)).IsolatedBytes>0 && !Directory.Exists(olderPath) && Directory.Exists(layout.Previous),
+                    "维护只能隔离早于当前回滚代次的已提交程序。");
+                File.Delete(archive);
+                Check((await Maintain(2)).RemovedBytes==0,"归档缺失时不回收隔离程序。");
+                UpgradeFiles.WriteNewJson(archive,older);
+                Check((await Maintain(3)).RemovedBytes>0 && (await Maintain(4)).RemovedBytes==0 &&
+                    UpgradeFiles.Hash(Path.Combine(layout.Previous,"release.json"))==oldHash,
+                    "隔离期满仅回收一次，当前上代保持完整。");
             }
             else
             {

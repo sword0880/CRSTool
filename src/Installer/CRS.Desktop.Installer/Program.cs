@@ -5,6 +5,14 @@ using CRS.Installer.Core.Diagnostics;
 using var progress = InstallationProgress.Extract(ref args);
 try
 {
+    var maintenance = new WindowsDirectoryMaintenance(true);
+    if (args is ["maintenance-cleanup", ..])
+    {
+        maintenance.Run(args, path => DesktopPackageInstaller.TryShortcutPointsTo(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),"小财牛 (CRSTool).lnk"),
+            Path.Combine(path,"CRS.Desktop.Wpf.exe")) == true);
+        return;
+    }
     var recovery = (args.Length == 1 || (args.Length == 5 && args[1] == "--transaction-id" && args[3] == "--expected-stage"))
         && args[0] == "recover";
     Guid? expectedTransactionId = recovery && args.Length == 5 ? Guid.Parse(args[2]) : null;
@@ -34,6 +42,7 @@ try
         }
     }
     finally { mutex.ReleaseMutex(); }
+    maintenance.Register();
     progress?.Report(InstallationProgressStage.Completed);
 }
 catch (Exception error)

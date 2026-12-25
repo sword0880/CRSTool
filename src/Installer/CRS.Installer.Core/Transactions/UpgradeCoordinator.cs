@@ -101,6 +101,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
                 Require(archived == existing, "Previous journal archive conflicts.");
             }
             else UpgradeFiles.WriteNewJson(archive, existing);
+            InstallationMaintenance.RememberWorker(program, existing);
         }
         var record = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"), previous.ManifestSha256, candidate.ManifestSha256,
             previous.Manifest!.Version, candidate.Manifest!.Version, "Prepared", false, DateTimeOffset.UtcNow)
@@ -352,43 +353,11 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
             checkpoint?.Invoke("CandidateHealthy");
             progress?.Report(InstallationProgressStage.Finalizing);
             current = await new WorkerUpgradeStateMachine(journal).AdvanceAsync(current, "Committed", ct);
+            InstallationMaintenance.RememberWorker(program, current);
             checkpoint?.Invoke("Committed");
-            // 清理只处理旧程序，保留维护快照、失败候选和暂存现场。
-            progress?.Report(InstallationProgressStage.CleaningOldVersions);
-            await PruneOldPrograms(program, data, current);
+            // 旧代次由独立维护任务在安装锁释放后核验并隔离。
         }
         return current;
-    }
-
-    private async Task PruneOldPrograms(string program, string data, WorkerUpgradeRecord current)
-    {
-        try
-        {
-            var paths = UpgradeFiles.Paths(program, current);
-            await Verify(paths.Previous, current.PreviousReleaseHash, CancellationToken.None, allowDevelopment: true);
-            var maintenance = UpgradeFiles.Child(data, "maintenance");
-            foreach (var file in Directory.EnumerateFiles(maintenance, "*.json"))
-            {
-                var id = Path.GetFileNameWithoutExtension(file);
-                if (!Guid.TryParseExact(id, "N", out _) || id == current.Id) continue;
-                try
-                {
-                    // 由归档日志确认旧程序所属事务及目录，只清理已经提交且文件摘要一致的上一代。
-                    var archive = UpgradeFiles.Child(maintenance, id + ".json");
-                    if (new FileInfo(archive).Length is <= 0 or > 16 * 1024) continue;
-                    var past = System.Text.Json.JsonSerializer.Deserialize<WorkerUpgradeRecord>(File.ReadAllBytes(archive));
-                    if (past is null || past.Format != 1 || past.Id != id || past.Stage != "Committed") continue;
-                    var folder = UpgradeFiles.Paths(program, past).Previous;
-                    if (!Directory.Exists(folder)) continue;
-                    await Verify(folder, past.PreviousReleaseHash, CancellationToken.None, allowDevelopment: true);
-                    VersionRetention.DeleteVerifiedDirectory(Path.GetDirectoryName(program)!, folder);
-                    if (past.ProgramLayout == 1 && !Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(folder)!).Any())
-                        Directory.Delete(Path.GetDirectoryName(folder)!);
-                }
-                catch (Exception ex) { Console.Error.WriteLine("保留旧程序：" + ex.GetType().Name); }
-            }
-        }
-        catch (Exception ex) { Console.Error.WriteLine("Old program cleanup skipped: " + ex.GetType().Name); }
     }
 
     private static async Task LogActivationFailure(string data, string transactionId, DirectoryActivationException error)

@@ -14,7 +14,7 @@ internal static class InstallationDirectoryAuditChecks
         var workerMaintenance = Path.Combine(programFiles, "Maintenance", "Background");
         var desktopMaintenance = Path.Combine(programFiles, "Maintenance", "Desktop");
         Directory.CreateDirectory(workerProgram);
-        Directory.CreateDirectory(desktopRoot);
+        Directory.CreateDirectory(Path.Combine(desktopRoot, "maintenance"));
         Directory.CreateDirectory(Path.Combine(workerData, "maintenance"));
         Directory.CreateDirectory(workerMaintenance);
         Directory.CreateDirectory(desktopMaintenance);

@@ -18,6 +18,19 @@ if (args is ["--update-agent"])
 using var progress = InstallationProgress.Extract(ref args);
 try
 {
+    var maintenance = new WindowsDirectoryMaintenance(false);
+    if (args is ["maintenance-cleanup", ..])
+    {
+        maintenance.Run(args, health: async () =>
+        {
+            var exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"CRS","Background","CRS.Worker.Service.exe");
+            new WindowsServiceManager().VerifyRegistration(exe);
+            using var controller = new ServiceController(WindowsServiceManager.DefaultServiceName);
+            if (controller.Status != ServiceControllerStatus.Running) throw new IOException("服务未运行。");
+            await new WindowsFirstInstallPlatform().WaitForHealthAsync(exe,TimeSpan.FromSeconds(30),default);
+        });
+        return;
+    }
     var options = ParseArgs(args);
     if (progress is not null && options.Command is not ("deploy" or "install" or "upgrade"))
         throw new ArgumentException("Progress is supported for deploy, install and upgrade.");
@@ -40,7 +53,15 @@ try
         case "help": case "--help": case "-h": PrintHelp(); break;
         default: PrintHelp(); Environment.ExitCode = 2; break;
     }
-    if (Environment.ExitCode == 0) progress?.Report(InstallationProgressStage.Completed);
+    if (Environment.ExitCode == 0)
+    {
+        if (options.Command == "uninstall") maintenance.Register(remove:true);
+        else if (options.Command is "deploy" or "install" or "upgrade" or "recover-first-install" or "upgrade-signed" ||
+            (options.Command is "deploy-archive" or "plugin-archive" && options.Get("--verify-only") is null) ||
+            (options.Command is "recover" or "recover-plugin" && options.Positionals.FirstOrDefault() is not (null or "Status")))
+            maintenance.Register();
+        progress?.Report(InstallationProgressStage.Completed);
+    }
 }
 catch (Exception ex)
 {

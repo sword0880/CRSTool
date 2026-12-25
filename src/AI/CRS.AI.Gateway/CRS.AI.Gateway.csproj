@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- 桌面通过多条引用链带入网关，确保各链生成的是同一份 apphost 和依赖清单。 -->
+    <RuntimeIdentifier Condition="'$(CrsDesktopPublishRid)' == 'win-x64'">win-x64</RuntimeIdentifier>
     <TargetFramework>net10.0-windows</TargetFramework>
   </PropertyGroup>
   <ItemGroup>

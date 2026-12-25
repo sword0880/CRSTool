@@ -76,6 +76,11 @@ try {
     Assert-WorkerNoDeploymentScripts $stage
     [IO.Compression.ZipFile]::CreateFromDirectory($stage,$tempZip,[IO.Compression.CompressionLevel]::Optimal,$false)
     if((Get-Item -LiteralPath $tempZip).Length -gt 256MB){throw '正式安装包超出桌面的下载上限。'}
+    if (Test-Path -LiteralPath (Join-Path $stage 'installation-maintenance.v1')) {
+        Import-Module (Join-Path $PSScriptRoot '../release/WindowsPayload.psm1') -Force
+        Assert-CrsWindowsPayload $stage 'worker-release' 307MB
+        Assert-CrsWindowsArchive $tempZip
+    }
     [IO.File]::Move($tempZip,$zip)
     Write-Output $zip
 } finally {

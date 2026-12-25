@@ -103,7 +103,7 @@ Desktop、Worker 和插件复用 `CRS.Installer.Core` 的清单、事务日志�
 
 - Inno Setup 仅负责提权、释放 Desktop ZIP 和自包含 `CRS.Desktop.Installer.exe`，再调用 `desktop-install <archive> --archive-sha256 <trusted-sha256> --version <x.y.z>`。
 - C# 安装器核验 ZIP 摘要、版本和载荷，使用安装日志记录 Prepared → Staged → Switched → Healthy → Committed；写入绑定事务、发行 ZIP 摘要及逐文件 SHA-256 的载荷回执，异常中断时重新核对候选目录、回执及真实开始菜单快捷方式；缺少回执、载荷变化或快捷方式无法核实则拒绝自动恢复。未激活候选核验后移至本事务证据目录，不删除不明目录。诊断日志不可写不覆盖已提交事务。
-- 安装目录为 `%ProgramFiles%\\CRS\\Desktop\\<version>`，开始菜单快捷方式指向当前激活版本。安装成功后保留最新版本及最近一个旧版本；旧目录被占用、含链接或校验异常时跳过清理。
+- 安装目录为 `%ProgramFiles%\\CRS\\Desktop\\<version>`，开始菜单快捷方式指向当前激活版本。计划任务保留已提交版本和最近一个已核验的历史版本。受占用、含链接或缺少证据的目录继续保留。
 - Desktop 更新由 WPF 更新流程下载并校验发布资产，再调用本机安装程序；安装程序不会自行联网查找版本。
 
 ## 统一安装进度
@@ -113,7 +113,7 @@ Worker 与 Desktop 的 Inno Setup 安装向导复用 `tools/installer/Installati
 - 向导在 `deploy` 或 `desktop-install` 命令末尾显式附加 `--progress-v1`；Worker 的 `install`、`upgrade` 命令也可选用此协议。默认 CLI 的 JSON 结果不变。
 - 两个向导共用后台进程等待器，直接启动 C# 安装管理器，持续响应窗口消息并从私有临时目录读取进度输出，不经过 PowerShell 或命令行中介。事务执行期间可移动窗口、查看阶段记录，但不可取消安装；最终以管理器退出码和原有安装校验为准。
 - 阶段事件为 `CRS_PROGRESS_V1|<stage>|<elapsed-seconds>`，版本信息为 `CRS_PROGRESS_V1|Versions|<old-or-none-or-unknown>|<target>`。仅传输固定阶段枚举和规范化版本，不将原始异常、凭据或文件内容作为进度文本。每两秒重报活动阶段以更新时间，终态停止重报。
-- Desktop 在提取发行 ZIP、安装管理器、等待安装锁、展开文件、校验展开结果及清理旧版本时分别显示阶段。`CRS_PROGRESS_V1|Files|<completed>|<total>` 仅用于实际 ZIP 条目计数，不代表整个安装的完成百分比。
+- Desktop 在提取发行 ZIP、安装管理器、等待安装锁、展开文件及校验展开结果时分别显示阶段。`CRS_PROGRESS_V1|Files|<completed>|<total>` 仅用于实际 ZIP 条目计数，不代表整个安装的完成百分比。
 - 首装、升级和已确认发行重装使用对应的实际步骤；Desktop 不虚构服务停启或数据库备份。独立插件以及诊断入口的显式恢复命令仍保留其原有 CLI 输出。
 - 进度为展示用途；持久事务日志、完整性校验、健康检查、退出码仍为最终依据。进度输出失败不得中断安装或触发回滚。
 
@@ -152,9 +152,9 @@ Desktop 客户端将每次系统安装的 Inno 日志保存在 %LOCALAPPDATA%/CR
 
 - `InstallationLock` 为 Desktop 和 Windows Worker 共用的独占文件锁入口，默认等待 90 秒；仅重试共享冲突，支持取消、真实等待阶段与尽力识别占用进程。不会删除锁文件或结束进程。
 - Worker 在校验可信候选发行后先暂停自动清理，再等待维护锁；持锁后重新校验服务注册、事务状态及候选/基线发行。手动清理或待确认预览仍可拒绝维护。冷备与卸载同样避免持锁等待自动清理。
-- Worker 的文件复制、停机快照、校验暂存程序和旧版本清理提供实际阶段或完成文件数量；快照文件数不等于总体安装百分比。Inno Setup 分别释放管理器及 Worker 载荷。
+- Worker 的文件复制、停机快照和校验暂存程序提供实际阶段或完成文件数量；快照文件数不等于总体安装百分比。Inno Setup 分别释放管理器及 Worker 载荷。
 - `InstallationFailure` 统一两个管理器的 JSON 失败响应，保持既有字段。占用者识别不可用时仍保留锁路径及超时原因。
-- `VersionRetention` 共享旧代次删除前的范围与链接检查；产品各自依据日志、发行摘要和回滚版本规则选择候选。原有 `JsonInstallationJournal`、`WorkerUpgradeJournalStore` 和 `InstallationDiagnosticsReader` 保持既有持久格式与恢复边界。
+- `InstallationMaintenance` 在产品独占锁下核验代次并执行整目录隔离与延迟回收。两个已安装管理器均支持 `maintenance-cleanup --preview`，详见[运行和排查](../../docs/architecture/INSTALLATION_DIRECTORY_CLEANUP_PLAN.md)。原有 `JsonInstallationJournal`、`WorkerUpgradeJournalStore` 和 `InstallationDiagnosticsReader` 保持既有持久格式与恢复边界。
 
 ### Shared directory activation / 共享目录激活
 

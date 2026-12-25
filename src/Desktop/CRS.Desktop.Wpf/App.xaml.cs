@@ -10,6 +10,7 @@ namespace CRS.DesktopClient;
 
 public partial class App : System.Windows.Application
 {
+    private readonly System.IO.FileStream? versionLease = DesktopVersionRetention.AcquireLease(AppContext.BaseDirectory);
     private CRS.Application.Abstractions.IVaultService? vault;
     private CRS.Application.Abstractions.IDesktopSettingsService? vaultSettings;
     private MainWindow? workspace;
@@ -119,9 +120,7 @@ public partial class App : System.Windows.Application
                     startupReceipt = receipt;
                     StartupDetail = $"本次更新已启动桌面版 {receipt.Version}，正在核对插件。";
                 }
-                // 新版上报时旧进程尚未复核回执，保留全部恢复入口，正常再次启动后才尝试清理。
-                if (!IsStartupRecovery && startupAttempt is null)
-                    _ = Task.Run(DesktopVersionRetention.CleanupForCurrentProcess);
+                // 保留工作由机器级安装器在安装锁内统一执行。
             }
             catch (Exception error)
             {
@@ -278,6 +277,7 @@ public partial class App : System.Windows.Application
             try { DesktopComposition.Shutdown(); } catch { /* 进程退出不能因某个清理器异常而中断。 */ }
         }
         base.OnExit(e);
+        versionLease?.Dispose();
         LaunchUpdatedDesktop();
     }
 

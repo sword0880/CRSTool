@@ -8,7 +8,9 @@ if (!$HeartbeatOnly) {
     $etfVersion=Get-CrsReleaseVersion 'crs.national-team'
     $xueqiuVersion=Get-CrsReleaseVersion 'crs.xueqiu-watch'
 }
+Import-Module (Join-Path $repository 'tools/release/WindowsPayload.psm1') -Force
 $output=[IO.Path]::GetFullPath($OutputDirectory)
+$symbols=if($env:CRS_SYMBOLS_ROOT){$env:CRS_SYMBOLS_ROOT}else{"$output.symbols"}
 if(Test-Path -LiteralPath $output){throw '发布目录必须不存在，以保持发行包不可变。'}
 New-Item -ItemType Directory -Path $output | Out-Null
 # 后台包不能携带 WPF 运行时。
@@ -45,11 +47,16 @@ License: https://github.com/MetaCubeX/mihomo/blob/v1.19.34/LICENSE
 Release: https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.34
 '@ | Set-Content -LiteralPath (Join-Path $engine 'Mihomo-NOTICE.txt') -Encoding utf8
 }
+if ($SelfContained) {
+    Select-CrsWindowsPayload $output 'worker' $symbols
+    [IO.File]::WriteAllText((Join-Path $output 'installation-maintenance.v1'),"1")
+}
 $package=Join-Path $output 'Plugins/crs.heartbeat/2.0.0'
 & dotnet publish (Join-Path $repository 'src/Plugins/CRS.Plugins.Heartbeat') -c $Configuration --no-self-contained -o $package -p:NuGetAudit=false --no-restore -m:1
 if($LASTEXITCODE -ne 0){throw '心跳插件发布失败。'}
 $manifest=@{id='crs.heartbeat';version='2.0.0';hostContract='2.0';backgroundEntry=@{assembly='CRS.Plugins.Heartbeat.dll';type='CRS.Plugins.Heartbeat.HeartbeatEntry'};capabilities=@('public-data-jobs')}
 $manifest | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $package 'plugin.json') -Encoding utf8
+if ($SelfContained) { Select-CrsWindowsPayload $package 'heartbeat' $symbols }
 $hashes=@{}
 foreach($file in Get-ChildItem -LiteralPath $package -Recurse -File){$relative=[IO.Path]::GetRelativePath($package,$file.FullName).Replace('\','/');$hashes[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
 @(@{id='crs.heartbeat';version='2.0.0';directory='crs.heartbeat/2.0.0';files=$hashes}) | ConvertTo-Json -Depth 8 -AsArray | Set-Content (Join-Path $output 'trusted-background-plugins.json') -Encoding utf8
@@ -59,6 +66,7 @@ if(-not $HeartbeatOnly){
     & (Join-Path $PSScriptRoot 'Publish-NationalTeamPackage.ps1') -OutputDirectory $etf -Configuration $Configuration
     if ([Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $etf 'CRS.Plugins.NationalTeam.Jobs.dll')).ProductVersion.Split('+')[0] -cne $etfVersion -or
         (Get-Content -LiteralPath (Join-Path $etf 'plugin.json') -Raw | ConvertFrom-Json).version -cne $etfVersion) { throw 'National Team Worker assembly/manifest version mismatch.' }
+    if ($SelfContained) { Select-CrsWindowsPayload $etf 'national-team-worker' $symbols }
     $etfHashes=@{}
     foreach($file in Get-ChildItem -LiteralPath $etf -Recurse -File){$relative=[IO.Path]::GetRelativePath($etf,$file.FullName).Replace('\','/');$etfHashes[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
     $index=@(Get-Content (Join-Path $output 'trusted-background-plugins.json') -Raw | ConvertFrom-Json -AsHashtable)
@@ -67,6 +75,7 @@ if(-not $HeartbeatOnly){
     & (Join-Path $PSScriptRoot 'Publish-XueqiuWatchPackage.ps1') -OutputDirectory $xueqiu -Configuration $Configuration -BackgroundOnly
     if ([Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $xueqiu 'CRS.Plugins.XueqiuWatch.Jobs.dll')).ProductVersion.Split('+')[0] -cne $xueqiuVersion -or
         (Get-Content -LiteralPath (Join-Path $xueqiu 'plugin.json') -Raw | ConvertFrom-Json).version -cne $xueqiuVersion) { throw 'Xueqiu Worker assembly/manifest version mismatch.' }
+    if ($SelfContained) { Select-CrsWindowsPayload $xueqiu 'xueqiu-worker' $symbols }
     $xueqiuHashes=@{}
     foreach($file in Get-ChildItem -LiteralPath $xueqiu -Recurse -File){
         $relative=[IO.Path]::GetRelativePath($xueqiu,$file.FullName).Replace('\','/')
@@ -76,6 +85,7 @@ if(-not $HeartbeatOnly){
     ConvertTo-Json -InputObject $index -Depth 9 | Set-Content (Join-Path $output 'trusted-background-plugins.json') -Encoding utf8
 }
 # 所有生成的 Worker 运行载荷均不包含 PowerShell 维护脚本；维护由独立 C# Installer 执行。
+if ($SelfContained) { Assert-CrsWindowsPayload $output 'worker-full' 307MB }
 $files=@{}
 foreach($file in Get-ChildItem -LiteralPath $output -Recurse -File){$relative=[IO.Path]::GetRelativePath($output,$file.FullName).Replace('\','/');$files[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
 $workerVersion=[Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $output 'CRS.Worker.Service.exe'))

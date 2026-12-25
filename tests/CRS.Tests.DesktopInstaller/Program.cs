@@ -260,7 +260,7 @@ try
         using var progress = new InstallationProgress(progressEvents.Add);
         DesktopPackageInstaller.InstallAt(archive, UpgradeFiles.Hash(archive), version, root, programs, progress: progress);
         Check(progressEvents.Where(line => !line.StartsWith("CRS_PROGRESS_V1|Files|")).Select(line => line.Split('|')[1]).SequenceEqual(new[] {
-            "Verifying", "Versions", "Staging", "VerifyingPayload", "Activating", "Registering", "CheckingHealth", "Finalizing", "CleaningOldVersions" }),
+            "Verifying", "Versions", "Staging", "VerifyingPayload", "Activating", "Registering", "CheckingHealth", "Finalizing" }),
             "Desktop progress must follow actual verified installation stages.");
         Check(progressEvents.Contains("CRS_PROGRESS_V1|Files|0|3") && progressEvents.Contains("CRS_PROGRESS_V1|Files|3|3"), "Desktop file counts must reflect extraction.");
         Check(Read(root).Stage == InstallationStage.Committed, "Diagnostic log failure invalidated commit.");

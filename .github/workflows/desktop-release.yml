@@ -104,6 +104,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $package = Join-Path $env:RUNNER_TEMP 'desktop'
+          $env:CRS_SYMBOLS_ROOT = Join-Path $env:RUNNER_TEMP 'desktop-symbols'
           ./tests/Publish-Plugins.ps1 -DesktopOnly -OutputDirectory $package
           $desktop = Join-Path $package 'CRS.Desktop.Wpf.dll'
           foreach ($mode in '--overview-only', '--navigation-plugins-only') {
@@ -119,6 +120,12 @@ jobs:
           path: ${{ runner.temp }}/desktop
           if-no-files-found: error
           retention-days: 2
+      - uses: actions/upload-artifact@v6
+        with:
+          name: desktop-symbols-${{ github.sha }}
+          path: ${{ runner.temp }}/desktop-symbols
+          if-no-files-found: error
+          retention-days: 30
       - name: Build first-install packages for this desktop version
         shell: pwsh
         run: |

@@ -91,9 +91,9 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         if (results.Any(x => x.State == "BLOCKED"))
         {
             var blocked = results.First(x => x.State == "BLOCKED");
-            var historyValidation = new PortfolioHistoryValidation(0, 0, 0, 0, "BLOCKED",
+            var blockedHistory = new PortfolioHistoryValidation(0, 0, 0, 0, "BLOCKED",
                 "基础接口已触发限流或访问拒绝；已停止全部后续历史分页和详情请求。");
-            return new PortfolioProbeResult(symbol, DateTimeOffset.UtcNow, results.ToArray(), historyValidation);
+            return new PortfolioProbeResult(symbol, DateTimeOffset.UtcNow, results.ToArray(), blockedHistory);
         }
 
         var historyValidation = await ProbeHistoryDetailsAsync(symbol, results, token);
@@ -110,6 +110,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var pagesRead = 0;
         var totalRecords = 0;
+        int? expectedTotal = null;
         for (var page = 1; page <= maximumPages; page++)
         {
             token.ThrowIfCancellationRequested();
@@ -141,6 +142,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             }
 
             var total = ReadInteger(payload.Value, "total_count") ?? ReadInteger(payload.Value, "total");
+            if (total is > 0) expectedTotal = Math.Max(expectedTotal ?? 0, total.Value);
             var hasMoreByTotal = total is > 0 && page * pageSize < total.Value;
             if (!hasMoreByTotal && list.Value.GetArrayLength() < pageSize) break;
             if (total is > 0 && page * pageSize >= total.Value) break;

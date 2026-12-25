@@ -81,7 +81,7 @@ public sealed partial class WorkerDataCleanup:IAsyncDisposable
             var entry=new DataCleanupEntry("log:"+file.Name,"Logs",file.Name,Path.GetRelativePath(root,file.FullName),file.Length,1,eligible,eligible,eligible?"已超过日志保留期；保留今天和保留期内日志。":"当前日志、保留期内日志或未知文件，保留。");
             entries.Add(entry);if(eligible)targets.Add(new(entry,file.FullName,null,null,null,file.Length,file.LastWriteTimeUtc.Ticks));
         }
-        ScanDesktopVersions(entries,targets,token,operation);
+        ScanDesktopVersions(entries,token,operation);
         Phase(operation,"ScanningBackups","正在统计历史升级副本的文件与大小。");
         var maintenance=Child("maintenance");var journal=Path.Combine(maintenance,"upgrade.json");WorkerUpgradeRecord? current=null;string? currentHash=null;
         if(File.Exists(journal)){StorageSecurity.RejectLinks(journal);current=new WorkerUpgradeJournal(root).Read();currentHash=Hash(journal,token,operation);}

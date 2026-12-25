@@ -92,6 +92,7 @@ jobs:
       - name: Build and verify independent plugin assets
         shell: pwsh
         run: |
+          $env:CRS_SYMBOLS_ROOT = Join-Path $env:RUNNER_TEMP 'plugin-symbols'
           $ErrorActionPreference = 'Stop'
           $versionPattern = '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$'
           if ($env:PLUGIN_VERSION -cnotmatch $versionPattern -or !$env:DESKTOP_VERSION -or !$env:WORKER_VERSION) {
@@ -220,6 +221,12 @@ jobs:
           Copy-Item -LiteralPath $assets -Destination $distribution.FullName
           $notes | Set-Content -LiteralPath (Join-Path $root 'release-notes.txt') -Encoding utf8
           "PLUGIN_RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@v6
+        with:
+          name: plugin-symbols-${{ github.sha }}
+          path: ${{ runner.temp }}/plugin-symbols
+          if-no-files-found: warn
+          retention-days: 30
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ inputs.plugin }}-${{ steps.version.outputs.version }}

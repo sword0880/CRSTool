@@ -40,57 +40,20 @@ internal static class DataCleanupChecks
             var directory=Path.Combine(desktopRoot,version);
             Put(Path.Combine(directory,"CRS.Desktop.Wpf.exe"),new string('x',1024));
         }
-        await using(var cleanup=new WorkerDataCleanup(dataRoot,new Clock(),null,desktopRoot))
-        {
-            var preview=cleanup.Audit(new());
-            var desktop=preview.Entries.Where(x=>x.Category=="DesktopVersion").ToArray();
-            Check(desktop.Length==4&&desktop.Count(x=>x.Eligible&&x.Selected)==2,
-                "后台资料清理识别 Desktop 旧版本，只选中最新两版之外的版本");
-            Check(desktop.Single(x=>x.Id=="desktop:1.0.8").Eligible==false&&
-                desktop.Single(x=>x.Id=="desktop:1.0.7").Eligible==false,
-                "后台资料清理始终保护最新 Desktop 和最近一个回滚版本");
-            var submitted=cleanup.BeginPreview(Guid.NewGuid(),"admin",new());
-            var ready=await Wait(cleanup,submitted);
-            var result=await Wait(cleanup,cleanup.BeginExecute(Guid.NewGuid(),ready.OperationId,"admin"));
-            Check(result.State=="Completed"&&result.DeletedFiles==2,
-                "后台资料清理实际删除两份过旧 Desktop 版本");
-            Check(Directory.Exists(Path.Combine(desktopRoot,"1.0.7"))&&Directory.Exists(Path.Combine(desktopRoot,"1.0.8"))&&
-                !Directory.Exists(Path.Combine(desktopRoot,"1.0.5"))&&!Directory.Exists(Path.Combine(desktopRoot,"1.0.6")),
-                "后台清理完成后仅保留最新版本和最近一个回滚版本");
-        }
-
-        Directory.CreateDirectory(Path.Combine(desktopRoot,"1.0.9"));
-        await using(var cleanup=new WorkerDataCleanup(dataRoot,new Clock(),null,desktopRoot))
-        {
-            var preview=await Wait(cleanup,cleanup.BeginPreview(Guid.NewGuid(),"admin",new()));
-            var oldest=preview.Entries.Single(x=>x.Id=="desktop:1.0.7");
-            var rollback=preview.Entries.Single(x=>x.Id=="desktop:1.0.8");
-            var latest=preview.Entries.Single(x=>x.Id=="desktop:1.0.9");
-            Check(oldest.Eligible&&!rollback.Eligible&&!latest.Eligible,
-                "新增更高版本后，重新预览只保护新的最新版本与回滚版本");
-            var lockPath=Path.Combine(desktopRoot,"maintenance","installation.lock");
-            using(var installerLock=new FileStream(lockPath,FileMode.Open,FileAccess.ReadWrite,FileShare.None))
-            {
-                var locked=cleanup.Audit(new());
-                Check(locked.Entries.Where(x=>x.Category=="DesktopVersion").All(x=>!x.Eligible),
-                    "Desktop安装进行中时后台清理不选择任何桌面版本");
-                var result=await Wait(cleanup,cleanup.BeginExecute(Guid.NewGuid(),preview.OperationId,"admin"));
-                Check(result.State=="Interrupted"&&Directory.Exists(Path.Combine(desktopRoot,"1.0.7")),
-                    "扫描后安装锁被占用时执行拒绝删除");
-            }
-            Put(Path.Combine(desktopRoot,"maintenance","desktop-installation.json"),"{\"Stage\":\"Prepared\"}");
-            var pending=cleanup.Audit(new());
-            Check(pending.Entries.Where(x=>x.Category=="DesktopVersion").All(x=>!x.Eligible),
-                "未完成或无法核验的桌面事务保护全部版本");
-            Put(Path.Combine(desktopRoot,"maintenance","desktop-installation.json"),System.Text.Json.JsonSerializer.Serialize(new
-            {
-                SchemaVersion=1, TransactionId=Guid.NewGuid(), Product="CRS.Desktop.Wpf",
-                CandidateVersion="1.0.7", CandidateManifestSha256=new string('A',64), Stage="Committed"
-            }));
-            var committed=cleanup.Audit(new());
-            Check(!committed.Entries.Single(x=>x.Id=="desktop:1.0.7").Eligible,
-                "即使已确认安装的版本不在最高两版中，也保留该版本");
-        }
+        var before = Fingerprints(desktopRoot);
+        Put(Path.Combine(dataRoot,"logs","service-20250101.jsonl"),"expired");
+        File.SetLastWriteTimeUtc(Path.Combine(dataRoot,"logs","service-20250101.jsonl"),new Clock().Value.AddDays(-60).UtcDateTime);
+        await using var cleanup = new WorkerDataCleanup(dataRoot,new Clock(),null,desktopRoot);
+        using var busy = File.Open(Path.Combine(desktopRoot,"1.0.5","CRS.Desktop.Wpf.exe"),
+            FileMode.Open,FileAccess.Read,FileShare.Read);
+        var preview = await Preview(cleanup);
+        var desktop = preview.Entries.Where(x=>x.Category=="DesktopVersion").ToArray();
+        Check(desktop.Length==4 && desktop.All(x=>!x.Eligible && !x.Selected),
+            "后台仅展示 Desktop 版本，不生成程序删除目标");
+        var result = await Wait(cleanup, cleanup.BeginExecute(Guid.NewGuid(),preview.OperationId,"admin"));
+        Check(result.State=="Completed" && result.DeletedFiles==1 &&
+            before.OrderBy(x=>x.Key).SequenceEqual(Fingerprints(desktopRoot).OrderBy(x=>x.Key)),
+            "业务清理仍可删除过期日志，受占用的旧版本及同级文件原样保留");
     }
 
     private static Dictionary<string,string> Fingerprints(string root)=>Directory.GetFiles(root,"*",SearchOption.AllDirectories).ToDictionary(x=>Path.GetRelativePath(root,x),Hash);

@@ -95,14 +95,7 @@ public sealed partial class WorkerDataCleanup
                     Deleted(operation,target.Length);WriteAudit(operation,previewId);continue;
                 }
                 if(target.Entry.Category==DesktopVersionCategory)
-                {
-                    Phase(operation,"DeletingDesktopVersions","正在清理已确认的 Desktop 旧版本；保留最新版本和最近一个回滚版本。");
-                    CurrentItem(operation,target.FullPath);
-                    DeleteDesktopVersion(target);
-                    Deleted(operation,target.Length);
-                    WriteAudit(operation,previewId);
-                    continue;
-                }
+                    throw new InvalidDataException("安装目录由安装器维护，已拒绝旧清理任务。");
                 if(target.Entry.Category==IncompleteBackupCategory)
                 {
                     ExecuteIncompleteSnapshot(operation,target,current!,token);

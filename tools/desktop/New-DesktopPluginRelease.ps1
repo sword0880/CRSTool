@@ -68,14 +68,15 @@ if ($hotSwap) {
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $pluginManifest -Encoding utf8
 
     Assert-WorkerNoDeploymentScripts $stage
-    & (Join-Path $PSScriptRoot 'Remove-DesktopPublishSymbols.ps1') -PublishDirectory $stage
+    Import-Module (Join-Path $repository 'tools/release/WindowsPayload.psm1') -Force
+    $symbols=if($env:CRS_SYMBOLS_ROOT){$env:CRS_SYMBOLS_ROOT}else{"$OutputDirectory.symbols"}
+    Select-CrsWindowsPayload $stage "$PluginId-desktop" $symbols
     $shared = [ordered]@{}
     $files = @(
         Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object {
             $relative = [IO.Path]::GetRelativePath($stage, $_.FullName).Replace('\', '/')
             if ($_.Name -match '\.(?:pfx|p12|key|db|sqlite3?|bak|log|crsvault|crsbak|Jobs\.dll)$' -or
                 $_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "插件包包含不允许的文件：$relative" }
-            if ($relative -match '^runtimes/(?!win-x64/)') { return $false }
             if ($relative -notmatch '/' -and $_.Extension -eq '.dll') {
                 $hostFile = Join-Path $desktop $_.Name
                 if (Test-Path -LiteralPath $hostFile -PathType Leaf) {
@@ -108,6 +109,7 @@ if ($hotSwap) {
         }
         $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $index, 'desktop-host.json')
     } finally { $zip.Dispose() }
+    Assert-CrsWindowsArchive $archive
     if ((Get-Item -LiteralPath $archive).Length -gt 64MB) { throw '插件 ZIP 超出客户端限制。' }
     $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText((Join-Path $destination 'SHA256SUMS.txt'), "$digest  $archiveName`n", [Text.Encoding]::ASCII)

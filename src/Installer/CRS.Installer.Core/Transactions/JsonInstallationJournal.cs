@@ -14,6 +14,7 @@ public sealed class JsonInstallationJournal : IInstallationJournal
     };
 
     private readonly string _path;
+    public string InstallRoot => Path.GetDirectoryName(Path.GetDirectoryName(_path)!)!;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public JsonInstallationJournal(string dataDirectory, string journalName = "installation.json")

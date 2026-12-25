@@ -9,6 +9,8 @@
     <Version>1.0.0</Version>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../CRS.Installer.Windows/Installation/WindowsDirectoryMaintenance.cs" Link="Installation/WindowsDirectoryMaintenance.cs" />
+    <Compile Include="../CRS.Installer.Windows/Security/WindowsDirectoryAcl.cs" Link="Security/WindowsDirectoryAcl.cs" />
     <ProjectReference Include="../CRS.Installer.Core/CRS.Installer.Core.csproj" />
   </ItemGroup>
 </Project>

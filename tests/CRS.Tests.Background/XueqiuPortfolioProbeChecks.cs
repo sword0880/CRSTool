@@ -24,8 +24,7 @@ internal static class XueqiuPortfolioProbeChecks
         await using (var api = new XueqiuPortfolioApi(handler))
         {
             var result = await new PortfolioProbe(api).RunAsync("ZH162137", CancellationToken.None);
-            Check(result.Endpoints.Length == 6 && result.IsComplete, "组合只读诊断逐项读取六类 API JSON 响应");
-            Check(handler.Requests.Count == 6 && handler.Requests.All(item => item.Method == HttpMethod.Get),
+            Check(result.Endpoints.Length == 7 && result.IsComplete, "组合只读诊断包含五类基础响应、历史分页和详情");
             Check(result.Endpoints.Any(x => x.Name == "HistoryPage1" && x.State == "PASS") && result.IsComplete, "组合只读诊断读取历史分页和调仓详情");
             Check(result.HistoryValidation is { PagesRead: 1, SuccessfulRecords: 1, DetailSuccesses: 1, ConsistencyState: "MATCH" }, "最新调仓详情与当前持仓逐标的权重一致");
             Check(handler.Requests.Count >= 8 && handler.Requests.All(item => item.Method == HttpMethod.Get),

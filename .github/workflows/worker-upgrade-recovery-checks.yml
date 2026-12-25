@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'src/Installer/**'
+      - 'tools/release/WindowsPayload.psm1'
+      - 'tests/Test-WindowsPayload.ps1'
       - 'tests/Publish-BackgroundService.ps1'
       - 'src/Worker/CRS.Worker.Service/**'
       - 'src/Shared/CRS.Feed/**'
@@ -147,8 +149,10 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $paths = @(git ls-files -- tools/background tools/desktop tests | Where-Object {
+          ./tests/Test-WindowsPayload.ps1
+          $paths = @(git ls-files -- tools/background tools/desktop tools/release tests | Where-Object {
             $_ -match '^tools/(background|desktop)/.*\.(ps1|psm1|psd1)$' -or
+            $_ -eq 'tools/release/WindowsPayload.psm1' -or
             $_ -match '^tests/(Test-Worker[^/]*|Publish-BackgroundService)\.ps1$'
           })
           if ($LASTEXITCODE -ne 0 -or 'tests/Test-WorkerWindowsSetup.ps1' -notin $paths) {

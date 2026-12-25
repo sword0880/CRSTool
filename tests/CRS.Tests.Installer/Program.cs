@@ -35,6 +35,7 @@ try
     if (args is ["--directory-audit-checks"])
     {
         await InstallationDirectoryAuditChecks.RunAsync(root);
+        await InstallationMaintenanceChecks.RunAsync(root);
         return;
     }
     if (args is ["--upgrade-preflight-checks"])
@@ -130,6 +131,7 @@ try
     await TestSharedProductTransactionJournalsAsync();
     await TestUnifiedInstallationDiagnosticsAsync();
     await InstallationDirectoryAuditChecks.RunAsync(root);
+    await InstallationMaintenanceChecks.RunAsync(root);
     TestRecoveryPolicyBlocksNewFactsRollback();
     TestRecoveryPolicyRequiresMatchingSnapshot();
     await TestUpgradeStateMachineMarksIrreversibleBoundaryAsync();

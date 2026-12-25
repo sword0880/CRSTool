@@ -40,6 +40,19 @@ public sealed partial class WorkerDataCleanup
     private bool HasUpgradeReferences(string id)
     {
         if(Directory.Exists(Child("maintenance/"+id)))return true;
+        if (OperatingSystem.IsWindows())
+        {
+            // 资料快照释放后，安装管理器可能仍须用此回执核验上代程序或隔离载荷。
+            var parent = Path.GetDirectoryName(desktopInstallRoot)!;
+            foreach (var relative in new[] { "Maintenance/Background/" + id, "Maintenance/Quarantine/Background/" + id,
+                "Background.previous-" + id, "Background.failed-" + id, "Background.stage-" + id })
+            {
+                try { _ = File.GetAttributes(Path.Combine(parent, relative)); return true; }
+                catch (FileNotFoundException) { }
+                catch (DirectoryNotFoundException) { }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return true; }
+            }
+        }
         var trash=Child("maintenance/cleanup-trash");
         return Directory.Exists(trash)&&Directory.EnumerateDirectories(trash).Any(x=>Path.GetFileName(x).EndsWith("-"+id,StringComparison.OrdinalIgnoreCase));
     }

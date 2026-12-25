@@ -68,6 +68,7 @@ internal static class DesktopPackageInstaller
         var journal = new JsonInstallationJournal(root, "desktop-installation.json");
         var log = new InstallerLog(Path.Combine(maintenance, "installer.jsonl"));
         var existing = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+        InstallationMaintenance.RememberDesktop(root, existing);
         if (existing is not null && existing.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
         {
             if (existing.IsRepair && existing.CandidateVersion == version &&
@@ -161,18 +162,7 @@ internal static class DesktopPackageInstaller
             progress?.Report(InstallationProgressStage.Finalizing);
             record = Advance(journal, log, record, InstallationStage.Committed, "DesktopInstallCommitted");
             checkpoint?.Invoke("Committed");
-            progress?.Report(InstallationProgressStage.CleaningOldVersions);
-            var removed = 0;
-            try { removed = InstalledDesktopVersions.Cleanup(root, target); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
-            { Trace.TraceWarning("Desktop version retention deferred: {0}", error.GetType().Name); }
-            try
-            {
-                log.WriteAsync("Information", "DesktopVersionRetentionCompleted", record.TransactionId,
-                    new Dictionary<string, object?> { ["removedDirectories"] = removed, ["retainedDirectories"] = 2 },
-                    CancellationToken.None).GetAwaiter().GetResult();
-            }
-            catch { /* 保留清理和诊断失败，不影响已提交的桌面安装。 */ }
+            // 已提交的版本由安装锁释放后的维护任务统一处理，绝不在原路径递归删除。
         }
         catch (Exception error)
         {
@@ -462,6 +452,7 @@ internal static class DesktopPackageInstaller
         InstallationJournalEntry record, string eventName)
     {
         journal.WriteAsync(record, CancellationToken.None).GetAwaiter().GetResult();
+        InstallationMaintenance.RememberDesktop(journal.InstallRoot, record);
         try
         {
             log.WriteAsync("Information", eventName, record.TransactionId,

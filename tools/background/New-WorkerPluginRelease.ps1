@@ -61,6 +61,9 @@ try {
     foreach ($name in @($candidate.files.Keys)) {
         if ($name.StartsWith($old.Prefix,[StringComparison]::Ordinal)) { $null=$candidate.files.Remove($name) }
     }
+    Import-Module (Join-Path $repo 'tools/release/WindowsPayload.psm1') -Force
+    $symbols=if($env:CRS_SYMBOLS_ROOT){$env:CRS_SYMBOLS_ROOT}else{"$OutputDirectory.symbols"}
+    Select-CrsWindowsPayload $plugin "$PluginId-worker" $symbols
     Assert-WorkerNoDeploymentScripts $plugin
     $hashes=[ordered]@{}
     foreach ($file in Get-WorkerFiles $plugin) {
@@ -88,6 +91,7 @@ try {
     $name="CRS.$($profile.Name).Worker-$PluginVersion-worker-$($base.version)-$shortHash-win-x64.zip"
     $archive=Get-WorkerChild $output $name
     [IO.Compression.ZipFile]::CreateFromDirectory($delta,$archive,'Optimal',$false)
+    Assert-CrsWindowsArchive $archive
     if ((Get-Item -LiteralPath $archive).Length -gt 256MB) { throw '后台插件 ZIP 超出维护工具限制。' }
     $hash=(Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText((Get-WorkerChild $output 'SHA256SUMS.txt'),"$hash  $name`n",[Text.Encoding]::ASCII)

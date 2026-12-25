@@ -92,12 +92,21 @@ jobs:
         run: |
           $engine = Join-Path $env:RUNNER_TEMP 'mihomo-windows-amd64-compatible-v1.19.34.zip'
           Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-windows-amd64-compatible-v1.19.34.zip' -OutFile $engine
+          $env:CRS_SYMBOLS_ROOT = Join-Path $env:RUNNER_TEMP 'worker-symbols'
           ./tests/Publish-BackgroundService.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'worker') -MihomoArchive $engine -SelfContained -ManagedDeployment
       - name: 生成自包含的 Windows 安装管理器
         shell: pwsh
         run: |
           dotnet publish src/Installer/CRS.Installer.Windows -c Release -r win-x64 --self-contained -o (Join-Path $env:RUNNER_TEMP 'worker-manager') -p:NuGetLockFilePath=obj/installer-win-x64.publish.lock.json
           if ($LASTEXITCODE -ne 0) { throw 'C# 安装管理器发布失败。' }
+          Import-Module ./tools/release/WindowsPayload.psm1 -Force
+          Select-CrsWindowsPayload (Join-Path $env:RUNNER_TEMP 'worker-manager') 'worker-manager' (Join-Path $env:RUNNER_TEMP 'worker-symbols')
+      - uses: actions/upload-artifact@v6
+        with:
+          name: worker-symbols-${{ github.sha }}
+          path: ${{ runner.temp }}/worker-symbols
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v6
         with:
           name: worker-manager
