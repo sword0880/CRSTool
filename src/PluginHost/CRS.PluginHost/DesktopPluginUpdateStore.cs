@@ -23,6 +23,33 @@ public sealed record DesktopPluginChannel(string Id, string Name, string TagPref
 public sealed record DesktopPluginTransactionStatus(string PreviousVersion, string CandidateVersion,
     InstallationStage Stage, DateTimeOffset UpdatedAt);
 
+/// <summary>Repository-controlled revocation feed. Entries are bound to an exact plugin version and package SHA-256.</summary>
+public sealed record DesktopPluginRevocationEntry(string PluginId, string Version, string Tag, string Sha256,
+    string Reason, DateTimeOffset RevokedAt);
+public sealed record DesktopPluginRevocationDocument(int SchemaVersion, DateTimeOffset UpdatedAt,
+    IReadOnlyList<DesktopPluginRevocationEntry> Revocations)
+{
+    public void Validate()
+    {
+        if (SchemaVersion != 1 || Revocations is null || Revocations.Count > 10000)
+            throw new InvalidDataException("桌面插件撤销清单版本或条目数量无效。");
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in Revocations)
+        {
+            if (CRS.Update.Core.PluginRegistry.Find(entry.PluginId)?.Desktop is null ||
+                !Version.TryParse(entry.Version, out var version) || version.Build < 0 || version.Revision >= 0 ||
+                version.ToString(3) != entry.Version ||
+                !entry.Tag.StartsWith(CRS.Update.Core.PluginRegistry.Get(entry.PluginId).TagPrefix, StringComparison.Ordinal) ||
+                entry.Tag != CRS.Update.Core.PluginRegistry.Get(entry.PluginId).Tag(entry.Version) ||
+                !CRS.Installer.Core.Integrity.ContentFingerprint.IsSha256Hex(entry.Sha256) ||
+                string.IsNullOrWhiteSpace(entry.Reason) || entry.Reason.Length > 500 ||
+                entry.RevokedAt == default ||
+                !keys.Add(entry.PluginId + "|" + entry.Version + "|" + entry.Sha256.ToLowerInvariant()))
+                throw new InvalidDataException("桌面插件撤销清单包含无效或重复记录。");
+        }
+    }
+}
+
 /// <summary>Owns per-user code selection for a desktop plugin and a specific WPF build.</summary>
 public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVersion, Guid hostBuild, int workerProtocol, DesktopPluginChannel channel)
 {
@@ -32,6 +59,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
     private readonly InstallerLog transactionLog =
         new(Path.Combine(PackageVerifier.Resolve(storageRoot, $"desktop-updates/{hostVersion.ToString(3)}/{hostBuild:N}"), "maintenance", "plugin-updates.jsonl"));
     private readonly string transactionProduct = "CRS.Plugin." + channel.Id;
+    private string RevocationPath => PackageVerifier.Resolve(root, "revocations.json");
     public DesktopPluginChannel Channel => channel;
     private string SelectionName => channel == DesktopPluginChannel.Xueqiu ? "selection" : channel.Id;
     private bool selectedThisProcess;
@@ -190,6 +218,32 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         selected = state.Active is { } active && Version.Parse(VersionName(active)) > bundled ? active : null;
         selectedThisProcess = true;
         return selected;
+    }
+
+    internal void UpdateRevocations(DesktopPluginRevocationDocument document)
+    {
+        document.Validate();
+        Directory.CreateDirectory(root);
+        var temp = PackageVerifier.Resolve(root, ".revocations-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(document, PackageVerifier.Json));
+            File.Move(temp, RevocationPath, overwrite: true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
+    internal bool IsRevoked(string version, string packageRoot, TrustedPackage package)
+    {
+        var path = RevocationPath;
+        if (!File.Exists(path)) return false; // Existing installations remain usable offline before the first successful feed read.
+        using var input = File.OpenRead(path);
+        var document = JsonSerializer.Deserialize<DesktopPluginRevocationDocument>(input, PackageVerifier.Json)
+            ?? throw new InvalidDataException("本地桌面插件撤销缓存损坏。");
+        document.Validate();
+        var digest = PackageManifestHash(packageRoot, package);
+        return document.Revocations.Any(entry => entry.PluginId == channel.Id &&
+            entry.Version == version && entry.Sha256.Equals(digest, StringComparison.OrdinalIgnoreCase));
     }
 
     internal PluginManifest VerifySelected(TrustedPackage package) => Verify(root, package, activating: true);
