@@ -59,3 +59,13 @@ Core 定义观点和采集协议；WPF 负责交互；Jobs 管理独立 SQLCiphe
 ### 雪球 API 状态隔离
 
 作者动态 API 与原帖详情 API 分别记录最近 HTTP 状态及接口暂停期限。HTTP 405 默认仅暂停返回该状态的接口，不影响另一接口；如果 405 来自共享匿名会话入口，则仍按全局会话故障处理。HTTP 429/567 仍按共享上游限制处理。登录设置窗口分别显示两个接口的状态，避免把单接口异常显示为整个雪球采集暂停。
+
+
+## 雪球组合追踪（Phase 1C 验证中）
+
+- 新增独立的 `XueqiuPortfolioApi` 和 `PortfolioProbe`，组合 API 会话与作者时间线会话隔离。
+- Worker 增加可选手动任务「雪球组合只读接口诊断」（`portfolio-readonly-probe`），固定验证公开样本 `ZH162137`；任务不会加入日常自动采集。
+- 诊断从现有 SQLCipher 登录会话读取 Cookie，并通过任务中心代理路由访问 `api.xueqiu.com`。仅发送 GET，不创建或修改组合数据，不执行交易。
+- 遇到 429、登录/访问拒绝或 HTML 挑战页会停止后续请求并退避；响应正文和 Cookie 不写入日志。
+- 当前仅完成代码入口和离线 fixture 测试编写，尚未完成构建、CI、测试 Worker 实测及真实字段验收。不得据此认为雪球组合接口已验证通过，也不得提前进行组合业务表迁移。
+- 离线测试入口：`CRS.Tests.Background --xueqiu-portfolio-probe`。
