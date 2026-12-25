@@ -68,7 +68,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         foreach (var (name, path) in requests)
         {
             token.ThrowIfCancellationRequested();
-            var endpoint = await ReadEndpointAsync(name, new Uri(ApiRoot, path), token);
+            var endpoint = await ReadEndpointAsync(name, new Uri(ApiRoot, path), symbol, token);
             results.Add(endpoint);
             if (endpoint.State == "BLOCKED")
             {
@@ -81,7 +81,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         return new PortfolioProbeResult(symbol, DateTimeOffset.UtcNow, results.ToArray());
     }
 
-    private async Task<PortfolioEndpointResult> ReadEndpointAsync(string name, Uri address, CancellationToken token)
+    private async Task<PortfolioEndpointResult> ReadEndpointAsync(string name, Uri address, string symbol, CancellationToken token)
     {
         var started = System.Diagnostics.Stopwatch.StartNew();
         try
