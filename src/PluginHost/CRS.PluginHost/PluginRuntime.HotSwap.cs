@@ -180,14 +180,28 @@ public sealed partial class PluginRuntime
             foreach (var item in sessions.Where(item => item.Status.State == PluginState.Started).ToArray())
             {
                 linked.Token.ThrowIfCancellationRequested();
-                if (desktopUpdates?.GetValueOrDefault(item.Status.Id) is not { } store ||
-                    !store.IsRevoked(item.Manifest.Version, item.PackageRoot, item.Package))
+                if (desktopUpdates?.GetValueOrDefault(item.Status.Id) is not { } store)
                     continue;
+                var revocationInvalid = false;
+                try
+                {
+                    if (!store.IsRevoked(item.Manifest.Version, item.PackageRoot, item.Package))
+                        continue;
+                }
+                catch (Exception error) when (error is InvalidDataException or IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
+                {
+                    // An unreadable or corrupted revocation snapshot must not leave an active plugin running.
+                    revocationInvalid = true;
+                    store.RequireRestart();
+                    item.Status.Failure = error;
+                }
 
                 Pages.RemoveAll(page => page.PluginId == item.Status.Id);
                 item.Status.State = PluginState.Stopping;
                 item.Status.Error = nameof(InvalidDataException);
-                item.Status.RecoveryMessage = "当前运行版本已被管理员撤销，正在停止插件。";
+                item.Status.RecoveryMessage = revocationInvalid
+                    ? "管理员撤销清单缓存无法验证，正在停止插件。"
+                    : "当前运行版本已被管理员撤销，正在停止插件。";
                 try
                 {
                     item.Lifetime.Cancel();
@@ -200,7 +214,9 @@ public sealed partial class PluginRuntime
                     item.Load.Dispose();
                     item.Lease.Dispose();
                     item.Status.State = PluginState.Failed;
-                    item.Status.RecoveryMessage = "当前版本已被管理员撤销，插件已停止。安装未撤销版本后重启 WPF。";
+                    item.Status.RecoveryMessage = revocationInvalid
+                        ? "管理员撤销清单缓存无法验证，插件已停止。修复缓存并重启 WPF。"
+                        : "当前版本已被管理员撤销，插件已停止。安装未撤销版本后重启 WPF。";
                     stoppedIds.Add(item.Status.Id);
                 }
                 catch (Exception error)
