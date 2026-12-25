@@ -671,7 +671,7 @@ internal static class XueqiuTimelineChecks
         await session.StartAsync(token);
         var firstBatch = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
         Check(firstBatch.Status == "RetryDeferred",
-            $"活跃作者达到每批八页时应登记增量续查：status={firstBatch.Status}, message={firstBatch.Message}, pages=[{string.Join(",", api.Pages)}]");
+            $"活跃作者达到每批八页时应登记增量续查：status={firstBatch.Status}, message={firstBatch.Checkpoint}, pages=[{string.Join(",", api.Pages)}]");
         Check(api.Pages.SequenceEqual(Enumerable.Range(1, 8)),
             $"增量续查首批应连续读取第1至8页：actual=[{string.Join(",", api.Pages)}]");
         TimelineContinuation saved;
