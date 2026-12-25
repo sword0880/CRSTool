@@ -90,6 +90,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         if (restartRequired || state.Starting is not null || state.Pending?.Directory != package.Directory ||
             ReadTransaction() is not { Stage: InstallationStage.Staged })
             throw new InvalidOperationException("插件候选事务已变化，不能热切换。");
+        _ = Verify(root, package, activating: false); // Re-check revocation immediately before the code switch.
         Write(state with { Pending = null, Starting = package });
         selected = package;
         selectedThisProcess = true;
@@ -255,6 +256,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         var state = Read();
         if (state.Starting?.Directory == package.Directory)
         {
+            _ = Verify(root, package, activating: true); // A newly revoked candidate cannot be committed healthy.
             Write(state with { Active = package, Previous = state.Active, Starting = null, Rejected = null });
             AdvanceTransactionFor(package, InstallationStage.Healthy, "PluginUpdateHealthy");
             afterHealthy?.Invoke(); // Internal checkpoint for hard-termination acceptance.
