@@ -68,7 +68,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         foreach (var (name, path) in requests)
         {
             token.ThrowIfCancellationRequested();
-            var endpoint = await ReadEndpointAsync(name, new Uri(ApiRoot, path), token);
+            var endpoint = await ReadEndpointAsync(name, new Uri(ApiRoot, path), symbol, token);
             results.Add(endpoint);
             if (endpoint.State == "BLOCKED")
             {
@@ -81,7 +81,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         return new PortfolioProbeResult(symbol, DateTimeOffset.UtcNow, results.ToArray());
     }
 
-    private async Task<PortfolioEndpointResult> ReadEndpointAsync(string name, Uri address, CancellationToken token)
+    private async Task<PortfolioEndpointResult> ReadEndpointAsync(string name, Uri address, string symbol, CancellationToken token)
     {
         var started = System.Diagnostics.Stopwatch.StartNew();
         try
@@ -95,9 +95,11 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             var mediaType = response.Content.Headers.ContentType?.MediaType;
             var retryAfter = response.Headers.RetryAfter?.Delta is { } delta
                 ? (int?)Math.Clamp(delta.TotalSeconds, 1, 86400)
-                : null;
+                : response.Headers.RetryAfter?.Date is { } retryDate
+                    ? (int?)Math.Clamp((retryDate - DateTimeOffset.UtcNow).TotalSeconds, 1, 86400)
+                    : null;
 
-            if (status == 429 || status == 110017)
+            if (status == 429)
                 return Result("BLOCKED", status, mediaType, null, null, retryAfter, "雪球限流，停止本轮探测。");
             if (status is 401 or 403 or 405 or 418 or 432 or 446 or 451 or 567 || status is >= 300 and < 400)
                 return Result("BLOCKED", status, mediaType, null, null, retryAfter, "接口拒绝访问或需要身份验证。");
