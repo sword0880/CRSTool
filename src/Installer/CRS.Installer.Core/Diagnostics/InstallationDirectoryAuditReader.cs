@@ -150,6 +150,7 @@ public sealed class InstallationDirectoryAuditReader
         }
 
         var files = 0;
+        var visitedEntries = 0;
         long bytes = 0;
         var pending = new Stack<string>();
         pending.Push(path);
@@ -159,6 +160,8 @@ public sealed class InstallationDirectoryAuditReader
             foreach (var child in Directory.EnumerateFileSystemEntries(current))
             {
                 token.ThrowIfCancellationRequested();
+                if (++visitedEntries > MaximumEntriesPerTransaction)
+                    throw new InvalidDataException("Maintenance transaction exceeds the audit entry-count limit.");
                 var attributes = File.GetAttributes(child);
                 if ((attributes & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidDataException($"Maintenance tree contains a reparse point: {child}");
@@ -166,8 +169,7 @@ public sealed class InstallationDirectoryAuditReader
                     pending.Push(child);
                 else
                 {
-                    if (++files > MaximumEntriesPerTransaction)
-                        throw new InvalidDataException("Maintenance transaction exceeds the audit file-count limit.");
+                    files++;
                     bytes = checked(bytes + new FileInfo(child).Length);
                 }
             }
