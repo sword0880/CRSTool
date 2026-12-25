@@ -33,7 +33,7 @@ An empty `revocations` array is the normal state. Do not add a version-only entr
 
 The Desktop caches the last validated feed under the user's shared plugin data directory, across Desktop host upgrades. When offline, it uses that last verified snapshot. If no verified snapshot has ever been obtained, plugin loading fails closed while the rest of Desktop remains available.
 
-A revoked pending update is rejected at package verification. Startup and hot-swap verification check the same exact identity again; a revoked candidate cannot be committed as healthy. Existing plugin data, logs, transaction journals, and recovery evidence are not deleted.
+A revoked pending update is rejected at package verification. Startup and hot-swap verification check the same exact identity again; a revoked candidate cannot be committed as healthy. If a new revocation arrives while Desktop is running, the periodic update check and plugin catalog refresh also inspect the active package. The host removes its navigation pages, cancels plugin jobs, and attempts a bounded orderly stop and unload. If the plugin does not stop cleanly, Desktop marks restart-required and asks the user to restart WPF. Existing plugin data, logs, transaction journals, and recovery evidence are not deleted.
 
 ## Release verification
 
