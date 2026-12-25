@@ -126,7 +126,7 @@ public partial class MainWindow : FluentWindow
                 {
                     await DesktopPluginReleaseService.Shared.RefreshRevocationsAsync(desktopPluginUpdates.Values, revocationTimeout.Token);
                 }
-                catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException or
+                catch (Exception error) when (error is System.Net.Http.HttpRequestException or System.IO.IOException or System.IO.InvalidDataException or
                     System.Text.Json.JsonException or OperationCanceledException)
                 {
                     System.Diagnostics.Trace.TraceWarning("Desktop plugin revocation feed unavailable; using last verified cache: {0}", error.GetType().Name);
