@@ -451,3 +451,63 @@ Phase 1 和数据层验收后再开发：
 - [ ] 尚未取得 `ZH162137` 的真实响应；不能将公开项目记录的接口行为标记为 CRS 实测通过。
 
 **结论：现有 CRS 基础设施足以支持安全的组合只读探测，不需要复制 Cookie 管理、另建代理机制或引入 curl-cffi。下一项代码任务应是新增独立组合 API 适配器及注入式测试，再通过测试 Worker 完成真实 Phase 1 验证。**
+
+
+## 13. Phase 1C 实现进展（2026-12-25）
+
+已在 CRS 仓库新增组合只读探测的第一版代码：
+
+- `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/Portfolios/XueqiuPortfolioApi.cs`
+- `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/Portfolios/PortfolioProbe.cs`
+
+并在现有 Worker 插件中注册独立的手动诊断任务：
+
+- Job ID：`portfolio-readonly-probe`
+- 显示名称：雪球组合只读接口诊断
+- 样本：固定 `ZH162137`
+- 只通过 GET 请求访问 `api.xueqiu.com`
+- Cookie 从现有 SQLCipher 登录会话读取，并通过 Worker 代理路由发起请求
+- 不新增 Cookie 设置、不写入组合业务表、不执行任何交易操作
+- 该任务不加入日常定时采集；需要显式创建任务计划并手动运行
+
+### 13.1 当前实现的诊断项目
+
+| 项目 | 请求 |
+|---|---|
+| BasicInfo | `/query/v1/cube/search.json?q=ZH162137&count=5` |
+| CurrentHolding | `/cubes/rebalancing/current.json?cube_symbol=ZH162137` |
+| History | `/cubes/rebalancing/history.json?cube_symbol=ZH162137&page=1&count=20` |
+| Quote | `/cubes/quote.json?code=ZH162137&cube_symbol=ZH162137` |
+| NavHistory | `/cubes/nav_daily/all.json?cube_symbol=ZH162137` |
+
+### 13.2 安全和错误处理
+
+- 仅允许符合 `ZH########` 格式的组合代码；
+- 每个响应限制 2 MiB，单请求超时 12 秒；
+- 不跟随重定向，不把 HTML 登录页/挑战页当作成功；
+- 检查 HTTP 状态、JSON 根类型、业务错误码及关键响应结构；
+- 遇到 429、110017、认证拒绝或挑战页即停止后续请求，并将未执行项目标记为 BLOCKED；
+- 诊断只输出 host、endpoint、HTTP 状态、Content-Type、记录数、耗时和脱敏摘要，不保存响应正文或 Cookie；
+- API 会话、连接池和错误状态与作者时间线独立。
+
+### 13.3 离线测试
+
+新增 `tests/CRS.Tests.Background/XueqiuPortfolioProbeChecks.cs`，并增加测试入口：
+
+```powershell
+dotnet run --project tests/CRS.Tests.Background -- --xueqiu-portfolio-probe
+```
+
+覆盖只读 GET、API 域名、五类端点、历史第一页、429 停止后续请求、HTTP 200 HTML 挑战页及组合代码输入校验。
+
+### 13.4 状态说明
+
+- [x] 新增独立组合 API HttpClient 适配器。
+- [x] 新增组合只读诊断器。
+- [x] 注册 Worker 手动诊断任务，并复用现有 Cookie 存储和代理路由。
+- [x] 新增离线 fixture 测试入口。
+- [ ] 尚未在本地或 CI 实际编译运行；当前 GitHub 文件编辑连接不提供仓库构建执行能力。
+- [ ] 尚未在用户运行中的 Worker 上执行真实请求；必须先构建、发布并部署测试 Worker。
+- [ ] 尚未验证真实响应字段、分页完整性、Cookie 权限和组合当前持仓/最新调仓一致性。
+
+**重要：当前所有 PASS 仅指离线 fixture 的预期行为设计，不代表雪球线上接口已通过。不得据此开始 Phase 2 数据库迁移。下一步先运行 CI/本地编译测试，修复所有编译与 fixture 问题，再部署测试 Worker 手动执行该诊断任务。**
