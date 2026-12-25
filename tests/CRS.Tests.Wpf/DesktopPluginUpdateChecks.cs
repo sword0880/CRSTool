@@ -166,7 +166,7 @@ internal static class DesktopPluginUpdateChecks
             await revokedRuntime.StartAsync();
             var revokedStatus = revokedRuntime.Statuses.Single(status => status.Id == Id);
             if (revokedStatus.State != PluginState.Failed ||
-                revokedStatus.Error?.Contains("撤销", StringComparison.Ordinal) != true)
+                revokedStatus.Failure?.Message.Contains("撤销", StringComparison.Ordinal) != true)
                 throw new Exception("A revoked bundled plugin was not blocked during runtime startup.");
         }
 
@@ -182,7 +182,7 @@ internal static class DesktopPluginUpdateChecks
             await offlineRuntime.StartAsync();
             var offlineStatus = offlineRuntime.Statuses.Single(status => status.Id == Id);
             if (offlineStatus.State != PluginState.Failed ||
-                offlineStatus.Error?.Contains("没有已验证缓存", StringComparison.Ordinal) != true)
+                offlineStatus.Failure?.Message.Contains("没有已验证缓存", StringComparison.Ordinal) != true)
                 throw new Exception("Plugin loading did not fail closed without a verified revocation snapshot.");
         }
         Console.WriteLine("PASS revoked startup rejection and fail-closed behavior without a verified revocation snapshot.");
