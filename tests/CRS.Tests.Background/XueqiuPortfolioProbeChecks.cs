@@ -6,16 +6,25 @@ internal static class XueqiuPortfolioProbeChecks
 {
     internal static async Task RunAsync()
     {
-        var handler = new FixtureHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        var handler = new FixtureHandler(request =>
         {
-            Content = new StringContent("""{"list":[{"symbol":"ZH162137"}],"last_rb":{"holdings":[]},"data":[]}""",
-                Encoding.UTF8, "application/json")
+            var path = request.RequestUri!.AbsolutePath;
+            var json = path.EndsWith("/show.json", StringComparison.Ordinal) ? """{"symbol":"ZH162137","name":"sample"}""" :
+                path.EndsWith("/search.json", StringComparison.Ordinal) ? """{"list":[{"symbol":"ZH162137"}]}""" :
+                path.EndsWith("/current.json", StringComparison.Ordinal) ? """{"last_rb":{"holdings":[],"cash":0}}""" :
+                path.EndsWith("/history.json", StringComparison.Ordinal) ? """{"list":[{"id":"rb-1"}],"count":1}""" :
+                path.EndsWith("/quote.json", StringComparison.Ordinal) ? """{"symbol":"ZH162137","net_value":1}""" :
+                """{"list":[]}""";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
         });
         await using (var api = new XueqiuPortfolioApi(handler))
         {
             var result = await new PortfolioProbe(api).RunAsync("ZH162137", CancellationToken.None);
-            Check(result.Endpoints.Length == 5 && result.IsComplete, "组合只读诊断逐项读取五类 API JSON 响应");
-            Check(handler.Requests.Count == 5 && handler.Requests.All(item => item.Method == HttpMethod.Get),
+            Check(result.Endpoints.Length == 6 && result.IsComplete, "组合只读诊断逐项读取五类 API JSON 响应");
+            Check(handler.Requests.Count == 6 && handler.Requests.All(item => item.Method == HttpMethod.Get),
                 "组合探测只发送 GET 请求");
             Check(handler.Requests.All(item => item.Uri.Host == "api.xueqiu.com"),
                 "默认探测只访问 api.xueqiu.com");
