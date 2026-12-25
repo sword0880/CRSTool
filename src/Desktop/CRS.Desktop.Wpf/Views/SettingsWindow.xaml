@@ -60,6 +60,16 @@
  <StackPanel x:Name="AboutSection">
   <TextBlock Text="{x:Static services:ProductIdentity.Name}" FontSize="20" FontWeight="SemiBold"/>
   <TextBlock x:Name="AboutVersionText" Text="{x:Static services:ProductIdentity.VersionLabel}" Margin="0,6,0,16"/>
+  <TextBlock x:Name="AboutStartupDetailText" Text="{Binding Owner.DesktopStartupDetail, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=''}"
+             TextWrapping="Wrap" Margin="0,0,0,16">
+   <TextBlock.Style>
+    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+     <Style.Triggers>
+      <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+     </Style.Triggers>
+    </Style>
+   </TextBlock.Style>
+  </TextBlock>
   <ui:Button x:Name="AboutUpdateButton" HorizontalAlignment="Left" Click="OnCheckUpdates"
              Content="{Binding Owner.DesktopUpdateActionText, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=检查更新}"
              IsEnabled="{Binding Owner.CanUseDesktopUpdate, RelativeSource={RelativeSource AncestorType=Window}, TargetNullValue=False, FallbackValue=False}"/>

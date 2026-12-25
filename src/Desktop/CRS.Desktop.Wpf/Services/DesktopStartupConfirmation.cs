@@ -49,14 +49,35 @@ internal sealed class DesktopStartupConfirmation(string root)
         UpgradeFiles.WriteNewJson(Path.Combine(folder, "ready.json"), receipt);
     }
 
-    internal void ReportPlugins(Guid id, IEnumerable<PluginStatus> plugins)
+    internal string ReportPlugins(Receipt current, IEnumerable<PluginStatus>? plugins)
     {
-        var folder = Folder(id);
+        var folder = Folder(current.Id);
         var ready = Read<Receipt>(Path.Combine(folder, "ready.json"));
-        if (ready.Id != id || ready.ProcessId != Environment.ProcessId) return;
+        if (ready != current || ready.ProcessId != Environment.ProcessId)
+            throw new InvalidDataException("插件核验与首次渲染的桌面进程不匹配。");
         // 业务插件只能在用户正常解锁后核验，不保存用户资料或异常正文。
-        var inventory = plugins.Select(p => new { p.Id, p.Version, State = p.State.ToString() }).ToArray();
-        UpgradeFiles.WriteNewJson(Path.Combine(folder, "plugins.json"), new { ready.ProcessId, Plugins = inventory });
+        var inventory = plugins?.Select(p => new { p.Id, p.Version, State = p.State.ToString() }).ToArray();
+        UpgradeFiles.WriteNewJson(Path.Combine(folder, "plugins.json"), new
+        {
+            ready.Id, ready.ProcessId, ready.Version, HostAvailable = inventory is not null, Plugins = inventory
+        });
+        var summary = $"本次更新启动时，桌面版 {ready.Version} 已解锁。";
+        if (inventory is null) return summary + "插件宿主启动失败，请重新启动桌面程序。";
+        if (inventory.Length == 0) return summary + "未检测到桌面插件。";
+        var lines = new List<string> { summary };
+        foreach (var plugin in inventory)
+        {
+            var name = DesktopPluginChannelRegistry.All.FirstOrDefault(c => c.Id == plugin.Id)?.Name ?? "其他插件";
+            var state = plugin.State switch
+            {
+                nameof(PluginState.Started) when !string.IsNullOrWhiteSpace(plugin.Version) => $"已启动 {plugin.Version}",
+                nameof(PluginState.Disabled) => "已禁用",
+                nameof(PluginState.Failed) => "启动失败，请查看插件管理",
+                _ => "启动状态待核实，请查看插件管理"
+            };
+            lines.Add($"{name}　{state}");
+        }
+        return string.Join(Environment.NewLine, lines);
     }
 
     internal Outcome Inspect(Attempt attempt, int pid, bool exited, TimeSpan elapsed)

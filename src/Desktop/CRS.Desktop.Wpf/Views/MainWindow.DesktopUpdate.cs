@@ -17,7 +17,10 @@ public partial class MainWindow
         new PropertyMetadata("自动检查桌面更新。"));
     public static readonly DependencyProperty CanUseDesktopUpdateProperty = DependencyProperty.Register(
         nameof(CanUseDesktopUpdate), typeof(bool), typeof(MainWindow), new PropertyMetadata(true));
+    public static readonly DependencyProperty DesktopStartupDetailProperty = DependencyProperty.Register(
+        nameof(DesktopStartupDetail), typeof(string), typeof(MainWindow));
 
+    public string? DesktopStartupDetail => (string?)GetValue(DesktopStartupDetailProperty);
     public string DesktopUpdateActionText => (string)GetValue(DesktopUpdateActionTextProperty);
     public string DesktopUpdateDetailText => (string)GetValue(DesktopUpdateDetailTextProperty);
     public bool CanUseDesktopUpdate => (bool)GetValue(CanUseDesktopUpdateProperty);
@@ -29,6 +32,8 @@ public partial class MainWindow
 
     internal async Task CheckDesktopUpdateOnStartupAsync()
     {
+        if (System.Windows.Application.Current is App app)
+            SetValue(DesktopStartupDetailProperty, app.StartupDetail);
         if (System.Windows.Application.Current is App { IsStartupRecovery: true })
         {
             SetDesktopUpdateStatus(CheckUpdatesText, "新版在显示认证窗口前退出，已恢复原版本。可手动检查更新。");

@@ -137,13 +137,24 @@ public partial class MainWindow : FluentWindow
             await plugins.StartAsync();
             if(forceClose) {await plugins.DisposeAsync();return;}
             foreach(var page in plugins.Pages) RegisterHostedPluginNavigation(page);
-            if (!smoke && System.Windows.Application.Current is App runningApp)
-                runningApp.ReportStartupPlugins(plugins.Statuses);
+            ReportStartup(plugins.Statuses);
             var management=CreateMenuItem("插件管理",SymbolRegular.Settings24);management.ToolTip="插件启停在下次启动时生效";
             management.Click+=(_,_)=>{OpenNavigationGroup(TasksGroup);ShowPluginManagement();};RegisterNavigationLeaf(management);pluginItems.Add(management);TasksGroup.MenuItems.Add(management);
             _ = MonitorDesktopPluginUpdatesAsync();
         }
-        catch(Exception error) {System.Windows.MessageBox.Show(this,"插件宿主不可用，现有工作区可继续使用；类别："+error.GetType().Name,"插件状态");}
+        catch(Exception error)
+        {
+            if (forceClose) return;
+            ReportStartup(null);
+            System.Windows.MessageBox.Show(this,"插件宿主不可用，现有工作区可继续使用；类别："+error.GetType().Name,"插件状态");
+        }
+
+        void ReportStartup(IEnumerable<CRS.PluginHost.PluginStatus>? statuses)
+        {
+            if (smoke || System.Windows.Application.Current is not App runningApp) return;
+            runningApp.ReportStartupPlugins(statuses);
+            SetValue(DesktopStartupDetailProperty, runningApp.StartupDetail);
+        }
     }
     private void RegisterHostedPluginNavigation(CRS.PluginHost.HostedPage page)
     {

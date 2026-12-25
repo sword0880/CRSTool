@@ -78,9 +78,29 @@ internal static class DesktopStartupConfirmationChecks
             var dir = Path.Combine(root, request.Id.ToString("N"));
             var plugins = Path.Combine(dir, "plugins.json");
             if (File.Exists(plugins)) throw new Exception("未解锁前不应报告插件已验证。");
-            monitor.ReportPlugins(request.Id, [new PluginStatus("crs.xueqiu-watch", "雪球")]);
-            if (!File.ReadAllText(plugins).Contains("crs.xueqiu-watch", StringComparison.Ordinal))
-                throw new Exception("启动后未记录实际插件清单。");
+            Reject(() => monitor.ReportPlugins(receipt with { Version = "99.99.99" }, []));
+            Reject(() => monitor.ReportPlugins(receipt with { ProcessId = pid + 1 }, []));
+            Reject(() => monitor.ReportPlugins(receipt with { Executable = "other.exe" }, []));
+            if (File.Exists(plugins)) throw new Exception("错误的进程身份不得写入插件清单。");
+            var detail = monitor.ReportPlugins(receipt, [
+                new PluginStatus("crs.xueqiu-watch", "雪球") { State = PluginState.Started, Version = "1.2.3" },
+                new PluginStatus("crs.national-team", "国家队") { State = PluginState.Disabled },
+                new PluginStatus("unknown", "测试") { State = PluginState.Failed, Error = "private-error" }
+            ]);
+            var json = File.ReadAllText(plugins);
+            if (!json.Contains("crs.xueqiu-watch") || !json.Contains(request.Id.ToString()) ||
+                !detail.Contains("已启动 1.2.3") || !detail.Contains("已禁用") || !detail.Contains("启动失败") ||
+                detail.Contains("private-error") || json.Contains("private-error"))
+                throw new Exception("核验结果未区分实际版本、禁用和失败，或暴露异常正文。");
+            var unavailable = receipt with { Id = other.Id };
+            monitor.ReportReady(unavailable);
+            if (!monitor.ReportPlugins(unavailable, null).Contains("宿主启动失败"))
+                throw new Exception("宿主不可用不得标记为插件已启动。");
+            var empty = receipt with { Id = monitor.Prepare(Environment.ProcessPath!, target, version).Id };
+            monitor.ReportReady(empty);
+            if (!monitor.ReportPlugins(empty, []).Contains("未检测到"))
+                throw new Exception("没有加载插件时应单独说明。");
+            Console.WriteLine("PASS 更新后核对桌面进程与插件版本，区分禁用、失败、空清单和宿主不可用。");
             File.WriteAllText(Path.Combine(dir, "ready.json"), "{");
             if (monitor.Inspect(request, pid, false, TimeSpan.Zero) != Outcome.Invalid)
                 throw new Exception("损坏回执不得确认新版。");

@@ -203,6 +203,8 @@ ARCH-209（P1-09）In Progress：宿主共享来源预算已接入正式网关�
 
 第三期已接入共享发行目录、Desktop 兼容候选选择、运行中撤销和插件发布回读。两项已有插件发行均已在 Windows 上按原始构建产物复核。测试范围、回读记录与下次真实发布的验证边界见[实施记录](../implementation/ARCHITECTURE_IMPLEMENTATION.md#update-catalog-slice)。
 
+第四期进行中。Desktop 自更新已接入认证窗口首次渲染确认、提前退出恢复和同一升级的自动授权去重。首次解锁后，“设置 → 关于”单独展示本次启动的桌面与插件核验结果。跨组件计划续作、统一版本保留和两代正式客户端升级仍待验收，详见[第四期实施记录](../implementation/ARCHITECTURE_IMPLEMENTATION.md#desktop-startup-confirmation)。
+
 首个开发切片从[真实服务交接验收](UPDATE_ARCHITECTURE.md#first-slice)开始。各期新增的故障用例随代码进入对应 CI，不能延后到第五期集中补测。
 
 ## 6. 通用验收要求

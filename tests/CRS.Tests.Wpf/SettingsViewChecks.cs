@@ -99,7 +99,8 @@ internal static class SettingsViewChecks
                     model.SectionSearch="版本 更新";
                     if(model.SelectedSection?.Key!="about" || model.VisibleSections.Count!=1 ||
                         window.FindName("AboutVersionText") is not TextBlock version || version.Text!=ProductIdentity.VersionLabel ||
-                        window.FindName("AboutUpdateButton") is not Wpf.Ui.Controls.Button { Content: "检查更新" })
+                        window.FindName("AboutUpdateButton") is not Wpf.Ui.Controls.Button { Content: "检查更新" } ||
+                        window.FindName("AboutStartupDetailText") is not TextBlock { Visibility: Visibility.Collapsed })
                         throw new Exception("关于页未显示当前桌面版本或检查更新入口。");
                     var gate=new VaultWindow(new VaultViewModel(vault,new Settings(),new SilentInteraction()));
                     try

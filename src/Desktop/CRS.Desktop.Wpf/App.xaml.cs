@@ -19,6 +19,8 @@ public partial class App : System.Windows.Application
     private DatabaseBackupWindow? databaseDialog;
     private bool exitResourcesReleased;
     private Guid? startupAttempt;
+    private DesktopStartupConfirmation.Receipt? startupReceipt;
+    internal string? StartupDetail { get; private set; }
     private bool authenticationRendered;
     internal bool IsStartupRecovery { get; private set; }
 
@@ -110,13 +112,22 @@ public partial class App : System.Windows.Application
             try
             {
                 if (startupAttempt is { } id)
-                    DesktopStartupConfirmation.Current.ReportReady(new(id, Environment.ProcessId,
-                        Environment.ProcessPath!, DesktopUpdateService.CurrentVersion.ToString(3)));
+                {
+                    var receipt = new DesktopStartupConfirmation.Receipt(id, Environment.ProcessId,
+                        Environment.ProcessPath!, DesktopUpdateService.CurrentVersion.ToString(3));
+                    DesktopStartupConfirmation.Current.ReportReady(receipt);
+                    startupReceipt = receipt;
+                    StartupDetail = $"本次更新已启动桌面版 {receipt.Version}，正在核对插件。";
+                }
                 // 新版上报时旧进程尚未复核回执，保留全部恢复入口，正常再次启动后才尝试清理。
                 if (!IsStartupRecovery && startupAttempt is null)
                     _ = Task.Run(DesktopVersionRetention.CleanupForCurrentProcess);
             }
-            catch (Exception error) { DesktopComposition.LogStartupFailure(error); }
+            catch (Exception error)
+            {
+                if (startupAttempt is not null) StartupDetail = "本次更新的启动回执写入失败，无法确认启动结果。";
+                DesktopComposition.LogStartupFailure(error);
+            }
         };
         var accepted=gate.ShowDialog();
         if(accepted!=true || !vault!.IsUnlocked)
@@ -279,12 +290,16 @@ public partial class App : System.Windows.Application
     private string? updatedDesktopExecutable;
     private DesktopStartupConfirmation.Attempt? pendingLaunch;
 
-    internal void ReportStartupPlugins(IEnumerable<CRS.PluginHost.PluginStatus> statuses)
+    internal void ReportStartupPlugins(IEnumerable<CRS.PluginHost.PluginStatus>? statuses)
     {
-        if (startupAttempt is not { } id || !authenticationRendered) return;
-        startupAttempt = null;
-        try { DesktopStartupConfirmation.Current.ReportPlugins(id, statuses); }
-        catch (Exception error) { DesktopComposition.LogStartupFailure(error); }
+        if (startupReceipt is not { } receipt) return;
+        startupReceipt = null;
+        try { StartupDetail = DesktopStartupConfirmation.Current.ReportPlugins(receipt, statuses); }
+        catch (Exception error)
+        {
+            StartupDetail = "本次更新已启动，无法确认插件核验记录。请查看插件管理。";
+            DesktopComposition.LogStartupFailure(error);
+        }
     }
     private IReadOnlyDictionary<string, CRS.PluginHost.DesktopPluginUpdateStore>? desktopPluginUpdates;
 
