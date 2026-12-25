@@ -24,7 +24,7 @@ public sealed record DesktopPluginTransactionStatus(string PreviousVersion, stri
     InstallationStage Stage, DateTimeOffset UpdatedAt);
 
 /// <summary>Repository-controlled revocation feed. Entries are bound to an exact plugin version and package SHA-256.</summary>
-public sealed record DesktopPluginRevocationEntry(string PluginId, string Version, string Tag, string Sha256,
+public sealed record DesktopPluginRevocationEntry(string PluginId, string Version, string Tag, string ManifestSha256,
     string Reason, DateTimeOffset RevokedAt);
 public sealed record DesktopPluginRevocationDocument(int SchemaVersion, DateTimeOffset UpdatedAt,
     IReadOnlyList<DesktopPluginRevocationEntry> Revocations)
@@ -41,10 +41,10 @@ public sealed record DesktopPluginRevocationDocument(int SchemaVersion, DateTime
                 version.ToString(3) != entry.Version ||
                 !entry.Tag.StartsWith(CRS.Update.Core.PluginRegistry.Get(entry.PluginId).TagPrefix, StringComparison.Ordinal) ||
                 entry.Tag != CRS.Update.Core.PluginRegistry.Get(entry.PluginId).Tag(entry.Version) ||
-                !CRS.Installer.Core.Integrity.ContentFingerprint.IsSha256Hex(entry.Sha256) ||
+                !CRS.Common.Integrity.ContentFingerprint.IsSha256Hex(entry.ManifestSha256) ||
                 string.IsNullOrWhiteSpace(entry.Reason) || entry.Reason.Length > 500 ||
                 entry.RevokedAt == default ||
-                !keys.Add(entry.PluginId + "|" + entry.Version + "|" + entry.Sha256.ToLowerInvariant()))
+                !keys.Add(entry.PluginId + "|" + entry.Version + "|" + entry.ManifestSha256.ToLowerInvariant()))
                 throw new InvalidDataException("桌面插件撤销清单包含无效或重复记录。");
         }
     }
@@ -243,7 +243,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         document.Validate();
         var digest = PackageManifestHash(packageRoot, package);
         return document.Revocations.Any(entry => entry.PluginId == channel.Id &&
-            entry.Version == version && entry.Sha256.Equals(digest, StringComparison.OrdinalIgnoreCase));
+            entry.Version == version && entry.ManifestSha256.Equals(digest, StringComparison.OrdinalIgnoreCase));
     }
 
     internal PluginManifest VerifySelected(TrustedPackage package) => Verify(root, package, activating: true);
