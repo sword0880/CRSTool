@@ -18,6 +18,9 @@ public partial class App : System.Windows.Application
     private readonly DesktopLifecycle lifecycle=new();
     private DatabaseBackupWindow? databaseDialog;
     private bool exitResourcesReleased;
+    private Guid? startupAttempt;
+    private bool authenticationRendered;
+    internal bool IsStartupRecovery { get; private set; }
 
     public App()
     {
@@ -41,7 +44,8 @@ public partial class App : System.Windows.Application
     private void StartVerified(StartupEventArgs e)
     {
         base.OnStartup(e);
-        _ = DesktopVersionRetention.CleanupForCurrentProcess();
+        startupAttempt = DesktopStartupConfirmation.ParseAttempt(e.Args);
+        IsStartupRecovery = e.Args is [DesktopStartupConfirmation.RecoveryArgument];
         // WPF-UI 的主按钮、导航选中与焦点色均从品牌调色板取得，禁止跟随操作系统蓝色。
         if (Resources["BrandAccentBrush"] is System.Windows.Media.SolidColorBrush brandAccent)
             Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(brandAccent.Color, Wpf.Ui.Appearance.ApplicationTheme.Light);
@@ -99,6 +103,21 @@ public partial class App : System.Windows.Application
             throw new InvalidOperationException("当前桌面生命周期不允许开始身份验证。");
         var security=new VaultViewModel(vault!,vaultSettings!,new UserInteraction());
         var gate=new VaultWindow(security); MainWindow=gate;
+        gate.ContentRendered += (_, _) =>
+        {
+            if (authenticationRendered) return;
+            authenticationRendered = true;
+            try
+            {
+                if (startupAttempt is { } id)
+                    DesktopStartupConfirmation.Current.ReportReady(new(id, Environment.ProcessId,
+                        Environment.ProcessPath!, DesktopUpdateService.CurrentVersion.ToString(3)));
+                // 新版上报时旧进程尚未复核回执，保留全部恢复入口，正常再次启动后才尝试清理。
+                if (!IsStartupRecovery && startupAttempt is null)
+                    _ = Task.Run(DesktopVersionRetention.CleanupForCurrentProcess);
+            }
+            catch (Exception error) { DesktopComposition.LogStartupFailure(error); }
+        };
         var accepted=gate.ShowDialog();
         if(accepted!=true || !vault!.IsUnlocked)
         {
@@ -258,6 +277,15 @@ public partial class App : System.Windows.Application
     }
 
     private string? updatedDesktopExecutable;
+    private DesktopStartupConfirmation.Attempt? pendingLaunch;
+
+    internal void ReportStartupPlugins(IEnumerable<CRS.PluginHost.PluginStatus> statuses)
+    {
+        if (startupAttempt is not { } id || !authenticationRendered) return;
+        startupAttempt = null;
+        try { DesktopStartupConfirmation.Current.ReportPlugins(id, statuses); }
+        catch (Exception error) { DesktopComposition.LogStartupFailure(error); }
+    }
     private IReadOnlyDictionary<string, CRS.PluginHost.DesktopPluginUpdateStore>? desktopPluginUpdates;
 
     internal IReadOnlyDictionary<string, CRS.PluginHost.DesktopPluginUpdateStore> GetDesktopPluginUpdates(string storage) =>
@@ -265,12 +293,16 @@ public partial class App : System.Windows.Application
             .ToDictionary(channel => channel.Id, channel => new CRS.PluginHost.DesktopPluginUpdateStore(storage,
                 DesktopUpdateService.CurrentVersion, typeof(App).Module.ModuleVersionId, CRS.Worker.Ipc.WorkerProtocol.Version, channel));
 
-    internal void RestartWithDesktopUpdate(string executable)
+    internal void RestartWithDesktopUpdate(string executable, Version? expectedVersion = null)
     {
         if(!System.IO.Path.IsPathFullyQualified(executable) || !System.IO.File.Exists(executable))
             throw new InvalidOperationException("未找到已安装的新版本，请从开始菜单打开小财牛。");
+        // 同一宿主仅重启插件时没有桌面版本切换。
+        var attempt = expectedVersion is null ? null : DesktopStartupConfirmation.Current.Prepare(
+            Environment.ProcessPath ?? throw new InvalidOperationException("无法确认当前桌面程序路径。"), executable, expectedVersion);
         if(!lifecycle.TryBeginUpdate())
             throw new InvalidOperationException("当前桌面生命周期不允许切换到更新重启。");
+        pendingLaunch = attempt;
         updatedDesktopExecutable=executable;
     }
 
@@ -280,6 +312,25 @@ public partial class App : System.Windows.Application
             System.Threading.Interlocked.Exchange(ref updatedDesktopExecutable, null) is not { } executable) return;
         try
         {
+            if (pendingLaunch is { } attempt)
+            {
+                // 业务资源已释放，独立前台线程只等待启动回执，不占用 WPF 调度器。
+                new Thread(() =>
+                {
+                    try
+                    {
+                        if (DesktopStartupConfirmation.Current.Launch(attempt) is
+                            DesktopStartupConfirmation.Outcome.TimedOut or DesktopStartupConfirmation.Outcome.Invalid)
+                            MessageBox.Show("新版启动状态尚未确认，请检查登录窗口。已保留原版本和启动记录。", "桌面更新");
+                    }
+                    catch (Exception error)
+                    {
+                        System.Diagnostics.Trace.TraceError("桌面启动确认失败：{0}", error.GetType().Name);
+                        MessageBox.Show($"新版启动未确认。请先检查新版是否已打开，原程序仍保留在 {attempt.Previous}。", "桌面更新");
+                    }
+                }) { Name = "DesktopStartupConfirmation" }.Start();
+                return;
+            }
             using var launched = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable)
             {
                 WorkingDirectory = System.IO.Path.GetDirectoryName(executable)!,

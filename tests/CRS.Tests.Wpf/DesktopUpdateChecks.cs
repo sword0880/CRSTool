@@ -51,6 +51,7 @@ internal static class DesktopUpdateChecks
         await VerifyMachineDownloadAsync(selected);
         await DesktopUpdateVerifierChecks.RunAsync();
         DesktopVersionRetentionChecks.Run();
+        DesktopStartupConfirmationChecks.Run();
         VerifyInstallerFailureDiagnostics();
         await VerifyAutomaticInstallationAsync(selected);
         Console.WriteLine("桌面更新通过：正式版发现、限流降级、多资产校验清单、缓存复用和下载失败清理。");
@@ -61,6 +62,18 @@ internal static class DesktopUpdateChecks
         var gate = new DesktopUpdateInstallGate();
         var machine = new DownloadedDesktopUpdate(release, new string('a', 64), null, MachineInstaller: true);
         var portable = machine with { MachineInstaller = false };
+        var attempts = Directory.CreateTempSubdirectory("crs-install-attempts-");
+        try
+        {
+            var before = new DesktopUpdateInstallGate(attempts.FullName);
+            var after = new DesktopUpdateInstallGate(attempts.FullName);
+            if (!before.TryBegin(machine, automatic: true)) throw new Exception("首次自动安装未获准。");
+            before.End();
+            if (after.TryBegin(machine, automatic: true) || !after.TryBegin(machine, automatic: false))
+                throw new Exception("进程重建后必须保留手动重试并抑制重复的自动授权。");
+            after.End();
+        }
+        finally { attempts.Delete(true); }
         if (gate.CanAttemptAutomatically(portable) || gate.TryBegin(portable, automatic: true))
             throw new Exception("Portable Desktop must not start an unattended elevated install.");
         if (!gate.CanAttemptAutomatically(machine) || !gate.TryBegin(machine, automatic: true))

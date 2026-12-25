@@ -2,7 +2,7 @@
 
 > **后续整改开发基线** · 2026-12-24 · 审查基线 `main@3e0bbf74`
 >
-> 适用范围为 Desktop、Windows Worker、两端业务插件、安装管理器及 GitHub 发行链路。本文描述目标行为。首期代理交接的代码与验证边界见[实施记录](../implementation/ARCHITECTURE_IMPLEMENTATION.md#worker-agent-handoff)，第二期停服前预检与本地恢复缓存见[切片记录](../implementation/ARCHITECTURE_IMPLEMENTATION.md#worker-upgrade-recovery-slice)。统一升级计划和 Desktop 启动回执仍待开发。
+> 适用范围为 Desktop、Windows Worker、两端业务插件、安装管理器及 GitHub 发行链路。本文描述目标行为。首期代理交接的代码与验证边界见[实施记录](../implementation/ARCHITECTURE_IMPLEMENTATION.md#worker-agent-handoff)，第二期停服前预检与本地恢复缓存见[切片记录](../implementation/ARCHITECTURE_IMPLEMENTATION.md#worker-upgrade-recovery-slice)。第四期已开始接入 [Desktop 启动回执](../implementation/ARCHITECTURE_IMPLEMENTATION.md#desktop-startup-confirmation)，统一升级计划仍待开发。
 
 | 开发时要回答的问题 | 查阅位置 |
 | --- | --- |

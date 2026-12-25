@@ -1,0 +1,100 @@
+using System.IO;
+using CRS.DesktopClient.Services;
+using CRS.Installer.Core.Transactions;
+using CRS.PluginHost;
+using static CRS.DesktopClient.Services.DesktopStartupConfirmation;
+
+internal static class DesktopStartupConfirmationChecks
+{
+    private static readonly string ProbeRoot = Path.Combine(Path.GetTempPath(), "CRS-DesktopStartupTests");
+    internal static bool ExitBeforeRender(Guid id) => File.Exists(Path.Combine(ProbeRoot, id.ToString("N"), "exit-before-render"));
+
+    // 在独立的测试进程中实际触发 WPF 的首次渲染，不创建或读取用户保险库。
+    internal static async Task RenderAsync(Guid id)
+    {
+        var shown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var window = new System.Windows.Window { Style = null, Width = 100, Height = 80, ShowInTaskbar = false,
+            ShowActivated = false, WindowStartupLocation = System.Windows.WindowStartupLocation.Manual,
+            Left = -20000, Top = -20000, Content = new System.Windows.Controls.TextBlock { Text = "启动检查" } };
+        window.ContentRendered += (_, _) => shown.TrySetResult();
+        window.Show();
+        await shown.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        new DesktopStartupConfirmation(ProbeRoot).ReportReady(new(id, Environment.ProcessId,
+            Environment.ProcessPath!, DesktopUpdateService.CurrentVersion.ToString(3)));
+        window.Close();
+    }
+
+    private static void CheckChild(bool crash)
+    {
+        var host = Path.Combine(AppContext.BaseDirectory, "CRS.Tests.Wpf.exe");
+        var request = new Attempt(Guid.NewGuid(), host, host, DesktopUpdateService.CurrentVersion.ToString(3));
+        var path = Path.Combine(ProbeRoot, request.Id.ToString("N"));
+        UpgradeFiles.RejectLinks(path);
+        var folder = Directory.CreateDirectory(path);
+        try
+        {
+            var monitor = new DesktopStartupConfirmation(ProbeRoot);
+            UpgradeFiles.WriteNewJson(Path.Combine(path, "request.json"), request);
+            if (crash) File.WriteAllText(Path.Combine(path, "exit-before-render"), "");
+            if (monitor.Launch(request) != (crash ? Outcome.Exited : Outcome.Ready))
+                throw new Exception("新进程首次渲染或提前退出状态判断错误。");
+            try { monitor.Launch(request); throw new Exception("同一启动请求被重复执行。"); }
+            catch (IOException) { }
+            Console.WriteLine(crash ? "PASS 独立子进程提前异常退出并拉起恢复入口。" : "PASS 独立 WPF 子进程首次渲染、启动回读与重复启动拦截。");
+        }
+        finally { folder.Delete(true); }
+    }
+
+    internal static void Run()
+    {
+        var temp = Directory.CreateTempSubdirectory("crs-desktop-startup-");
+        try
+        {
+            var root = temp.FullName;
+            var target = Path.Combine(root, DesktopRelease.Executable);
+            var source = typeof(DesktopUpdateService).Assembly.Location;
+            File.Copy(source, Path.ChangeExtension(target, ".dll"));
+            File.WriteAllText(target, "test");
+            var monitor = new DesktopStartupConfirmation(root);
+            var pid = Environment.ProcessId;
+            var version = DesktopUpdateService.CurrentVersion;
+            var request = monitor.Prepare(Environment.ProcessPath!, target, version);
+            var other = monitor.Prepare(Environment.ProcessPath!, target, version);
+            var receipt = new Receipt(request.Id, pid, target, version.ToString(3));
+            if (ParseAttempt([Argument, request.Id.ToString("N")]) != request.Id ||
+                ParseAttempt([Argument, "../request"]) is not null || ParseAttempt([Argument, Guid.Empty.ToString("N")]) is not null)
+                throw new Exception("桌面启动参数未限定为独立尝试 ID。");
+            if (monitor.Inspect(request, pid, false, TimeSpan.Zero) != Outcome.Waiting ||
+                monitor.Inspect(request, pid, true, TimeSpan.Zero) != Outcome.Exited ||
+                monitor.Inspect(request, pid, false, TimeSpan.FromSeconds(90)) != Outcome.TimedOut)
+                throw new Exception("桌面启动等待、闪退和超时未正确区分。");
+            Reject(() => monitor.ReportReady(receipt with { Version = "99.99.99" }));
+            Reject(() => monitor.ReportReady(receipt with { Executable = Path.Combine(root, "other.exe") }));
+            monitor.ReportReady(receipt);
+            if (monitor.Inspect(request, pid, false, TimeSpan.Zero) != Outcome.Ready ||
+                monitor.Inspect(request, pid + 1, false, TimeSpan.Zero) != Outcome.Invalid ||
+                monitor.Inspect(other, pid, false, TimeSpan.Zero) != Outcome.Waiting)
+                throw new Exception("启动回执未正确绑定进程或尝试。");
+            var dir = Path.Combine(root, request.Id.ToString("N"));
+            var plugins = Path.Combine(dir, "plugins.json");
+            if (File.Exists(plugins)) throw new Exception("未解锁前不应报告插件已验证。");
+            monitor.ReportPlugins(request.Id, [new PluginStatus("crs.xueqiu-watch", "雪球")]);
+            if (!File.ReadAllText(plugins).Contains("crs.xueqiu-watch", StringComparison.Ordinal))
+                throw new Exception("启动后未记录实际插件清单。");
+            File.WriteAllText(Path.Combine(dir, "ready.json"), "{");
+            if (monitor.Inspect(request, pid, false, TimeSpan.Zero) != Outcome.Invalid)
+                throw new Exception("损坏回执不得确认新版。");
+            Console.WriteLine("PASS 桌面启动回执、进程和目录绑定、闪退、超时及解锁后插件清单。");
+        }
+        finally { temp.Delete(true); }
+        CheckChild(crash: false);
+        CheckChild(crash: true);
+
+        static void Reject(Action action)
+        {
+            try { action(); }
+            catch (InvalidDataException) { return; }
+            throw new Exception("错误的启动身份没有被拒绝。");
+        }
+    }
+}

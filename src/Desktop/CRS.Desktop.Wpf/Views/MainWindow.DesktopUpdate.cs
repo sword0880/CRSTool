@@ -21,7 +21,7 @@ public partial class MainWindow
     public string DesktopUpdateActionText => (string)GetValue(DesktopUpdateActionTextProperty);
     public string DesktopUpdateDetailText => (string)GetValue(DesktopUpdateDetailTextProperty);
     public bool CanUseDesktopUpdate => (bool)GetValue(CanUseDesktopUpdateProperty);
-    private static readonly DesktopUpdateInstallGate desktopInstallGate = new();
+    private static readonly DesktopUpdateInstallGate desktopInstallGate = DesktopUpdateInstallGate.ForCurrentUser();
     private DownloadedDesktopUpdate? readyDesktopUpdate;
     private DesktopRelease? availableDesktopUpdate;
     private string? desktopUpdateFailure;
@@ -29,6 +29,11 @@ public partial class MainWindow
 
     internal async Task CheckDesktopUpdateOnStartupAsync()
     {
+        if (System.Windows.Application.Current is App { IsStartupRecovery: true })
+        {
+            SetDesktopUpdateStatus(CheckUpdatesText, "新版在显示认证窗口前退出，已恢复原版本。可手动检查更新。");
+            return;
+        }
         // The elevated installer can finish safely after a workspace is locked.
         // The next authenticated workspace resumes the restart instead of starting a duplicate installer.
         if (desktopInstallGate.IsInstalling || desktopInstallGate.InstalledUpdate is not null)
@@ -66,7 +71,7 @@ public partial class MainWindow
             desktopUpdateFailure = null;
             try
             {
-                ((App)System.Windows.Application.Current).RestartWithDesktopUpdate(installed.Executable);
+                ((App)System.Windows.Application.Current).RestartWithDesktopUpdate(installed.Executable, installed.Version);
                 Close();
             }
             catch (Exception error)
@@ -180,7 +185,7 @@ public partial class MainWindow
                 desktopUpdateNotice = $"版本 {release.Version} 已安装，请在当前操作结束后重启更新。";
                 return;
             }
-            ((App)System.Windows.Application.Current).RestartWithDesktopUpdate(executable);
+            ((App)System.Windows.Application.Current).RestartWithDesktopUpdate(executable, release.Version);
             Close();
         }
         catch (Exception error)
@@ -202,7 +207,7 @@ public partial class MainWindow
         if (forceClose) return;
         if (!System.IO.File.Exists(executable))
             throw new InvalidOperationException("未找到已安装的新版本，请从开始菜单打开小财牛。");
-        ((App)System.Windows.Application.Current).RestartWithDesktopUpdate(executable);
+        ((App)System.Windows.Application.Current).RestartWithDesktopUpdate(executable, version);
         Close();
     }
 

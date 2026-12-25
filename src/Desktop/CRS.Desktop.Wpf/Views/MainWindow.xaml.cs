@@ -137,6 +137,8 @@ public partial class MainWindow : FluentWindow
             await plugins.StartAsync();
             if(forceClose) {await plugins.DisposeAsync();return;}
             foreach(var page in plugins.Pages) RegisterHostedPluginNavigation(page);
+            if (!smoke && System.Windows.Application.Current is App runningApp)
+                runningApp.ReportStartupPlugins(plugins.Statuses);
             var management=CreateMenuItem("插件管理",SymbolRegular.Settings24);management.ToolTip="插件启停在下次启动时生效";
             management.Click+=(_,_)=>{OpenNavigationGroup(TasksGroup);ShowPluginManagement();};RegisterNavigationLeaf(management);pluginItems.Add(management);TasksGroup.MenuItems.Add(management);
             _ = MonitorDesktopPluginUpdatesAsync();

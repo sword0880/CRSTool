@@ -3,6 +3,13 @@ using CRS.Application.Abstractions;
 using CRS.Domain;
 using CRS.DesktopClient.Services;
 using CRS.DesktopClient.ViewModels;
+if (DesktopStartupConfirmation.ParseAttempt(args) is { } attempt)
+{
+    Environment.ExitCode = DesktopStartupConfirmationChecks.ExitBeforeRender(attempt)
+        ? 3 : RunHotSwapOnSta(() => DesktopStartupConfirmationChecks.RenderAsync(attempt));
+    return;
+}
+if (args is [DesktopStartupConfirmation.RecoveryArgument]) return;
 if(args is ["--document-trust-probe",var trustedDocumentPath,var trustedDocumentMode]){Environment.ExitCode=DocumentAssemblyTrustChecks.Probe(trustedDocumentPath,trustedDocumentMode=="preload");return;}
 if(args is ["--document-trust-checks"]){await DocumentAssemblyTrustChecks.RunAsync();return;}
 // 独立窗口验收只查询公开后台任务，不创建或解锁个人保险库。
