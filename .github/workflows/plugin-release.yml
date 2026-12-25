@@ -298,7 +298,7 @@ jobs:
             }
             $checksums[$Matches[2]] = $Matches[1]
           }
-          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip {
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)?$' })
             if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
             $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
