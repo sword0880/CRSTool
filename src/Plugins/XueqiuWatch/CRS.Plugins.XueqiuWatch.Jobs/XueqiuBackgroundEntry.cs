@@ -8,6 +8,7 @@ namespace CRS.Plugins.XueqiuWatch.Jobs;
 public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginEntry
 {
     internal const string StockDirectoryJobId = "refresh-stock-directory";
+    internal const string AnonymousProbeJobId = "portfolio-anonymous-probe";
     internal const string PortfolioProbeJobId = "portfolio-readonly-probe";
 
     // Leave room for the Worker RPC envelope around the escaped JSON payload.
@@ -59,8 +60,10 @@ public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginE
             [new(WatchProtocol.LeadJobId, "发现雪球发言线索", "0 15 9 * * ?", "China Standard Time", false)
                 { RequiresPlanCreation = true, SupportsVpn = true },
              new(StockDirectoryJobId, "更新雪球股票识别目录", "0 15 7 ? * MON-FRI", "China Standard Time", true, RunOnStartup: true),
-             new(PortfolioProbeJobId, "雪球组合只读接口诊断", "0 0 0 1 1 ? 2099", "China Standard Time", false)
-                { RequiresPlanCreation = true, SupportsVpn = true }];
+             new(AnonymousProbeJobId, "雪球组合匿名只读诊断", "0 0 0 1 1 ? 2099", "China Standard Time", false)
+                { Diagnostic = true, SupportsVpn = true },
+             new(PortfolioProbeJobId, "雪球组合登录只读诊断", "0 0 0 1 1 ? 2099", "China Standard Time", false)
+                { Diagnostic = true, SupportsVpn = true }];
 
         public ValueTask StartAsync(CancellationToken cancellationToken)
         {

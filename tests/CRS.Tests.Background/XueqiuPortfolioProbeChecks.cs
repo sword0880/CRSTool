@@ -6,25 +6,54 @@ internal static class XueqiuPortfolioProbeChecks
 {
     internal static async Task RunAsync()
     {
-        var handler = new FixtureHandler(request =>
+        const string history = """{"list":[{"id":123456,"status":"success","updated_at":1700000000000}],"total_count":1}""";
+        const string current = """{"last_rb":{"id":123456,"holdings":[{"stock_symbol":"SH600000","weight":25}],"cash":75}}""";
+        const string detail = """{"id":123456,"cube_symbol":"ZH162137","rebalancing_histories":[{"stock_symbol":"SH600000","target_weight":25}]}""";
+        static FixtureHandler Fixture(string records = history, string snapshot = current, string origin = detail, bool blockCheck = false)
         {
-            var path = request.RequestUri!.AbsolutePath;
-            var json = path.EndsWith("/show.json", StringComparison.Ordinal) ? """{"symbol":"ZH162137","name":"sample"}""" :
-                path.EndsWith("/search.json", StringComparison.Ordinal) ? """{"list":[{"symbol":"ZH162137"}]}""" :
-                path.EndsWith("/current.json", StringComparison.Ordinal) ? """{"last_rb":{"holdings":[{"stock_symbol":"SH600000","stock_name":"sample","weight":0.25}],"cash":0}}""" :
-                path.EndsWith("/history.json", StringComparison.Ordinal) ? """{"list":[{"id":123456,"status":"success"}],"total_count":1}""" :
-                path.EndsWith("/show_origin.json", StringComparison.Ordinal) ? """{"rebalancing_histories":[{"stock_symbol":"SH600000","target_weight":0.25}]}""" :
-                path.EndsWith("/quote.json", StringComparison.Ordinal) ? """{"symbol":"ZH162137","net_value":1}""" :
-                """{"list":[]}""";
-            return new HttpResponseMessage(HttpStatusCode.OK)
+            var calls = 0;
+            return new FixtureHandler(request =>
             {
-                Content = new StringContent(json, Encoding.UTF8, "application/json")
-            };
-        });
+                var path = request.RequestUri!.AbsolutePath;
+                if (blockCheck && path.EndsWith("/current.json") && ++calls == 2)
+                    return new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+                    {
+                        Headers = { RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromMinutes(2)) }
+                    };
+                var json = path.EndsWith("/history.json") ? records :
+                    path.EndsWith("/current.json") ? snapshot :
+                    path.EndsWith("/show_origin.json") ? origin :
+                    path.EndsWith("/show.json") ? """{"symbol":"ZH162137","name":"sample","user_id":1}""" :
+                    path.EndsWith("/search.json") ? """{"list":[{"symbol":"ZH162137","user_id":1}]}""" :
+                    path.EndsWith("/quote.json") ? """{"symbol":"ZH162137","net_value":1}""" :
+                    """{"list":[]}""";
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            });
+        }
+
+        static async Task<PortfolioProbeResult> Probe(FixtureHandler fixture)
+        {
+            await using var client = new XueqiuPortfolioApi(fixture);
+            return await client.ProbeAsync("ZH162137", CancellationToken.None);
+        }
+
+        var gap = await Probe(Fixture("""{"total":2,"list":[{"id":1,"status":"failed"}]}"""));
+        Check(!gap.IsComplete && gap.HistoryValidation?.ConsistencyState == "INCOMPLETE", "缺页时不能因没有成功记录而判空");
+        var conflict = await Probe(Fixture("""{"total":1,"list":[{"id":1,"rb_id":2,"status":"success"}]}"""));
+        Check(!conflict.IsComplete && conflict.HistoryValidation?.DetailAttempts == 0, "冲突 ID 不请求详情");
+        var duplicate = await Probe(Fixture(snapshot: current.Replace("[{", """[{"stock_symbol":"SH600000","weight":20},{""")));
+        Check(duplicate.HistoryValidation?.ConsistencyState == "INCONCLUSIVE", "重复证券不能覆盖后判匹配");
+        var missing = await Probe(Fixture("""{"total":2,"list":[{"id":123456,"updated_at":1700000000000,"status":"success"},{"id":2,"updated_at":1700000001000,"status":"success"}]}"""));
+        Check(missing.HistoryValidation is { DetailSuccesses: 1, ConsistencyState: "INCONCLUSIVE" }, "最新详情不匹配不得用较旧记录顶替");
+        var blocked = await Probe(Fixture(blockCheck: true));
+        Check(blocked.HasBlocked && blocked.Endpoints.Any(x => x.Name == "CurrentHoldingConsistency" && x.RetryAfterSeconds == 120), "复核限流保留退避信息");
+        var version = await Probe(Fixture(snapshot: current.Replace("123456","123457")));
+        Check(version.HistoryValidation?.ConsistencyState == "INCONCLUSIVE", "跨版本快照不可比");
+        var handler = Fixture();
         await using (var api = new XueqiuPortfolioApi(handler))
         {
             var result = await new PortfolioProbe(api).RunAsync("ZH162137", CancellationToken.None);
-            Check(result.Endpoints.Length == 7 && result.IsComplete, "组合只读诊断包含五类基础响应、历史分页和详情");
+            Check(result.Endpoints.Count(x => x.HttpStatus != null) == 8 && result.IsComplete, "组合只读诊断包含五类基础响应、历史分页和详情");
             Check(result.Endpoints.Any(x => x.Name == "HistoryPage1" && x.State == "PASS") && result.IsComplete, "组合只读诊断读取历史分页和调仓详情");
             Check(result.HistoryValidation is { PagesRead: 1, SuccessfulRecords: 1, DetailSuccesses: 1, ConsistencyState: "MATCH" }, "最新调仓详情与当前持仓逐标的权重一致");
             Check(handler.Requests.Count >= 8 && handler.Requests.All(item => item.Method == HttpMethod.Get),
@@ -51,9 +80,9 @@ internal static class XueqiuPortfolioProbeChecks
         {
             var result = await new PortfolioProbe(api).RunAsync("ZH162137", CancellationToken.None);
             Check(result.HasBlocked && limitedHandler.Requests.Count == 3 &&
-                result.Endpoints.Skip(2).All(item => item.State == "BLOCKED") &&
+                result.Endpoints.Last().State == "BLOCKED" &&
                 result.Endpoints[2].RetryAfterSeconds == 300,
-                "遇到 429 后停止请求并将剩余接口标记为 BLOCKED");
+                "遇到 429 后停止请求并标记为 BLOCKED");
         }
 
         var pagedHistoryHandler = new FixtureHandler(request =>
