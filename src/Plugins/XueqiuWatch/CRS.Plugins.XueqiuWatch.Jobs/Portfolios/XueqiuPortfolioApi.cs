@@ -221,7 +221,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
                 var errorBytes = await ReadBoundedAsync(response.Content, deadline.Token);
                 using var errorDocument = JsonDocument.Parse(errorBytes);
                 var errorCode = ReadBusinessCode(errorDocument.RootElement);
-                return (Make(errorCode == 110017 ? "BLOCKED" : "FAIL", status, mediaType, errorCode, null,
+                return (Make(errorCode is 110017 or 400016 or 401 or 403 ? "BLOCKED" : "FAIL", status, mediaType, errorCode, null,
                     retryAfter, errorCode == 110017 ? "雪球业务限流，停止历史采集。" : "历史接口 HTTP 400 业务错误。"), null);
             }
             if (status == 400)
