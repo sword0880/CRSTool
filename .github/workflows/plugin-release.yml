@@ -298,29 +298,7 @@ jobs:
             }
             $checksums[$Matches[2]] = $Matches[1]
           }
-          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)?$' })
-            if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
-            $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
-          }
-          foreach ($metadata in $expected | Where-Object { $_.Name -match '\.zip\.json$' }) {
-            $compatibility = Get-Content -LiteralPath (Join-Path $download $metadata.Name) -Raw | ConvertFrom-Json
-            if ($compatibility.minimumWorkerVersion -cnotmatch '^\d+\.\d+\.\d+$' -or
-                $compatibility.packageBytes -isnot [long] -or $compatibility.packageBytes -le 0) {
-              throw "Published compatibility metadata is invalid: $($metadata.Name)"
-            }
-            $archiveName = $metadata.Name.Substring(0, $metadata.Name.Length - 5)
-            if ($checksums.ContainsKey($archiveName)) {
-              $archive = Get-Item -LiteralPath (Join-Path $download $archiveName)
-              if ($compatibility.packageBytes -ne $archive.Length) {
-                throw "Published compatibility packageBytes mismatch: $($metadata.Name)"
-              }
-            }
-          }
-          "Post-publish readback passed: $env:PLUGIN_RELEASE_TAG; $($expected.Count) assets downloaded and SHA-256 verified." |
-            Tee-Object -FilePath (Join-Path $root 'readback-result.txt')
-          "Post-publish readback: **passed** ($($expected.Count) assets independently downloaded and verified)." >> $env:GITHUB_STEP_SUMMARY
- }) {
+          foreach ($file in $expected | Where-Object { $_.Name -match '\.zip(\.json)?$' }) {
             if (!$checksums.ContainsKey($file.Name)) { throw "Checksum entry missing for $($file.Name)." }
             $actual = (Get-FileHash -LiteralPath (Join-Path $download $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actual -cne $checksums[$file.Name]) { throw "SHA256SUMS.txt mismatch for $($file.Name)." }
