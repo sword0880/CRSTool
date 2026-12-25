@@ -154,7 +154,8 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
                 Verify(root, package, activating: false);
             else
             {
-                Directory.Move(PackageVerifier.Resolve(stagingRoot, package.Directory), destination);
+                // Windows 可能短暂占用刚校验的 DLL。复用安装器的限时重试，不覆盖已有包、不更改权限。
+                DirectoryActivation.Move(root, PackageVerifier.Resolve(stagingRoot, package.Directory), destination);
                 created = true;
             }
 
@@ -400,7 +401,7 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
             _ = UpgradeFiles.Inventory(candidatePath, live: false);
             var evidence = UpgradeFiles.Child(root, ".recovery/" + channel.Id + "/" + record.TransactionId.ToString("N"));
             Directory.CreateDirectory(evidence);
-            Directory.Move(candidatePath, UpgradeFiles.Child(evidence, "candidate-" + Guid.NewGuid().ToString("N")));
+            DirectoryActivation.Move(root, candidatePath, UpgradeFiles.Child(evidence, "candidate-" + Guid.NewGuid().ToString("N")));
         }
         AdvanceTransaction(record, InstallationStage.RolledBack, "PluginUpdateRecoveredBeforeActivation");
         recovery = "未完成的插件更新已撤销，候选文件保留以供检查。";
