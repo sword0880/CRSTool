@@ -818,7 +818,9 @@ internal static class DesktopPluginUpdateChecks
             var metadataHash = Convert.ToHexString(SHA256.HashData(metadata));
             object Asset(string asset) => new { name = asset, state = "uploaded", size = Bytes.Length, digest };
             HttpContent content;
-            if ((PublicOnly || DesktopRelease) && url == $"{WorkerGitHubReleases.ReleasesPage}/download/{tag}/SHA256SUMS.txt")
+            if (url == "https://raw.githubusercontent.com/sword0880/CRSTool/main/release/plugin-revocations.json")
+                content = new StringContent("{\"schemaVersion\":1,\"updatedAt\":\"2026-12-25T00:00:00Z\",\"revocations\":[]}");
+            else if ((PublicOnly || DesktopRelease) && url == $"{WorkerGitHubReleases.ReleasesPage}/download/{tag}/SHA256SUMS.txt")
                 content = new StringContent($"{digest[7..]}  {name}\n"+(DesktopRelease?$"{metadataHash}  {name}.json\n":""));
             else if (RateLimited && request.RequestUri?.Host == "api.github.com")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
