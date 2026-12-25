@@ -200,6 +200,7 @@ public partial class MainWindow
             automaticPluginChecks.RecordCheck(id, DateTimeOffset.UtcNow);
             pluginUpdateNotices[id] = interactive ? "正在检查插件更新…" : "正在自动检查插件更新…";
             var service = DesktopPluginReleaseService.Shared;
+            await service.RefreshRevocationsAsync([store], timeout.Token);
             var listings = await service.BrowseAsync([store.Channel], timeout.Token);
             var listing = listings.FirstOrDefault(item => item.Channel.Id == id && item.DesktopVersion == DesktopUpdateService.CurrentVersion && store.CanOffer(item.Release.Version, current));
             if (listing is null) return $"当前版本 {current}，未发现适用于此 WPF 版本的更新。";
