@@ -42,7 +42,7 @@ public sealed class InstallationDirectoryAuditReader
                 journals[desktop.TransactionId.ToString("N")] = new JournalSnapshot("Desktop", desktop.Stage.ToString(),
                     desktop.UpdatedAt, desktop.PreviousVersion, desktop.CandidateVersion);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException or System.Text.Json.JsonException)
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.Security.SecurityException or System.Text.Json.JsonException)
         {
             warnings.Add($"Desktop installation journal 无法核验：{error.GetType().Name}；相关目录全部按 Unknown 保留。");
         }
