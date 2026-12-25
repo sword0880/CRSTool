@@ -109,8 +109,9 @@ foreach($name in @('Abstractions','PluginHost','Ipc','Service','PluginRunner')){
     foreach($reference in $project.SelectNodes('//ProjectReference')){
         # 公共通知只在服务组合根装配；其它后台层不能反向依赖通知实现。
         $sharedNotification=$name -eq 'Service' -and $reference.Include -eq '../../Shared/CRS.Notifications/CRS.Notifications.csproj'
+        $sharedUpdateCore=$name -eq 'Service' -and $reference.Include -eq '../../Update/CRS.Update.Core/CRS.Update.Core.csproj'
         $sharedTime=$name -eq 'Abstractions' -and $reference.Include -eq '../../Shared/CRS.Common/CRS.Common.csproj'
-        Assert-Boundary ($reference.Include -match 'CRS\.Worker\.' -or $sharedNotification -or $sharedTime) "后台项目越过服务边界：$name"
+        Assert-Boundary ($reference.Include -match 'CRS\.Worker\.' -or $sharedNotification -or $sharedUpdateCore -or $sharedTime) "后台项目越过服务边界：$name"
     }
 }
 [xml]$backgroundContract=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Abstractions/CRS.Worker.Abstractions.csproj')
