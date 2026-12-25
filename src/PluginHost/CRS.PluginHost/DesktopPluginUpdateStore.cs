@@ -23,7 +23,7 @@ public sealed record DesktopPluginChannel(string Id, string Name, string TagPref
 public sealed record DesktopPluginTransactionStatus(string PreviousVersion, string CandidateVersion,
     InstallationStage Stage, DateTimeOffset UpdatedAt);
 
-/// <summary>Repository-controlled revocation feed. Entries are bound to an exact plugin version and package SHA-256.</summary>
+/// <summary>Repository-controlled revocation feed. Entries are bound to an exact plugin version and plugin.json manifest SHA-256.</summary>
 public sealed record DesktopPluginRevocationEntry(string PluginId, string Version, string Tag, string ManifestSha256,
     string Reason, DateTimeOffset RevokedAt);
 public sealed record DesktopPluginRevocationDocument(int SchemaVersion, DateTimeOffset UpdatedAt,
@@ -36,6 +36,7 @@ public sealed record DesktopPluginRevocationDocument(int SchemaVersion, DateTime
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in Revocations)
         {
+            if (entry is null) throw new InvalidDataException("桌面插件撤销清单包含空记录。");
             var plugin = CRS.Update.Core.PluginRegistry.Find(entry.PluginId);
             if (plugin?.Desktop is null || string.IsNullOrWhiteSpace(entry.Tag) ||
                 !Version.TryParse(entry.Version, out var version) || version.Build < 0 || version.Revision >= 0 ||
