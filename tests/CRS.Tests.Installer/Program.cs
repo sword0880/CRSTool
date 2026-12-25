@@ -32,6 +32,11 @@ Directory.CreateDirectory(root);
 var passed = 0;
 try
 {
+    if (args is ["--directory-audit-checks"])
+    {
+        await InstallationDirectoryAuditChecks.RunAsync(root);
+        return;
+    }
     if (args is ["--upgrade-preflight-checks"])
     {
         await UpgradeExecutionChecks.RunPreflightAsync(root);
@@ -124,6 +129,7 @@ try
     await TestUpgradeJournalWorkerCompatibilityAsync();
     await TestSharedProductTransactionJournalsAsync();
     await TestUnifiedInstallationDiagnosticsAsync();
+    await InstallationDirectoryAuditChecks.RunAsync(root);
     TestRecoveryPolicyBlocksNewFactsRollback();
     TestRecoveryPolicyRequiresMatchingSnapshot();
     await TestUpgradeStateMachineMarksIrreversibleBoundaryAsync();
