@@ -44,7 +44,7 @@ dotnet run --project src/Desktop/CRS.Desktop.Wpf
 
 ## 文档入口
 
-- [版本升级目标架构](docs/architecture/UPDATE_ARCHITECTURE.md) · [升级整改顺序与验收条件](docs/architecture/ARCHITECTURE_REMEDIATION_PLAN.md#update-remediation)
+- [版本升级目标架构](docs/architecture/UPDATE_ARCHITECTURE.md) · [升级整改顺序与验收条件](docs/architecture/ARCHITECTURE_REMEDIATION_PLAN.md#update-remediation) · [Windows 安装目录治理与清理整改方案](docs/architecture/INSTALLATION_DIRECTORY_CLEANUP_PLAN.md)
 
 - [文档中心](docs/README.md)：所有当前权威文档与专题导航。
 - [当前架构](docs/architecture/CURRENT_ARCHITECTURE.md) · [桌面生命周期](docs/architecture/DESKTOP_LIFECYCLE.md) · [Windows C# 安装维护架构](docs/architecture/WINDOWS_INSTALLER_REFACTOR.md) · [架构状态](docs/architecture/ARCHITECTURE_STATUS.md) · [未关闭问题](docs/KNOWN_ISSUES.md)。

@@ -526,3 +526,67 @@ dotnet run --project tests/CRS.Tests.Background -- --xueqiu-portfolio-probe
 - HTTP 400 + `error_code=110017` 与 HTTP 429 均识别为限流并停止后续请求。
 
 当前探测器仍未解析历史调仓的 `rb_id` 并读取 `show_origin.json` 调仓详情，也没有完成 history 全分页与持仓/最新调仓一致性核对。这些属于 Phase 1B 验收缺口，不能因六个基础端点返回 PASS 就宣布 Phase 1 通过。
+
+
+### 13.6 CI 首轮编译反馈与修复（2026-12-25）
+
+PR #105 首轮 Worker recovery build 已成功 Restore，但编译失败，定位为：
+
+- `XueqiuPortfolioApi.ReadEndpointAsync` 的响应结构校验使用了组合代码 `symbol`，但该参数未传入方法作用域；
+- 已修复：调用端显式传入 `symbol`，方法签名接收该参数；
+- 同时将 `Retry-After` 的 Delta 与 HTTP Date 两种格式都纳入退避秒数解析。
+
+修复提交：`cae10e7451815283c57d8a200877c1726e2f5b46`（main）。
+
+PR #105 已同步修复并重新触发检查。第二轮 CI 尚在排队/运行中，当前不能标记编译通过。待 Worker recovery build 完成后，还需确认新增的 `--xueqiu-portfolio-probe` fixture 步骤实际执行通过。
+
+
+### 13.7 第二轮 CI：编译通过，限流断言修正（2026-12-25）
+
+第二轮 Worker recovery CI 已确认：
+
+- Restore：PASS；
+- Build Worker recovery tests：PASS，0 warning / 0 error；
+- 六类基础接口 Fixture 前五项通过，包括 GET-only、API 域、历史第一页、组合身份精确匹配；
+- 随后在 429 限流断言失败。复核确认是测试预期错误：请求顺序为 BasicInfo、CubeSearch、CurrentHolding，因此限流发生在第 3 次请求，而测试仍按旧的第 2 次请求计数；
+- 已修正为请求数 3、从第 3 个结果开始检查 BLOCKED，并验证 Retry-After=300 秒；
+- 修正已同步 main 与 PR #105，PR 已重新触发 CI。
+
+这次失败属于 Fixture 断言边界错误，不是 API 实现编译错误。仍须等待重跑后的 Fixture 实际通过，不能提前标记 Phase 1C 验收完成。
+
+
+## 14. Phase 1D：历史分页、调仓详情及一致性验证（2026-12-25）
+
+本轮新增/扩展只读探测能力：
+
+1. 历史调仓分页：每页 20 条，最多读取 5 页；按 `id` / `rb_id` 去重，仅 `status=success` 的记录进入详情抽样。优先使用明确的 `total_count` / `total` 判断是否还有下一页；缺少总数时，按满页继续读取，遇到不足一页停止。
+2. 调仓详情：对最新最多 3 条成功调仓调用 `/cubes/rebalancing/show_origin.json?rb_id={id}&cube_symbol={symbol}`。接口路径和参数参考公开实现；CRS 使用 api 域，线上是否允许仍待 Worker 实测。
+3. 当前持仓一致性：只有详情返回可识别的 `rebalancing_histories`，且每行包含股票代码、目标权重并且没有 `prev_weight` 变动行时，才把详情视为可能的完整目标持仓快照，与 `current.json` 的 `last_rb.holdings` 逐标的核对。权重容差 0.02 个百分点。
+4. 证据不足时返回 `INCONCLUSIVE`，不把变动明细误判为完整快照；明确不一致时返回 `MISMATCH`，不得自动修正数据。
+5. 分页最多 5 页、详情最多 3 条，避免首次诊断产生无界请求；达到页数上限且末页仍满页时标记 `INCOMPLETE`。
+6. 基础接口一旦触发 BLOCKED，立即停止全部后续分页/详情请求，不再继续探测。
+
+### 14.1 新增离线验收
+
+`--xueqiu-portfolio-probe` 增加以下 Fixture：
+
+- 历史分页从第一页推进到第二页，直到不足一页；
+- 历史调仓记录按 id 去重；
+- 最新成功调仓读取 `show_origin.json`；
+- 完整目标持仓与 current 持仓逐标的匹配；
+- 基础端点限流后不再请求历史分页或详情；
+- 全部请求仍为 GET，且只访问 api.xueqiu.com。
+
+PR #106：<https://github.com/sword0880/CRSTool/pull/106>
+
+**限制说明：** 以上为代码实现和离线 Fixture 设计。当前尚未通过真实 Worker 验证 `show_origin.json` 的实际响应结构，也没有证明雪球返回的详情一定是全量目标持仓。只有当线上响应满足完整快照判定条件，才会产生 MATCH；否则如实报告 INCONCLUSIVE。历史首次诊断仅读取最多 5 页（100 条）并抽查最多 3 条详情，不能据此宣称已取得整个组合的完整历史。下一阶段须根据真实响应决定是否采用更长周期、低频分页补采。
+
+
+### 14.2 分页完整性与边界修订
+
+- 不再重复请求历史第一页：六类基础探测中的 History 请求由专用分页读取器统一承担。
+- 调仓 ID 兼容 JSON 数字和字符串两种类型，避免数值型 `id` 被误当作缺失。
+- 如果响应提供 `total_count` / `total`，采集结束后核对实际去重记录数；少于服务端声明总数时追加 `HistoryCoverage=INCOMPLETE`。
+- 如果服务端没有总数，则以不足一页作为自然结束；达到 5 页上限且最后一页仍满时标记 INCOMPLETE。
+- 基础端点出现 BLOCKED 后不再请求历史页、详情或一致性核对。
+- 详情与 current 的通用 JSON 读取器不再错误要求所有响应都有 `list` 数组；按各自结构单独验证。

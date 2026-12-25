@@ -69,3 +69,13 @@ Core 定义观点和采集协议；WPF 负责交互；Jobs 管理独立 SQLCiphe
 - 遇到 429、登录/访问拒绝或 HTML 挑战页会停止后续请求并退避；响应正文和 Cookie 不写入日志。
 - 当前已实现六类基础端点的只读探测（组合详情、精确搜索、当前持仓、历史调仓第一页、行情、净值列表），并编写离线 fixture；尚未完成 CI 构建、测试 Worker 实测、调仓详情及历史分页完整性验收。不得据此认为雪球组合接口已验证通过，也不得提前进行组合业务表迁移。
 - 离线测试入口：`CRS.Tests.Background --xueqiu-portfolio-probe`。
+
+
+### 组合追踪 Phase 1D：历史分页与调仓详情（验证中）
+
+- 历史接口按每页 20 条、最多 5 页读取；按调仓 ID 去重，达到安全页数上限仍有下一页时标记不完整。
+- 对最新最多 3 条成功调仓调用 `show_origin.json` 详情接口。
+- 只有详情具备完整目标持仓快照特征时，才与 `current.json` 的 `last_rb.holdings` 比较；不满足条件返回 INCONCLUSIVE，不推断、不自动修正。
+- 基础 API 触发限流或认证阻断后，停止所有后续分页和详情请求。
+- 离线验收覆盖分页、重复 ID、调仓详情和持仓权重 MATCH；CI 正在运行，真实 Worker / Cookie 线上验证仍未完成。
+- 变更 PR：<https://github.com/sword0880/CRSTool/pull/106>。
