@@ -179,15 +179,29 @@ internal sealed class AuthorPicker : WatchEditor
 
     private static DataTemplate CreateRowTemplate()
     {
-        var grid = new FrameworkElementFactory(typeof(Grid));
-        grid.SetValue(FrameworkElement.MinHeightProperty, 46d);
-        grid.AppendChild(new FrameworkElementFactory(typeof(ColumnDefinition)));
-        var metricColumn = new FrameworkElementFactory(typeof(ColumnDefinition));
-        metricColumn.SetValue(ColumnDefinition.WidthProperty, new GridLength(150));
-        grid.AppendChild(metricColumn);
-        var accountColumn = new FrameworkElementFactory(typeof(ColumnDefinition));
-        accountColumn.SetValue(ColumnDefinition.WidthProperty, new GridLength(128));
-        grid.AppendChild(accountColumn);
+        var panel = new FrameworkElementFactory(typeof(DockPanel));
+        panel.SetValue(FrameworkElement.MinHeightProperty, 46d);
+        panel.SetValue(DockPanel.LastChildFillProperty, true);
+
+        var account = new FrameworkElementFactory(typeof(TextBlock));
+        account.SetBinding(TextBlock.TextProperty, new Binding("Author.Account"));
+        account.SetValue(FrameworkElement.WidthProperty, 128d);
+        account.SetValue(DockPanel.DockProperty, Dock.Right);
+        account.SetValue(TextBlock.FontSizeProperty, 12d);
+        account.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
+        account.SetValue(TextBlock.TextAlignmentProperty, TextAlignment.Right);
+        account.SetResourceReference(TextBlock.ForegroundProperty, "BrandTextHintBrush");
+        panel.AppendChild(account);
+
+        var metric = new FrameworkElementFactory(typeof(TextBlock));
+        metric.SetBinding(TextBlock.TextProperty, new Binding(nameof(Row.Metric)));
+        metric.SetValue(FrameworkElement.WidthProperty, 150d);
+        metric.SetValue(DockPanel.DockProperty, Dock.Right);
+        metric.SetValue(TextBlock.FontSizeProperty, 12d);
+        metric.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
+        metric.SetValue(TextBlock.TextAlignmentProperty, TextAlignment.Center);
+        metric.SetResourceReference(TextBlock.ForegroundProperty, "BrandTextSecondaryBrush");
+        panel.AppendChild(metric);
 
         var name = new FrameworkElementFactory(typeof(TextBlock));
         name.SetBinding(TextBlock.TextProperty, new Binding("Author.Name"));
@@ -196,27 +210,9 @@ internal sealed class AuthorPicker : WatchEditor
         name.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
         name.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
         name.SetResourceReference(TextBlock.ForegroundProperty, "BrandTextPrimaryBrush");
-        grid.AppendChild(name);
+        panel.AppendChild(name);
 
-        var metric = new FrameworkElementFactory(typeof(TextBlock));
-        metric.SetBinding(TextBlock.TextProperty, new Binding(nameof(Row.Metric)));
-        metric.SetValue(Grid.ColumnProperty, 1);
-        metric.SetValue(TextBlock.FontSizeProperty, 12d);
-        metric.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
-        metric.SetValue(TextBlock.TextAlignmentProperty, TextAlignment.Center);
-        metric.SetResourceReference(TextBlock.ForegroundProperty, "BrandTextSecondaryBrush");
-        grid.AppendChild(metric);
-
-        var account = new FrameworkElementFactory(typeof(TextBlock));
-        account.SetBinding(TextBlock.TextProperty, new Binding("Author.Account"));
-        account.SetValue(Grid.ColumnProperty, 2);
-        account.SetValue(TextBlock.FontSizeProperty, 12d);
-        account.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
-        account.SetValue(TextBlock.TextAlignmentProperty, TextAlignment.Right);
-        account.SetResourceReference(TextBlock.ForegroundProperty, "BrandTextHintBrush");
-        grid.AppendChild(account);
-
-        return new DataTemplate { VisualTree = grid };
+        return new DataTemplate { VisualTree = panel };
     }
 
     private static Style CreateRowStyle()
