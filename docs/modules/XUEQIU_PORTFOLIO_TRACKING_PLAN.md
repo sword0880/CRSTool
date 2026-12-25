@@ -279,3 +279,126 @@ Phase 1 和数据层验收后再开发：
 - 参考采集实现：<https://github.com/rayjiu/snowball-combine-rebalance>
 - 参考客户端：<https://github.com/Pa55w0rd/pysnowball>
 - 参考组合接口项目：<https://github.com/Horizon12275/xueqiu>
+
+
+## 11. 外部实现复核补充（2026-12-25）
+
+本节基于以下两个公开实现的代码复核，作为原 Phase 1/后续实施方案的补充。它们是实现参考，不代表其接口在 CRS 当前 Worker 网络出口和 Cookie 下必然可用。
+
+- Go 参考：<https://github.com/zmzybsgz/xq-monitor/blob/main/internal/xueqiu/client.go>
+- Python 参考：<https://github.com/icekale/vpush/blob/main/app/fetchers/combination.py>
+- Python 雪球身份/会话实现：<https://github.com/icekale/vpush/blob/main/app/fetchers/xueqiu.py>
+
+### 11.1 关键结论：优先验证 api.xueqiu.com
+
+两个实现提供了不同网络路径的经验：
+
+- Go `xq-monitor` 直接请求 `https://xueqiu.com/cubes/rebalancing/current.json`，通过常规 HTTP Client、浏览器 UA/Referer 和 Cookie 获取当前持仓；并对幂等 GET 做有限次数重试。
+- Python `vpush` 的组合采集明确将组合接口统一请求到 `https://api.xueqiu.com`，包括 history、quote、current、nav_daily 和 cube search。其项目注释记录：网页域组合接口在其出口环境遇到 400016/110017 或挑战页，而 api 域路径可正常返回。
+- `vpush` 对网页会话使用 curl-cffi Chrome 指纹会话，并强调 Cookie jar、同一会话预热和挑战页识别；其作者同时实现 App 身份通道。该机制是针对其部署环境的经验，不能直接推断 CRS 必须引入 curl-cffi 或注册 App 身份。
+
+因此 CRS Phase 1 的请求顺序调整为：
+
+1. 首先验证 `api.xueqiu.com/cubes/*`，与 `vpush` 组合采集路径保持一致；
+2. 将 `xueqiu.com/cubes/*` 作为对照路径，不作为唯一实现；
+3. 对同一接口、同一组合、同一会话记录域名、状态码、Content-Type、业务错误码和响应结构；
+4. 只有实测表明当前 .NET HttpClient 在 api 域被挑战时，才评估浏览器 TLS 指纹兼容方案；不得先行引入不必要的第三方运行时；
+5. 不复制或实现任何绕过验证码、风控或访问控制的逻辑。遇到挑战应标记 BLOCKED 并退避。
+
+### 11.2 组合接口清单修订
+
+| 能力 | 首选候选路径（api 域） | 参数/说明 |
+|---|---|---|
+| 组合搜索/资料 | `/query/v1/cube/search.json` | `q=ZH162137&count=5`；按 symbol 精确匹配，提取名称、主理人和头像等 |
+| 当前持仓/现金 | `/cubes/rebalancing/current.json` | `cube_symbol=ZH162137`；读取 `last_rb.holdings`、`last_rb.cash` |
+| 历史调仓 | `/cubes/rebalancing/history.json` | `cube_symbol`、`page`、`count`；逐页读取 `list` |
+| 净值/当日/年化 | `/cubes/quote.json` | 同时传 `code` 和 `cube_symbol` 做兼容性验证；真实字段以响应为准 |
+| 净值曲线 | `/cubes/nav_daily/all.json` | `cube_symbol`；验证组合序列及基准序列的顺序和日期含义 |
+
+`history.json` 中每条成功调仓记录重点检查：
+
+- `id`、`status`、`updated_at`；
+- `rebalancing_histories[]`；
+- `stock_symbol`、`stock_name`；
+- `prev_weight`、`target_weight`；
+- `price` / `stock_price` / `trade_price`（若返回）；
+- `cash_value`。
+
+特别注意：调仓记录可能是全量目标持仓快照，未变化标的会出现 `prev_weight == target_weight`，不能把每一行都当成一次交易。变化事件需先比较前后权重；新建、清仓、增持、减持分别处理。
+
+### 11.3 数据解析与正确性规则
+
+借鉴两个实现的解析逻辑，但在 CRS 中使用强类型 DTO 和显式验证：
+
+- 当前持仓以 `last_rb.holdings` 为主要结构；兼容响应外层 `data` 包装，但未知结构必须报 schema mismatch，不能静默解析为空。
+- `weight` 可能为整数/小数；需要统一单位（百分比），禁止将 0.25 未经确认就误当 0.25% 或 25%。
+- 现金优先验证 `last_rb.cash`；历史调仓中的 `cash` 可能只是由变更项计算出的非真实值。若要计算现金比例，只有在 `cash_value` 与同一时点组合净值的语义得到确认后才允许计算。
+- quote 兼容顶层按 symbol 包装的对象及 `data` 包装，但保留原始字段路径和解析版本。
+- nav_daily 可能返回数组，其中组合自身与基准各有独立序列；必须通过 symbol/名称/样本日期核实序列身份，不能仅依赖固定数组下标。
+- 股票标识优先使用 `stock_symbol`；名称仅作展示和缺失时的弱匹配，不可作为主要幂等键。
+
+### 11.4 调仓事件与持仓快照：双来源模型
+
+采用 `history` 作为调仓事件事实来源，`current` 作为当前持仓权威快照：
+
+1. 先抓取当前持仓，保存独立快照及采集时间；
+2. 再增量抓取历史调仓，以 `id` 去重；
+3. 每发现新调仓，强制刷新 current 持仓，不沿用 TTL 内旧快照；
+4. 对历史事件按时间顺序应用 `rebalancing_histories` 时，处理清仓（目标权重为 0 或缺失需结合接口语义确认）、新增和权重覆盖；
+5. 应用结果与 current 最新快照进行一致性比对；
+6. 不一致时以 current 展示当前持仓，将历史推演结果标记为不一致，不覆盖权威快照；
+7. 历史补采只补事件，不生成实时提醒；只有越过已确认的采集水位后出现的新事件才触发提醒。
+
+对 `prev_weight == target_weight` 的记录不生成变动通知。若缺少 prev/target，标记为未知，不猜测动作。
+
+### 11.5 请求会话、限流与错误处理修订
+
+- 所有请求必须使用可复用的 HttpClient/连接池，组合采集会话与作者时间线会话隔离，避免 Cookie、UA 或 Referer 相互污染。
+- Cookie 以 CookieContainer 按域/path 管理；禁止简单拼接到日志或异常。对比 api 域和网页域时，明确记录 Cookie 是否实际匹配并发送，但不记录值。
+- 识别 HTTP 401/403、429、400 + `error_code=110017`、其他业务错误码，以及 HTTP 200 返回 HTML 挑战页。
+- 429/110017 必须触发组合采集专属平台冷却和指数退避，不能按普通网络异常快速重试。
+- 挑战页/验证码/访问拒绝标记 BLOCKED，停止该轮采集；不尝试自动解挑战或频繁轮换身份。
+- GET 请求有限重试，遵循 Retry-After；避免多个组合并发撞击雪球。
+- quote、holdings、nav 三类快照采用独立 TTL 和独立失败状态：某一快照失败不应阻断历史调仓事件采集；但任何不完整快照不能用于推断清仓。
+
+### 11.6 调度与性能建议
+
+参考 `vpush` 的快照 TTL 思路，CRS 初始建议：
+
+| 数据 | 初始 TTL/频率 | 说明 |
+|---|---:|---|
+| 历史调仓第一页 | 30–60 秒 | 用户明确要求自动变化提醒；需先通过限流验证 |
+| 当前持仓 | 5 分钟 | 发现新调仓时强制刷新 |
+| 组合 quote | 60 秒 | 用于最新净值/当日表现 |
+| nav 曲线 | 1 小时 | 历史序列不需要高频刷新 |
+| 历史分页补全 | 每日低峰 | 与增量轮询分离，严格限速 |
+
+以上只是参考项目配置，不应直接照搬为 CRS 全量组合的固定频率。上线频率须根据实际订阅组合数量、API 响应和 429/110017 反馈做压测与动态降频。调度应采用有界并发、每组合互斥、平台级限流和持久化退避状态。
+
+### 11.7 对 CRS 原方案的实施调整
+
+- Phase 1 接口优先级由原先的网页域候选改为 api 域优先、网页域对照。
+- 新增 cube search 资料接口和 nav_daily 基准序列验证。
+- 新增历史调仓全量快照行过滤、现金字段语义、current/history 一致性测试。
+- 当前持仓快照 TTL 不能阻止新调仓后的强制刷新。
+- 快照失败与调仓事件采集解耦。
+- 不采用 Go 参考实现中的交易建议/交易动作模块；CRS 只监控组合，不提供自动交易能力。
+- 不直接复制 Go/Python 实现代码；只吸收接口路径、字段语义、会话隔离、错误识别、快照缓存和差异检测设计，并以 CRS 的 .NET 10、现有 Cookie 安全存储、Quartz、SQLCipher 和插件架构实现。
+
+### 11.8 新增验收测试
+
+- [ ] api 域与网页域同接口对照，记录各自状态及业务错误；
+- [ ] cube search 精确匹配组合 symbol，防止搜索结果误配；
+- [ ] current 响应解析 `last_rb.holdings` 和现金；
+- [ ] history 分页、重复 ID、全量未变化持仓行过滤；
+- [ ] 新建、清仓、增持、减持四种动作；
+- [ ] 现金字段伪值场景，禁止错误展示现金比例；
+- [ ] quote 顶层 symbol 包装与 data 包装；
+- [ ] nav 自身序列/基准序列身份验证；
+- [ ] 新调仓触发 current 强制刷新；
+- [ ] 快照接口失败不阻断调仓事件；
+- [ ] 429、110017、401/403、HTML 挑战页和 Retry-After；
+- [ ] 多组合并发受限，作者动态采集不受影响；
+- [ ] Cookie、Token、代理凭据在日志和诊断报告中零泄漏。
+
+**本次仅更新技术方案，没有执行雪球 API 请求、读取本机 Cookie、修改 Worker 代码或触发任何交易操作。**
