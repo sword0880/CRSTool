@@ -730,8 +730,16 @@ internal static class DesktopPluginUpdateChecks
         return path;
     }
 
-    private static DesktopPluginUpdateStore Store(string storage, DesktopPluginChannel? channel = null) =>
-        new(storage, Host, HostBuild, WorkerProtocol.Version, channel ?? DesktopPluginChannel.Xueqiu);
+    private static DesktopPluginUpdateStore Store(string storage, DesktopPluginChannel? channel = null)
+    {
+        var store = new DesktopPluginUpdateStore(storage, Host, HostBuild, WorkerProtocol.Version,
+            channel ?? DesktopPluginChannel.Xueqiu);
+        // Test hosts do not run MainWindow's network bootstrap. Seed the same valid empty administrator feed
+        // that a successful production bootstrap would persist, rather than weakening production fail-closed behavior.
+        if (!store.HasRevocationSnapshot)
+            store.UpdateRevocations(new DesktopPluginRevocationDocument(1, DateTimeOffset.UtcNow, []));
+        return store;
+    }
 
     private static InstallationJournalEntry? ReadPluginJournal(string storage, DesktopPluginChannel? channel = null)
     {
