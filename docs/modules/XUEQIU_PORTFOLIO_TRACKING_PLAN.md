@@ -402,3 +402,52 @@ Phase 1 和数据层验收后再开发：
 - [ ] Cookie、Token、代理凭据在日志和诊断报告中零泄漏。
 
 **本次仅更新技术方案，没有执行雪球 API 请求、读取本机 Cookie、修改 Worker 代码或触发任何交易操作。**
+
+
+## 12. CRS 现有代码基础设施审查（2026-12-25）
+
+本轮已对 `main` 分支现有观点追踪代码进行静态审查，重点文件：
+
+- `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/Feeds/XueqiuPostApi.cs`
+- `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/Feeds/XueqiuLoginCookie.cs`
+- `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/Feeds/XueqiuApiFailure.cs`
+- `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/Storage/WatchStore.LoginSession.cs`
+- `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/XueqiuBackgroundEntry.cs`
+- `tests/CRS.Tests.Background/XueqiuTimelineChecks.cs`
+
+### 12.1 已有能力可直接复用
+
+1. **Cookie 安全存储已存在**：登录 Cookie 存于 SQLCipher 的 `login_session` 表，由 `WatchStore.ReadLoginCookie()` 在 Worker 内读取；私有数据接口的 `login-status` 不返回 Cookie。现有测试也验证了保存响应不回显凭据。
+2. **Cookie 已做最小化规范化**：`XueqiuLoginCookie.Normalize()` 只保留 `xq_a_token`、`xqat`、`xq_id_token`、`xq_is_login`、`u` 等允许字段，并要求登录态标记及用户 ID。组合采集应复用此规范化结果，不新增第二份明文凭据。
+3. **API 主机已有使用经验**：作者时间线现已访问 `api.xueqiu.com/v4/statuses/user_timeline.json`；`XueqiuPostApi.Open()` 使用 `SocketsHttpHandler`、`CookieContainer`、压缩解码、连接超时及可选代理。
+4. **代理注入入口已存在**：插件会话实现 `IProxyBackgroundSession`，新组合适配器应从 Worker 传入的代理路由创建独立会话，不自行读取系统代理或绕过 CRS 代理策略。
+5. **错误模型可复用但需扩展**：当前 `XueqiuFailureKind` 已覆盖登录失效、访问受限、限流、超时、网络、HTML/挑战页和无效响应；组合 API 应独立记录 endpoint 维度的诊断和冷却，不与作者时间线的 405/退避状态混用。
+6. **现有测试方式适合扩展**：`XueqiuTimelineChecks` 使用注入式 HTTP fixture、临时 SQLCipher 数据库和假 Worker 上下文，适合为组合 API 建立完全离线的解析、错误和 Cookie 注入测试。
+
+### 12.2 发现的边界与实施要求
+
+- 当前 `XueqiuPostApi.Open()` 是作者时间线/原帖读取适配器，不应把组合 API 请求直接塞进该类；组合采集应新增独立的 `XueqiuPortfolioApi`，共享 Cookie 规范化、代理来源和 HTTP 配置原则，但拥有独立连接池、请求状态和限流状态。
+- 当前 Cookie 注入是按 `TimelineAddress` 所在 API 主机创建 Cookie。组合 API 同样优先使用 `api.xueqiu.com`，但仍须用测试确认 CookieContainer 对各组合路径的匹配结果；网页域对照请求不得默认携带 API 主机 Cookie。
+- 当前 `XueqiuLoginCookie` 只允许已定义的登录字段。不得为追求接口成功而擅自扩大 Cookie 白名单或把 Cookie 原样输出到诊断信息。
+- `XueqiuApiFailure` 当前主要服务作者时间线与原帖端点；组合接口必须拥有自己的 endpoint 状态，避免组合接口 405/429 导致观点追踪整体停摆。
+- 组合的历史事件、持仓快照不能复用作者观点表 `opinions` 或动态游标表；应在 Phase 1 通过后单独迁移组合数据表。
+
+### 12.3 下一步工程实施顺序
+
+1. 新增独立 `XueqiuPortfolioApi`，注入 `HttpMessageHandler`/代理路由和规范化 Cookie；生产入口从现有 `WatchStore.ReadLoginCookie()` 读取凭据。
+2. 实现只读探测器，固定样本 `ZH162137`，仅发送 GET；允许选择 api 域主路径及网页域对照路径，默认只测 api 域。
+3. 诊断结果只返回脱敏元数据：endpoint、host、HTTP 状态、Content-Type、业务错误码、解析状态、记录数、耗时；不保存完整响应、不输出 Cookie、不写组合业务数据。
+4. 为每个 endpoint 增加注入式 HTTP fixture 测试：成功 JSON、HTTP 200 HTML、业务错误、空数据、字段缺失、429/Retry-After、401/403、超时和取消。
+5. 将探测入口接入 Worker 的私有诊断操作或独立诊断命令；不得放入日常 Quartz 高频任务，也不得默认每次启动自动执行。
+6. 发布到测试 Worker 后，由 Worker 在用户现有网络/代理和 SQLCipher 凭据上下文中执行一次真实只读验证，回收脱敏报告；确认通过后才进入 Phase 2。
+
+### 12.4 当前执行状态
+
+- [x] 已完成 CRS 现有 Cookie、SQLCipher 存储、API HttpClient、代理注入和错误模型的静态审查。
+- [x] 已确认无需新增 Cookie 管理页面或单独保存组合 Cookie。
+- [x] 已确认组合 API 应独立于作者时间线会话和退避状态。
+- [ ] 尚未新增组合 API 适配器或 Worker 诊断入口。
+- [ ] 尚未在用户 Worker 上发出真实雪球请求；当前 GitHub 连接只能读取/修改仓库文件，不能进入用户运行中的 Worker 进程或解密本机 SQLCipher 凭据。
+- [ ] 尚未取得 `ZH162137` 的真实响应；不能将公开项目记录的接口行为标记为 CRS 实测通过。
+
+**结论：现有 CRS 基础设施足以支持安全的组合只读探测，不需要复制 Cookie 管理、另建代理机制或引入 curl-cffi。下一项代码任务应是新增独立组合 API 适配器及注入式测试，再通过测试 Worker 完成真实 Phase 1 验证。**
