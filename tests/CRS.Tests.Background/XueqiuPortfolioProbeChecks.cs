@@ -57,7 +57,7 @@ internal static class XueqiuPortfolioProbeChecks
         {
             var uri = request.RequestUri!;
             var path = uri.AbsolutePath;
-            var page = System.Web.HttpUtility.ParseQueryString(uri.Query).Get("page");
+            var page = uri.Query.Contains("page=2", StringComparison.Ordinal) ? "2" : "1";
             if (path.EndsWith("history.json", StringComparison.Ordinal))
             {
                 var records = page == "2"
