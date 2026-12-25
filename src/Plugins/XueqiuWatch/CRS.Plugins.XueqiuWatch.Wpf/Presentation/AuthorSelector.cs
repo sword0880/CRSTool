@@ -1,7 +1,9 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media;
 using CRS.Plugins.XueqiuWatch.Core;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
@@ -42,10 +44,10 @@ public sealed class AuthorSelector : Button
 internal sealed class AuthorPicker : WatchEditor
 {
     private sealed record GroupChoice(string? Key, string Label);
-    private sealed record Row(Author Author, string Label);
-    private readonly ListBox list = new() { DisplayMemberPath = nameof(Row.Label) };
-    private readonly TextBox search = new() { MinHeight = 32, MaxLength = 120 };
-    private readonly ComboBox group = new() { DisplayMemberPath = nameof(GroupChoice.Label), MinHeight = 32, Width = 135 };
+    private sealed record Row(Author Author, string Metric);
+    private readonly ListBox list = new();
+    private readonly TextBox search = new() { MinHeight = 36, MaxLength = 120, Padding = new Thickness(10, 5, 10, 5), FontSize = 13 };
+    private readonly ComboBox group = new() { MinHeight = 36, FontSize = 13, Padding = new Thickness(9, 4, 8, 4) };
     private readonly TextBlock count = new() { VerticalAlignment = VerticalAlignment.Center };
     private Author? choice;
 
@@ -56,61 +58,179 @@ internal sealed class AuthorPicker : WatchEditor
     }
 
     private AuthorPicker(Window? owner, Author[] authors, Author? selected, Func<Author, string>? label)
-        : base(owner, "选择作者", 520)
+        : base(owner, "选择作者", 660)
     {
         SizeToContent = SizeToContent.Manual;
-        Height = 500;
-        MinHeight = 300;
-        MinWidth = 360;
-        var options = authors.Select(a => new Row(a, label?.Invoke(a) ?? (a.Account.Length == 0 ? a.Name : $"{a.Name}  ·  {a.Account}"))).ToArray();
+        Width = 660;
+        Height = 560;
+        MinWidth = 480;
+        MinHeight = 380;
+        MaxWidth = 900;
+        MaxHeight = 820;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        ResizeMode = ResizeMode.CanResize;
+
+        var options = authors.Select(author =>
+        {
+            var fullLabel = label?.Invoke(author) ?? (author.Account.Length == 0 ? author.Name : $"{author.Name} · {author.Account}");
+            var metric = fullLabel.Replace(author.Name, "", StringComparison.Ordinal).Replace(author.Account, "", StringComparison.Ordinal)
+                .Replace("·", "", StringComparison.Ordinal).Trim();
+            return new Row(author, metric);
+        }).ToArray();
+
         group.ItemsSource = new[] { new GroupChoice(null, "全部分组"), new GroupChoice("", "未分组") }
-            .Concat(authors.Where(a => a.Account.Length > 0 && !string.IsNullOrEmpty(a.Group)).Select(a => a.Group!)
-                .Distinct().Order(StringComparer.CurrentCulture).Select(g => new GroupChoice(g, g))).ToArray();
+            .Concat(authors.Where(author => author.Account.Length > 0 && !string.IsNullOrEmpty(author.Group))
+                .Select(author => author.Group!).Distinct().Order(StringComparer.CurrentCulture)
+                .Select(name => new GroupChoice(name, name))).ToArray();
+        group.DisplayMemberPath = nameof(GroupChoice.Label);
         group.SelectedIndex = 0;
+
         AutomationProperties.SetName(search, "搜索作者名称或账号 ID");
         AutomationProperties.SetName(group, "作者分组");
         AutomationProperties.SetName(list, "匹配作者");
-        search.ToolTip = "搜索作者名称或账号 ID";
+        search.ToolTip = "输入作者名称或账号 ID";
         VirtualizingPanel.SetIsVirtualizing(list, true);
         VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
         ScrollViewer.SetCanContentScroll(list, true);
-        var toolbar = new DockPanel { Margin = new(0, 0, 0, 8) };
-        DockPanel.SetDock(group, Dock.Right);
-        group.Margin = new(8, 0, 0, 0);
+        ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Auto);
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+
+        var toolbar = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(176) });
+        toolbar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        toolbar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var searchLabel = new TextBlock { Text = "作者名称或账号 ID", FontSize = 12, Margin = new Thickness(1, 0, 0, 6) };
+        searchLabel.SetResourceReference(TextBlock.ForegroundProperty, "BrandTextSecondaryBrush");
+        Grid.SetRow(searchLabel, 0);
+        Grid.SetColumn(searchLabel, 0);
+        toolbar.Children.Add(searchLabel);
+
+        var groupLabel = new TextBlock { Text = "作者分组", FontSize = 12, Margin = new Thickness(12, 0, 0, 6) };
+        groupLabel.SetResourceReference(TextBlock.ForegroundProperty, "BrandTextSecondaryBrush");
+        Grid.SetRow(groupLabel, 0);
+        Grid.SetColumn(groupLabel, 1);
+        toolbar.Children.Add(groupLabel);
+
+        Grid.SetRow(search, 1);
+        Grid.SetColumn(search, 0);
+        toolbar.Children.Add(search);
+        group.Margin = new Thickness(12, 0, 0, 0);
+        Grid.SetRow(group, 1);
+        Grid.SetColumn(group, 1);
         toolbar.Children.Add(group);
-        toolbar.Children.Add(new StackPanel { Children = { new TextBlock { Text = "作者名称或账号 ID" }, search } });
-        var footer = new DockPanel { Margin = new(0, 8, 0, 0) };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+
+        list.ItemTemplate = CreateRowTemplate();
+        list.ItemContainerStyle = CreateRowStyle();
+
+        var footer = new DockPanel { Margin = new Thickness(0, 12, 0, 0), LastChildFill = true };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var accept = Action("选择", Commit);
+        accept.MinWidth = 84;
+        accept.Height = 36;
+        var cancel = Action("取消", Close);
+        cancel.MinWidth = 84;
+        cancel.Height = 36;
+        cancel.Margin = new Thickness(8, 0, 0, 0);
         buttons.Children.Add(accept);
-        buttons.Children.Add(Action("取消", Close));
+        buttons.Children.Add(cancel);
         DockPanel.SetDock(buttons, Dock.Right);
         footer.Children.Add(buttons);
+        count.SetResourceReference(TextBlock.ForegroundProperty, "BrandTextSecondaryBrush");
         footer.Children.Add(count);
-        var layout = new DockPanel { Margin = new(18) };
+
+        var layout = new DockPanel { Margin = new Thickness(22), LastChildFill = true };
         DockPanel.SetDock(toolbar, Dock.Top);
         DockPanel.SetDock(footer, Dock.Bottom);
         layout.Children.Add(toolbar);
         layout.Children.Add(footer);
         layout.Children.Add(list);
         Content = layout;
+
         void Refresh()
         {
             var account = (list.SelectedItem as Row)?.Author.Account ?? selected?.Account;
             var key = (group.SelectedItem as GroupChoice)?.Key;
-            var rows = options.Where(r => (r.Author.Account.Length == 0 || key is null || (r.Author.Group ?? "") == key) &&
-                AuthorListFilter.Matches(r.Author, search.Text)).ToArray();
+            var rows = options.Where(row =>
+                (row.Author.Account.Length == 0 || key is null || (row.Author.Group ?? "") == key) &&
+                AuthorListFilter.Matches(row.Author, search.Text)).ToArray();
             list.ItemsSource = rows;
-            list.SelectedItem = rows.FirstOrDefault(r => r.Author.Account == account) ?? rows.FirstOrDefault();
-            count.Text = $"匹配 {rows.Count(r => r.Author.Account.Length > 0)} 位作者";
+            list.SelectedItem = rows.FirstOrDefault(row => row.Author.Account == account) ?? rows.FirstOrDefault();
+            count.Text = $"匹配 {rows.Count(row => row.Author.Account.Length > 0)} 位作者";
+            accept.IsEnabled = list.SelectedItem is not null;
         }
+
         search.TextChanged += (_, _) => Refresh();
         group.SelectionChanged += (_, _) => Refresh();
         list.SelectionChanged += (_, _) => accept.IsEnabled = list.SelectedItem is not null;
-        list.MouseDoubleClick += (_, e) => { if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(list, source) is ListBoxItem) Commit(); };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter && list.SelectedItem is not null) { e.Handled = true; Commit(); } };
+        list.MouseDoubleClick += (_, e) =>
+        {
+            if (e.OriginalSource is DependencyObject source &&
+                ItemsControl.ContainerFromElement(list, source) is ListBoxItem) Commit();
+        };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter && list.SelectedItem is not null) { e.Handled = true; Commit(); }
+        };
         Loaded += (_, _) => search.Focus();
         Refresh();
+    }
+
+    private static DataTemplate CreateRowTemplate()
+    {
+        var panel = new FrameworkElementFactory(typeof(DockPanel));
+        panel.SetValue(FrameworkElement.MinHeightProperty, 46d);
+        panel.SetValue(DockPanel.LastChildFillProperty, true);
+
+        var account = new FrameworkElementFactory(typeof(TextBlock));
+        account.SetBinding(TextBlock.TextProperty, new Binding("Author.Account"));
+        account.SetValue(FrameworkElement.WidthProperty, 128d);
+        account.SetValue(DockPanel.DockProperty, Dock.Right);
+        account.SetValue(TextBlock.FontSizeProperty, 12d);
+        account.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
+        account.SetValue(TextBlock.TextAlignmentProperty, TextAlignment.Right);
+        account.SetResourceReference(TextBlock.ForegroundProperty, "BrandTextHintBrush");
+        panel.AppendChild(account);
+
+        var metric = new FrameworkElementFactory(typeof(TextBlock));
+        metric.SetBinding(TextBlock.TextProperty, new Binding(nameof(Row.Metric)));
+        metric.SetValue(FrameworkElement.WidthProperty, 150d);
+        metric.SetValue(DockPanel.DockProperty, Dock.Right);
+        metric.SetValue(TextBlock.FontSizeProperty, 12d);
+        metric.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
+        metric.SetValue(TextBlock.TextAlignmentProperty, TextAlignment.Center);
+        metric.SetResourceReference(TextBlock.ForegroundProperty, "BrandTextSecondaryBrush");
+        panel.AppendChild(metric);
+
+        var name = new FrameworkElementFactory(typeof(TextBlock));
+        name.SetBinding(TextBlock.TextProperty, new Binding("Author.Name"));
+        name.SetValue(TextBlock.FontSizeProperty, 13d);
+        name.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+        name.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
+        name.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+        name.SetResourceReference(TextBlock.ForegroundProperty, "BrandTextPrimaryBrush");
+        panel.AppendChild(name);
+
+        return new DataTemplate { VisualTree = panel };
+    }
+
+    private static Style CreateRowStyle()
+    {
+        var style = new Style(typeof(ListBoxItem));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12, 2, 12, 2)));
+        style.Setters.Add(new Setter(Control.MarginProperty, new Thickness(0, 0, 0, 3)));
+        style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
+        style.Setters.Add(new Setter(Control.FocusVisualStyleProperty, null));
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("BrandHoverSurfaceBrush")));
+        style.Triggers.Add(hover);
+        var selected = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
+        selected.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("BrandAccentPaleBrush")));
+        style.Triggers.Add(selected);
+        return style;
     }
 
     private void Commit()
@@ -120,4 +240,3 @@ internal sealed class AuthorPicker : WatchEditor
         DialogResult = true;
     }
 }
-
