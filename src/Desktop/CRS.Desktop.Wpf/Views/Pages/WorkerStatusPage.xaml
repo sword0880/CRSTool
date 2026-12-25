@@ -37,7 +37,7 @@
   </Style>
  </UserControl.Resources>
  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-  <StackPanel Margin="0,12,0,16" MaxWidth="840">
+  <StackPanel Margin="0,8,0,10" HorizontalAlignment="Stretch">
    <Border Style="{DynamicResource UiSurfaceCard}" Padding="18" Margin="0,0,0,12">
     <StackPanel>
      <DockPanel>
