@@ -1,6 +1,6 @@
 namespace CRS.Plugins.XueqiuWatch.Jobs;
 
-internal enum XueqiuEndpoint { Timeline = 1, Original = 2 }
+internal enum XueqiuEndpoint { Timeline = 1, Original = 2, Portfolio = 3 }
 
 internal enum XueqiuFailureKind
 {

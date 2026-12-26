@@ -46,6 +46,9 @@ public partial class WatchPage : UserControl
         messages.CountChanged += SetLeadCount;
         messages.LoginStatusChanged += ShowLoginStatus;
         MessagesHost.Content = messages;
+        PortfolioFilter.ItemsSource = new[] { "全部", "未读", "异常", "暂停", "归档" };
+        PortfolioFilter.SelectedIndex = 0;
+        PortfolioTabs.SelectedIndex = 0;
         ViewTabs.SelectedIndex = 0;
         var eye = new EyePath { Data = StockVisibilityIcons.Visible, Width = 16, Height = 16,
             StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round, Stretch = Stretch.Uniform };
@@ -84,10 +87,13 @@ public partial class WatchPage : UserControl
     {
         if (!loaded || e.Source != ViewTabs) return;
         var showMessages = ViewTabs.SelectedItem == MessagesTab;
-        // 切换可见性来保留两个页面的筛选、页码和阅读位置。
-        StockView.Visibility = showMessages ? Visibility.Collapsed : Visibility.Visible;
+        var showPortfolio = ViewTabs.SelectedItem == PortfolioTab;
+        // 保留每页的筛选、页码和阅读位置。
+        PortfolioView.Visibility = showPortfolio ? Visibility.Visible : Visibility.Collapsed;
+        StockView.Visibility = showMessages || showPortfolio ? Visibility.Collapsed : Visibility.Visible;
         MessagesHost.Visibility = showMessages ? Visibility.Visible : Visibility.Collapsed;
         if (showMessages) await RunAsync(messages.OpenAsync);
+        if (showPortfolio) await RunAsync(RefreshPortfolioWorkspaceAsync);
     }
 
     private MarketStockSection ActiveMarket => (MarketStockSection)((TabItem)MarketTabs.SelectedItem).Tag;
@@ -140,7 +146,9 @@ public partial class WatchPage : UserControl
         updating = true;
         IsEnabled = false;
         var inMessages = MessagesHost.Visibility == Visibility.Visible;
-        var feedback = inMessages ? messages.Feedback : Status;
+        var feedback = PortfolioView.Visibility == Visibility.Visible ?
+            (PortfolioDiagnostic.Visibility == Visibility.Visible ? PortfolioFeedback : ListFeedback) :
+            inMessages ? messages.Feedback : Status;
         if (inMessages) feedback.Text = "";
         try { await action(); }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -467,8 +475,12 @@ public partial class WatchPage : UserControl
             new BrowserSettingsEditor(Window.GetWindow(this), lifetime).ShowDialog();
             return Task.CompletedTask;
         });
+        var login = new MenuItem { Header = "雪球登录设置" };
+        login.Click += ManageLogin;
+        menu.Items.Add(login);
         menu.Items.Add(collection);
         menu.Items.Add(browser);
+        anchor.ContextMenu = menu;
         menu.IsOpen = true;
     }
 
@@ -479,6 +491,7 @@ public partial class WatchPage : UserControl
         var dialog = new LoginSessionEditor(Window.GetWindow(this), client, status, lifetime);
         dialog.ShowDialog();
         ShowLoginStatus(dialog.CurrentStatus);
+        if (PortfolioView.Visibility == Visibility.Visible) await RefreshPortfolioWorkspaceAsync();
     });
 
     private void ShowLoginStatus(WatchLoginStatus? status)

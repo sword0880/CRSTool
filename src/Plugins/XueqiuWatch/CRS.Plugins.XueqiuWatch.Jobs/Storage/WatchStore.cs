@@ -66,6 +66,7 @@ internal sealed partial class WatchStore : IDisposable
             if (version < 25) InitializeTimelineSuccessTime();
             if (version < 26) InitializeApiLoginStatusScope();
             InitializeCollectionFrequency();
+            InitializePortfolios();
             LoadStockDirectory();
         }
         catch
@@ -114,6 +115,7 @@ internal sealed partial class WatchStore : IDisposable
             "leads" => new() { Leads = ReadLeads(ValidateFilter(request.Filter)) },
             "post-body-info" => new() { Body = ReadPostBodyInfo(request.Body) },
             "post-body-read" => ReadPostBodyChunk(request.Body),
+            "portfolio" => PortfolioAccess(request.Portfolio),
             "login-status" => new() { Login = ReadLoginStatus() },
             "collection-frequency" => new() { Frequency = ReadCollectionFrequency() },
             "collection-monitor" => new() { Monitor = ReadCollectionMonitor(request.MonitorFilter, runningAccount) },

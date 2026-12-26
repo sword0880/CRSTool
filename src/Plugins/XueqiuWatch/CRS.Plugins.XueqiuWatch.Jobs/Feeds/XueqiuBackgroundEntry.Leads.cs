@@ -16,6 +16,7 @@ public sealed partial class XueqiuBackgroundEntry
 
         private async Task<BackgroundJobResult> ExecuteCoreAsync(string jobId, IWebProxy? proxy, CancellationToken token)
         {
+            if (jobId == PortfolioCommand.SyncJob) return await SyncPortfolioAsync(proxy, token);
             if (jobId == StockDirectoryJobId) return await RefreshStockDirectoryAsync(token);
             if (jobId is PortfolioProbeJobId or AnonymousProbeJobId) return await ExecutePortfolioProbeAsync(jobId == AnonymousProbeJobId, proxy, token);
             if (jobId != WatchProtocol.LeadJobId) return new("Rejected");
@@ -47,20 +48,40 @@ public sealed partial class XueqiuBackgroundEntry
                 return new("Failed", checkpoint + " 本轮未取得完整或部分可用的作者动态，已保留历史线索。");
             return BackgroundJobResult.Success(checkpoint);
         }
+
+        private int probingPortfolio;
+
         private async Task<BackgroundJobResult> ExecutePortfolioProbeAsync(bool anonymous, IWebProxy? proxy, CancellationToken token)
+        {
+            if (Interlocked.Exchange(ref probingPortfolio, 1) != 0)
+                return new("Rejected", "已有组合诊断正在执行。");
+            try { return await RunPortfolioProbeAsync(anonymous, proxy, token); }
+            finally { Volatile.Write(ref probingPortfolio, 0); }
+        }
+
+        private async Task<BackgroundJobResult> RunPortfolioProbeAsync(bool anonymous, IWebProxy? proxy, CancellationToken token)
         {
             string? loginCookie;
             await gate.WaitAsync(token);
             try
             {
                 var current = store ?? throw new InvalidOperationException("观点追踪尚未启动。");
+                if (current.ReadEndpointPause(XueqiuEndpoint.Portfolio, WatchProtocol.BeijingNow) is { } pause)
+                    return new("Rejected", $"组合访问冷却至 {pause.Until:yyyy-MM-dd HH:mm:ss zzz}，未发送请求。{pause.Reason}");
                 loginCookie = anonymous ? null : current.ReadLoginCookie();
                 if (!anonymous && string.IsNullOrWhiteSpace(loginCookie)) return new("Rejected", "没有可用的雪球登录会话，未发送请求。");
             }
             finally { gate.Release(); }
 
-            await using var api = XueqiuPortfolioApi.Open(proxy, loginCookie);
+            await using var api = (openPortfolio ?? XueqiuPortfolioApi.Open)(proxy, loginCookie);
             var result = await new PortfolioProbe(api).RunAsync("ZH162137", token);
+            // 两种模式共用组合专属的暂停记录。收到限制后即使取消，也先记下冷却截止时间。
+            if (result.HasBlocked)
+            {
+                await gate.WaitAsync(CancellationToken.None);
+                try { result.SavePause(store ?? throw new InvalidOperationException("观点追踪已停止。")); }
+                finally { gate.Release(); }
+            }
             var report = result.Report(anonymous);
             return result.CanBrowse ? BackgroundJobResult.Success(report) : new("Rejected", report);
         }

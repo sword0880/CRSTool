@@ -47,9 +47,14 @@ public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginE
         Func<CancellationToken, Task<Security[]>>? readStockDirectory = null) =>
         new Session(context, openOriginalPages is null ? null : (route, _) => openOriginalPages(route), readStockDirectory);
 
+    internal IBackgroundPluginSession CreateProbeSession(IBackgroundHostContext context,
+        Func<System.Net.IWebProxy?, string?, XueqiuPortfolioApi> openPortfolio) =>
+        new Session(context, null, null, openPortfolio);
+
     private sealed partial class Session(IBackgroundHostContext context,
         Func<System.Net.IWebProxy?, string?, IOriginalPageReader>? openOriginalPages,
-        Func<CancellationToken, Task<Security[]>>? readStockDirectory)
+        Func<CancellationToken, Task<Security[]>>? readStockDirectory,
+        Func<System.Net.IWebProxy?, string?, XueqiuPortfolioApi>? openPortfolio = null)
         : IBackgroundPluginSession, IBackgroundPrivateDataSession, IProxyBackgroundSession
     {
         private readonly SemaphoreSlim gate = new(1);
@@ -60,6 +65,8 @@ public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginE
             [new(WatchProtocol.LeadJobId, "发现雪球发言线索", "0 15 9 * * ?", "China Standard Time", false)
                 { RequiresPlanCreation = true, SupportsVpn = true },
              new(StockDirectoryJobId, "更新雪球股票识别目录", "0 15 7 ? * MON-FRI", "China Standard Time", true, RunOnStartup: true),
+             new(PortfolioCommand.SyncJob, "同步雪球组合", "0 0/2 * * * ?", "China Standard Time", true)
+                { SupportsVpn = true },
              new(AnonymousProbeJobId, "雪球组合匿名只读诊断", "0 0 0 1 1 ? 2099", "China Standard Time", false)
                 { Diagnostic = true, SupportsVpn = true },
              new(PortfolioProbeJobId, "雪球组合登录只读诊断", "0 0 0 1 1 ? 2099", "China Standard Time", false)

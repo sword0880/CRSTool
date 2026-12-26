@@ -1,9 +1,84 @@
 using System.Net;
 using System.Text;
 using CRS.Plugins.XueqiuWatch.Jobs;
+using CRS.Worker.Abstractions;
+using CRS.Worker.Ipc;
+using CRS.Plugins.XueqiuWatch.Core;
 
 internal static class XueqiuPortfolioProbeChecks
 {
+    // 查询会话变更时间，不获取 Cookie，不创建采集命令。
+    internal static async Task<int> ReadWorkerStatusAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var client = new BackgroundPipeClient();
+        var status = await client.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(),
+            WorkerProtocol.PrivatePluginData, WatchProtocol.PluginId, Payload: WatchProtocol.Encode(new WatchRequest("login-status"))),
+            deadline.Token);
+        if (status.Code != "Ok" || status.Payload == null ||
+            WatchProtocol.Decode<WatchReply>(status.Payload).Login is not { } login)
+        {
+            Console.Error.WriteLine($"无法读取 Worker 登录状态（{status.Code}）。");
+            return 3;
+        }
+        Console.WriteLine(login.UpdatedAt is { } updated
+            ? $"Worker 上次变更登录会话 {updated:yyyy-MM-dd HH:mm:ss zzz}"
+            : "Worker 尚未保存登录会话。");
+        foreach (var job in new[] { XueqiuBackgroundEntry.PortfolioProbeJobId, XueqiuBackgroundEntry.AnonymousProbeJobId })
+        {
+            var page = await client.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(), "GetFilteredHistory",
+                WatchProtocol.PluginId, job, PageSize: 1), deadline.Token);
+            if (page.Code != "Ok") return 3;
+            var last = page.History?.FirstOrDefault();
+            var summary = last == null ? "暂无记录" : $"{last.StartedUtc:yyyy-MM-dd HH:mm:ss zzz} {last.Result}";
+            Console.WriteLine($"{job} 最近执行 {summary}，待执行 {page.PendingRequests?.Count ?? 0}");
+        }
+        return 0;
+    }
+
+    // 仅由显式本机诊断命令调用。只提交一次，随后轮询收据，不按最近一条历史猜测结果。
+    internal static async Task<int> RunWorkerAsync(bool anonymous)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        var client = new BackgroundPipeClient();
+        var job = anonymous ? XueqiuBackgroundEntry.AnonymousProbeJobId : XueqiuBackgroundEntry.PortfolioProbeJobId;
+        var jobs = await client.QueryAsync("GetDiagnosticJobs", deadline.Token);
+        if (jobs.Jobs?.Any(x => x.PluginId == WatchProtocol.PluginId && x.JobId == job && !x.Enabled) != true)
+        {
+            Console.Error.WriteLine($"未找到手动诊断 {job}，未提交请求。");
+            return 2;
+        }
+
+        var request = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "RunNow", WatchProtocol.PluginId, job);
+        Console.WriteLine($"Worker 诊断 {job} 请求 {request.RequestId}");
+        var accepted = await client.SendAsync(request, deadline.Token);
+        if (accepted.Code != "Accepted")
+        {
+            Console.Error.WriteLine(accepted.Code);
+            return 3;
+        }
+
+        while (true)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2), deadline.Token);
+            var command = await client.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(), "GetCommand",
+                RelatedRequestId: request.RequestId), deadline.Token);
+            if (command.Receipt is not { } receipt) return 3;
+            if (receipt.State != "Completed") continue;
+            if (receipt.ExecutionId is null)
+            {
+                Console.Error.WriteLine(receipt.Code);
+                return 3;
+            }
+            var detail = await client.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(), "GetExecution",
+                ExecutionId: receipt.ExecutionId), deadline.Token);
+            if (detail.Execution is not { } record || record.JobId != job || record.PluginId != WatchProtocol.PluginId ||
+                record.ExecutionId != receipt.ExecutionId) return 3;
+            Console.WriteLine($"{record.StartedUtc:O} {record.ExecutionId} {record.Result} {record.Checkpoint}");
+            return record.Result == "Succeeded" ? 0 : 4;
+        }
+    }
+
     internal static async Task RunAsync()
     {
         const string history = """{"list":[{"id":123456,"status":"success","updated_at":1700000000000}],"total_count":1}""";
@@ -36,6 +111,35 @@ internal static class XueqiuPortfolioProbeChecks
             await using var client = new XueqiuPortfolioApi(fixture);
             return await client.ProbeAsync("ZH162137", CancellationToken.None);
         }
+
+        foreach (var status in new[] { HttpStatusCode.BadRequest, HttpStatusCode.OK })
+        {
+            var denied = new FixtureHandler(_ => new HttpResponseMessage(status)
+            {
+                Content = new StringContent("""{"error_code":"400016","error_description":"private-message"}""", Encoding.UTF8, "application/json")
+            });
+            var result = await Probe(denied);
+            var report = result.Report(false);
+            Check(result.HasBlocked && !result.CanBrowse && denied.Requests.Count == 1 &&
+                result.HistoryValidation == null && report.Length <= 1024 && report.Contains("400016") &&
+                !report.Contains("private-message"), $"HTTP {(int)status} + 400016 只请求一次且报告不含原文");
+            if (status == HttpStatusCode.BadRequest) await CheckPauseAsync(result);
+        }
+
+        var empty = await Probe(Fixture("""{"list":[],"total_count":0}"""));
+        Check(empty.HistoryValidation?.ConsistencyState == "NO_HISTORY", "明确空历史与分页不完整分开报告");
+        var unknown = await Probe(Fixture("""{"list":[]}"""));
+        Check(!unknown.IsComplete && unknown.HistoryValidation?.ConsistencyState == "INCOMPLETE", "缺少总数不能证明空历史");
+        var unsuccessful = await Probe(Fixture("""{"list":[{"id":1,"status":"failed"}],"total":1}"""));
+        Check(unsuccessful.HistoryValidation?.ConsistencyState == "NO_SUCCESS", "全部非成功记录不等于空历史");
+        var partial = await Probe(Fixture(history.Replace("count\":1", "count\":2")));
+        Check(!partial.IsComplete && partial.HistoryValidation?.ConsistencyState != "MATCH", "部分历史不能确认最新事件");
+        var foreign = await Probe(Fixture(snapshot: current.Replace("\"last_rb\":", "\"cube_symbol\":\"ZH000001\",\"last_rb\":")));
+        Check(foreign.Endpoints.Single(x => x.Name == "CurrentHolding").State == "FAIL" &&
+            foreign.HistoryValidation?.ConsistencyState == "INCONCLUSIVE", "其他组合的持仓不能用于复核");
+
+        await CheckSessionUpdateAsync();
+        await CheckPortfoliosAsync();
 
         var gap = await Probe(Fixture("""{"total":2,"list":[{"id":1,"status":"failed"}]}"""));
         Check(!gap.IsComplete && gap.HistoryValidation?.ConsistencyState == "INCOMPLETE", "缺页时不能因没有成功记录而判空");
@@ -172,6 +276,184 @@ internal static class XueqiuPortfolioProbeChecks
             if (!condition) throw new InvalidOperationException(name);
             Console.WriteLine("PASS " + name);
         }
+    }
+
+    private sealed class FixtureContext(string directory) : IBackgroundHostContext
+    {
+        public string PluginId => "crs.xueqiu-watch";
+        public string DataDirectory => directory;
+        public byte[] OpenDataKey() => new byte[32];
+    }
+
+    // 只用合成凭据和临时加密库，验证登录更新从桌面协议一直传到组合 API 会话。
+    private static async Task CheckSessionUpdateAsync()
+    {
+        var directory = Directory.CreateTempSubdirectory("CRS.PortfolioLogin.");
+        try
+        {
+            var context = new FixtureContext(directory.FullName);
+            var sessions = new List<string?>();
+            await using var session = new XueqiuBackgroundEntry().CreateProbeSession(context, (_, cookie) =>
+            {
+                sessions.Add(cookie);
+                return new XueqiuPortfolioApi(new FixtureHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{}", Encoding.UTF8, "application/json")
+                }));
+            });
+            await session.StartAsync(default);
+            async Task<DateTimeOffset?> Save(string cookie)
+            {
+                var request = new WatchRequest("login-save") { Login = new() { Cookie = cookie } };
+                var reply = await ((IBackgroundPrivateDataSession)session).AccessPrivateDataAsync(WatchProtocol.Encode(request), default);
+                if (reply.Contains("fixture-")) throw new InvalidOperationException("保存结果不应暴露登录凭据");
+                return WatchProtocol.Decode<WatchReply>(reply).Login?.UpdatedAt;
+            }
+
+            var first = await Save("xq_a_token=fixture-old; u=25; xq_is_login=1");
+            await Task.Delay(1100);
+            var unchanged = await Save("Cookie: u=25; xq_is_login=1; extra=ignored; xq_a_token=fixture-old");
+            if (first is null || unchanged != first) throw new InvalidOperationException("无关字段或排序变化不应刷新登录时间");
+            var updated = await Save("xq_a_token=fixture-new; u=25; xq_is_login=1");
+            if (updated is null || updated <= first) throw new InvalidOperationException("登录字段变化未刷新时间");
+            await session.ExecuteAsync(XueqiuBackgroundEntry.PortfolioProbeJobId, default);
+            await session.ExecuteAsync(XueqiuBackgroundEntry.AnonymousProbeJobId, default);
+            if (sessions is not ["xq_a_token=fixture-new; xq_is_login=1; u=25", null])
+                throw new InvalidOperationException("组合任务未按模式使用最新会话");
+            await session.StopAsync(default);
+            Console.WriteLine("PASS 登录字段实质变化刷新时间，登录诊断读取新会话，匿名诊断不传入凭据");
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    private static async Task CheckPortfoliosAsync()
+    {
+        void Require(bool condition, string text)
+        {
+            if (!condition) throw new InvalidOperationException(text);
+            Console.WriteLine("PASS 组合跟踪 " + text);
+        }
+        var path = Directory.CreateTempSubdirectory("CRS.MultiPortfolio.");
+        var context = new FixtureContext(path.FullName);
+        var total = 23;
+        var foreign = false;
+        try
+        {
+            await using var session = new XueqiuBackgroundEntry().CreateProbeSession(context, (_, _) =>
+                new XueqiuPortfolioApi(new FixtureHandler(request =>
+                {
+                    var uri = request.RequestUri!;
+                    var line = new { stock_symbol = "SH600000", stock_name = "示例股票", weight = 60, prev_weight = 50, target_weight = 60 };
+                    var page = uri.Query.Contains("page=2") ? 2 : 1;
+                    object json = Path.GetFileName(uri.AbsolutePath) switch
+                    {
+                        "show.json" => new { symbol = "ZH162137", id = 11, owner_id = 23, name = "示例", owner = new { id = 23, screen_name = "作者" } },
+                        "current.json" => new { last_rb = new { cube_id = foreign ? 12 : 11, id = total, holdings = new[] { line }, cash = 40, updated_at = 1700000000000L } },
+                        "history.json" => new { totalCount = total, page, maxPage = 2,
+                            list = Enumerable.Range(1, total).Reverse().Skip((page - 1) * 20).Take(20).Select(i =>
+                                new { id = i, cube_id = 11, status = "success", updated_at = 1700000000000L + i, rebalancing_histories = new[] { line } }) },
+                        "show_origin.json" => new { rebalancing = new { id = total, cube_id = 11, rebalancing_histories = new[] { line } } },
+                        "all.json" => new[] { new { symbol = "ZH162137", list = new[] { new { time = 1700000000000L, value = 1.23m } } } },
+                        _ => throw new InvalidOperationException("出现未知请求")
+                    };
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(json), Encoding.UTF8, "application/json") };
+                })));
+            await session.StartAsync(default);
+            async Task<WatchReply> Ask(WatchRequest r) => WatchProtocol.Decode<WatchReply>(
+                await ((IBackgroundPrivateDataSession)session).AccessPrivateDataAsync(WatchProtocol.Encode(r), default));
+            async Task Login(int account) => await Ask(new("login-save") { Login = new() { Cookie = $"u={account}; xq_is_login=1; xq_a_token=fixture" } });
+            async Task<PortfolioPage> Call(string action, PortfolioHeader? h = null, string? cursor = null, string? query = null)
+            {
+                var r = await Ask(new("portfolio") { Portfolio = new("https://xueqiu.com/P/zh162137?test", action,
+                    h?.Revision ?? default, Search: query, Cursor: cursor) });
+                return r.Portfolio ?? throw new InvalidOperationException(r.Error);
+            }
+            async Task<PortfolioHeader> Sync()
+            {
+                await session.ExecuteAsync(PortfolioCommand.SyncJob, default);
+                return (await Call("list")).Items.Single();
+            }
+            await Login(1);
+            await Call("preview");
+            var header = await Sync();
+            Require(header is { State: "预览", Events: 20, Unread: 0, Manager: "作者" } &&
+                (await Call("list", query: "示例股票")).Total == 1, "链接预览、持仓搜索与静默基线");
+            var detail = await Call("detail", header);
+            Require(detail.Snapshot is { Cash: 40, Nav: [{ Value: 1.23m }] } && detail.Events is { Length: 4 } &&
+                (await Call("detail", header, detail.Next)).Events![0].Id == "19", "持仓、净值与稳定分页");
+            await Call("follow", header);
+            header = await Sync();
+            Require(header.Events == 20 && header.Unread == 0, "确认跟踪不重复写入");
+            await Call("backfill", header);
+            header = await Sync();
+            Require(header.Events == 23 && header.Unread == 0, "重叠补采去重且不追发旧消息");
+            total++;
+            await Call("refresh", header);
+            header = await Sync();
+            Require(header.Unread == 1 && header.Events == 24, "新事件只计一次未读");
+            Require((await Call("detail", header)).Events![0] is { HasDetail: true, Draft: true },
+                "仅同版持仓核对后的新增调仓写入模拟提醒");
+            await Call("refresh", header);
+            header = await Sync();
+            Require(header.Unread == 1 && (await Call("detail", header)).Events!.Count(x => x.Draft) == 1,
+                "重放不重复提醒且摘要不覆盖已核对详情");
+            foreign = true;
+            await Call("refresh", header);
+            header = await Sync();
+            Require(header.Issue != null && (await Call("detail", header)).Snapshot?.Cash == 40, "身份冲突保留旧数据");
+            var paused = (await Call("pause", header)).Items.Single();
+            Require((await Sync()).Revision == paused.Revision, "暂停不再同步");
+            await Login(2);
+            Require((await Call("list")).Total == 0, "换号隔离");
+            await Login(1);
+            var archived = (await Call("archive", paused)).Items.Single();
+            await Call("delete", archived);
+            Require((await Call("list")).Total == 0, "归档与删除");
+            for (var i = 0; i < 105; i++)
+                await Ask(new("portfolio") { Portfolio = new($"ZH{i:000000}", "preview") });
+            var first = await Call("list");
+            var end = (await Ask(new("portfolio") { Portfolio = new("", Offset: 90) })).Portfolio!;
+            Require(first.Total == 105 && first.Items.Length == 30 && end.Items.Length == 15 &&
+                end.Items[0].Symbol == "ZH000090", "百个组合稳定分页");
+            var pick = end.Items[^1];
+            await Ask(new("portfolio") { Portfolio = new(pick.Symbol, "pin", pick.Revision) });
+            Require((await Call("list")).Items[0].Symbol == pick.Symbol && (await Call("list", query: "ZH00010")).Total == 5,
+                "跨页置顶与按代码筛选");
+            await session.StopAsync(default);
+        }
+        finally { path.Delete(true); }
+    }
+
+    private static async Task CheckPauseAsync(PortfolioProbeResult result)
+    {
+        var directory = Directory.CreateTempSubdirectory("CRS.PortfolioProbe.");
+        try
+        {
+            var context = new FixtureContext(directory.FullName);
+            using (var store = new WatchStore(context.DataDirectory, context.OpenDataKey()))
+            {
+                result.SavePause(store);
+                if (store.ReadEndpointPause(XueqiuEndpoint.Timeline, result.CheckedAt) != null ||
+                    store.ReadEndpointPause(XueqiuEndpoint.Original, result.CheckedAt) != null ||
+                    store.ReadEndpointPause(XueqiuEndpoint.Portfolio, result.CheckedAt.AddSeconds(1799)) == null ||
+                    store.ReadEndpointPause(XueqiuEndpoint.Portfolio, result.CheckedAt.AddSeconds(1801)) != null)
+                    throw new InvalidOperationException("组合冷却时间或隔离错误");
+            }
+            await using var session = new XueqiuBackgroundEntry().CreateProbeSession(context,
+                (_, _) => throw new InvalidOperationException("冷却期间不得创建网络会话"));
+            await session.StartAsync(default);
+            foreach (var id in new[] { XueqiuBackgroundEntry.PortfolioProbeJobId, XueqiuBackgroundEntry.AnonymousProbeJobId })
+            {
+                if (!session.DescribeJobs().Single(x => x.JobId == id).Diagnostic)
+                    throw new InvalidOperationException("组合探测必须仅手动执行");
+                var response = await session.ExecuteAsync(id, default);
+                if (response.Status != "Rejected" || response.Checkpoint?.Contains("冷却") != true || response.RetryAfter != null)
+                    throw new InvalidOperationException("组合诊断未正确执行冷却");
+            }
+            await session.StopAsync(default);
+            Console.WriteLine("PASS 组合冷却重启后保留，两种模式均不重试，不影响动态和原帖");
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     private sealed class FixtureHandler(Func<HttpRequestMessage, HttpResponseMessage> response) : HttpMessageHandler

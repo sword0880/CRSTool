@@ -23,7 +23,14 @@ internal static class SmokeCheck
             if (args.Contains("--navigation-plugins-only"))
             {
                 await window.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-                await NavigationSurfaceSmokeChecks.RunAsync(window, _ => { });
+                var captureIndex = Array.IndexOf(args, "--image");
+                await NavigationSurfaceSmokeChecks.RunAsync(window, name =>
+                {
+                    if (name == "portfolio" && captureIndex >= 0 && captureIndex + 1 < args.Length)
+                        Capture(window, args[captureIndex + 1]);
+                    else if (name.StartsWith("portfolio-") && captureIndex >= 0 && captureIndex + 1 < args.Length)
+                        Capture(window, VariantPath(args[captureIndex + 1], name[10..]));
+                }, args.Contains("--portfolio-local"));
                 return;
             }
             if (args.Contains("--rates-only"))

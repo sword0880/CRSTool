@@ -12,7 +12,7 @@ namespace CRS.DesktopClient.Services;
 /// <summary>重现历史页、插件页与侧栏折叠的组合，验证实际可见内容互斥。</summary>
 internal static class NavigationSurfaceSmokeChecks
 {
-    internal static async Task RunAsync(MainWindow window, Action<string> capture)
+    internal static async Task RunAsync(MainWindow window, Action<string> capture, bool portfolioLocal = false)
     {
         var navigation = (NavigationView)window.FindName("Navigation");
         var surface = (Border)window.FindName("PluginSurface");
@@ -32,6 +32,7 @@ internal static class NavigationSurfaceSmokeChecks
         var pages = extensions.MenuItems.OfType<NavigationViewItem>().Where(item => item.Tag is string).Prepend(research).ToArray();
         if (pages.Length < 2) throw new InvalidOperationException("导航回归需要发行包中的两个实际插件。");
         var index = 0;
+        var portfolioChecked = false;
         foreach (var item in pages)
         {
             item.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, item));
@@ -48,10 +49,16 @@ internal static class NavigationSurfaceSmokeChecks
                     throw new InvalidOperationException("插件页面与历史页重叠，或侧栏切换后内容位置错误。");
                 if (!expanded) capture($"plugin-{index}-collapsed");
             }
+            if (portfolioLocal && original is FrameworkElement view && view.FindName("PortfolioTab") is TabItem tab)
+            {
+                await CheckPortfolioAsync(window, view, tab, capture);
+                portfolioChecked = true;
+            }
             window.Navigate("history"); await Task.Delay(350); window.UpdateLayout();
             if (!builtIn.IsVisible || surface.IsVisible || host.Content is not null || header.Content is not null) throw new InvalidOperationException("返回内置页面后仍有插件遮罩或顶栏。");
             index++;
         }
+        if (portfolioLocal && !portfolioChecked) throw new InvalidOperationException("未找到组合追踪页签。");
         var management = system.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Content, "插件管理"));
         Console.Error.WriteLine("smoke: 两个插件折叠/展开互斥通过，打开插件管理");
         management.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, management)); await Task.Delay(350); window.UpdateLayout();
@@ -77,6 +84,100 @@ internal static class NavigationSurfaceSmokeChecks
         capture("plugin-management-collapsed");
         window.IsNavigationExpanded = true; window.Navigate("history");
         Console.Error.WriteLine("smoke: 两个真实插件反复折叠/展开、内置页面互斥、管理表格版本及启停图标通过");
+    }
+
+    // 仅显式的本机验收读取 Worker 状态，不填写凭据，不触发组合验证。
+    private static async Task CheckPortfolioAsync(MainWindow window, FrameworkElement view, TabItem tab, Action<string> capture)
+    {
+        async Task Ready()
+        {
+            var until = DateTime.UtcNow.AddSeconds(45);
+            while (!view.IsEnabled)
+            {
+                if (DateTime.UtcNow > until) throw new TimeoutException("等待观点追踪加载超时。");
+                await Task.Delay(100);
+            }
+            await Task.Delay(150);
+            window.UpdateLayout();
+        }
+        await Ready();
+        tab.IsSelected = true;
+        await Ready();
+        var portfolio = (FrameworkElement)view.FindName("PortfolioView");
+        var stocks = (FrameworkElement)view.FindName("StockView");
+        var list = (System.Windows.Controls.ListBox)view.FindName("PortfolioList");
+        var tabs = (System.Windows.Controls.TabControl)view.FindName("PortfolioTabs");
+        if (!list.IsVisible || !((System.Windows.Controls.TextBlock)view.FindName("PortfolioCount")).Text.Contains("未读"))
+            throw new InvalidOperationException("组合工作区加载失败。");
+        if (list.Items.Count > 0 && list.SelectedIndex < 0)
+        {
+            list.SelectedIndex = 0;
+            await Ready();
+        }
+        capture("portfolio");
+        if (list.Items.Count > 0)
+        {
+            if (!tabs.IsVisible) throw new InvalidOperationException("未能读取组合详情。");
+            foreach (var index in new[] { 1, 2, 3, 0 })
+            {
+                tabs.SelectedIndex = index;
+                await Ready();
+                if (((System.Windows.Controls.Panel)view.FindName("PortfolioBody")).Children.Count == 0)
+                    throw new InvalidOperationException("组合详情为空。");
+                if (index > 0) capture("portfolio-" + new[] { "", "holdings", "nav", "sync" }[index]);
+            }
+            var back = (ButtonBase)view.FindName("PortfolioBack");
+            portfolio.Width = 650;
+            await Ready();
+            if (!back.IsVisible || list.IsVisible) throw new InvalidOperationException("窄屏详情显示错误。");
+            capture("portfolio-narrow");
+            back.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, back));
+            await Ready();
+            if (back.IsVisible || !list.IsVisible) throw new InvalidOperationException("窄屏返回组合列表失败。");
+            list.SelectedIndex = 0;
+            await Ready();
+            portfolio.ClearValue(FrameworkElement.WidthProperty);
+            await Ready();
+            if (!list.IsVisible || !tabs.IsVisible) throw new InvalidOperationException("恢复双栏失败。");
+            Console.Error.WriteLine("smoke: 组合四个页签、窄屏返回列表与重新选中通过");
+        }
+        var toggle = (ButtonBase)view.FindName("DiagnosticToggle");
+        toggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, toggle));
+        await Ready();
+        var state = (System.Windows.Controls.TextBlock)view.FindName("PortfolioState");
+        var login = (System.Windows.Controls.TextBlock)view.FindName("PortfolioLogin");
+        var records = (ItemsControl)view.FindName("PortfolioHistory");
+        if (!portfolio.IsVisible || stocks.IsVisible || ((FrameworkElement)view.FindName("MessagesHost")).IsVisible ||
+            !((FrameworkElement)view.FindName("PortfolioVerify")).IsVisible || !((FrameworkElement)view.FindName("PortfolioLoginButton")).IsVisible ||
+            login.Text == "登录状态待确认" || state.Text.Contains("无法确认") || state.Text.Contains("升级"))
+            throw new InvalidOperationException("组合页状态或布局异常。");
+        Console.Error.WriteLine($"smoke: {login.Text}，{state.Text}，历史记录 {records.Items.Count} 条");
+        capture("portfolio-diagnostics");
+        var gear = (ButtonBase)view.FindName("WatchSettings");
+        gear.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, gear));
+        var menu = gear.ContextMenu ?? throw new InvalidOperationException("未打开观点追踪设置。");
+        var entry = menu.Items.OfType<System.Windows.Controls.MenuItem>().Single(x => Equals(x.Header, "雪球登录设置"));
+        menu.IsOpen = false;
+        entry.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent, entry));
+        var deadline = DateTime.UtcNow.AddSeconds(35);
+        while (true)
+        {
+            await Task.Delay(100);
+            var dialog = window.OwnedWindows.OfType<Window>().FirstOrDefault(w => w.Title == "雪球登录设置");
+            if (dialog != null)
+            {
+                var hasInput = Find<System.Windows.Controls.PasswordBox>(dialog) != null;
+                dialog.Close();
+                if (!hasInput) throw new InvalidOperationException("缺少登录输入框。");
+                break;
+            }
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("无法从设置菜单打开雪球登录。");
+        }
+        await Ready();
+        ((System.Windows.Controls.TabControl)view.FindName("ViewTabs")).SelectedIndex = 0;
+        await Ready();
+        if (portfolio.IsVisible || !stocks.IsVisible) throw new InvalidOperationException("未正确返回标的跟踪。");
+        Console.Error.WriteLine("smoke: 组合追踪、常驻登录菜单、登录窗口、返回标的跟踪通过");
     }
 
     private static T? Find<T>(DependencyObject parent) where T : DependencyObject

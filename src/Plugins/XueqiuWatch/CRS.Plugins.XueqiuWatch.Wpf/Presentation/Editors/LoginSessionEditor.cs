@@ -44,15 +44,19 @@ internal sealed class LoginSessionEditor : WatchEditor
         {
             Login = new() { Cookie = cookie.Password }
         };
+        var previous = CurrentStatus.UpdatedAt;
         CurrentStatus = (await client.AskAsync(request, lifetime)).Login
             ?? throw new InvalidOperationException("Worker 未返回雪球登录状态。");
         cookie.Clear();
         RefreshStatus();
+        status.Text += Environment.NewLine + (clear ? "已清除登录凭据。" :
+            previous == CurrentStatus.UpdatedAt ? "保存时间未变化。请确认粘贴的是重新登录后获取的新 Cookie。" :
+            "后台已保存新会话。关闭后可在「组合追踪」手动验证。");
     }, lifetime);
 
     private void RefreshStatus()
     {
-        var message = CurrentStatus.UpdatedAt is { } updated ? $"已配置，更新时间 {updated:yyyy-MM-dd HH:mm}（北京时间）。" : "当前使用匿名会话。";
+        var message = CurrentStatus.UpdatedAt is { } updated ? $"已配置，更新时间 {updated:yyyy-MM-dd HH:mm:ss}（北京时间）。" : "当前使用匿名会话。";
         if (CurrentStatus.RestrictedUntil is { } resume)
             message += $" 雪球 API 全局受限（HTTP {CurrentStatus.HttpStatus}），暂停至 {resume:MM-dd HH:mm}（北京时间）。";
         message += Environment.NewLine + EndpointStatus("作者动态 API", CurrentStatus.TimelineHttpStatus,

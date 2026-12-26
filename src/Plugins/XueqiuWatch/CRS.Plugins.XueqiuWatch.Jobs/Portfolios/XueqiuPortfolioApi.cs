@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using CRS.Plugins.XueqiuWatch.Core;
 
@@ -25,12 +26,24 @@ internal sealed record PortfolioProbeResult(
         HistoryValidation is { PagesRead: > 0 } history &&
         (history.SuccessfulRecords == 0 && history.ConsistencyState is "NO_HISTORY" or "NO_SUCCESS" ||
          history.DetailAttempts > 0 && history.DetailSuccesses == history.DetailAttempts && history.ConsistencyState == "MATCH");
+    private int CooldownSeconds => Endpoints.Where(x => x.State == "BLOCKED").Max(x => x.RetryAfterSeconds) ?? 1800;
+
+    internal void SavePause(WatchStore store)
+    {
+        if (Endpoints.FirstOrDefault(x => x.State == "BLOCKED") is not { } blocked) return;
+        var reason = blocked.BusinessCode == 110017 || blocked.HttpStatus == 429
+            ? XueqiuFailureKind.RateLimited : XueqiuFailureKind.Restricted;
+        // 库中只保存整秒，向上取整以免提前解除限制。
+        var until = CheckedAt.AddSeconds(CooldownSeconds);
+        if (until.Ticks % TimeSpan.TicksPerSecond != 0) until = until.AddSeconds(1);
+        store.PauseEndpoint(XueqiuEndpoint.Portfolio, until, new(reason, blocked.HttpStatus, blocked.BusinessCode));
+    }
+
     internal string Report(bool anonymous)
     {
         // Worker 检查点最多 1024 字符，优先保留访问限制和覆盖结论。
-        var retry = Endpoints.Max(x => x.RetryAfterSeconds) ?? 1800;
         var report = $"{Symbol} {(anonymous ? "匿名" : "登录")} 身份={IdentityVerified} 浏览候选={CanBrowse}" +
-            (HasBlocked ? $" 受限，至少等待{retry}秒" : "") +
+            (HasBlocked ? $" 受限，至少等待{CooldownSeconds}秒" : "") +
             (HistoryValidation is { } h ? $" 成功调仓={h.SuccessfulRecords} 复核={h.ConsistencyState}({h.ConsistencyDetail})" : "");
         foreach (var item in Endpoints.OrderByDescending(x => x.State == "BLOCKED"))
             report += $"；{item.Name}={item.State}/{item.HttpStatus}/{item.RecordCount}/{item.ElapsedMilliseconds}ms" +
@@ -40,12 +53,11 @@ internal sealed record PortfolioProbeResult(
 }
 
 /// <summary>独立组合 API 会话；仅发起 GET，不与作者时间线会话或退避状态共享。</summary>
-internal sealed class XueqiuPortfolioApi : IAsyncDisposable
+internal sealed partial class XueqiuPortfolioApi : IAsyncDisposable
 {
     private static readonly Uri ApiRoot = new("https://api.xueqiu.com/");
     private const int MaximumResponseBytes = 2 * 1024 * 1024;
     private readonly HttpClient http;
-
     internal XueqiuPortfolioApi(HttpMessageHandler handler)
     {
         http = new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
@@ -87,6 +99,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
 
         var results = new List<PortfolioEndpointResult>();
         var owners = new HashSet<string>(StringComparer.Ordinal);
+        bool conflict = false;
         foreach (var (name, path) in requests.Take(2))
         {
             var (endpoint, payload) = await ReadJsonPayloadAsync(name, new Uri(ApiRoot, path), token);
@@ -94,11 +107,14 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             {
                 var matches = (name == "CubeSearch" ? SearchRows(root) : new[] { Data(root) })
                     .Where(x => ReadString(x, "symbol") == symbol).ToArray();
+                if (matches.Length > 1 || name == "BasicInfo" && ReadString(Data(root), "symbol") is { } found && found != symbol)
+                    conflict = true;
                 foreach (var row in matches)
                 {
                     var owner = ReadIdentifier(row, "user_id") ?? ReadIdentifier(row, "owner_id") ??
                         ReadIdentifier(Child(row, "user"), "id");
-                    if (!string.IsNullOrEmpty(owner)) owners.Add(owner);
+                    if (owner is { Length: > 0 and <= 20 } && owner.All(char.IsAsciiDigit) && owner.Any(c => c != '0'))
+                        owners.Add(owner);
                 }
                 if (matches.Length != 1 || owners.Count > 1)
                     endpoint = endpoint with { State = "FAIL", Detail = "组合身份未唯一命中或主理人冲突。" };
@@ -107,20 +123,17 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             results.Add(endpoint);
             if (endpoint.State == "BLOCKED") return Finish();
         }
-        if (owners.Count > 1 || !results.Any(x => x.State == "PASS")) return Finish();
+        if (conflict || owners.Count > 1 || !results.Any(x => x.State == "PASS")) return Finish();
         PortfolioHistoryValidation? history = null;
         foreach (var (name, path) in requests.Skip(2))
         {
-            if (name == "Quote" && !results.Any(x => x.State == "BLOCKED"))
-                history = await ProbeHistoryDetailsAsync(symbol, results, token);
-            if (results.Any(x => x.State == "BLOCKED")) break;
             var (endpoint, payload) = await ReadJsonPayloadAsync(name, new Uri(ApiRoot, path), token);
             if (payload is { } raw && endpoint.State == "PASS")
             {
                 var root = Data(raw);
                 var snapshot = Child(root, "last_rb");
                 var rows = FindArray(snapshot, "holdings");
-                var valid = name switch
+                var valid = BelongsTo(root, symbol) && BelongsTo(snapshot, symbol) && name switch
                 {
                     "CurrentHolding" => rows is { } items && Weights(items, false) is not null,
                     "Quote" => TryReadNumber(root, "net_value", out _) || TryReadNumber(root, "current", out _),
@@ -136,12 +149,21 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
                 };
             }
             results.Add(endpoint);
+            if (endpoint.State == "BLOCKED") break;
+            if (name == "CurrentHolding")
+            {
+                history = await ProbeHistoryDetailsAsync(symbol, results, token);
+                if (history.ConsistencyState == "BLOCKED") break;
+            }
         }
         return Finish(history);
 
         PortfolioProbeResult Finish(PortfolioHistoryValidation? validation = null) =>
-            new(symbol, DateTimeOffset.UtcNow, results.ToArray(), validation, owners.Count == 1);
+            new(symbol, DateTimeOffset.UtcNow, results.ToArray(), validation, !conflict && owners.Count == 1);
     }
+
+    private static bool BelongsTo(JsonElement item, string symbol) =>
+        Child(item, "cube_symbol").ValueKind == JsonValueKind.Undefined || ReadString(item, "cube_symbol") == symbol;
 
     private static JsonElement Child(JsonElement root, string name) =>
         root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var value) ? value : default;
@@ -190,7 +212,10 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             pages++;
             int before = seen.Count;
             var root = Data(payload.Value);
-            var declared = ReadInteger(root, "total_count") ?? ReadInteger(root, "total");
+            var count = ReadInteger(root, "total_count");
+            var alternate = ReadInteger(root, "total") ?? ReadInteger(root, "totalCount");
+            if (count != null && alternate != null && count != alternate || !BelongsTo(root, symbol)) invalid = true;
+            var declared = count ?? alternate;
             if (declared < 0 || total != null && declared != null && declared != total) invalid = true;
             total ??= declared;
             foreach (var row in list.EnumerateArray())
@@ -223,7 +248,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
                 seen.Count == 0 ? Outcome("NO_HISTORY", "已确认空历史") : Outcome("NO_SUCCESS", "只有非成功记录");
 
         var ordered = successes.OrderByDescending(Timestamp).ToArray();
-        bool orderedTime = ordered.All(x => Timestamp(x) != null) &&
+        bool orderedTime = !repeated && ordered.All(x => Timestamp(x) != null) &&
             (ordered.Length == 1 || Timestamp(ordered[0]) > Timestamp(ordered[1]));
         JsonElement? latest = null;
         foreach (var row in ordered.Take(3))
@@ -234,10 +259,12 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             results.Add(endpoint);
             if (endpoint.State == "BLOCKED") return Outcome("BLOCKED", "详情访问受限");
             if (endpoint.State != "PASS" || payload is null) continue;
-            var detail = Data(payload.Value);
+            var detail = Detail(payload.Value);
             var rows = FindArray(detail, "rebalancing_histories");
             var sameId = Key(detail) == id;
-            var sameCube = ReadString(detail, "cube_symbol") == symbol;
+            var sameCube = BelongsTo(detail, symbol) && (ReadString(detail, "cube_symbol") == symbol ||
+                ReadIdentifier(row, "cube_id") is { } cubeId && ReadIdentifier(detail, "cube_id") == cubeId);
+            endpoint = endpoint with { RecordCount = rows?.GetArrayLength() };
             var weights = rows is { } lines ? Weights(lines, true) : null;
             bool valid = sameId && sameCube && weights is { Count: > 0 };
             var previous = rows?.EnumerateArray().Count(x => TryReadNumber(x, "prev_weight", out _)) ?? 0;
@@ -254,7 +281,8 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         if (current.State == "BLOCKED") return Outcome("BLOCKED", "复核访问受限");
         if (body == null) return Outcome("INCONCLUSIVE", "复核失败");
         var snapshot = Child(Data(body.Value), "last_rb");
-        if (Key(snapshot) != Key(latest.Value) || FindArray(snapshot, "holdings") is not { } holdings ||
+        if (!BelongsTo(Data(body.Value), symbol) || !BelongsTo(snapshot, symbol) || Key(snapshot) != Key(latest.Value) ||
+            ReadIdentifier(latest.Value, "cube_id") is { } latestCube && ReadIdentifier(snapshot, "cube_id") != latestCube || FindArray(snapshot, "holdings") is not { } holdings ||
             Weights(holdings, false) is not { } actual)
             return Outcome("INCONCLUSIVE", "持仓版本或证券行无法核对");
         var targets = FindArray(latest.Value, "rebalancing_histories")!.Value;
@@ -264,6 +292,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             return Outcome("INCONCLUSIVE", "标的集合不同，无法确认是否全量");
         if (expected.Any(pair => actual[pair.Key] != pair.Value))
             return Outcome("INCONCLUSIVE", "原始权重不同，待核实单位和口径");
+        if (!covered) return Outcome("INCONCLUSIVE", "同版原始权重相等，历史仅部分覆盖");
         return Outcome("MATCH", "同版相同标的原始权重相等，未验证单位");
     }
 
@@ -273,8 +302,8 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         foreach (var row in rows.EnumerateArray())
         {
             var stock = ReadString(row, "stock_symbol") ?? ReadString(row, "symbol");
-            if (string.IsNullOrWhiteSpace(stock) ||
-                (!TryReadNumber(row, "target_weight", out var weight) && (target || !TryReadNumber(row, "weight", out weight))) ||
+            if (string.IsNullOrWhiteSpace(stock) || stock != stock.Trim() ||
+                !TryReadNumber(row, target ? "target_weight" : "weight", out var weight) ||
                 weight is < 0 or > 100 || !map.TryAdd(stock, weight)) return null;
         }
         return map;
@@ -306,8 +335,7 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
                 var errorBytes = await ReadBoundedAsync(response.Content, deadline.Token);
                 using var errorDocument = JsonDocument.Parse(errorBytes);
                 var errorCode = ReadBusinessCode(errorDocument.RootElement);
-                return (Make(errorCode is 110017 or 400016 or 401 or 403 ? "BLOCKED" : "FAIL", status, mediaType, errorCode, null,
-                    retryAfter, errorCode == 110017 ? "雪球业务限流，停止组合采集。" : "组合接口 HTTP 400 业务错误。"), null);
+                return (BusinessError(errorCode), null);
             }
             if (status == 400)
                 return (Make("FAIL", status, mediaType, null, null, retryAfter, "组合接口 HTTP 400。"), null);
@@ -316,13 +344,15 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             if (mediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true)
                 return (Make("BLOCKED", status, mediaType, null, null, retryAfter, "响应不是 JSON，可能为挑战页。"), null);
             var bytes = await ReadBoundedAsync(response.Content, deadline.Token);
+            if (LooksLikeHtml(bytes))
+                return (Make("BLOCKED", status, mediaType, null, null, retryAfter, "收到 HTML，已停止。"), null);
             using var document = JsonDocument.Parse(bytes);
             var root = document.RootElement.Clone();
             if (root.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array))
                 return (Make("FAIL", status, mediaType, null, null, retryAfter, "无效 JSON 根节点"), null);
             var code = ReadBusinessCode(root);
             if (code is { } business && business != 0)
-                return (Make(business is 110017 or 400016 or 401 or 403 ? "BLOCKED" : "FAIL", status, mediaType, business, null, retryAfter, "雪球业务错误码。"), null);
+                return (BusinessError(business), null);
             if (name.StartsWith("HistoryPage", StringComparison.Ordinal))
             {
                 var list = FindArray(root, "list");
@@ -333,6 +363,15 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
             var detailRows = FindArray(root, "rebalancing_histories");
             var count = detailRows?.GetArrayLength() ?? CountRecords(root);
             return (Make("PASS", status, mediaType, code, count, retryAfter, null), root);
+
+            PortfolioEndpointResult BusinessError(int? business) =>
+                Make(business is 110017 or 400016 or 401 or 403 ? "BLOCKED" : "FAIL", status, mediaType, business,
+                    null, retryAfter, business switch
+                    {
+                        110017 => "雪球业务限流，已停止。",
+                        400016 => "请核对雪球登录会话及组合访问权限，已停止。",
+                        _ => "雪球业务错误。"
+                    });
 
             PortfolioEndpointResult Make(string state, int? httpStatus, string? contentType,
                 int? businessCode, int? count, int? retry, string? detail) =>
@@ -351,10 +390,22 @@ internal sealed class XueqiuPortfolioApi : IAsyncDisposable
         {
             return (new(name, address.Host, "FAIL", null, null, null, null, null, started.ElapsedMilliseconds, "网络请求失败。"), null);
         }
+        catch (IOException)
+        {
+            return (new(name, address.Host, "FAIL", null, null, null, null, null, started.ElapsedMilliseconds, "响应读取中断。"), null);
+        }
         catch (InvalidDataException)
         {
             return (new(name, address.Host, "FAIL", 200, null, null, null, null, started.ElapsedMilliseconds, "响应超过大小限制。"), null);
         }
+    }
+
+    private static bool LooksLikeHtml(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.StartsWith(Encoding.UTF8.Preamble)) bytes = bytes[Encoding.UTF8.Preamble.Length..];
+        foreach (var b in bytes)
+            if (b > 32) return b == '<';
+        return false;
     }
 
     private static JsonElement? FindArray(JsonElement root, string property)

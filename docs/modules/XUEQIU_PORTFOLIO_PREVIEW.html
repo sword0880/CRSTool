@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>小财牛 · 组合追踪设计预览</title>
+<style>
+:root{--ink:#38251f;--sub:#846f60;--line:#eee4db;--brand:#b63a22;--pale:#fff1e8;--sage:#19766b}
+*{box-sizing:border-box}
+body{margin:0;background:#fbf7f2;color:var(--ink);font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1400px;margin:auto;padding:20px 28px}
+header,nav,.row,.line,.top,.between,.stock,.weight{display:flex;align-items:center;gap:12px}
+header,.between{justify-content:space-between}
+header{margin-bottom:18px}h1,h2,h3,p{margin:0}h1{font-size:21px;letter-spacing:.5px}h2{font-size:23px}h3{font-size:16px}
+small,.sub,time{font-size:12px;color:var(--sub)}button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:6px 12px;border-radius:6px}
+button:hover,summary:hover{background:#fff6ef;color:var(--brand)}
+:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.mark{background:var(--brand);color:white;width:32px;height:32px;display:grid;place-items:center;border-radius:10px}
+header span.sample{border:1px dashed #cead96;border-radius:6px;padding:4px 10px;font-size:12px;color:#865f4b}
+.board{display:grid;grid-template-columns:minmax(300px,29%) minmax(0,1fr);gap:16px;align-items:start}
+aside,article{background:white;border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 3px 10px #68341704}
+.tools{padding:17px 16px 12px;border-bottom:1px solid var(--line)}
+input{width:100%;background:#fbf9f6;border:1px solid #e9e0d6;border-radius:7px;padding:9px 12px;margin:14px 0 10px}
+nav{gap:5px;flex-wrap:wrap}nav button{font-size:13px;padding:5px 10px}
+.active,.chip{background:var(--pale);color:var(--brand);font-weight:600}
+#list{max-height:calc(100vh - 245px);overflow:auto;min-height:240px}
+.entry{display:block;text-align:left;width:100%;padding:16px 17px;border-bottom:1px solid #f3ece5;border-radius:0}
+.selected,.selected:hover{background:#fff7f0;box-shadow:inset 3px 0 var(--brand)}
+.entry b{font-size:15px}.entry .between{gap:6px}.entry .sub{margin:2px 0 7px}.entry p{font-size:13px}
+.count{background:var(--brand);color:white;border-radius:12px;min-width:20px;text-align:center;padding:1px 6px;font-size:11px;font-weight:600}
+.star{color:#bd761a}.warn{color:#9d580b}.notice{background:#fffaed;color:#884a12;padding:9px 13px;border-radius:8px;font-size:13px;margin-top:14px}
+.heading{padding:22px 24px 18px}.heading .between{flex-wrap:wrap}
+.chip{font-size:12px;padding:3px 9px;border-radius:5px}
+.outline{border:1px solid #e8dacf;background:white;font-size:13px}
+.primary,.primary:hover{background:var(--brand);color:white}
+.positive{color:#b33b28}.negative{color:var(--sage)}
+.tabs{padding:0 22px;border-bottom:1px solid var(--line);gap:20px}
+.tabs button{border-radius:0;padding:11px 2px;border-bottom:2px solid transparent;font-size:14px}
+.tabs .active{background:none;border-color:var(--brand)}
+.content{padding:18px 24px 24px;min-height:420px}
+.content>.between{margin-bottom:12px}.timeline{padding-left:20px;border-left:1px solid #ebded2;margin:18px 0 0 6px;position:relative}
+.timeline:before{content:"";position:absolute;left:-5px;top:8px;width:9px;height:9px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 4px var(--pale)}
+.timeline+.timeline:before{background:#c4b4a9;box-shadow:none}
+.timeline .line{flex-wrap:wrap;gap:8px}.timeline p{margin:6px 0 10px;font-size:13px;color:var(--sub)}
+table{width:100%;border-spacing:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:13px}
+th,td{padding:11px 12px;text-align:right;border-bottom:1px solid #f4ede7;white-space:nowrap}
+th{background:#fcfaf8;color:var(--sub);font-weight:400;font-size:12px}td:first-child,th:first-child{text-align:left}tr:last-child td{border:none}
+td small{display:block}.bar{width:88px;height:6px;border-radius:4px;background:#f5ece5;display:inline-block;overflow:hidden}
+.bar i{display:block;height:100%;background:#d48064;border-radius:4px}
+.weight{justify-content:flex-end;gap:14px}.weight span{min-width:52px}
+.foot{color:var(--sub);font-size:12px;margin-top:15px}
+.empty{padding:40px 18px;text-align:center;color:var(--sub)}.link{color:var(--brand);padding:3px 0;font-size:13px}
+.tablebox{overflow:auto}#back{display:none}details{margin:10px 0;border-top:1px solid var(--line);padding:10px 0}summary{cursor:pointer}
+@media(max-width:920px){main{padding:14px}.board{grid-template-columns:280px minmax(0,1fr);gap:10px}.heading,.content{padding:16px}.bar{display:none}th,td{padding:9px 7px}.tools{padding:13px 10px}nav button{padding:5px 7px}.tabs{gap:14px;padding:0 12px}}
+@media(max-width:760px){.board{display:block}article,.open aside{display:none}.open article{display:block}#back{display:block;margin-bottom:10px}#list{max-height:none}h1{font-size:18px}h2{font-size:19px}.timeline{padding-left:11px}.mark{display:none}main{padding:10px}header span.sample{font-size:11px;padding:3px}.tabs{gap:9px}.content{padding:11px}.heading .row{gap:6px}.heading{padding:12px}.heading .between{gap:10px}td,th{padding:8px 4px;font-size:12px}.weight{gap:5px}}
+</style>
+<main>
+<header><div class="row"><div class="mark"><svg width="23" height="21" viewBox="0 0 24 20"><path d="M2 16 9 8l5 4 8-9m-7 0h7v7" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><h1>组合追踪</h1><small>小财牛</small></div><span class="sample">交互预览 · 虚构数据 · 离线</span></header>
+<div class="board">
+<aside>
+<div class="tools"><div class="between"><h3>我的组合 <small id="total"></small></h3><button class="link" id="reset">重置演示</button></div>
+<input type="search" placeholder="搜索组合、主理人或持仓" aria-label="搜索组合、主理人或持仓" id="search">
+<nav id="filter" aria-label="筛选组合"></nav></div>
+<div id="list"></div>
+</aside>
+<article id="detail" aria-live="polite"></article>
+</div>
+<p class="foot">所有操作仅影响此页演示。权重来自虚构调仓记录，变化以百分点计。刷新页面可恢复初始状态。</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const universe=[['青山电力','SH000001'],['云帆科技','SZ000002'],['海湾银行','SH000003'],['星河制造','SZ000004'],['长桥消费','SH000005'],['远航物流','SZ000006'],['青禾医药','SH000007'],['北原材料','SZ000008']];
+const seed=[
+ ['远山均衡精选','林间行者','今天 10:24',2,true,'正常',0],
+ ['红利与现金流','一页笔记','昨天 14:38',0,true,'正常',2],
+ ['新兴制造观察','北岸','今天 11:02',1,false,'正常',3],
+ ['慢慢成长','林间行者','今天 09:47',1,false,'历史缺口',4],
+ ['稳健价值池','墨石','12 月 19 日',0,false,'正常',1],
+ ['长线消费观察','溪流','12 月 16 日',0,false,'已暂停',6],
+ ['低波动实验室','一页笔记','12 月 12 日',0,false,'访问受限',7]
+];
+let data,selected,filter,tab;
+function init(){
+ data=seed.map(([name,owner,date,unread,pin,state,offset],id)=>{
+ const stocks=universe.slice(offset).concat(universe.slice(0,offset));
+ const k=id%4+1;
+ const events=[[[0,0,4+k],[1,10,12],[2,16,10-k],[3,8,0]],[[1,8,10],[2,18,16]],[[4,6,9],[5,12,9]]];
+ return {id,name,owner,date,unread,pin,state,stocks,events,code:'ZH00000'+id,hold:[4+k,12,10-k,0,9,9,11,15]};
+ });
+ selected=0;filter=0;tab=0;$('search').value='';document.body.classList.remove('open');render();
+}
+const rules=[()=>true,p=>p.unread>0,p=>p.state==='历史缺口'||p.state==='访问受限',p=>p.state==='已暂停'];
+const tabs=['调仓时间线','目标持仓','同步记录'];
+function render(){
+ $('total').textContent=data.length;
+ $('filter').innerHTML=['全部','未读','异常','暂停'].map((t,i)=>'<button data-filter="'+i+'" class="'+(i===filter?'active':'')+'">'+t+' '+data.filter(rules[i]).length+'</button>').join('');
+ const query=$('search').value.toLowerCase().trim();
+ const matches=data.filter(rules[filter]).filter(p=>[p.name,p.owner,p.code,...p.stocks.filter((s,i)=>p.hold[i]>0).flat()].some(s=>s.toLowerCase().includes(query))).sort((a,b)=>b.pin-a.pin||!!b.unread-!!a.unread||a.id-b.id);
+ if(!matches.some(p=>p.id===selected))selected=matches[0]?.id;
+ $('list').innerHTML=matches.map(p=>`
+ <button class="entry ${selected===p.id?'selected':''}" data-id="${p.id}" aria-pressed="${selected===p.id}">
+ <div class="between"><b>${p.pin?'<span class="star">★</span> ':''}${p.name}</b>${p.unread?'<span class="count">'+p.unread+'</span>':''}</div>
+ <div class="sub">${p.owner}　·　${p.code}</div>
+ <div class="between"><p class="${rules[2](p)?'warn':''}">${p.state==='正常'?'新增 '+p.stocks[0][0]:p.state}</p><time>${p.date}</time></div></button>`).join('')||'<div class="empty">没有匹配的组合<br><button class="link" data-action="all">清除筛选</button></div>';
+ const p=data[selected];
+ if(!p){$('detail').innerHTML='<div class="empty">请更换关键词或筛选条件。</div>';document.body.classList.remove('open');return}
+ const sync=p.state==='正常'?'今天 11:15':p.state==='历史缺口'?'今天 10:10':p.date;
+ const notes={'历史缺口':'部分历史记录尚未补齐，缺口期间的提醒已暂停。','访问受限':'访问受限，正在展示上次成功同步的记录。','已暂停':'已暂停同步，以下为暂停前保存的记录。'};
+ $('detail').innerHTML=`<div class="heading"><button id="back" class="link" data-action="back">‹ 返回组合列表</button>
+ <div class="between"><div class="row"><h2>${p.name}</h2><span class="chip">${p.code}</span></div>
+ <div class="row"><button class="outline" data-action="pin">${p.pin?'取消置顶':'置顶'}</button>
+ ${p.unread?'<button class="primary" data-action="read">标为已读 · '+p.unread+'</button>':''}</div></div>
+ <div class="sub" style="margin-top:6px">主理人　${p.owner}　　最近同步　${sync}</div>
+ ${notes[p.state]?'<div class="notice">'+notes[p.state]+'</div>':''}</div>
+ <nav class="tabs">${tabs.map((t,i)=>'<button class="'+(i===tab?'active':'')+'" data-tab="'+i+'">'+t+'</button>').join('')}</nav>
+ <div class="content">${tab===0?timeline(p):tab===1?holdings(p):log(p,sync)}</div>`;
+}
+function stock(p,i){return '<b>'+p.stocks[i][0]+'</b><small>'+p.stocks[i][1]+'</small>'}
+function changes(p,rows){
+ return '<div class="tablebox"><table><thead><tr><th>证券</th><th>方向</th><th>调前</th><th>调后</th><th>变化</th></tr></thead><tbody>'+rows.map(([i,a,b])=>{
+ const dir=!a?'新增':!b?'清仓':b>a?'增仓':'减仓',color=b>a?'positive':'negative';
+ return `<tr><td>${stock(p,i)}</td><td class="${color}">${dir}</td><td>${a.toFixed(2)}%</td><td><b>${b.toFixed(2)}%</b></td><td class="${color}">${b>a?'+':'−'}${Math.abs(b-a).toFixed(2)}</td></tr>`;
+ }).join('')+'</tbody></table></div>';
+}
+function timeline(p){return `<div class="between"><h3>最近调仓</h3><small>变化单位：百分点</small></div>
+ <section class="timeline"><div class="line"><b>${p.date}</b><span class="chip">成功调仓</span>${p.unread?'<small class="positive">未读</small>':''}</div>
+ <p>新增 1　增仓 1　减仓 1　清仓 1</p>${changes(p,p.events[0])}</section>
+ ${p.events.slice(1).map((e,i)=>`<section class="timeline"><details><summary>12 月 ${10-i*5} 日　调仓 2 只　${p.unread>i+1?'· 未读':''}</summary>${changes(p,e)}</details></section>`).join('')}`}
+function holdings(p){
+ const weights=p.hold.map((n,i)=>[i,n]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]);
+ return `<div class="between"><h3>最近一次目标持仓</h3><small>${p.date} · 含现金</small></div><table><tr><th>证券</th><th>目标权重</th></tr>${[...weights,[-1,100-p.hold.reduce((a,b)=>a+b,0)]].map(([i,n])=>`<tr><td>${i<0?'现金':stock(p,i)}</td><td><div class="weight"><div class="bar"><i style="width:${n}%"></i></div><span>${n.toFixed(2)}%</span></div></td></tr>`).join('')}</table>`;
+}
+function log(p,sync){return `<h3>同步记录</h3><p class="foot">最近成功同步　${sync}</p><p class="foot">状态　${p.state}</p><details><summary>查看诊断摘要</summary><p>组合代码　${p.code}<br>数据来源　离线演示<br>最近调仓　${p.date}</p></details>`}
+$('search').oninput=render;$('reset').onclick=init;
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b||b.id==='reset')return;
+ const d=b.dataset;
+ if(d.id!=null){selected=+d.id;document.body.classList.add('open')}
+ if(d.tab!=null)tab=+d.tab;
+ if(d.filter!=null)filter=+d.filter;
+ if(d.action==='pin')data[selected].pin=!data[selected].pin;
+ if(d.action==='read')data[selected].unread=0;
+ if(d.action==='all'){filter=0;$('search').value=''}
+ if(d.action==='back')document.body.classList.remove('open');
+ render();
+});
+init();
+</script></html>

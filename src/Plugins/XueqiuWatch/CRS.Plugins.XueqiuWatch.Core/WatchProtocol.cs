@@ -104,6 +104,8 @@ public sealed record WatchRequest(string Operation, ReviewFilter? Filter = null,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WatchLoginInput? Login { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PortfolioCommand? Portfolio { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CollectionFrequency? Frequency { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CollectionMonitorFilter? MonitorFilter { get; init; }
@@ -154,6 +156,8 @@ public sealed record WatchReply(WatchOverview? Overview = null, OpinionDetail? D
     public WatchLoginStatus? Login { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WatchBrowserSession? BrowserSession { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PortfolioPage? Portfolio { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CollectionFrequency? Frequency { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
