@@ -35,7 +35,7 @@ if (!ContentFingerprint.Matches(identity, payload))
 
 ## 金融数据边界
 
-- 插件仍通过 `IFinancialDataGateway`、`FinancialDataRequest`、`FinancialDataReply` 与宿主交互。`FinancialDataSettings` 也保留在原程序集。新增供应商配置和管理命令放到 [Worker IPC](../../Worker/CRS.Worker.Ipc/FinancialDataManagement.cs)，Windows 与 Linux 共享同一份定义。
+- 插件仍通过 `IFinancialDataGateway`、`FinancialDataRequest`、`FinancialDataReply` 与宿主交互。这三个类型与 `FinancialDataSettings` 一起定义在 [CRS.FinancialData.Contracts](../CRS.FinancialData.Contracts)，保留原命名空间，Common 为旧客户端提供[类型转发](Net/TypeForwards.cs)。新增供应商配置和管理命令放到 [Worker IPC](../../Worker/CRS.Worker.Ipc/FinancialDataManagement.cs)，Windows 与 Linux 共享同一份定义。
 - [同花顺传输](../../Worker/CRS.Worker.Service/Sources/HithinkHttpClient.cs) 由 Worker 负责，使用宿主提供的凭据和来源预算。Common 中的 `HithinkFinanceClient` 仅保留旧插件调用的两个静态时间方法，新代码使用 `BeijingClock`。直接调用旧 HTTP 构造函数、请求方法或旧管理类型的外部项目需要迁移并重新编译。
 - 官方汇率读取、报价快照和历史记录已移至 [CRS.ExchangeRates](../CRS.ExchangeRates)，命名空间与 JSON 格式保持不变。直接引用旧程序集的外部程序需要改用新项目并重新编译。
 - 清理任务、日志设置和原件保留标记已移至 [CRS.Maintenance.Contracts](../CRS.Maintenance.Contracts)，沿用 `CRS.Maintenance` 命名空间。Common 仅为九个历史类型保留 [CLR 转发](Maintenance/TypeForwards.cs)。新增维护契约直接定义在独立项目，不再通过 Common 导出。随宿主、Runner 与插件一起验证新程序集，不能单独替换 Common。

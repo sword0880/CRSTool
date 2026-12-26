@@ -308,6 +308,7 @@
       "crs.common": {
         "type": "Project",
         "dependencies": {
+          "CRS.FinancialData.Contracts": "[1.0.0, )",
           "CRS.Maintenance.Contracts": "[1.0.0, )"
         }
       },
@@ -319,6 +320,9 @@
         "dependencies": {
           "CRS.Common": "[1.0.0, )"
         }
+      },
+      "crs.financialdata.contracts": {
+        "type": "Project"
       },
       "crs.installer.core": {
         "type": "Project",
@@ -364,6 +368,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.Common": "[1.0.0, )",
+          "CRS.FinancialData.Contracts": "[1.0.0, )",
           "CRS.Maintenance.Contracts": "[1.0.0, )"
         }
       },

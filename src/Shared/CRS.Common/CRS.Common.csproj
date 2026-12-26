@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><Version>1.0.0</Version></PropertyGroup>
-  <!-- 仅供历史类型转发。维护契约的实现和新增类型均归独立项目。 -->
+  <!-- 仅供历史类型转发。维护与金融数据契约的实现和新增类型均归独立项目。 -->
   <ItemGroup>
     <ProjectReference Include="../CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj" />
+    <ProjectReference Include="../CRS.FinancialData.Contracts/CRS.FinancialData.Contracts.csproj" />
   </ItemGroup>
 </Project>

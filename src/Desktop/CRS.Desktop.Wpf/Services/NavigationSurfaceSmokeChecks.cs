@@ -29,8 +29,12 @@ internal static class NavigationSurfaceSmokeChecks
         var research = navigation.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Content, "市场研究"));
         if (!Equals(research.Tag, "crs.national-team:national-team-workspace") || research.MenuItems.Count != 0)
             throw new InvalidOperationException("市场研究没有直达研究工作台。");
-        var pages = extensions.MenuItems.OfType<NavigationViewItem>().Where(item => item.Tag is string).Prepend(research).ToArray();
-        if (pages.Length < 2) throw new InvalidOperationException("导航回归需要发行包中的两个实际插件。");
+        // 两个正式插件都提供一级导航。演示扩展不能代替缺失的雪球插件通过验收。
+        var opinions = navigation.MenuItems.OfType<NavigationViewItem>()
+            .SingleOrDefault(item => Equals(item.Tag, "crs.xueqiu-watch:opinions"))
+            ?? throw new InvalidOperationException("未找到雪球观点追踪的一级入口。");
+        var pages = extensions.MenuItems.OfType<NavigationViewItem>().Where(item => item.Tag is string)
+            .Prepend(opinions).Prepend(research).ToArray();
         var index = 0;
         var portfolioChecked = false;
         foreach (var item in pages)

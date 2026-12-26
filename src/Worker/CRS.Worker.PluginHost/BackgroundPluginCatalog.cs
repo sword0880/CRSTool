@@ -105,9 +105,15 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
     {
         EnsureResponsive();
         var packages = await ReadPackagesAsync(trustFile,token);
+        await LoadPackagesAsync(root, packages.Where(p => selectedPlugin is null || p.Id == selectedPlugin), token);
+    }
+
+    private async Task LoadPackagesAsync(string root, IEnumerable<TrustedPackage> packages, CancellationToken token)
+    {
         foreach (var package in packages)
         {
-            if(selectedPlugin is not null&&package.Id!=selectedPlugin)continue;
+            token.ThrowIfCancellationRequested();
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
             IBackgroundPluginSession? session = null;
             VerifiedContext? context = null;
             try
@@ -189,6 +195,11 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
                 }
                 if (context is not null) { contexts.Remove(context); context.Unload(); }
                 statuses.Add(new(package.Id, "Failed", error.GetType().Name));
+            }
+            finally
+            {
+                if (processSessions is not null)
+                    ReportLifecycle(package.Id,"Load","ElapsedMs=" + elapsed.ElapsedMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
         }
     }
@@ -337,11 +348,12 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
             if (name.Name == typeof(IBackgroundPluginEntry).Assembly.GetName().Name) return typeof(IBackgroundPluginEntry).Assembly;
             var maintenance = typeof(CRS.Maintenance.DataCleanupTask).Assembly;
             var common = typeof(CRS.Common.Concurrency.WorkAdmissionException).Assembly;
-            if(name.Name==common.GetName().Name || name.Name==maintenance.GetName().Name)
+            var financial = typeof(CRS.Common.Net.FinancialDataRequest).Assembly;
+            if(name.Name==common.GetName().Name || name.Name==maintenance.GetName().Name || name.Name==financial.GetName().Name)
             {
                 // 公共异常/执行上下文也是后台契约的一部分，不能在两个加载上下文形成不相等的类型。
                 // 包若携带公共库，仍逐字节核验与宿主相同；不能静默替换成另一版本。
-                var shared = name.Name == common.GetName().Name ? common : maintenance;
+                var shared = name.Name == common.GetName().Name ? common : name.Name == financial.GetName().Name ? financial : maintenance;
                 var fileName = shared.GetName().Name + ".dll";
                 if(files.TryGetValue(fileName,out var commonHash))
                 {

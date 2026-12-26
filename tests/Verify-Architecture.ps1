@@ -19,10 +19,11 @@ foreach($file in Get-ChildItem $security -Filter '*.cs' -Recurse | Where-Object 
 Assert-Boundary ($domainProject.SelectNodes('//ProjectReference | //PackageReference').Count -eq 0) 'Domain 不得引用外层或 UI 包。'
 [xml]$appProject = Get-Content -Raw (Join-Path $app 'CRS.Application.csproj')
 $appReferences = @($appProject.SelectNodes('//ProjectReference'))
+$financialProject='../../Shared/CRS.FinancialData.Contracts/CRS.FinancialData.Contracts.csproj'
 $maintenanceProject='../../Shared/CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj'
 Assert-Boundary ($appReferences.Count -eq 3 -and @($appReferences | Where-Object {
     $_.Include -notin '../CRS.Domain/CRS.Domain.csproj','../../Shared/CRS.Common/CRS.Common.csproj',$maintenanceProject
-}).Count -eq 0) 'Application 只能引用 Domain、Common 与维护契约。'
+}).Count -eq 0) 'Application 只能引用 Domain、Common、维护与金融数据契约。'
 [xml]$infraProject = Get-Content -Raw (Join-Path $infra 'CRS.Infrastructure.csproj')
 foreach ($reference in $infraProject.SelectNodes('//ProjectReference')) {
     Assert-Boundary ($reference.Include -match 'CRS\.(Domain|Application|Security|Documents|ExchangeRates)/CRS\.\1\.csproj$') 'Infrastructure 出现未登记依赖。'
@@ -111,7 +112,7 @@ foreach($name in @('Abstractions','PluginHost','Ipc','Service','PluginRunner')){
         # 公共通知只在服务组合根装配；其它后台层不能反向依赖通知实现。
         $sharedNotification=$name -eq 'Service' -and $reference.Include -eq '../../Shared/CRS.Notifications/CRS.Notifications.csproj'
         $sharedUpdateCore=$name -eq 'Service' -and $reference.Include -eq '../../Update/CRS.Update.Core/CRS.Update.Core.csproj'
-        $sharedTime=$name -eq 'Abstractions' -and $reference.Include -in '../../Shared/CRS.Common/CRS.Common.csproj',$maintenanceProject
+        $sharedTime=$name -eq 'Abstractions' -and $reference.Include -in '../../Shared/CRS.Common/CRS.Common.csproj',$maintenanceProject,$financialProject
         $rates=$name -eq 'Service' -and $reference.Include -eq '../../Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj'
         Assert-Boundary ($reference.Include -match 'CRS\.Worker\.' -or $sharedNotification -or $sharedUpdateCore -or $sharedTime -or $rates) "后台项目越过服务边界：$name"
     }
@@ -120,7 +121,7 @@ foreach($name in @('Abstractions','PluginHost','Ipc','Service','PluginRunner')){
 [xml]$updateCore=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Update/CRS.Update.Core/CRS.Update.Core.csproj')
 Assert-Boundary ($updateCore.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '共享更新核心必须保持纯 BCL，不得依赖宿主、UI 或外部包。'
 [xml]$backgroundContract=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Abstractions/CRS.Worker.Abstractions.csproj')
-Assert-Boundary ($backgroundContract.SelectNodes('//PackageReference').Count -eq 0 -and @($backgroundContract.SelectNodes('//ProjectReference') | Where-Object {$_.Include -notin '../../Shared/CRS.Common/CRS.Common.csproj',$maintenanceProject}).Count -eq 0) '后台契约只能依赖 Common 与维护契约。'
+Assert-Boundary ($backgroundContract.SelectNodes('//PackageReference').Count -eq 0 -and @($backgroundContract.SelectNodes('//ProjectReference') | Where-Object {$_.Include -notin '../../Shared/CRS.Common/CRS.Common.csproj',$maintenanceProject,$financialProject}).Count -eq 0) '后台契约只能依赖 Common、维护与金融数据契约。'
 # 通知组件保持独立，SMTP依赖只能在这里出现，宿主仅保留契约适配。
 [xml]$notificationProject=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.Notifications/CRS.Notifications.csproj')
 Assert-Boundary ($notificationProject.SelectNodes('//UseWPF | //UseWindowsForms').Count -eq 0 -and @($notificationProject.SelectNodes('//ProjectReference') | Where-Object {$_.Include -ne '../CRS.Common/CRS.Common.csproj'}).Count -eq 0) '公共通知组件不得依赖宿主、业务或UI。'
@@ -138,12 +139,15 @@ $pluginCommon=Join-Path $RepositoryRoot 'src/Shared/CRS.Common'
 [xml]$rateProject=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj')
 Assert-Boundary ($rateProject.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '汇率组件只能使用 BCL。'
 [xml]$pluginCommonProject=Get-Content -Raw (Join-Path $pluginCommon 'CRS.Common.csproj')
+[xml]$financial=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.FinancialData.Contracts/CRS.FinancialData.Contracts.csproj')
+Assert-Boundary ($financial.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '金融数据契约必须独立且只使用 BCL。'
 [xml]$maintenance=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj')
 Assert-Boundary ($maintenance.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '维护契约必须独立且只使用 BCL。'
-Assert-Boundary ($pluginCommonProject.SelectNodes("//ProjectReference[not(@Include='../CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj')] | //PackageReference | //UseWPF | //UseWindowsForms").Count -eq 0) '公共基础组件仅允许维护契约转发依赖。'
+Assert-Boundary ($pluginCommonProject.SelectNodes("//ProjectReference[not(@Include='../CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj' or @Include='../CRS.FinancialData.Contracts/CRS.FinancialData.Contracts.csproj')] | //PackageReference | //UseWPF | //UseWindowsForms").Count -eq 0) '公共基础组件仅允许维护与金融数据契约转发依赖。'
 foreach($file in Get-ChildItem $pluginCommon -Filter '*.cs' -Recurse | Where-Object FullName -NotMatch '[\\/](bin|obj)[\\/]'){
     $source=Get-Content -Raw -LiteralPath $file.FullName
     if ($file.Name -ne 'TypeForwards.cs') {
+        Assert-Boundary ($source -notmatch '\b(FinancialDataSettings|FinancialDataRequest|FinancialDataReply|IFinancialDataGateway)\b') "Common 仅能转发旧金融数据类型：$($file.Name)"
         Assert-Boundary ($source -notmatch 'CRS\.Maintenance|\b(DataCleanup\w+|WorkerLogSettings|NationalTeamRawRetention)\b') "Common 仅能转发旧维护类型：$($file.Name)"
     }
     Assert-Boundary ($source -notmatch 'CRS\.ExchangeRates|CentralParity(Snapshot|Quote)|safe\.gov\.cn') "Common 混入汇率业务：$($file.Name)"

@@ -16,7 +16,9 @@
 
 [桌面启动确认](../../src/Installer/CRS.Installer.Core/Transactions/InstallationMaintenance.Startup.cs) 使用受保护事务目录，读取或生成记录均绑定安装终态。WPF 只发布已渲染信号，Windows 管理器核验进程并写入记录，清理器决定保留范围。详见[保留规则](../architecture/INSTALLATION_DIRECTORY_CLEANUP_PLAN.md)。
 
-[金融数据读取接口](../../src/Shared/CRS.Common/Net/FinancialDataContracts.cs) 供插件复用。[管理消息](../../src/Worker/CRS.Worker.Ipc/FinancialDataManagement.cs) 由 IPC 层维护，沿用现有命令与 JSON 字段。Worker 的 [HithinkHttpClient](../../src/Worker/CRS.Worker.Service/Sources/HithinkHttpClient.cs) 限制请求端点、禁用重定向并将响应限制为 4 MiB。时间换算使用公共时钟，旧插件仍可调用原来的静态日期方法。
+Windows Worker 从同一份信任索引按最多两个进程并发启动插件，每个包独立核验，启动完成后按原顺序注册。单个插件失败仍隔离，取消时回收已创建的会话。进程内加载、维护迁移和 Linux 启动方式不变。启动日志中 StorageReady、PluginsReady、PipeListener 为服务进入执行方法后的累计时间，Load 为单个包完整加载耗时，进程创建和管道往返另由隔离测试计时。调度启动与升级健康确认仍在业务管道开放前完成。
+
+[金融数据读取接口](../../src/Shared/CRS.FinancialData.Contracts/FinancialDataContracts.cs) 由独立纯 BCL 项目提供。历史客户端经 Common 转发，Worker.Abstractions 直接引用新项目。[管理消息](../../src/Worker/CRS.Worker.Ipc/FinancialDataManagement.cs) 由 IPC 层维护，沿用现有命令与 JSON 字段。Worker 的 [HithinkHttpClient](../../src/Worker/CRS.Worker.Service/Sources/HithinkHttpClient.cs) 限制请求端点、禁用重定向并将响应限制为 4 MiB。时间换算使用公共时钟，旧插件仍可调用原来的静态日期方法。
 
 [CRS.ExchangeRates](../../src/Shared/CRS.ExchangeRates) 独立于 Common 和插件契约。Windows 与 Linux Worker 使用同一官方报价适配器，年度缓存调度、持久化和重试留在 Worker。Infrastructure 读取相同的快照格式，负责历史估值和业务换算。IPC 只传递已有命令及 JSON。
 

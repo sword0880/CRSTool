@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Principal;
 using CRS.Worker.Abstractions;
 using CRS.Worker.Ipc;
@@ -7,21 +8,56 @@ using CRS.Worker.Service;
 /// <summary>使用真实子进程与SQLCipher仓储验证故障范围；不接触已安装服务或真实网络。</summary>
 internal static class SupervisedPluginChecks
 {
+    private sealed class WaitingSession(Action entered, Action disposed) : IBackgroundPluginSession
+    {
+        public IReadOnlyList<BackgroundJobDescriptor> DescribeJobs() => [];
+        public async ValueTask StartAsync(CancellationToken token)
+        {
+            entered();
+            await Task.Delay(Timeout.Infinite,token);
+        }
+        public Task<BackgroundJobResult> ExecuteAsync(string id,CancellationToken token) => throw new NotSupportedException();
+        public ValueTask StopAsync(CancellationToken token) => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync() { disposed(); return ValueTask.CompletedTask; }
+    }
+
     public static async Task RunAsync(string root)
     {
         Directory.CreateDirectory(root);var passed=0;
         void Check(bool value,string text){if(!value)throw new Exception(text);passed++;Console.WriteLine("PASS 插件监督："+text);}
         var package=WorkerRemediationChecks.Package(root,("crs.good","IsolatedCapabilityEntry"),("crs.bad","IsolatedCapabilityEntry"),("crs.start-hang","HangingStartEntry"));
-        var contexts=new Dictionary<string,Context>();var proxies=new Dictionary<string,IsolatedPluginSession>();
+        // 两个会话都进入 Start 后才取消，不依赖毫秒级性能断言。第三个不应进入工厂。
+        var bothStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int created=0, started=0, disposed=0;
+        using (var cancel=new CancellationTokenSource())
+        {
+            await using (var pending=new BackgroundPluginCatalog(processSessions:_ =>
+            {
+                Interlocked.Increment(ref created);
+                return new WaitingSession(() => { if (Interlocked.Increment(ref started)==2) bothStarted.TrySetResult(); },
+                    () => Interlocked.Increment(ref disposed));
+            }))
+            {
+                var loading=pending.LoadSupervisedAsync(package.Root,package.Trust,cancel.Token);
+                try { await bothStarted.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
+                finally { cancel.Cancel(); }
+                try { await loading; throw new Exception("启动取消未传播"); }
+                catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+            }
+            Check(created==2 && started==2 && disposed==2,"并行启动上限为二，取消后未启动后续包，两个会话都已释放");
+        }
+        var contexts=new ConcurrentDictionary<string,Context>();var proxies=new ConcurrentDictionary<string,IsolatedPluginSession>();
         var runner=Path.Combine(AppContext.BaseDirectory,"Runner","CRS.Worker.PluginRunner.exe");
         var clock=new RestartClock();
         await using var catalog=new BackgroundPluginCatalog(lifecycleTimeout:TimeSpan.FromSeconds(5),processSessions:p=>
         {
-            var context=new Context(p.Id,Path.Combine(root,p.Id));contexts.Add(p.Id,context);
+            var context=new Context(p.Id,Path.Combine(root,p.Id));contexts[p.Id]=context;
             var proxy=new IsolatedPluginSession(runner,package.Root,package.Trust,p,context,
-                (id,phase,code)=>Console.WriteLine("DIAGNOSTIC "+id+" "+phase+" "+code),clock);proxies.Add(p.Id,proxy);return proxy;
+                (id,phase,code)=>Console.WriteLine("DIAGNOSTIC "+id+" "+phase+" "+code),clock);proxies[p.Id]=proxy;return proxy;
         });
-        await catalog.LoadAsync(package.Root,package.Trust,default);
+        await catalog.LoadSupervisedAsync(package.Root,package.Trust,default);
+        Check(catalog.Statuses.Select(s => s.PluginId).SequenceEqual(new[] { "crs.good", "crs.bad", "crs.start-hang" }),
+            "进程启动完成顺序不影响清单顺序，超时插件独立隔离");
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(catalog.Statuses));
         Check(catalog.Statuses.Count(x=>x.State=="Started")==2&&catalog.Statuses.Any(x=>x.PluginId=="crs.start-hang"&&x.State=="Failed"),"启动卡死只隔离该插件，其余两个插件已启动");
         Check(!catalog.RequiresProcessRestart,"卡死Runner未使整个Catalog进入进程重启状态");

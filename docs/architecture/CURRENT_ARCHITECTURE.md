@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 领域与应用 | CRS.Domain、CRS.Application | 业务规则、用例和应用端口；不依赖 WPF、MCP 或具体数据库 |
 | 基础设施与安全 | CRS.Infrastructure、CRS.Security | 数据访问、加密、安全机制和外部基础设施适配 |
-| 通用能力 | CRS.Common、CRS.Documents、CRS.Feed、CRS.ExchangeRates、CRS.Maintenance.Contracts | Common 保留通用能力和部分金融读取契约。Documents 处理文档，ExchangeRates 读取和校验报价，Maintenance.Contracts 定义清理任务和日志设置 |
+| 通用能力 | CRS.Common、CRS.Documents、CRS.Feed、CRS.ExchangeRates、CRS.Maintenance.Contracts、CRS.FinancialData.Contracts | Common 保留通用机制和旧类型转发。Documents 处理文档，ExchangeRates 读取和校验报价，Maintenance.Contracts 定义清理任务和日志设置 |
 | WPF 桌面 | CRS.Desktop.Wpf、CRS.Plugin.Abstractions、CRS.Plugin.Wpf、CRS.PluginHost、src/Plugins | 主窗口、导航、设置、插件 UI、用户交互及 Worker 更新客户端协调 |
 | Worker 后台 | CRS.Worker.Abstractions、CRS.Worker.Ipc、CRS.Worker.PluginHost、CRS.Worker.PluginRunner、CRS.Worker.Service | 后台契约、授权 IPC、插件执行、Quartz 调度、持久任务、健康和维护 |
 | AI | CRS.AI.Contracts、CRS.AI.Query、CRS.AI.Adapters、CRS.AI.Infrastructure、CRS.AI.Transport、CRS.AI.Gateway、CRS.AI.Client、CRS.AI.Models | 统一只读工具契约、查询、协议适配、审计、Gateway、MCP/Responses 入口和模型供应商适配 |
@@ -86,7 +86,7 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 
 - Domain 不引用 Application、Infrastructure、WPF、Worker、AI 或数据库实现。
 - Application 依赖领域和抽象端口，不引用 UI、MCP SDK、OpenAI SDK 或具体存储。
-- Common 仅为兼容历史二进制引用纯 BCL 的 CRS.Maintenance.Contracts。同花顺网络实现已迁入 Worker，金融管理消息位于 Worker IPC，官方汇率已独立到 CRS.ExchangeRates。旧维护类型使用 CLR 转发，见[整体架构复核](ARCHITECTURE_REVIEW_20261226.md)。
+- Common 仅为兼容历史二进制引用纯 BCL 的 CRS.Maintenance.Contracts 与 CRS.FinancialData.Contracts。同花顺网络实现已迁入 Worker，金融管理消息位于 Worker IPC，官方汇率已独立到 CRS.ExchangeRates。旧维护与金融数据类型使用 CLR 转发，见[整体架构复核](ARCHITECTURE_REVIEW_20261226.md)。
 - Documents 只提供通用文档处理；券商/税务解析规则归各自领域。
 - Worker 插件通过版本化契约与窄端口工作；桌面 UI 不共享 Worker DI 容器或数据库连接。
 - AI 适配器只调用固定白名单工具，不接收任意 SQL、路径、插件 operation 或用户自报身份。
@@ -106,7 +106,8 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Infrastructure | CRS.ExchangeRates, CRS.Domain, CRS.Application, CRS.Security, CRS.Documents | 券商解析、持久化、汇率、导出、装配 |
 | CRS.Desktop.Wpf | CRS.Application, CRS.Infrastructure, CRS.Installer.Core, CRS.PluginHost, CRS.Worker.Ipc, CRS.AI.Models | 桌面进程，具体基础设施仅由 Composition 装配 |
 | CRS.Plugin.Abstractions | CRS.Common | 桌面插件的 BCL 契约 |
-| CRS.Common | CRS.Maintenance.Contracts | 通用基础能力、金融数据读取与兼容日期入口。维护契约引用仅用于旧类型转发 |
+| CRS.Common | CRS.FinancialData.Contracts, CRS.Maintenance.Contracts | 通用基础能力与兼容日期入口。两个契约引用仅用于旧类型转发 |
+| CRS.FinancialData.Contracts | 无 | 金融数据读取网关、设置和请求响应类型。纯 BCL，无供应商实现 |
 | CRS.Maintenance.Contracts | 无 | 清理任务、日志设置和原件保留标记。纯 BCL，无宿主依赖 |
 | CRS.ExchangeRates | 无 | 官方汇率读取、报价快照校验和历史年度汇率格式。只引用 BCL |
 | CRS.Feed | CRS.Common | 公共 Feed 抓取与标准化；不负责调度、持久化和来源业务规则 |
@@ -118,7 +119,7 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Installer.Windows | CRS.Installer.Core | Windows 安装管理器入口、SCM 操作和目录权限 |
 | CRS.Desktop.Installer | CRS.Installer.Core | 桌面系统安装入口，校验发行并按版本部署和切换快捷方式 |
 | CRS.Installer.Cli | CRS.Installer.Core | 跨平台只读诊断和发行包校验 |
-| CRS.Worker.Abstractions | CRS.Common, CRS.Maintenance.Contracts | 后台会话、任务、查询及存储上下文契约 |
+| CRS.Worker.Abstractions | CRS.Common, CRS.FinancialData.Contracts, CRS.Maintenance.Contracts | 后台会话、任务、查询及存储上下文契约 |
 | CRS.Worker.PluginHost | CRS.Worker.Abstractions | 后台包验证及会话加载 |
 | CRS.Worker.PluginRunner | CRS.Worker.PluginHost | 每插件监督进程、私有stdio双向协议、上下文能力代理；正式源码组合根已启动，部署另验 |
 | CRS.Worker.PluginRunner.Linux | CRS.Worker.PluginHost | Linux 监督协议入口，复用现有 Runner 的握手、私有 stdio 与能力代理 |

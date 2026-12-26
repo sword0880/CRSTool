@@ -47,6 +47,9 @@ try {
     if (Test-Path -LiteralPath (Join-Path $runner 'CRS.Maintenance.Contracts.dll')) {
         $shared += 'CRS.Maintenance.Contracts.dll'
     }
+    if (Test-Path -LiteralPath (Join-Path $runner 'CRS.FinancialData.Contracts.dll')) {
+        $shared += 'CRS.FinancialData.Contracts.dll'
+    }
     foreach ($name in $shared) {
         if ((Get-FileHash -LiteralPath (Get-WorkerChild $plugin $name)).Hash -ne
             (Get-FileHash -LiteralPath (Get-WorkerChild $runner $name)).Hash) { throw "后台插件与基线共享组件不匹配：$name" }

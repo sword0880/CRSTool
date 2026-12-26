@@ -1,14 +1,35 @@
 param([Parameter(Mandatory)][string]$PreviousDirectory,[Parameter(Mandatory)][string]$CandidateDirectory,
     [string]$OutputPath='artifacts/pipe-eof-binary-api.json')
 $ErrorActionPreference='Stop'
+# PowerShell 切换工作树后，进程工作目录可能仍指向另一份源码。
+$PreviousDirectory = (Resolve-Path -LiteralPath $PreviousDirectory).Path
+$CandidateDirectory = (Resolve-Path -LiteralPath $CandidateDirectory).Path
 # 旧版 ExecutionRecord 的签名仍指向 Common。用未经重编译的旧程序集实际解析并调用。
 $contractFile = Join-Path $CandidateDirectory 'CRS.Maintenance.Contracts.dll'
 if(Test-Path -LiteralPath $contractFile){
     $bridge=[Runtime.Loader.AssemblyLoadContext]::new(('CRS.LegacyCleanup.'+[Guid]::NewGuid().ToString('N')),$true)
     try {
         $contracts=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($contractFile))
+        $financialPath=Join-Path $CandidateDirectory 'CRS.FinancialData.Contracts.dll'
+        if(Test-Path -LiteralPath $financialPath){$financial=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($financialPath))}
         $commonBridge=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath((Join-Path $CandidateDirectory 'CRS.Common.dll')))
         $legacy=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath((Join-Path $PreviousDirectory 'CRS.Worker.Abstractions.dll')))
+        if(Test-Path -LiteralPath $financialPath){
+            foreach($name in 'FinancialDataSettings','FinancialDataRequest','FinancialDataReply','IFinancialDataGateway'){
+                if($commonBridge.GetType("CRS.Common.Net.$name",$true) -ne $financial.GetType("CRS.Common.Net.$name",$true)){
+                    throw "金融数据类型没有转发到唯一程序集：$name"
+                }
+            }
+            $context=$legacy.GetType('CRS.Worker.Abstractions.IBackgroundFinancialDataContext')
+            if($context){
+                $fetch=$context.GetMethod('FetchFinancialDataAsync')
+                if($fetch.GetParameters()[0].ParameterType -ne $financial.GetType('CRS.Common.Net.FinancialDataRequest',$true) -or
+                    $fetch.ReturnType.GetGenericArguments()[0] -ne $financial.GetType('CRS.Common.Net.FinancialDataReply',$true)){
+                    throw '旧版金融数据上下文请求或返回类型失配。'
+                }
+                Write-Output 'PASS 4 个金融数据类型转发，旧版金融数据接口解析成功。'
+            }
+        }
         foreach($name in 'DataCleanupOptions','DataCleanupEntry','DataCleanupProgress','DataCleanupStatus','DataCleanupTask',
             'DataCleanupAutomaticPlan','DataCleanupTaskOverview','WorkerLogSettings','NationalTeamRawRetention'){
             if($commonBridge.GetType("CRS.Maintenance.$name",$true) -ne $contracts.GetType("CRS.Maintenance.$name",$true)){
@@ -32,6 +53,8 @@ try{
         $context=[Runtime.Loader.AssemblyLoadContext]::new(('CRS.ApiAudit.'+[Guid]::NewGuid().ToString('N')),$true)
         $contexts+=,$context;$types=@{}
         # 公开接口引用Common的共享并发类型；在各自隔离上下文加载同代依赖，不能混用候选与旧发行。
+        $finance=Join-Path $root 'CRS.FinancialData.Contracts.dll'
+        if(Test-Path -LiteralPath $finance){$null=$context.LoadFromAssemblyPath([IO.Path]::GetFullPath($finance))}
         $maintenance=Join-Path $root 'CRS.Maintenance.Contracts.dll'
         if(Test-Path -LiteralPath $maintenance){$null=$context.LoadFromAssemblyPath([IO.Path]::GetFullPath($maintenance))}
         $common=Join-Path $root 'CRS.Common.dll'

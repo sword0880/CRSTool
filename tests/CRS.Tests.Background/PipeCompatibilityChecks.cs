@@ -34,6 +34,8 @@ internal static class PipeCompatibilityChecks
         var start=new ProcessStartInfo(Path.Combine(Path.GetFullPath(package),"CRS.Worker.Service.exe"))
             {UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
         foreach(var value in new[]{"--console","--data",Path.Combine(root,"data"),"--plugins",plugins,"--trust",trust,"--pipe",pipe})start.ArgumentList.Add(value);
+        var elapsed=Stopwatch.StartNew();
+        var phase="GetHealth";
         using var process=Process.Start(start)??throw new Exception("隔离宿主未启动。");
         var stdout=process.StandardOutput.ReadToEndAsync();var stderr=process.StandardError.ReadToEndAsync();
         try
@@ -47,12 +49,17 @@ internal static class PipeCompatibilityChecks
                     var response=await client.QueryAsync("GetHealth",deadline.Token);
                     if(response.Code!="Ok"||response.Health?.State!="Running")
                         throw new InvalidOperationException($"隔离宿主健康检查失败，{response.Code} / {response.Health?.State}，插件 {JsonSerializer.Serialize(response.Plugins)}");
+                    Console.WriteLine($"GetHealth {elapsed.ElapsedMilliseconds} ms");
+                    var healthyAt = elapsed.ElapsedMilliseconds;
                     if(includePlugins)
                     {
                         if(response.Plugins?.Any(x=>x.PluginId=="crs.national-team"&&x.State=="Started")!=true)throw new Exception("后台插件未启动。");
+                        phase="Overview";
                         var overview=await client.SendAsync(new(WorkerProtocol.Version,Guid.NewGuid(),"QueryPlugin","crs.national-team",Payload:"{\"Operation\":\"overview\"}"),deadline.Token);
                         if(overview.Code!="Ok"||overview.Payload is null)throw new Exception("隔离概览失败："+overview.Code);
+                        Console.WriteLine($"Overview {elapsed.ElapsedMilliseconds - healthyAt} ms");
                         Console.WriteLine($"PASS 宿主 {response.Health.WorkerVersion} 与{(pluginPackage is null ? "同包" : "独立发行包")}插件，国家队已启动并通过隔离数据库概览查询。");
+                        phase="Xueqiu";
                         if (checkXueqiu)
                         {
                             if (response.Plugins?.Any(x => x.PluginId == "crs.xueqiu-watch" && x.State == "Started") != true)
@@ -60,13 +67,20 @@ internal static class PipeCompatibilityChecks
                             await XueqiuPrivateDataChecks.RunAsync(client, Path.Combine(root, "data"), deadline.Token);
                         }
                         if (checkOriginalPage)
+                        {
+                            phase="OriginalPage";
                             await XueqiuOriginalPageChecks.RunWorkerAsync(client, deadline.Token);
+                        }
                     }
                     if(!includePlugins)Console.WriteLine("PASS 旧宿主二进制兼容：替换通信契约及IPC后启动并经真实管道确认Running；未加载业务插件。");
-                    Console.WriteLine(JsonSerializer.Serialize(new{ProcessId=process.Id,Data=root,Pipe=pipe,State=response.Health.State}));break;
+                    Console.WriteLine(JsonSerializer.Serialize(new{ProcessId=process.Id,Data=root,Pipe=pipe,State=response.Health.State,ElapsedMs=elapsed.ElapsedMilliseconds}));break;
                 }
-                catch(BackgroundServiceException) when(!deadline.IsCancellationRequested){await Task.Delay(100,deadline.Token);}
+                catch(BackgroundServiceException) when(phase=="GetHealth" && !deadline.IsCancellationRequested){await Task.Delay(100,deadline.Token);}
             }
+        }
+        catch (OperationCanceledException error)
+        {
+            throw new TimeoutException($"隔离宿主阶段 {phase} 超时，耗时 {elapsed.ElapsedMilliseconds} ms，进程 {process.Id}，已退出 {process.HasExited}，诊断目录 {root}",error);
         }
         finally
         {

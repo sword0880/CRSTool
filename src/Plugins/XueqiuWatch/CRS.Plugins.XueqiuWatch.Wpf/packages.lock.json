@@ -85,6 +85,7 @@
       "crs.common": {
         "type": "Project",
         "dependencies": {
+          "CRS.FinancialData.Contracts": "[1.0.0, )",
           "CRS.Maintenance.Contracts": "[1.0.0, )"
         }
       },
@@ -96,6 +97,9 @@
           "PdfPig": "[0.1.16, )",
           "SkiaSharp": "[3.119.4, )"
         }
+      },
+      "crs.financialdata.contracts": {
+        "type": "Project"
       },
       "crs.maintenance.contracts": {
         "type": "Project"
@@ -120,6 +124,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.Common": "[1.0.0, )",
+          "CRS.FinancialData.Contracts": "[1.0.0, )",
           "CRS.Maintenance.Contracts": "[1.0.0, )"
         }
       },

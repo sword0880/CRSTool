@@ -396,6 +396,7 @@
       "crs.common": {
         "type": "Project",
         "dependencies": {
+          "CRS.FinancialData.Contracts": "[1.0.0, )",
           "CRS.Maintenance.Contracts": "[1.0.0, )"
         }
       },
@@ -427,6 +428,9 @@
         "type": "Project"
       },
       "crs.exchangerates": {
+        "type": "Project"
+      },
+      "crs.financialdata.contracts": {
         "type": "Project"
       },
       "crs.infrastructure": {
@@ -508,6 +512,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.Common": "[1.0.0, )",
+          "CRS.FinancialData.Contracts": "[1.0.0, )",
           "CRS.Maintenance.Contracts": "[1.0.0, )"
         }
       },

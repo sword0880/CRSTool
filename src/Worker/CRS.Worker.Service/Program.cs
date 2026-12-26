@@ -87,6 +87,7 @@ namespace CRS.Worker.Service
     {
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
+            var startup = System.Diagnostics.Stopwatch.StartNew();
             byte[]? key = null;
             try
             {
@@ -131,7 +132,11 @@ namespace CRS.Worker.Service
                         Path.Combine(AppContext.BaseDirectory,"Runner","CRS.Worker.PluginRunner.exe"),locations.Plugins,locations.Trust,package,
                         new WorkerPluginContext(package.Id,locations.Data,key,notifications,sources,financialData),
                         (plugin,phase,code)=>diagnostics.Write("PluginLifecycle",plugin,phase+"."+code)));
-                await catalog.LoadAsync(locations.Plugins, locations.Trust, stoppingToken);
+                void StartupPhase(string phase) => diagnostics.Write("Startup", "service",
+                    FormattableString.Invariant($"{phase}.ElapsedMs={startup.ElapsedMilliseconds}"));
+                StartupPhase("StorageReady");
+                await catalog.LoadSupervisedAsync(locations.Plugins, locations.Trust, stoppingToken);
+                StartupPhase("PluginsReady");
                 await using var cleanup=new WorkerDataCleanup(locations.Data,null,new WorkerLogSettingsStore(locations.Data,key));
                 cleanup.InitializeTasks(diagnostics.Write);
                 var annualRates = new WorkerAnnualExchangeRates(repository, locations.Data, key);
@@ -163,6 +168,7 @@ namespace CRS.Worker.Service
                             diagnostics.Write, listeners.Token);
                     pipeTask = new BackgroundPipeServer(runtime, locations.Pipe,
                         diagnostic:(command,code)=>diagnostics.Write("PipeRequestFailed",command,code)).RunAsync(listeners.Token);
+                    StartupPhase("PipeListener");
                     logger.LogInformation("CRS 后台服务已启动，加载 {Count} 个后台任务。", catalog.Jobs.Count);
                     pluginActivationTask = pluginActivation?.RunAsync(runtime, listeners.Token);
                     using var interval = new PeriodicTimer(TimeSpan.FromSeconds(30));
