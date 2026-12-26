@@ -8,9 +8,9 @@
   <TextBlock Text="我的助手" Style="{StaticResource PageTitle}" Margin="0,0,0,16"/>
 
   <Grid Grid.Row="1">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="256"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-   <Border Background="{DynamicResource SolidBackgroundFillColorTertiaryBrush}"
-           BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12" Padding="10">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="226"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <Border Background="{DynamicResource BrandSurfaceAltBrush}"
+           BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,1,0" Padding="8">
     <Grid>
      <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>

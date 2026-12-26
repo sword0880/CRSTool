@@ -3,30 +3,25 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
  <Grid Margin="{DynamicResource UiPageInset}">
-  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-  <StackPanel>
-   <TextBlock Text="数据导入" Style="{StaticResource PageTitle}"/>
-   <TextBlock Text="选择年度报表并确认期初成本，后台会统一完成 FIFO、税务计算与对账。" Style="{StaticResource Subtitle}" Margin="0,0,0,16"/>
-  </StackPanel>
-  <!-- 操作区独立于滚动表单，进入页面即可开始计算。 -->
-  <Border Grid.Row="1" Background="{DynamicResource BrandAccentPaleBrush}" BorderBrush="{DynamicResource BrandAccentSoftBrush}" BorderThickness="1" CornerRadius="10" Padding="16,12" Margin="0,0,0,20">
-   <DockPanel LastChildFill="True">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+  <Border Grid.Row="0" Style="{StaticResource UiDivider}" Margin="0,0,0,6">
+   <DockPanel>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
-     <ui:Button x:Name="CalculateButton" Content="导入并开始计算" Icon="{ui:SymbolIcon Calculator24}" Appearance="Primary" Command="{Binding CalculateCommand}" MinHeight="40" Padding="16,8"/>
-     <ui:Button Content="取消当前操作" Command="{Binding CancelCommand}" Appearance="Transparent" MinHeight="40" Margin="8,0,0,0" Visibility="{Binding State.IsBusy, Converter={StaticResource BooleanVisibility}}"/>
+     <ui:Button x:Name="CalculateButton" Content="导入并开始计算" Icon="{ui:SymbolIcon Calculator24}" Appearance="Primary" Command="{Binding CalculateCommand}" MinHeight="32" Padding="12,5"/>
+     <ui:Button Content="取消当前操作" Command="{Binding CancelCommand}" Appearance="Transparent" MinHeight="32" Margin="8,0,0,0" Visibility="{Binding State.IsBusy, Converter={StaticResource BooleanVisibility}}"/>
     </StackPanel>
-    <StackPanel VerticalAlignment="Center">
-     <TextBlock Text="准备好资料后，开始年度核算" FontWeight="SemiBold" Foreground="{DynamicResource BrandAccentDarkBrush}"/>
-     <TextBlock Text="请先选择报表，并核对下方期初资料与报告范围。" Foreground="#64748B" TextWrapping="Wrap" Margin="0,4,0,0"/>
+    <StackPanel>
+     <TextBlock Text="数据导入" Style="{StaticResource PageTitle}" Margin="0,0,0,4"/>
+     <TextBlock Text="选择年度报表，确认期初成本与范围后，后台将完成 FIFO、税务计算与对账。" Style="{StaticResource UiHintText}"/>
     </StackPanel>
    </DockPanel>
   </Border>
-  <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+  <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
    <Grid IsEnabled="{Binding State.IsIdle}" Margin="0,0,0,16">
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <StackPanel>
-     <Border Style="{StaticResource Card}"><StackPanel>
-      <TextBlock Text="1 · 选择年度报表" FontSize="18" FontWeight="SemiBold"/>
+     <Border Style="{StaticResource UiDivider}"><StackPanel>
+      <TextBlock Text="1 · 选择年度报表" Style="{StaticResource UiSectionTitle}"/>
       <Grid>
        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
        <StackPanel><TextBlock Text="券商" Style="{StaticResource InputLabel}"/><ComboBox ItemsSource="{Binding Brokers}" SelectedItem="{Binding Broker}"/></StackPanel>
@@ -34,18 +29,18 @@
       </Grid>
       <StackPanel Visibility="{Binding IsIbkr, Converter={StaticResource BooleanVisibility}}">
        <ui:Button Content="选择年度报表" Command="{Binding PickReportsCommand}" Margin="0,16,0,8" HorizontalAlignment="Stretch"/>
-       <TextBlock Text="{Binding ReportsLabel}" TextWrapping="Wrap" Foreground="#64748B"/>
+       <TextBlock Text="{Binding ReportsLabel}" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}"/>
       </StackPanel>
       <StackPanel Visibility="{Binding IsFutu, Converter={StaticResource BooleanVisibility}}">
        <TextBlock Text="股息收入（XLSX / PDF）" Style="{StaticResource InputLabel}"/>
        <WrapPanel><ui:Button Content="选择 / 替换股息文件" Command="{Binding PickFutuDividendCommand}" Style="{StaticResource ActionButton}"/><ui:Button Content="清除" Command="{Binding ClearFutuDividendCommand}" Style="{StaticResource ActionButton}"/></WrapPanel>
-       <TextBlock Text="{Binding FutuDividendLabel}" TextWrapping="Wrap" Foreground="#64748B"/>
+       <TextBlock Text="{Binding FutuDividendLabel}" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}"/>
        <TextBlock Text="交易明细（XLSX，可含历史年度）" Style="{StaticResource InputLabel}"/>
        <WrapPanel><ui:Button Content="选择 / 替换交易文件" Command="{Binding PickFutuTradesCommand}" Style="{StaticResource ActionButton}"/><ui:Button Content="清除" Command="{Binding ClearFutuTradesCommand}" Style="{StaticResource ActionButton}"/></WrapPanel>
-       <TextBlock Text="{Binding FutuTradesLabel}" TextWrapping="Wrap" Foreground="#64748B"/>
+       <TextBlock Text="{Binding FutuTradesLabel}" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}"/>
       </StackPanel>
      </StackPanel></Border>
-     <Border Style="{StaticResource Card}" Margin="0,16,0,0" Visibility="{Binding IsIbkr, Converter={StaticResource BooleanVisibility}}">
+     <Border Style="{StaticResource UiDivider}" Margin="0,16,0,0" Visibility="{Binding IsIbkr, Converter={StaticResource BooleanVisibility}}">
       <Expander Header="IBKR 自动下载（可选）" HorizontalContentAlignment="Stretch"><StackPanel Margin="0,4,0,0">
        <TextBlock Text="查询 ID" Style="{StaticResource InputLabel}"/><TextBox Text="{Binding QueryId, UpdateSourceTrigger=PropertyChanged}"/>
        <TextBlock Text="服务令牌（仅本次会话）" Style="{StaticResource InputLabel}"/><PasswordBox PasswordChanged="OnPasswordChanged"/>
@@ -54,19 +49,19 @@
        <ui:Button Content="下载并选用报告" Command="{Binding DownloadCommand}" Margin="0,16,0,0" HorizontalAlignment="Stretch"/>
       </StackPanel></Expander>
      </Border>
-     <Border Style="{StaticResource Card}" Margin="0,16,0,0"><StackPanel>
+     <Border Style="{StaticResource UiDivider}" Margin="0,16,0,0"><StackPanel>
       <TextBlock Text="导入与核算说明" FontSize="16" FontWeight="SemiBold"/>
-      <TextBlock Text="IBKR 支持 Activity Flex XML；富途支持年度交易 XLSX 与收入 XLSX / PDF。" TextWrapping="Wrap" Margin="0,12,0,12" Foreground="#64748B"/>
-      <TextBlock Text="期初持仓需要真实成本。资料缺失或核对差异会列为待处理问题。" TextWrapping="Wrap" Margin="0,0,0,12" Foreground="#64748B"/>
-      <TextBlock Text="未保存完整规范化快照的历史任务，需要重新导入原件才能查看交易明细。" TextWrapping="Wrap" Foreground="#64748B"/>
+      <TextBlock Text="IBKR 支持 Activity Flex XML；富途支持年度交易 XLSX 与收入 XLSX / PDF。" TextWrapping="Wrap" Margin="0,12,0,12" Foreground="{DynamicResource BrandTextHintBrush}"/>
+      <TextBlock Text="期初持仓需要真实成本。资料缺失或核对差异会列为待处理问题。" TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource BrandTextHintBrush}"/>
+      <TextBlock Text="未保存完整规范化快照的历史任务，需要重新导入原件才能查看交易明细。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}"/>
      </StackPanel></Border>
     </StackPanel>
-    <Border Grid.Column="2" Style="{StaticResource Card}" VerticalAlignment="Top"><StackPanel>
-     <TextBlock Text="2 · 确认期初与范围" FontSize="18" FontWeight="SemiBold"/>
+    <Border Grid.Column="2" Style="{StaticResource UiDivider}" BorderThickness="1,0,0,0" Padding="16,8,0,0" VerticalAlignment="Top"><StackPanel>
+     <TextBlock Text="2 · 确认期初与范围" Style="{StaticResource UiSectionTitle}"/>
      <TextBlock Text="期初成本" Style="{StaticResource InputLabel}"/>
      <CheckBox Content="使用 C# LOT 结转 JSON" IsChecked="{Binding UseCarry}" Margin="0,4,0,12"/>
      <ui:Button Content="选择期初资料" Command="{Binding PickOpeningCommand}" HorizontalAlignment="Stretch"/>
-     <TextBlock Text="{Binding OpeningLabel}" TextWrapping="Wrap" Margin="0,8,0,16" Foreground="#64748B"/>
+     <TextBlock Text="{Binding OpeningLabel}" TextWrapping="Wrap" Margin="0,8,0,16" Foreground="{DynamicResource BrandTextHintBrush}"/>
      <CheckBox Content="确认没有期初持仓" IsChecked="{Binding OpeningZero}" Margin="0,0,0,16"/>
      <!-- 生命周期必须有经用户核对的凭证，不从文件名或报告起日猜测开户日期。 -->
      <Expander Header="年中开户／关闭账户（可选）" Margin="0,0,0,16"><StackPanel>

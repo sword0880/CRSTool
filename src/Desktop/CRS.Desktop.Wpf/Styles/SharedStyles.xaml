@@ -7,9 +7,12 @@
  <Thickness x:Key="UiPageInset">18,12,18,12</Thickness>
  <Thickness x:Key="UiSectionGap">0,8,0,8</Thickness>
  <FontFamily x:Key="UiNumberFont">Segoe UI, Microsoft YaHei UI</FontFamily>
- <Style x:Key="UiNumericCell" TargetType="TextBlock">
-  <Setter Property="TextAlignment" Value="Right"/>
+ <Style x:Key="UiGridText" TargetType="TextBlock">
   <Setter Property="VerticalAlignment" Value="Center"/>
+  <Setter Property="Margin" Value="5,0"/>
+ </Style>
+ <Style x:Key="UiNumericCell" TargetType="TextBlock" BasedOn="{StaticResource UiGridText}">
+  <Setter Property="TextAlignment" Value="Right"/>
   <Setter Property="Margin" Value="5,0,8,0"/>
   <Setter Property="FontFamily" Value="{DynamicResource UiNumberFont}"/>
   <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
@@ -36,7 +39,7 @@
         <Setter TargetName="TabFocus" Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/>
        </Trigger>
        <Trigger Property="IsSelected" Value="True">
-        <Setter Property="Foreground" Value="{DynamicResource BrandAccentDarkBrush}"/>
+        <Setter TargetName="TabFocus" Property="TextElement.Foreground" Value="{DynamicResource BrandAccentDarkBrush}"/>
         <Setter TargetName="TabUnderline" Property="Visibility" Value="Visible"/>
        </Trigger>
        <Trigger Property="IsKeyboardFocused" Value="True">
@@ -70,9 +73,9 @@
     <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
    </Border>
    <ControlTemplate.Triggers>
-    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonBorder" Property="Opacity" Value="0.86"/></Trigger>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonBorder" Property="BorderBrush" Value="{DynamicResource BrandBorderStrongBrush}"/></Trigger>
     <Trigger Property="IsPressed" Value="True"><Setter TargetName="ButtonBorder" Property="Opacity" Value="0.72"/></Trigger>
-    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ButtonBorder" Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ButtonBorder" Property="BorderBrush" Value="{DynamicResource BrandTextPrimaryBrush}"/></Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="ButtonBorder" Property="Opacity" Value="0.45"/></Trigger>
    </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
@@ -147,7 +150,7 @@
  </Style>
  <Style x:Key="PrimaryAction" TargetType="Button" BasedOn="{StaticResource BrandButton}">
   <Setter Property="Background" Value="{DynamicResource BrandAccentBrush}"/>
-  <Setter Property="Foreground" Value="White"/>
+  <Setter Property="Foreground" Value="{DynamicResource BrandOnAccentBrush}"/>
   <Setter Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/>
   <Setter Property="FontWeight" Value="SemiBold"/>
   <Setter Property="MinHeight" Value="32"/>
@@ -187,6 +190,7 @@
   <Setter Property="FontFamily" Value="{DynamicResource UiNumberFont}"/>
   <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
   <Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
+  <Setter Property="ColumnHeaderStyle" Value="{DynamicResource UiPluginTableHeader}"/>
   <Setter Property="RowStyle" Value="{DynamicResource UiPluginTableRow}"/>
   <Setter Property="CellStyle" Value="{DynamicResource UiPluginTableCell}"/>
   <Setter Property="IsReadOnly" Value="True"/><Setter Property="CanUserAddRows" Value="False"/><Setter Property="CanUserDeleteRows" Value="False"/>
@@ -221,6 +225,17 @@
  <Style x:Key="UiHintText" TargetType="TextBlock">
   <Setter Property="FontSize" Value="12"/><Setter Property="TextWrapping" Value="Wrap"/>
   <Setter Property="Foreground" Value="{DynamicResource BrandTextHintBrush}"/>
+ </Style>
+ <!-- DataContext 指向同区域的列表，按过滤后的 HasItems 判断，提示不拦截滚动。 -->
+ <Style x:Key="UiEmptyHint" TargetType="TextBlock" BasedOn="{StaticResource UiHintText}">
+  <Setter Property="Visibility" Value="Collapsed"/>
+  <Setter Property="HorizontalAlignment" Value="Center"/>
+  <Setter Property="VerticalAlignment" Value="Center"/>
+  <Setter Property="IsHitTestVisible" Value="False"/>
+  <Setter Property="AutomationProperties.LiveSetting" Value="Polite"/>
+  <Style.Triggers>
+   <DataTrigger Binding="{Binding HasItems}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+  </Style.Triggers>
  </Style>
  <Style x:Key="UiStatusText" TargetType="TextBlock">
   <Setter Property="FontSize" Value="13"/><Setter Property="TextWrapping" Value="Wrap"/>
@@ -270,13 +285,14 @@
  <Style x:Key="UiPluginTableHeader" TargetType="DataGridColumnHeader">
   <Setter Property="Background" Value="{DynamicResource BrandSurfaceAltBrush}"/>
   <Setter Property="Foreground" Value="{DynamicResource BrandTextSecondaryBrush}"/>
-  <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Height" Value="38"/>
-  <Setter Property="Padding" Value="12,0"/>
+  <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="MinHeight" Value="30"/>
+  <Setter Property="Padding" Value="6,0"/>
  </Style>
  <Style x:Key="UiPluginTableRow" TargetType="DataGridRow">
   <Setter Property="Background" Value="{DynamicResource BrandSurfaceBrush}"/>
   <Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
-  <Setter Property="BorderBrush" Value="{DynamicResource BrandBorderSubtleBrush}"/>
+  <Setter Property="BorderThickness" Value="2,0,0,0"/>
+  <Setter Property="BorderBrush" Value="Transparent"/>
   <Style.Triggers>
    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/></Trigger>
    <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource BrandPressedSurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandBorderStrongBrush}"/></Trigger>
@@ -293,6 +309,14 @@
    <Trigger Property="IsKeyboardFocusWithin" Value="True">
     <Setter Property="BorderBrush" Value="{DynamicResource BrandAccentDarkBrush}"/>
    </Trigger>
+   <MultiDataTrigger>
+    <MultiDataTrigger.Conditions>
+     <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+     <Condition Binding="{Binding IsSelected,RelativeSource={RelativeSource Self}}" Value="True"/>
+    </MultiDataTrigger.Conditions>
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/>
+   </MultiDataTrigger>
   </Style.Triggers>
  </Style>
  <Style x:Key="UiPluginAction" TargetType="Button" BasedOn="{StaticResource BrandButton}">
@@ -324,5 +348,10 @@
    <DataTrigger Binding="{Binding IsNextEnabled}" Value="False"><Setter Property="Foreground" Value="{DynamicResource BrandAccentBrush}"/></DataTrigger>
   </Style.Triggers>
  </Style>
- <DataTemplate DataType="{x:Type vm:ResultTable}"><DataGrid ItemsSource="{Binding Rows}" AutoGenerateColumns="True"/></DataTemplate>
+ <DataTemplate DataType="{x:Type vm:ResultTable}">
+  <Grid>
+   <DataGrid x:Name="ResultRows" ItemsSource="{Binding Rows}" AutoGenerateColumns="True"/>
+   <TextBlock DataContext="{Binding ElementName=ResultRows}" Style="{StaticResource UiEmptyHint}" Text="当前没有可显示的明细"/>
+  </Grid>
+ </DataTemplate>
 </ResourceDictionary>

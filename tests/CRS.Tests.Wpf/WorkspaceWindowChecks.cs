@@ -4,6 +4,9 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using CRS.DesktopClient.Views.Pages;
+using CRS.DesktopClient.Views.Pages.Performance;
+using LiveChartsCore.SkiaSharpView.WPF;
 using CRS.DesktopClient.Charts;
 using CRS.DesktopClient.ViewModels;
 using CRS.DesktopClient.Views;
@@ -19,8 +22,17 @@ internal static class WorkspaceWindowChecks
         Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(
             ((SolidColorBrush)Application.Current.FindResource("BrandAccentBrush")).Color,
             Wpf.Ui.Appearance.ApplicationTheme.Light);
-        var shell = new ShellViewModel(new FakeUseCases(), new SilentInteraction(),
-            performance: new PerformanceInteractionChecks.Cases());
+        var palette = new CRS.DesktopClient.Styles.HighContrastPalette();
+        palette.Apply(true);
+        if (!Equals(palette["BrandCanvasBrush"], SystemColors.WindowBrush) ||
+            !Equals(palette["BrandOnAccentBrush"], SystemColors.HighlightTextBrush))
+            throw new InvalidOperationException("高对比度资源未映射到系统画刷");
+        palette.Apply(false);
+        if (palette.Count != 0) throw new InvalidOperationException("高对比度关闭后残留覆盖");
+        palette.Apply(SystemParameters.HighContrast);
+        Application.Current.Resources.MergedDictionaries.Add(palette);
+        var cases = new PerformanceInteractionChecks.Cases();
+        var shell = new ShellViewModel(new WorkspaceCases(), new SilentInteraction(), performance: cases);
         var window = new MainWindow(shell, startWorkspace: false) { ShowActivated = false };
         window.Show();
         window.IsNavigationExpanded = true;
@@ -53,19 +65,94 @@ internal static class WorkspaceWindowChecks
                     await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                     if (!window.IsVisible || PresentationSource.FromVisual(window) == null)
                         throw new InvalidOperationException("未连接实际窗口");
-                    var dpi = VisualTreeHelper.GetDpi(window);
-                    var image = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * dpi.DpiScaleX),
-                        (int)Math.Ceiling(window.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
-                    image.Render(window);
-                    var encoder = new PngBitmapEncoder();
-                    encoder.Frames.Add(BitmapFrame.Create(image));
-                    using var file = File.Create(Path.Combine(directory, $"{route}-{width}.png"));
-                    encoder.Save(file);
-                    Console.WriteLine($"{route} {window.ActualWidth}x{window.ActualHeight} DPI={dpi.PixelsPerInchX}");
+                    if (route == "trades")
+                    {
+                        var page = Find<TradesPage>(window)!;
+                        var detail = (Border)page.FindName("TradeDetails");
+                        if (!ReferenceEquals(detail.DataContext, shell.Results.Trades[2]) || !detail.IsVisible ||
+                            detail.TranslatePoint(new(0,detail.ActualHeight),window).Y > window.ActualHeight - 28)
+                            throw new InvalidOperationException("交易详情未随当前选择显示在视口内");
+                    }
+                    if (route == "performance")
+                    {
+                        var chart = Find<CartesianChart>(window);
+                        if (chart is null || chart.ActualHeight < 105 || chart.Series.Count() != 2 ||
+                            shell.Performance.Highlights.Count() != 4)
+                            throw new InvalidOperationException("绩效曲线或摘要未完整加载");
+                    }
+                    Capture(window, Path.Combine(directory, $"{route}-{width}.png"));
+                }
+                if (route == "performance")
+                {
+                    var workbench = Find<PerformanceWorkbenchView>(window)!;
+                    var details = (System.Windows.Controls.Primitives.ToggleButton)workbench.FindName("ShowMetrics");
+                    details.IsChecked = true;
+                    await Task.Delay(180);
+                    Capture(window, Path.Combine(directory, "metrics.png"));
+                    details.IsChecked = false;
+                    var netAssets = (System.Windows.Controls.Primitives.ToggleButton)workbench.FindName("ShowNav");
+                    netAssets.IsChecked = true;
+                    await Task.Delay(350);
+                    var trend = (CartesianChart)workbench.FindName("TrendChart");
+                    if (!trend.IsVisible || trend.Series.Count() != 1)
+                        throw new InvalidOperationException("切换净资产后仍显示对比序列");
+                    Capture(window, Path.Combine(directory, "net-assets.png"));
+                    netAssets.IsChecked = false;
+                    window.WindowState = WindowState.Maximized;
+                    await Task.Delay(650);
+                    if (!trend.IsVisible || trend.Series.Count() != 2)
+                        throw new InvalidOperationException("返回净值后未恢复对比序列");
+                    Capture(window, Path.Combine(directory, "performance-max.png"));
+                    window.WindowState = WindowState.Normal;
+                    await Task.Delay(250);
+                    shell.Performance.Currency = "USD";
+                    await Task.Delay(150);
+                    Capture(window, Path.Combine(directory, "curve-empty.png"));
+                    shell.Performance.CurveFailed = true;
+                    shell.Performance.ComparisonStatus = "合成异常 · 未能取得指数报价。";
+                    await Task.Delay(240);
+                    Capture(window, Path.Combine(directory, "curve-error.png"));
+                    shell.Performance.CurveFailed = false;
+                    shell.Performance.ComparisonStatus = "刷新资料中";
+                    cases.LoadGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var refresh = shell.Performance.RefreshCommand.ExecuteAsync(null);
+                    try
+                    {
+                        await Task.Delay(240);
+                        if (!shell.Performance.IsOperating || shell.Performance.RefreshCommand.CanExecute(null))
+                            throw new InvalidOperationException("刷新期间没有正确进入忙碌状态");
+                        Capture(window, Path.Combine(directory, "curve-loading.png"));
+                        shell.Performance.CancelCommand.Execute(null);
+                    }
+                    finally { cases.LoadGate.SetResult(); }
+                    await refresh;
+                    if (shell.Performance.IsOperating) throw new InvalidOperationException("取消后未恢复空闲状态");
+                }
+                if (route == "trades")
+                {
+                    shell.Results.Trades = [];
+                    shell.Results.TradesHint = "当前任务没有交易明细。";
+                    await Task.Delay(200);
+                    if (((Border)Find<TradesPage>(window)!.FindName("TradeDetails")).IsVisible)
+                        throw new InvalidOperationException("清空后仍显示旧交易");
+                    Capture(window, Path.Combine(directory, "trades-empty.png"));
                 }
             }
         }
         finally { window.PrepareLock(); window.Close(); }
+    }
+
+    private static void Capture(Window window, string path)
+    {
+        var dpi = VisualTreeHelper.GetDpi(window);
+        var image = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * dpi.DpiScaleX),
+            (int)Math.Ceiling(window.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        image.Render(window);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var file = File.Create(path);
+        encoder.Save(file);
+        Console.WriteLine($"{Path.GetFileName(path)} {window.ActualWidth}x{window.ActualHeight} DPI={dpi.PixelsPerInchX}");
     }
 
     private static T? Find<T>(DependencyObject root) where T : FrameworkElement
@@ -86,6 +173,19 @@ internal static class WorkspaceWindowChecks
             new DateTimeOffset(2025, 12, 19, 15, 42, 12, TimeSpan.Zero).AddMinutes(-i * 6),
             true, sell ? "SELL" : "BUY", size, price, price * size, 1.25m,
             (sell ? 1 : -1) * price * size - 1.25m, i.ToString(), "合成交易明细-202512.xml", i + 1, "STK", null);
+    }
+
+    // 多年度样例让概览的最近导入与年度指标可以独立核对。
+    private sealed class WorkspaceCases : FakeUseCases
+    {
+        public override Task<CRS.Application.HistoryPageResult> QueryHistoryAsync(int pageNumber, int pageSize)
+        {
+            var rows = Enumerable.Range(0, 8).Select(i => new CRS.Application.HistoryItem(
+                i == 0 ? "SYNTHETIC" : $"DEMO-{i}", 2025 - i / 3, $"{2025-i/3}-12-{19-i:D2}T07:20:00Z",
+                i % 3 != 0, i % 3 == 0 ? 1 : 0, i % 2 == 0 ? "IBKR" : "FUTU")).ToList();
+            return Task.FromResult(new CRS.Application.HistoryPageResult(
+                rows.Skip((pageNumber - 1) * pageSize).Take(pageSize).ToList(), rows.Count, pageNumber, pageSize));
+        }
     }
 
     private static void Populate(PerformanceViewModel vm)

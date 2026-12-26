@@ -11,7 +11,8 @@ namespace CRS.DesktopClient.Services;
 /// <summary>隔离数据库验证页面导航、状态联动、实际绘制和后台用例。</summary>
 internal static class SmokeCheck
 {
-    public static async Task RunAsync(MainWindow window, ShellViewModel shell, IDesktopOperations operations, string[] args,
+    public static async Task RunAsync(MainWindow window, ShellViewModel shell, IDesktopOperations operations,
+        CRS.Application.Performance.IPerformanceUseCases performance, string[] args,
         IVaultService? vault=null,IDesktopSettingsService? settings=null)
     {
         using var bindingErrors = new BindingErrors();
@@ -26,7 +27,10 @@ internal static class SmokeCheck
                 var captureIndex = Array.IndexOf(args, "--image");
                 await NavigationSurfaceSmokeChecks.RunAsync(window, name =>
                 {
-                    if (name == "portfolio" && captureIndex >= 0 && captureIndex + 1 < args.Length)
+                    // 自动验收只记录宿主的插件清单，避免把研究页中的个人订阅与正文写入截图。
+                    if (name.StartsWith("plugin-management", StringComparison.Ordinal) && captureIndex >= 0 && captureIndex + 1 < args.Length)
+                        Capture(window, VariantPath(args[captureIndex + 1], name));
+                    else if (name == "portfolio" && captureIndex >= 0 && captureIndex + 1 < args.Length)
                         Capture(window, args[captureIndex + 1]);
                     else if (name.StartsWith("portfolio-") && captureIndex >= 0 && captureIndex + 1 < args.Length)
                         Capture(window.OwnedWindows.OfType<Window>().FirstOrDefault(x => x.Title == "雪球设置") ?? window,
@@ -185,7 +189,13 @@ internal static class SmokeCheck
                     shell.Performance.ManualJson=System.Text.Json.JsonSerializer.Serialize(input,new System.Text.Json.JsonSerializerOptions{Converters={new System.Text.Json.Serialization.JsonStringEnumConverter()}});
                     await shell.Performance.ImportManualCommand.ExecuteAsync(null);
                     shell.Performance.From=start.ToDateTime(TimeOnly.MinValue);shell.Performance.To=end.ToDateTime(TimeOnly.MinValue);shell.Performance.Currency="USD";
-                    await shell.Performance.CalculateCommand.ExecuteAsync(null);
+                    // 隔离环境没有联网行情提供方。用同一计算用例生成合成快照，再走工作台的历史打开流程。
+                    shell.Performance.Benchmark="SPX";
+                    var run = await performance.CalculateAsync(new(["SMOKE-PERFORMANCE"],start,end,"USD"));
+                    await shell.Performance.RefreshCommand.ExecuteAsync(null);
+                    shell.Performance.SelectedHistory = shell.Performance.History.Single(x => x.Id == run.Id);
+                    await shell.Performance.OpenHistoryCommand.ExecuteAsync(null);
+                    Console.Error.WriteLine($"smoke: calculated metrics={shell.Performance.Metrics.Count}, exposure={shell.Performance.Exposure.Count}");
                     if(shell.Performance.Metrics.Count<10 || shell.Performance.Exposure.Count!=2 || !shell.Performance.ExportCommand.CanExecute(null))throw new InvalidOperationException("绩效实际窗口没有展示独立计算。");
                     // 最小窗口也必须能看见计算与导出栏，长指标在表格内部滚动。
                     var page=FindVisual<Views.Pages.PerformancePage>(window)!;var width=window.Width;var height=window.Height;
@@ -193,11 +203,18 @@ internal static class SmokeCheck
                     await Task.Delay(300);window.UpdateLayout();
                     Console.Error.WriteLine($"smoke: performance page height={page.Height:F0}, actual={page.ActualHeight:F0}, content={((FrameworkElement)page.Content).ActualHeight:F0}, tabs={FindVisual<System.Windows.Controls.TabControl>(page)?.ActualHeight:F0}, bindingErrors={bindingErrors.Errors.Count}");
                     if(imagePath is not null)Capture(window,VariantPath(imagePath,"performance-minimum"));
-                    foreach(var name in new[]{"CalculateButton","ExportActions"})
-                    {var control=(FrameworkElement)page.FindName(name);var bottom=control.TranslatePoint(new Point(0,control.ActualHeight),window).Y;Console.Error.WriteLine($"smoke: performance {name} bottom={bottom:F0}, window={window.ActualHeight:F0}");if(bottom>window.ActualHeight-40)throw new InvalidOperationException("最小窗口绩效操作栏被挤出可见范围。");}
+                    // 导出按钮属于工作台自己的名称范围，避免误查父页或不可见的标签。
+                    var workbench = FindVisual<Views.Pages.Performance.PerformanceWorkbenchView>(page)
+                        ?? throw new InvalidOperationException("未显示绩效工作台。");
+                    foreach (var control in new[] { page.FindName("CalculateButton"), workbench.FindName("ExportActions") })
+                    {
+                        if (control is not FrameworkElement { IsVisible: true, ActualHeight: > 0 } action ||
+                            action.TranslatePoint(new Point(0, action.ActualHeight), window).Y > window.ActualHeight - 40)
+                            throw new InvalidOperationException("最小窗口绩效操作栏被挤出可见范围。");
+                    }
                     window.Width=width;window.Height=height;window.UpdateLayout();
                     var tabs=FindVisual<System.Windows.Controls.TabControl>(page)!;
-                    tabs.SelectedItem=tabs.Items.OfType<System.Windows.Controls.TabItem>().Single(t=>Equals(t.Header,"净值曲线与指数"));
+                    tabs.SelectedItem=tabs.Items.OfType<System.Windows.Controls.TabItem>().Single(t=>t.Content is Views.Pages.Performance.PerformanceChartsView);
                     await Task.Delay(300);window.UpdateLayout();
                     if(shell.Performance.NetAssetsChart.Series.Length!=1 || shell.Performance.ComparisonChart.Series.Length!=2 || FindVisual<LiveChartsCore.SkiaSharpView.WPF.CartesianChart>(page) is null)throw new InvalidOperationException("净值与指数图表未绑定适配层。");
                     await Task.Delay(800);window.UpdateLayout();

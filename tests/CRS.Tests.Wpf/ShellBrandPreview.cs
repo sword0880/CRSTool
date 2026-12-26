@@ -45,7 +45,12 @@ internal static class ShellBrandPreview
                 }.Select(name=>window.FindName(name) as System.Windows.Controls.Button
                     ??throw new InvalidOperationException("全局状态栏缺少可用入口："+name)).ToArray();
                 if(window.FindName("FooterLastSyncButton") is not null)throw new InvalidOperationException("底栏仍显示最近同步入口。");
-                var layout=(FrameworkElement)window.Content;window.Content=null;layout.DataContext=window.DataContext;
+                var layout=(FrameworkElement)window.Content;
+                // 离屏重挂载时保留原窗口的名称范围，避免折叠后重新解析 ElementName 得到空值。
+                var names=NameScope.GetNameScope(window);
+                window.Content=null;
+                if (names is not null) NameScope.SetNameScope(layout,names);
+                layout.DataContext=window.DataContext;
                 var surface=new System.Windows.Controls.Border{Background=(Brush)app.FindResource("BrandCanvasBrush"),Child=layout};
                 Directory.CreateDirectory(directory);
                 foreach(var width in new[]{1040,1280,1440})
@@ -103,7 +108,7 @@ internal static class ShellBrandPreview
                 }
                 button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent,button));
                 if(!window.IsNavigationExpanded)throw new InvalidOperationException("二次折叠操作未恢复展开状态。");
-                Console.WriteLine("PASS 首次收起Logo、40高顶栏与全局Worker底栏：1040/1280/1440宽度和96/120/144 DPI位图渲染，展开与收起、品牌区真实视觉命中、唯一折叠按钮、插件偏移、品牌图文和恢复操作。");
+                Console.WriteLine("PASS 首次展开Logo、40高顶栏与全局Worker底栏：1040/1280/1440宽度和96/120/144 DPI位图渲染，展开与收起、品牌区真实视觉命中、唯一折叠按钮、插件偏移、品牌图文和恢复操作。");
             }
             catch(Exception error){failure=error;}
         });

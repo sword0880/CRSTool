@@ -24,6 +24,8 @@ internal sealed class PageProvider(ShellViewModel shell) : INavigationViewPagePr
             : pageType == typeof(HistoryPage) ? new HistoryPage(shell)
             : pageType == typeof(PerformancePage) ? new PerformancePage(shell)
             : pageType == typeof(AiChatHistoryPage) ? new AiChatHistoryPage(shell) : null;
+        // 所有内置页共享同一有限视口，避免表格和图表在导航外层滚动器中无限扩高。
+        if (page is System.Windows.Controls.Page view) NavigationPageLayout.Attach(view);
         if (page is not null) pages[pageType] = page;
         return page;
     }

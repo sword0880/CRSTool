@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  <!-- 小财牛视觉令牌：以保险库认证页为单一品牌源；控件与页面只引用键，不重复书写颜色。 -->
+ <SolidColorBrush x:Key="BrandOnAccentBrush" Color="White"/>
  <SolidColorBrush x:Key="BrandAccentBrush" Color="#C13D24"/>
  <SolidColorBrush x:Key="BrandAccentDarkBrush" Color="#A83A24"/>
  <SolidColorBrush x:Key="BrandAccentPaleBrush" Color="#FFF1E8"/>
@@ -32,4 +33,6 @@
  <!-- 盈亏与操作状态分离。现金变动不使用这两种颜色。 -->
  <SolidColorBrush x:Key="BrandGainBrush" Color="#B42D38"/>
  <SolidColorBrush x:Key="BrandLossBrush" Color="#087654"/>
+ <SolidColorBrush x:Key="BrandPortfolioBrush" Color="#086B68"/>
+ <SolidColorBrush x:Key="BrandBenchmarkBrush" Color="#798C9F"/>
 </ResourceDictionary>

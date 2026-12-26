@@ -50,6 +50,8 @@ public partial class PerformanceViewModel : ObservableObject
     private readonly WorkspaceState state;
     private readonly IPerformanceUseCases? useCases;
     private CancellationTokenSource? operation;
+    public bool IsOperating => operation is not null;
+    [ObservableProperty] private bool curveFailed;
     private PerformanceWorkspace? workspace;
     private PerformanceRun? run;
     private bool closed;
@@ -80,7 +82,7 @@ public partial class PerformanceViewModel : ObservableObject
     [ObservableProperty] private string curveExplanation="联网获取基准指数及对比用汇率，与组合累计 TWR 按同币种、同起点对比；缺少估值证据时不生成收益率。";
     public string[] Benchmarks {get;}=["SSE","CSI300","SPX","HSI","IXIC"];
     [ObservableProperty] private string benchmark="SSE";
-    partial void OnBenchmarkChanged(string value) {parameterRevision++;ComparisonChart=ChartPresentation.Empty;HasComparisonPoints=false;ComparisonStatus="指数已切换，请点击“更新曲线”联网获取并重新计算。";CurveExplanation=ComparisonStatus;}
+    partial void OnBenchmarkChanged(string value) {parameterRevision++;CurveFailed=false;ComparisonChart=ChartPresentation.Empty;HasComparisonPoints=false;ComparisonStatus="指数已切换，请点击“更新曲线”联网获取并重新计算。";CurveExplanation=ComparisonStatus;}
     private bool CanRefreshCurve()=>CanCalculate();
     [RelayCommand(CanExecute=nameof(CanRefreshCurve))]
     private async Task RefreshCurveAsync()
@@ -90,11 +92,12 @@ public partial class PerformanceViewModel : ObservableObject
         var curve=await useCases!.CurveAsync(expectedRun.Id,expectedBenchmark,token);
         token.ThrowIfCancellationRequested();
         if(closed || run!=expectedRun || parameterRevision!=revision || Benchmark!=expectedBenchmark)return;
+        CurveFailed=false;
         NetAssetsChart=DesktopChartAdapter.NetAssets(curve,expectedRun.Result.Request.Currency);ComparisonChart=DesktopChartAdapter.Comparison(curve);
         var navCount=curve.Points.Count(p=>p.NetAssets.HasValue);var unitCount=curve.Points.Count(p=>p.UnitValue.HasValue);var indexCount=curve.Points.Count(p=>p.BenchmarkValue.HasValue);
         HasNetAssetsPoints=navCount>0;HasComparisonPoints=unitCount>0 || indexCount>0;
         var reasons=expectedRun.Result.Issues.Where(i=>i.Code is "FX_MISSING" or "INITIAL_NAV_MISSING" || i.Code.Contains("VALUATION",StringComparison.Ordinal)).Select(i=>i.Explanation).Distinct().Take(2);
-        NetAssetsStatus=navCount==0?"没有可计算的净资产点。请检查“资金流与异常检查”中的净值及估值日汇率问题。 "+string.Join(" ",reasons)
+        NetAssetsStatus=navCount==0?"没有可计算的净资产点。请检查“资金流与异常”中的净值及估值日汇率问题。 "+string.Join(" ",reasons)
             :navCount==1?"目前只有 1 个有效净值点，只能显示单点；至少 2 个不同日期的完整估值才能画折线。":$"已显示 {navCount} 个净资产点。";
         ComparisonStatus=$"组合净值 {unitCount} 个有效点，指数 {indexCount} 个有效点。"+(unitCount<2?" 组合 TWR 需要完整期初、期末净值及资金流证据。":"")+(indexCount<2?" 指数需要所选期间的报价和对比用汇率；请点击“更新曲线”重试。":"");
         CurveExplanation=curve.Explanation+(curve.Points.Any(p=>p.BenchmarkValue.HasValue)?"":" 当前缺少所选指数的同日起点报价或报告币种汇率。")+(curve.Points.Count(p=>p.NetAssets.HasValue)<2?" 当前不足两个完整净值点，无法连接净值曲线。":"");
@@ -226,7 +229,7 @@ public partial class PerformanceViewModel : ObservableObject
         if(rebuildingWorkspace)return;
         AccountDetails="";
         if(parametersChanged)parameterRevision++;
-        run=null;NetAssetsChart=ChartPresentation.Empty;ComparisonChart=ChartPresentation.Empty;HasNetAssetsPoints=false;HasComparisonPoints=false;
+        CurveFailed=false;run=null;NetAssetsChart=ChartPresentation.Empty;ComparisonChart=ChartPresentation.Empty;HasNetAssetsPoints=false;HasComparisonPoints=false;
         NetAssetsStatus=Accounts.Any(a=>a.Selected)?"统计范围或资料已改变，点击“更新曲线”即可重新计算。":"请先在绩效工作台选择账户，再点击“更新曲线”。";
         ComparisonStatus=NetAssetsStatus;CurveExplanation=NetAssetsStatus;
         Metrics.Clear();AccountResults.Clear();Issues.Clear();Exposure.Clear();Summary="统计范围或参数已改变，请重新计算；已存历史保留原范围。";RefreshCommands();
@@ -252,9 +255,9 @@ public partial class PerformanceViewModel : ObservableObject
     }
     private async Task Run(Func<CancellationToken,Task> action)
     {
-        if(!CanRun())return;operation=new();
+        if(!CanRun())return;operation=new();OnPropertyChanged(nameof(IsOperating));
         try {await state.RunAsync(()=>action(operation.Token));}
-        finally {operation.Dispose();operation=null;RefreshCommands();}
+        finally {operation.Dispose();operation=null;OnPropertyChanged(nameof(IsOperating));RefreshCommands();}
     }
     [RelayCommand(CanExecute=nameof(CanRun))] private async Task RefreshAsync()=>await Run(Reload);
 
@@ -370,7 +373,11 @@ public partial class PerformanceViewModel : ObservableObject
         try {await useCases!.FetchBenchmarkAsync(benchmark,request,token,force:true);}
         catch(CrsException error)
         {
-            if(!closed && parameterRevision==revision)NetAssetsStatus=ComparisonStatus=CurveExplanation="联网更新失败："+error.Message+" 请重试。";
+            if(!closed && parameterRevision==revision)
+            {
+                CurveFailed=true;
+                NetAssetsStatus=ComparisonStatus=CurveExplanation="联网更新失败："+error.Message+" 请重试。";
+            }
             throw;
         }
         token.ThrowIfCancellationRequested();if(closed || parameterRevision!=revision)return;
@@ -465,7 +472,7 @@ public partial class PerformanceViewModel : ObservableObject
     public void ClearForLock()
     {
         // 选择项与补录表单也持有敏感引用，不能只清空列表和密码。
-        closed=true;useCases?.SetOnlineUpdatesAllowed(false);NotifyNetworkMode();privacy=new([],[]);AccountDetails="";parameterRevision++;inputSnapshotId="";operation?.Cancel();ManualJson="";ManualSource="";AccountAlias="";RevisionReason="";TransferReason="";SourceReason="";
+        CurveFailed=false;closed=true;useCases?.SetOnlineUpdatesAllowed(false);NotifyNetworkMode();privacy=new([],[]);AccountDetails="";parameterRevision++;inputSnapshotId="";operation?.Cancel();ManualJson="";ManualSource="";AccountAlias="";RevisionReason="";TransferReason="";SourceReason="";
         SelectedHistory=null;SelectedEvent=null;TransferOut=null;TransferIn=null;ManualAccount=null;SelectedPortfolio=null;SelectedSource=null;
         SecuritiesValue=CashValue=Receivable=Liability=Payable=EventAmount=EventQuantity=EventFee=EventWithholding=0;EventSecurity="";EventMarket="";
         AccountOverview = []; ShowAccountsWithoutAmounts = false; AccountBrokerSummary = "";

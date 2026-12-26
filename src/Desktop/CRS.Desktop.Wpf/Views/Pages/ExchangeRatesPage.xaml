@@ -7,8 +7,9 @@
    <ui:Button x:Name="ReadRatesButton" Content="更新官方汇率" Click="OnReadRates" Style="{StaticResource ActionButton}"/>
   </WrapPanel>
   <Grid Grid.Row="2"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-   <TextBlock Text="{Binding RateStatus}" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,12"/>
-   <DataGrid Grid.Row="1" ItemsSource="{Binding Rates}" AutoGenerateColumns="True"/>
+   <TextBlock Text="{Binding RateStatus}" Foreground="{DynamicResource BrandTextHintBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+   <DataGrid x:Name="RateRows" Grid.Row="1" ItemsSource="{Binding Rates}" AutoGenerateColumns="True"/>
+   <TextBlock Grid.Row="1" DataContext="{Binding ElementName=RateRows}" Style="{StaticResource UiEmptyHint}" Text="该年度暂无可显示的汇率"/>
   </Grid>
  </Grid>
 </Page>

@@ -52,6 +52,9 @@ internal static class WorkerStatusPreview
                         page.UpdateLayout();
                         if(page.ActualWidth<=0||page.ActualHeight<=0)
                             throw new InvalidOperationException("服务状态页布局失败。");
+                        var table = Descendants(page).OfType<DataGrid>().Single(x => ReferenceEquals(x.ItemsSource, model.InstallationTransactions));
+                        if (table.Columns.Any(x => x.ActualWidth < 95) || table.Columns[1].Header?.ToString() != "操作" || table.Columns[1].ActualWidth < 126)
+                            throw new InvalidOperationException($"安装记录列被压缩或恢复操作离开首屏：{width}");
                         var labels=Descendants(page).OfType<TextBlock>().ToArray();
                         var updateProgress = Descendants(page).OfType<ProgressBar>().Single(x =>
                             System.Windows.Automation.AutomationProperties.GetName(x) == "后台更新进度");

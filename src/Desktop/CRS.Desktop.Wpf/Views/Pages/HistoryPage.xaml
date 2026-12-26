@@ -7,7 +7,7 @@
   <StackPanel><TextBlock Text="{Binding Title}" Style="{StaticResource PageTitle}"/><TextBlock Text="同一重复组至少保留一条任务。归档后可随时恢复，复算及汇总仍可引用原任务。" Style="{StaticResource Subtitle}"/></StackPanel>
   <!-- 校验和复算均保留原任务；后台不满足历史口径门槛时明确拒绝。 -->
   <StackPanel Grid.Row="1">
-   <WrapPanel><ui:Button Content="刷新任务" Command="{Binding RefreshCommand}" Style="{StaticResource ActionButton}"/><ui:Button x:Name="OpenSelectedResultButton" Content="打开所选结果" Command="{Binding OpenCommand}" Style="{StaticResource ActionButton}"/><ui:Button Content="校验报告原件" Command="{Binding VerifyOriginalsCommand}" Style="{StaticResource ActionButton}"/><ui:Button Content="复算并另存" Command="{Binding ReplayCommand}" Style="{StaticResource ActionButton}"/><!-- 抵免复核另存结果，国家限额与凭证关系展示在税务页。 --><ui:Button Content="导入抵免明细" Command="{Binding ReviewForeignCreditCommand}" Style="{StaticResource ActionButton}"/><ui:Button Content="取消本页操作" Command="{Binding CancelOperationCommand}" Style="{StaticResource ActionButton}"/></WrapPanel>
+   <WrapPanel><ui:Button Content="刷新任务" Command="{Binding RefreshCommand}" Style="{StaticResource ActionButton}"/><ui:Button x:Name="OpenSelectedResultButton" Appearance="Primary" Content="打开所选结果" Command="{Binding OpenCommand}" Style="{StaticResource ActionButton}"/><ui:Button Content="校验报告原件" Command="{Binding VerifyOriginalsCommand}" Style="{StaticResource ActionButton}"/><ui:Button Content="复算并另存" Command="{Binding ReplayCommand}" Style="{StaticResource ActionButton}"/><!-- 抵免复核另存结果，国家限额与凭证关系展示在税务页。 --><ui:Button Content="导入抵免明细" Command="{Binding ReviewForeignCreditCommand}" Style="{StaticResource ActionButton}"/><ui:Button Content="取消本页操作" Command="{Binding CancelOperationCommand}" Style="{StaticResource ActionButton}"/></WrapPanel>
    <WrapPanel Margin="0,0,0,6">
     <ui:Button Content="{Binding ArchiveViewLabel}" Command="{Binding ToggleArchiveViewCommand}" Margin="0,0,8,0"/>
     <ui:Button Content="归档所选重复任务" Command="{Binding ArchiveCommand}" Margin="0,0,8,0"/>
@@ -22,18 +22,18 @@
    </StackPanel>
   </StackPanel>
   <!-- 汇总勾选跨页保留；确认归属后才允许提交，所有金额由后台计算。 -->
-  <Border Grid.Row="2" Style="{StaticResource Card}" Padding="16,12" Margin="0,4,0,14" Background="{DynamicResource BrandAccentPaleBrush}">
+  <Border Grid.Row="2" Style="{StaticResource UiDivider}" Margin="0,0,0,8">
    <StackPanel>
-    <TextBlock Text="年度汇总" FontSize="16" FontWeight="SemiBold"/>
-    <TextBlock Text="{Binding AggregationHint}" Foreground="#64748B" Margin="0,4,0,8" TextWrapping="Wrap"/>
+    <TextBlock Text="年度汇总" Style="{StaticResource UiSectionTitle}"/>
+    <TextBlock Text="{Binding AggregationHint}" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,4,0,8" TextWrapping="Wrap"/>
     <ScrollViewer MaxHeight="72" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
      <ItemsControl ItemsSource="{Binding AggregationSelection}">
       <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
       <ItemsControl.ItemTemplate><DataTemplate>
-       <Border Background="White" CornerRadius="6" Padding="8,4" Margin="0,0,8,6" ToolTip="{Binding Id}"><StackPanel Orientation="Horizontal">
+       <Border Background="{DynamicResource BrandSurfaceBrush}" CornerRadius="6" Padding="8,4" Margin="0,0,8,6" ToolTip="{Binding Id}"><StackPanel Orientation="Horizontal">
         <TextBlock VerticalAlignment="Center"><Run Text="{Binding Broker, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Year, Mode=OneWay}"/></TextBlock>
         <TextBlock Text="{Binding AccountScope}" MaxWidth="120" TextTrimming="CharacterEllipsis" Margin="8,0,0,0" VerticalAlignment="Center"/>
-        <TextBlock Text="{Binding Id}" MaxWidth="80" TextTrimming="CharacterEllipsis" Foreground="#64748B" Margin="8,0" VerticalAlignment="Center"/>
+        <TextBlock Text="{Binding Id}" MaxWidth="80" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource BrandTextHintBrush}" Margin="8,0" VerticalAlignment="Center"/>
         <ui:Button Content="×" Appearance="Transparent" Padding="3,0" ToolTip="移除本任务" Command="{Binding DataContext.RemoveAggregationTaskCommand, RelativeSource={RelativeSource AncestorType=Page}}" CommandParameter="{Binding}"/>
        </StackPanel></Border>
       </DataTemplate></ItemsControl.ItemTemplate>
@@ -49,19 +49,20 @@
   <DataGrid x:Name="HistoryGrid" Grid.Row="3" ItemsSource="{Binding SelectableRows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}" SelectionMode="Single" SelectionUnit="FullRow" AutoGenerateColumns="False" IsReadOnly="False" IsEnabled="{Binding State.IsIdle}">
    <DataGrid.Columns>
     <DataGridTemplateColumn Header="纳入汇总" Width="76"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding IsIncluded, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanInclude}" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="勾选同年度的来源账户任务"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-    <DataGridTextColumn Header="任务类型" Binding="{Binding TaskKind}" IsReadOnly="True" Width="84"/>
-    <DataGridTextColumn Header="年度" Binding="{Binding Task.Year}" IsReadOnly="True" Width="56"/>
-    <DataGridTextColumn Header="券商" Binding="{Binding BrokerLabel}" IsReadOnly="True" Width="64"/>
-    <DataGridTextColumn Header="账户范围" Binding="{Binding Task.AccountScope}" IsReadOnly="True" Width="140"/>
-    <DataGridTextColumn Header="重复组" Binding="{Binding Task.DuplicateGroup}" IsReadOnly="True" Width="86"/>
-    <DataGridTextColumn Header="任务编号" Binding="{Binding Task.Id}" IsReadOnly="True" Width="200"/>
-    <DataGridTextColumn Header="保存时间（北京时间）" Binding="{Binding Task.CreatedUtc, Converter={StaticResource TaskTime}}" IsReadOnly="True" Width="176"/>
+    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="任务类型" Binding="{Binding TaskKind}" IsReadOnly="True" Width="84"/>
+    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="年度" Binding="{Binding Task.Year}" IsReadOnly="True" Width="56"/>
+    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="券商" Binding="{Binding BrokerLabel}" IsReadOnly="True" Width="64"/>
+    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="账户范围" Binding="{Binding Task.AccountScope}" IsReadOnly="True" Width="140"/>
+    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="重复组" Binding="{Binding Task.DuplicateGroup}" IsReadOnly="True" Width="86"/>
+    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="任务编号" Binding="{Binding Task.Id}" IsReadOnly="True" Width="200"/>
+    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="保存时间（北京时间）" Binding="{Binding Task.CreatedUtc, Converter={StaticResource TaskTime}}" IsReadOnly="True" Width="176"/>
     <DataGridCheckBoxColumn Header="完整结果" Binding="{Binding Task.Complete, Mode=OneWay}" IsReadOnly="True"/>
-    <DataGridTextColumn Header="问题数" Binding="{Binding Task.Issues}" IsReadOnly="True"/>
-    <DataGridTextColumn Header="来源任务" Binding="{Binding SourceTaskId}" IsReadOnly="True"/>
+    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="问题数" Binding="{Binding Task.Issues}" IsReadOnly="True"/>
+    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="来源任务" Binding="{Binding SourceTaskId}" IsReadOnly="True"/>
    </DataGrid.Columns>
   </DataGrid>
+  <TextBlock Grid.Row="3" DataContext="{Binding ElementName=HistoryGrid}" Style="{StaticResource UiEmptyHint}" Text="当前没有可显示的导入记录"/>
   <!-- 页高随导航内容区域变化，分页始终位于表格滚动区域之外。 -->
-  <DockPanel x:Name="PagingBar" Grid.Row="4" Margin="0,16,0,0"><StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><ui:Button Content="上一页" Command="{Binding PreviousPageCommand}" Margin="0,0,8,0"/><ui:Button Content="下一页" Command="{Binding NextPageCommand}"/></StackPanel><TextBlock Text="{Binding PageLabel}" Foreground="#64748B" VerticalAlignment="Center"/></DockPanel>
+  <DockPanel x:Name="PagingBar" Grid.Row="4" Margin="0,8,0,0"><StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><ui:Button Content="上一页" Command="{Binding PreviousPageCommand}" Margin="0,0,8,0"/><ui:Button Content="下一页" Command="{Binding NextPageCommand}"/></StackPanel><TextBlock Text="{Binding PageLabel}" Foreground="{DynamicResource BrandTextHintBrush}" VerticalAlignment="Center"/></DockPanel>
  </Grid>
 </Page>

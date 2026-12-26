@@ -85,7 +85,7 @@ public partial class App : System.Windows.Application
             {
                 window.Loaded += async (_, _) =>
                 {
-                    try { await SmokeCheck.RunAsync(window, viewModel, runtime.Operations, e.Args,runtime.Vault,runtime.Settings); RequestExit(0); }
+                    try { await SmokeCheck.RunAsync(window, viewModel, runtime.Operations, runtime.Performance, e.Args,runtime.Vault,runtime.Settings); RequestExit(0); }
                     catch (Exception error) { System.IO.File.WriteAllText(System.IO.Path.Combine(runtime.DirectoryPath, "smoke-error.txt"), CRS.Application.SensitiveDiagnostics.FormatError(error)); RequestExit(1); }
                 };
             }

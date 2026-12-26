@@ -93,10 +93,8 @@
    </ui:TitleBar>
   </Grid>
   <!-- 扩展页面跟随侧栏实时伸缩，不能保留打开页面时的旧偏移。 -->
-  <Border x:Name="PluginSurface" Grid.Row="1" Background="{DynamicResource BrandCanvasBrush}" Visibility="Collapsed">
-   <Border.Style><Style TargetType="Border"><Setter Property="Margin" Value="{Binding CompactPaneLength,ElementName=Navigation,Converter={StaticResource PaneInset}}"/><Style.Triggers>
-    <DataTrigger Binding="{Binding IsPaneOpen,ElementName=Navigation}" Value="True"><Setter Property="Margin" Value="{Binding OpenPaneLength,ElementName=Navigation,Converter={StaticResource PaneInset}}"/></DataTrigger>
-   </Style.Triggers></Style></Border.Style>
+  <Border x:Name="PluginSurface" Grid.Row="1" Background="{DynamicResource BrandCanvasBrush}" Visibility="Collapsed"
+          Margin="{Binding ActualWidth,ElementName=BrandHeader,Converter={StaticResource PaneInset}}">
    <ContentControl x:Name="PluginContent"/>
   </Border>
   <!-- 全局状态栏只展示 Worker 可验证的公开运行状态；不与当前业务页的取消令牌混用。 -->

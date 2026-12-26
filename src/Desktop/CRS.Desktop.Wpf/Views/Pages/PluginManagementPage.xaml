@@ -9,7 +9,7 @@
   <StackPanel Margin="0,0,0,8"><TextBlock Text="插件管理" Style="{DynamicResource UiPageTitle}"/>
    <TextBlock Text="查看插件运行状态，管理下次启动时的启用设置。" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,8,0,0"/>
   </StackPanel>
-  <!-- 概览与比例条仅投影宿主实际状态，不把待生效设置计入当前运行数。 -->
+  <!-- 概览仅投影宿主实际状态，不把待生效设置计入当前运行数。 -->
   <Border Grid.Row="1" Style="{StaticResource UiDivider}" Margin="0,0,0,10">
    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <StackPanel><TextBlock Text="运行中" Foreground="{DynamicResource BrandTextSecondaryBrush}"/><TextBlock Text="{Binding Running}" FontSize="21" FontWeight="SemiBold" Foreground="{DynamicResource BrandStatusSuccessBrush}" Margin="0,4"/></StackPanel>
@@ -18,14 +18,14 @@
    </Grid>
   </Border>
   <Border Grid.Row="2" Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="0" Padding="0">
-   <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <DockPanel Margin="0,0,0,12"><TextBlock DockPanel.Dock="Right" Text="{Binding TotalLabel}" Foreground="{DynamicResource BrandTextHintBrush}"/><TextBlock Text="本机插件" Style="{StaticResource UiSectionTitle}"/></DockPanel>
-    <ProgressBar Grid.Row="1" Height="5" Minimum="0" Maximum="{Binding ChartMaximum,Mode=OneWay}" Value="{Binding Running,Mode=OneWay}" Foreground="{DynamicResource BrandAccentBrush}" Background="{DynamicResource BrandBorderBrush}" ToolTip="{Binding RunningLabel}" Margin="0,0,0,16"/>
-    <DataGrid x:Name="PluginTable" SelectionChanged="OnPluginSelectionChanged" Grid.Row="2" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserSortColumns="False" HeadersVisibility="Column" GridLinesVisibility="None" RowHeaderWidth="0" BorderThickness="0" Background="{DynamicResource BrandSurfaceBrush}" RowHeight="64" HorizontalScrollBarVisibility="Auto" SelectionMode="Single" SelectionUnit="FullRow" AlternationCount="2" EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AutomationProperties.Name="插件运行状态表格" ColumnHeaderStyle="{DynamicResource UiPluginTableHeader}" RowStyle="{DynamicResource UiPluginTableRow}" CellStyle="{DynamicResource UiPluginTableCell}">
+   <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,8"><TextBlock DockPanel.Dock="Right" ToolTip="{Binding RunningLabel}" Text="{Binding TotalLabel}" Foreground="{DynamicResource BrandTextHintBrush}"/><TextBlock Text="本机插件" Style="{StaticResource UiSectionTitle}"/></DockPanel>
+    <DataGrid x:Name="PluginTable" SelectionChanged="OnPluginSelectionChanged" Style="{DynamicResource UiReadOnlyDataGrid}" Grid.Row="1" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserSortColumns="False" HeadersVisibility="Column" GridLinesVisibility="None" RowHeaderWidth="0" BorderThickness="0" Background="{DynamicResource BrandSurfaceBrush}" RowHeight="54" HorizontalScrollBarVisibility="Auto" SelectionMode="Single" SelectionUnit="FullRow" AlternationCount="2" EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AutomationProperties.Name="插件运行状态表格" ColumnHeaderStyle="{DynamicResource UiPluginTableHeader}" RowStyle="{DynamicResource UiPluginTableRow}" CellStyle="{DynamicResource UiPluginTableCell}">
      <DataGrid.Columns>
-      <DataGridTemplateColumn Header="插件" Width="2*" MinWidth="190"><DataGridTemplateColumn.CellTemplate><DataTemplate>
-       <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0"><Border Background="{DynamicResource BrandAccentPaleBrush}" CornerRadius="9" Padding="10" Margin="0,0,12,0"><ui:SymbolIcon Symbol="Apps24" FontSize="22" Foreground="{DynamicResource BrandAccentBrush}"/></Border>
-        <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Name}" Foreground="{DynamicResource BrandTextPrimaryBrush}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/><TextBlock Text="{Binding Id}" FontSize="12" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,5,0,0"/></StackPanel>
+      <DataGridTemplateColumn Header="插件" Width="2*" MinWidth="240"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+       <StackPanel VerticalAlignment="Center" Margin="8,0,12,0">
+        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+        <TextBlock Text="{Binding Id}" Style="{DynamicResource UiHintText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Id}" Margin="0,3,0,0"/>
        </StackPanel>
       </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
       <DataGridTextColumn Header="版本" Binding="{Binding Version}" Width="78"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Foreground" Value="{DynamicResource BrandTextSecondaryBrush}"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
@@ -41,7 +41,8 @@
       </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
      </DataGrid.Columns>
     </DataGrid>
-    <StackPanel Grid.Row="3" Margin="0,16,0,0">
+    <TextBlock Grid.Row="1" DataContext="{Binding ElementName=PluginTable}" Style="{DynamicResource UiEmptyHint}" Text="本机没有已安装的插件"/>
+    <StackPanel Grid.Row="2" Margin="0,12,0,0">
      <TextBlock Text="启用和禁用在重新启动程序后生效，当前会话保持不变。" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" TextWrapping="Wrap"/>
      <DockPanel Margin="0,8,0,0">
       <Button x:Name="PluginUpdateButton" DockPanel.Dock="Left" Visibility="Collapsed" Click="OnUpdatePlugin" Padding="10,5" Margin="0,0,10,0"/>

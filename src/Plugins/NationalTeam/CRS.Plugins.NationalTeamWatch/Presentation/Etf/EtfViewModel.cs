@@ -38,7 +38,8 @@ public partial class EtfViewModel : ObservableObject
     public string ConfigurationCount=>$"监控中 {Configurations.Count(x=>x.Active)} 只 · 目录共 {Configurations.Count} 只";
     public string ConfigurationTitle=>SelectedConfiguration is null?"新增ETF":"修改ETF";
     public bool IsNewConfiguration=>SelectedConfiguration is null;
-    public bool CanEditConfiguration=>CanManage && !Busy;
+    public bool CanRefresh=>!Busy;
+    public bool CanEditConfiguration=>CanManage && CanRefresh;
     public IReadOnlyList<string> Markets {get;}=["SSE","SZSE"];
     [ObservableProperty] private EtfConfiguration? selectedConfiguration;
     [ObservableProperty] private string configurationSearch="";
@@ -54,6 +55,7 @@ public partial class EtfViewModel : ObservableObject
     [ObservableProperty] private string reviewer="";
     [ObservableProperty] private bool confirmedComparable;
     [ObservableProperty] private string status="正在加载研究数据；NAV金额不可用。";
+    [ObservableProperty] private bool operationFailed;
     [ObservableProperty] private bool busy;
     [ObservableProperty] private DateTime? syncFrom=MarketToday.AddDays(-35);
     [ObservableProperty] private DateTime? syncTo=MarketToday;
@@ -87,7 +89,11 @@ public partial class EtfViewModel : ObservableObject
         return view;
     }
     partial void OnConfigurationSearchChanged(string value)=>ConfigurationView.Refresh();
-    partial void OnBusyChanged(bool value)=>OnPropertyChanged(nameof(CanEditConfiguration));
+    partial void OnBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanRefresh));
+        OnPropertyChanged(nameof(CanEditConfiguration));
+    }
     partial void OnSelectedConfigurationChanged(EtfConfiguration? value)
     {
         if(value is not null){Market=value.Market;Ticker=value.Ticker;SecurityName=value.Name;IndexGroup=value.IndexGroup;Reason=value.Reason;MonitorEnabled=value.Active;}
@@ -123,11 +129,13 @@ public partial class EtfViewModel : ObservableObject
     {
         if(Busy || lifetime.IsCancellationRequested) return;
         // 自动任务同时响应宿主调度取消和插件会话取消，手动命令继续支持界面取消。
+        OperationFailed=false;
         Busy=true; operation=CancellationTokenSource.CreateLinkedTokenSource(lifetime,cancellationToken);
         try {await work(operation.Token);}
         catch(OperationCanceledException) {Status="已停止等待；服务已接受的任务可能继续运行，请在任务管理中查询或取消。";}
         catch(MissingMethodException error)
         {
+            OperationFailed=true;
             // 保留缺失的方法签名（不回显堆栈、路径、令牌或原始HTTP内容），
             // 帮助分辨插件/核心契约冲突与图表依赖问题，而非只有异常类型。
             var signature=error.Message.Replace("\r"," ").Replace("\n"," ");
@@ -135,11 +143,12 @@ public partial class EtfViewModel : ObservableObject
             Status="组件方法接口不匹配："+signature+
                 "。请先关闭全部小财牛进程，再使用同一构建的完整安装包更新桌面程序及国家队插件；禁止仅覆盖某个DLL。";
         }
-        catch(Exception error) {Status=error is InvalidDataException or CRS.Worker.Ipc.BackgroundServiceException?error.Message:"操作失败；类别："+error.GetType().Name;}
+        catch(Exception error) {OperationFailed=true;Status=error is InvalidDataException or CRS.Worker.Ipc.BackgroundServiceException?error.Message:"操作失败；类别："+error.GetType().Name;}
         finally {operation.Dispose();operation=null;Busy=false;}
     }
     public async Task RefreshAsync(CancellationToken token)
     {
+        OperationFailed=false;
         await RefreshConfigurationAsync(token);
         Status=$"ETF清单已读取 {Configurations.Count} 项，正在读取份额概览…";
         if(await TryRefreshDashboardAsync(token))return;

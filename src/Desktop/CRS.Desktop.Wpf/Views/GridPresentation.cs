@@ -22,6 +22,8 @@ public static class GridPresentation
         {
             var type = Nullable.GetUnderlyingType(e.PropertyType) ?? e.PropertyType;
             if (e.PropertyName == "CreatedUtc") binding.Converter = new CRS.DesktopClient.Converters.UtcTimestampConverter();
+            if (sender is DataGrid grid && grid.TryFindResource(type == typeof(decimal) ? "UiNumericCell" : "UiGridText") is Style textStyle)
+                column.ElementStyle = textStyle;
             if (type == typeof(decimal)) { binding.StringFormat = e.PropertyName is "Value" or "Quantity" or "Price" ? "G29" : "N2"; if (Nullable.GetUnderlyingType(e.PropertyType) is not null) binding.TargetNullValue = "不可确定"; }
             if (type == typeof(DateOnly) || type == typeof(DateTime)) binding.StringFormat = "yyyy-MM-dd";
         }

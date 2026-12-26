@@ -2,8 +2,8 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media.Imaging;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using CRS.DesktopClient.ViewModels;
 using CRS.DesktopClient.Views;
 using CRS.DesktopClient.Views.Pages;
@@ -21,6 +21,12 @@ internal static class ExecutionLogViewChecks
             var application=new System.Windows.Application();
             application.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ThemesDictionary{Theme=Wpf.Ui.Appearance.ApplicationTheme.Light});
             application.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
+            // 日志入口依赖任务中心共享样式，测试宿主与正式应用使用相同的资源顺序。
+            foreach (var dictionary in new[] { "BrandPalette", "SharedStyles" })
+                application.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri($"pack://application:,,,/CRS.Desktop.Wpf;component/Styles/{dictionary}.xaml")
+                });
             using var lifetime=new CancellationTokenSource();using var stop=new CancellationTokenSource();
             var control=new FixtureControl();var pipe="CRS.ExecutionLog.Tests."+Guid.NewGuid().ToString("N");
             var server=new BackgroundPipeServer(control,pipe).RunAsync(stop.Token);
@@ -53,7 +59,8 @@ internal static class ExecutionLogViewChecks
                     if(!advanced.IsManual || advanced.Cron!="0 0 12 L * ?" || !advanced.Valid)throw new Exception("高级表达式被简化或丢失。");
                     edit.Frequency=CRS.PluginHost.CronFrequency.Manual;
                     edit.Cron=" ";await edit.SaveCommand.ExecuteAsync(null);
-                    if(control.LastSchedule is not null || !edit.Status.Contains("请填写"))throw new Exception("空表达式发送到了后台。");
+                    if(control.LastSchedule is not null || edit.Valid || edit.SaveCommand.CanExecute(null) || !edit.Validation.Contains("请填写"))
+                        throw new Exception("空表达式没有在前台阻止保存并提示填写。");
                     edit.Frequency=CRS.PluginHost.CronFrequency.Daily;edit.Hour=22;edit.Minute=20;
                     if(edit.Cron!="0 20 22 * * ?")throw new Exception("每日计划未生成正确表达式。");
                     model.Selected=plan with{JobId="other-job"};
@@ -67,11 +74,19 @@ internal static class ExecutionLogViewChecks
                     var scheduleEncoder=new PngBitmapEncoder();scheduleEncoder.Frames.Add(BitmapFrame.Create(scheduleImage));using(var output=File.Create(Path.ChangeExtension(screenshot,"schedule.png")))scheduleEncoder.Save(output);
                     control.ScheduleCode="Ok";await edit.SaveCommand.ExecuteAsync(null);
                     if(scheduleDialog.IsVisible || control.LastSchedule is not {JobId:"official-share-sync",Cron:"0 20 22 * * ?",ExpectedRevision:7})throw new Exception("编辑窗口保存了其它选中的任务或错误修订号。");
-                    var plans=(DataGrid)page.FindName("PlansGrid");plans.SelectedIndex=0;plans.ScrollIntoView(plan);parent.UpdateLayout();
-                    var planRow=(DataGridRow)plans.ItemContainerGenerator.ContainerFromIndex(0);var opened=false;var lastRequest=control.LastSchedule;
+                    page.ShowServicePlans();
+                    if (model.RefreshCommand.ExecutionTask is { } refresh) await refresh;
+                    var plans=(DataGrid)page.FindName("PlansGrid");
+                    // 首行也可能是系统维护计划。按业务标识定位待验收的插件计划。
+                    var planItem = model.PlanRows.Single(x => x.Job?.PluginId == plan.PluginId && x.Job.JobId == plan.JobId);
+                    plans.SelectedItem=planItem;plans.ScrollIntoView(planItem);parent.UpdateLayout();
+                    var planRow=(DataGridRow)plans.ItemContainerGenerator.ContainerFromItem(planItem)
+                        ?? throw new InvalidOperationException("未生成计划行。");
+                    var opened=false;var lastRequest=control.LastSchedule;
                     _=parent.Dispatcher.BeginInvoke(new Action(()=>
                     {
-                        var openedDialog=parent.OwnedWindows.OfType<ScheduleEditWindow>().Single();opened=true;
+                        if (parent.OwnedWindows.OfType<ScheduleEditWindow>().SingleOrDefault() is not { } openedDialog) return;
+                        opened=true;
                         ((ScheduleEditViewModel)openedDialog.DataContext).Cron="0 1 1 * * ?";openedDialog.Close();
                     }));
                     plans.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){RoutedEvent=Control.MouseDoubleClickEvent,Source=planRow});
@@ -80,7 +95,7 @@ internal static class ExecutionLogViewChecks
                     if(parent.OwnedWindows.Count!=0)throw new Exception("计划空白双击打开了编辑窗口。");
                     var pageImage=new RenderTargetBitmap((int)parent.ActualWidth,(int)parent.ActualHeight,96,96,PixelFormats.Pbgra32);pageImage.Render(parent);
                     var pageEncoder=new PngBitmapEncoder();pageEncoder.Frames.Add(BitmapFrame.Create(pageImage));using(var output=File.Create(Path.ChangeExtension(screenshot,"plans.png")))pageEncoder.Save(output);
-                    var tabs=Find<TabControl>(page)!;tabs.SelectedIndex=1;parent.UpdateLayout();
+                    page.ShowRecentExecutions();parent.UpdateLayout();
                     var grid=(DataGrid)page.FindName("HistoryGrid");grid.SelectedIndex=0;grid.ScrollIntoView(control.Record);parent.UpdateLayout();
                     var row=(DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(0);
                     async Task VerifyDialog()
@@ -171,12 +186,6 @@ internal static class ExecutionLogViewChecks
         thread.SetApartmentState(ApartmentState.STA);thread.Start();thread.Join();
         if(failure is not null)throw new InvalidOperationException("执行日志窗口验收失败。",failure);
     }
-    private static T? Find<T>(DependencyObject parent) where T:DependencyObject
-    {
-        if(parent is T match)return match;
-        for(var i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++)if(Find<T>(VisualTreeHelper.GetChild(parent,i)) is { } child)return child;
-        return null;
-    }
     private sealed class FixtureControl:IBackgroundControl
     {
         public TaskDefinition Plan {get;}=new("crs.national-team","official-share-sync","官方ETF份额同步","0 15 23 * * ?","China Standard Time",true,7,false);
@@ -188,11 +197,14 @@ internal static class ExecutionLogViewChecks
         {
             if(request.Command=="ChangeSchedule"){LastSchedule=request;return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,ScheduleCode));}
             if(request.Command=="GetHealth")return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,"Ok",Health:new("Running",DateTimeOffset.UtcNow,DateTimeOffset.UtcNow,Environment.ProcessId)));
-            if(request.Command=="GetJobs")return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,"Ok",Jobs:[Plan]));
+            // 任务中心同时读取计划选项和清理历史。该夹具不提供额外清理记录。
+            if(request.Command is CRS.Maintenance.DataCleanupTask.HistoryCommand or "GetDataCleanupTasks")
+                return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version, request.RequestId, "UnknownCommand"));
+            if(request.Command is "GetJobs" or "GetHistoryJobs")return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,"Ok",Jobs:[Plan]));
             if(request.Command=="GetTaskActivity")return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,"Ok",TaskActivity:new(CRS.Timing.BeijingClock.Now,[],0,0,0)));
             if(request.Command=="GetFilteredHistory")return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,"Ok",History:[Record]));
             if(request.Command=="GetHistoryByDate")return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,"Ok",History:[Record],Payload:request.Payload));
-            if(request.Command!="GetExecution" || request.ExecutionId!=Record.ExecutionId)throw new InvalidOperationException("日志查询串到了其它执行或命令。");
+            if(request.Command!="GetExecution" || request.ExecutionId!=Record.ExecutionId)throw new InvalidOperationException($"日志查询串到了其它执行或命令（{request.Command}）。");
             return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,Code,Execution:Code=="Ok"?Record:null));
         }
     }

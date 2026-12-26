@@ -29,6 +29,8 @@ internal static class SettingsViewChecks
             app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
             app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("pack://application:,,,/CRS.Desktop.Wpf;component/Styles/BrandPalette.xaml")});
             app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("pack://application:,,,/CRS.Desktop.Wpf;component/Styles/SharedStyles.xaml")});
+            var brandAccent = (SolidColorBrush)app.FindResource("BrandAccentBrush");
+            Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(brandAccent.Color, Wpf.Ui.Appearance.ApplicationTheme.Light);
             var vault=new VaultInteractionChecks.FakeVault{HelloSupported=true};vault.CompleteEnrollmentAsync(true).GetAwaiter().GetResult();
             var workerLogs=new WorkerLogs();
             var model=new SettingsViewModel(new WorkspaceState(new SettingsUseCases(),new SilentInteraction()),new Settings(),vault,cleanupAudit is null?workerLogs:new DataCleanupViewChecks.PreviewGateway(cleanupAudit),new ModelService());
@@ -255,8 +257,6 @@ internal static class SettingsViewChecks
     // 验证正式侧栏路由、回答呈现及锁定后晚到请求无法恢复界面内容。
     private static async Task VerifyAiAssistantAsync(string directory)
     {
-        var brandAccent = (SolidColorBrush)System.Windows.Application.Current.FindResource("BrandAccentBrush");
-        Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(brandAccent.Color, Wpf.Ui.Appearance.ApplicationTheme.Light);
         var service = new ModelService();
         await service.SaveDefaultAsync("deepseek", "deepseek-flash", "synthetic", default);
         var history = new ChatHistory();
