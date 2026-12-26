@@ -17,6 +17,10 @@ internal partial class WatchSettingsWindow
 
     private async Task LoadManagedPortfoliosAsync()
     {
+        // 查询失败或其他窗口切换了登录账号时，不能留下旧名单供继续操作。
+        managed = [];
+        ManageList.ItemsSource = null;
+        ManageCount.Text = "正在读取组合清单…";
         var rows = new Dictionary<string, PortfolioHeader>(StringComparer.Ordinal);
         foreach (var filter in new[] { "全部", "归档" })
         {

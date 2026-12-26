@@ -7,6 +7,14 @@ internal static class XueqiuAuthorListChecks
 {
     internal static void Run()
     {
+        var day = new DateOnly(2026, 1, 1);
+        PortfolioNav[] left = [new(day, 1), new(day.AddDays(1), 2), new(day.AddDays(3), 2.4m)];
+        PortfolioNav[] right = [new(day.AddDays(1), 1), new(day.AddDays(2), 3), new(day.AddDays(3), 0.95m)];
+        if (PortfolioComparison.Align(left, right) is not [{ First: 0, Second: 0 }, { First: 20, Second: -5 }] ||
+            PortfolioComparison.Align(left, [right[0]]).Length != 0 ||
+            PortfolioComparison.Align(left, [.. right, right[0]]).Length != 0)
+            throw new Exception("组合净值对比日期或基准错误。");
+        Console.WriteLine("PASS 组合对比按共同观测日计算，拒绝重复日期和不足样本");
         CheckPortfolioImport();
         CheckLargeExcelImport();
         foreach (var size in new[] { 800, 2000, 801, 2101 })

@@ -57,17 +57,18 @@
            <TextBlock Text="添加组合" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
           </DockPanel>
           <Grid>
-           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/><ColumnDefinition Width="148"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+           <TextBlock Grid.Column="1" Text="分组" HorizontalAlignment="Center" VerticalAlignment="Center"/>
            <ui:TextBox x:Name="PortfolioCode" PlaceholderText="组合代码或雪球链接" AutomationProperties.Name="组合代码或雪球链接" MaxLength="512" KeyDown="OnPortfolioKey"/>
            <ComboBox x:Name="DestinationGroup" Grid.Column="2" IsEditable="True" IsTextSearchEnabled="False"
                      AutomationProperties.Name="目标分组" ToolTip="选择已有分组或输入新分组，留空表示未分组"/>
            <Button x:Name="PreviewPortfolio" Grid.Column="3" Content="添加预览" Margin="10,0,0,0" Style="{DynamicResource UiPrimaryButton}" Click="CreatePortfolio"/>
           </Grid>
-          <TextBlock Text="右侧可选择或输入分组，留空表示未分组。Excel 中的分组优先。"
+          <TextBlock Text="分组可选或新建，留空表示未分组。Excel 中的分组优先。"
                      Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,6,0,10"/>
           <StackPanel x:Name="ImportPanel" Visibility="Collapsed" Margin="0,6,0,8">
            <TextBlock x:Name="ImportSummary" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,8"/>
-           <DataGrid x:Name="ImportPreview" Height="192" CanUserAddRows="False" CanUserDeleteRows="False"
+           <DataGrid Style="{DynamicResource UiDenseDataGrid}" x:Name="ImportPreview" Height="192" CanUserAddRows="False" CanUserDeleteRows="False"
                      AutoGenerateColumns="False" HeadersVisibility="Column" RowHeight="33" IsReadOnly="True">
             <DataGrid.Columns>
              <DataGridTemplateColumn Width="40">
@@ -93,14 +94,32 @@
                        AutomationProperties.Name="搜索组合管理列表" TextChanged="SearchManagedPortfolios"/>
            <TextBlock x:Name="ManageCount" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
           </DockPanel>
-          <DataGrid x:Name="ManageList" Height="207" CanUserAddRows="False" CanUserDeleteRows="False"
+          <DataGrid Style="{DynamicResource UiDenseDataGrid}" x:Name="ManageList" Height="207" CanUserAddRows="False" CanUserDeleteRows="False"
                     AutoGenerateColumns="False" HeadersVisibility="Column" RowHeight="34" IsReadOnly="True"
                     SelectionMode="Extended" SelectionUnit="FullRow" AutomationProperties.Name="组合管理列表">
            <DataGrid.Columns>
             <DataGridTextColumn Header="组合" Binding="{Binding Name}" Width="1.4*"/>
             <DataGridTextColumn Header="代码" Binding="{Binding Symbol}" Width="94"/>
             <DataGridTextColumn Header="主理人" Binding="{Binding Manager}" Width="*"/>
-            <DataGridTextColumn Header="分组" Binding="{Binding Group}" Width="*"/>
+            <DataGridTemplateColumn Header="分组" Width="*">
+             <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+               <TextBlock Margin="6,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                <TextBlock.Style>
+                 <Style TargetType="TextBlock">
+                  <Setter Property="Text" Value="{Binding Group, TargetNullValue=未分组}"/>
+                  <Style.Triggers>
+                   <DataTrigger Binding="{Binding Group}" Value="">
+                    <Setter Property="Text" Value="未分组"/>
+                    <Setter Property="Foreground" Value="{DynamicResource BrandTextHintBrush}"/>
+                   </DataTrigger>
+                  </Style.Triggers>
+                 </Style>
+                </TextBlock.Style>
+               </TextBlock>
+              </DataTemplate>
+             </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
             <DataGridTextColumn Header="状态" Binding="{Binding State}" Width="80"/>
            </DataGrid.Columns>
           </DataGrid>

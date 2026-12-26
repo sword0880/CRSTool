@@ -23,6 +23,28 @@ if (args.Length == 3 && args[0] is "--install-child" or "--recover-child")
 var parent = Directory.CreateTempSubdirectory("CRS-DesktopInstaller-");
 try
 {
+    {
+        var file = Path.Combine(parent.FullName,"marker-test.txt");
+        File.WriteAllText(file,"original");
+        Check(!WindowsDirectoryMaintenance.CheckStreams(file,false),"Unexpected marker.");
+        const string marker = "[AsiaIdentifier]\r\nfilesrc=7\r\n";
+        File.WriteAllText(file+":Asia.Identifier",marker);
+        Reject(()=>WindowsDirectoryMaintenance.CheckStreams(file,false));
+        Check(WindowsDirectoryMaintenance.CheckStreams(file,true),"Missing exact stage marker.");
+        ILegacyDesktopStageInspector stage = new WindowsDirectoryMaintenance(true);
+        stage.VerifyStageFile(file,true);
+        Reject(()=>stage.VerifyStageFile(file,false));
+        File.WriteAllText(file+":Asia.Identifier",marker.Replace("7","8"));
+        Reject(()=>stage.VerifyStageFile(file,true));
+        File.WriteAllText(file+":Asia.Identifier",marker+" ");
+        Reject(()=>stage.VerifyStageFile(file,true));
+        File.WriteAllText(file+":Asia.Identifier",marker);
+        File.WriteAllText(file+":unknown","test");
+        Reject(()=>stage.VerifyStageFile(file,true));
+        Check(File.ReadAllText(file)=="original" && File.ReadAllText(file+":Asia.Identifier")==marker &&
+            File.ReadAllText(file+":unknown")=="test","Stream check modified files.");
+        Console.WriteLine("PASS NTFS staged marker, exact content, size, additional streams and read-only checks.");
+    }
     await VerifyInstallationLockAsync(Path.Combine(parent.FullName, "lock-only"));
     VerifyFileProgress();
     if (args is ["--activation-checks"]) { await DirectoryActivationChecks.RunAsync(parent.FullName); return; }

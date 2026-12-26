@@ -65,10 +65,159 @@ internal static class InstallationMaintenanceChecks
         Crash("FileDeleted",2);
         Check(Run(true,3).RemovedBytes>0 && !Directory.Exists(target) && Run(true,4).RemovedBytes==0,"清理中断后续作且幂等");
         Check(Directory.Exists(back) && Directory.Exists(current) && Directory.Exists(Child(root,"9.9.9")),"降级保留与未知版本保护");
+        var normal = Add("1.0.0",-7,InstallationStage.Committed,out var ordinary);
+        var steps = new List<string>();
+        var fast = new InstallationMaintenance(root,ledger,true,Inspect,now,default,steps.Add,batchSize:1)
+            .Desktop(p=>p==current);
+        Check(fast.RemovedBytes>0 && fast.IsolatedBytes==0 && !fast.Retry && !Directory.Exists(normal) &&
+            !Directory.Exists(Child(parent,"Sandbox/Maintenance/Quarantine/Desktop/"+ordinary.TransactionId.ToString("N"))) &&
+            steps.SequenceEqual(["Planned","Moved","Quarantined","Purging","FileDeleted","FileDeleted","DirectoryDeleted","Purged","ReceiptDeleted"]) &&
+            !Directory.Exists(TransactionProgramRoot(root,ordinary.TransactionId)),
+            "正常旧版本必须整代隔离并复核，同轮回收，只占一个处理名额");
+        var pending = Add("1.0.5",-6,InstallationStage.Committed,out var pendingEntry);
+        Crash("Quarantined",0);
+        var isolated = Child(parent,"Sandbox/Maintenance/Quarantine/Desktop/"+pendingEntry.TransactionId.ToString("N"));
+        var ticketPath = Child(ledger,pendingEntry.TransactionId.ToString("N")+".json");
+        var oldTicket = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(ticketPath))!.AsObject();
+        oldTicket.Remove("Observe");
+        oldTicket.Remove("Bytes");
+        File.WriteAllText(ticketPath,oldTicket.ToJsonString());
+        Check(!Directory.Exists(pending) && Run(false).Items.Any(i=>i.Name=="1.0.5" &&
+            i.State=="Quarantined" && i.Due==null) && Directory.Exists(isolated),"旧账本预览不得提前删除");
+        File.WriteAllText(Child(isolated,"extra.txt"),"user");
+        Check(Run(true).RemovedBytes==0 && File.Exists(Child(isolated,"extra.txt")),"复核出现新增文件不得立即回收");
+        File.Delete(Child(isolated,"extra.txt"));
+        Crash("DirectoryDeleted",0);
+        Check(Run(true).RemovedBytes==0 && !Directory.Exists(isolated) && File.ReadAllText(ticketPath).Contains("Purged"),
+            "旧账本应立即回收，末次目录删除后中断可恢复");
         var stage = Add("1.0.4",-5,InstallationStage.RolledBack,out _);
         Check(Run(true).IsolatedBytes>0 && !Directory.Exists(stage),"已验证回滚暂存可隔离");
+        // 旧版只有清单和安装日志。模拟残缺、回滚暂存、缺证据及跨轮续作。
+        string Legacy(string version, bool staged=false, bool incomplete=false)
+        {
+            var dir = Add(version,-8,staged ? InstallationStage.RolledBack : InstallationStage.Committed,out var entry);
+            File.Delete(Child(TransactionProgramRoot(root,entry.TransactionId),"terminal.json"));
+            var rows = new List<(string Event,string Stage)> {
+                ("DesktopInstallPrepared","Prepared"),("DesktopPayloadVerified","Staged") };
+            if (staged) rows.Add(("DesktopInstallRecoveredRolledBack","RolledBack"));
+            else if (!incomplete) rows.AddRange([("DesktopVersionActivated","Switched"),
+                ("DesktopShortcutVerified","Healthy"),("DesktopInstallCommitted","Committed")]);
+            foreach (var row in rows)
+                File.AppendAllText(Child(root,"maintenance/installer.jsonl"),System.Text.Json.JsonSerializer.Serialize(
+                    new { TimestampUtc=entry.UpdatedAt,row.Event,entry.TransactionId,
+                        Properties=new { product=entry.Product,version,stage=row.Stage } })+"\n");
+            File.AppendAllText(Child(root,"maintenance/installer.jsonl"),System.Text.Json.JsonSerializer.Serialize(
+                new { TimestampUtc=entry.UpdatedAt,Event="DesktopVersionRetentionCompleted",entry.TransactionId,
+                    Properties=new { removedDirectories=1,retainedDirectories=2 } })+"\n");
+            return dir;
+        }
+        Check(Run(true,5).RemovedBytes>0,"先回收上一个用例中已到期的暂存目录");
+        var partial = Legacy("0.9.1");
+        File.Delete(Child(partial,"CRS.Desktop.Wpf.exe"));
+        var full = Legacy("0.9.2");
+        var rolled = Legacy("0.9.3",true);
+        var extra = Legacy("0.9.4");
+        File.WriteAllText(Child(extra,"unregistered.txt"),"private");
+        var changed = Legacy("0.9.5");
+        File.WriteAllText(Child(changed,"lib/busy.dll"),"changed");
+        var unknown = Legacy("0.9.6",incomplete:true);
+        var preview = Run(false,6);
+        Check(preview.Items.Count(x=>x.State=="Eligible")==3 && Directory.Exists(rolled) &&
+            Directory.Exists(partial),"历史预览必须核对完整清单或严格子集且不移动");
+        var firstBatch = Run(true,6);
+        Check(firstBatch.Items.Any(x=>x.State=="Deferred") && firstBatch.Retry &&
+            new[]{partial,full,rolled}.Count(Directory.Exists)==1,"历史清理每轮至多两代");
+        var secondBatch = Run(true,6);
+        Check(secondBatch.IsolatedBytes>0 && !Directory.Exists(partial) && !Directory.Exists(full) &&
+            !Directory.Exists(rolled),"旧代残留与已回滚暂存应续作隔离");
+        Check(firstBatch.RemovedBytes+secondBatch.RemovedBytes>0 &&
+            firstBatch.Items.Concat(secondBatch.Items).Any(x=>x.Name=="0.9.2" && x.State=="Purged"),
+            "完整旧版即使使用历史回执也应同轮释放");
+        var partialTicket = Directory.EnumerateFiles(ledger,"*.json").Single(p=>File.ReadAllText(p).Contains("0.9.1"));
+        var legacyTicket = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(partialTicket))!.AsObject();
+        legacyTicket.Remove("Observe");
+        File.WriteAllText(partialTicket,legacyTicket.ToJsonString());
+        var beforeDue = new InstallationMaintenance(root,ledger,true,Inspect,now.AddDays(7).AddTicks(-1),default)
+            .Desktop(p=>p==current);
+        Check(beforeDue.RemovedBytes==0 && beforeDue.Items.Count(i=>i.State=="Quarantined" &&
+            i.Due==now.AddDays(7))==2,"旧账本残缺版本和回滚暂存必须观察整整 24 小时");
+        Check(Run(true,7).Items.Count(i=>i.State=="Purged")==2 &&
+            Run(true,8).RemovedBytes==0,"历史异常期满复核并幂等回收");
+        Check(Directory.Exists(extra) && Directory.Exists(changed) && Directory.Exists(unknown) &&
+            Directory.Exists(back) && Directory.Exists(current),"不明文件、已变更、未决、当前和上代不得移除");
+        var stageInspector = new StageInspector();
+        MaintenanceResult MarkedRun(int days) => new InstallationMaintenance(root,ledger,true,Inspect,
+            now.AddDays(days),default,stageInspector:stageInspector).Desktop(p=>p==current);
+        var markedStage = Legacy("0.9.7",true);
+        var damagedStage = Legacy("0.9.8",true);
+        File.Delete(Child(damagedStage,"lib/busy.dll"));
+        var markedBatch = MarkedRun(10);
+        Check(!Directory.Exists(markedStage) && Directory.Exists(damagedStage) &&
+            markedBatch.Items.Any(i=>i.Name=="0.9.7/staged" && i.Due==now.AddDays(11)) &&
+            markedBatch.Items.Any(i=>i.Name=="0.9.8/staged" && i.State=="Review"),
+            "仅允许完整已回滚暂存载荷携带已核验标记");
+        Check(MarkedRun(10).RemovedBytes==0 && Run(true,11).RemovedBytes==0,
+            "观察期未满或缺少标记检查器时不能回收");
+        stageInspector.Marked=false;
+        Check(MarkedRun(11).RemovedBytes==0,"标记消失时不得回收");
+        stageInspector.Marked=true;
+        Check(MarkedRun(11).RemovedBytes>0 && stageInspector.VerifiedFiles==2 && MarkedRun(12).RemovedBytes==0,
+            "带来源标记的完整暂存目录期满逐文件复核后回收一次");
+        Console.WriteLine("PASS 历史暂存来源标记、完整性要求、观察期与删除前复核。");
+        string Temp(string prefix)
+        {
+            var f=prefix+"."+Guid.NewGuid().ToString("N")+".tmp";
+            File.WriteAllText(f,"");
+            File.SetLastWriteTimeUtc(f,now.AddDays(-2).UtcDateTime);
+            return f;
+        }
+        var metadata=Child(root,"maintenance/desktop-installation.json");
+        var expired=Temp(metadata);
+        var fresh=Temp(metadata);
+        File.SetLastWriteTimeUtc(fresh,now.AddHours(-1).UtcDateTime);
+        var foreign=Temp(Child(root,"maintenance/other.json"));
+        var nonempty=Temp(metadata);
+        File.WriteAllText(nonempty,"unknown");
+        File.SetLastWriteTimeUtc(nonempty,now.AddDays(-2).UtcDateTime);
+        var empty=TransactionProgramRoot(root,Guid.NewGuid());
+        Directory.CreateDirectory(empty);
+        Directory.SetLastWriteTimeUtc(empty,now.AddDays(-3).UtcDateTime);
+        var never=Child(root,"maintenance/installation.lock");
+        File.WriteAllText(never,"");
+        var previewMetadata=Run(false);
+        Check(previewMetadata.Items.Any(i=>i.State=="EligibleMetadata") && File.Exists(expired) &&
+            Directory.Exists(empty),"预览不得清理记录或空目录");
+        using (File.Open(expired,FileMode.Open,FileAccess.Read,FileShare.None))
+            Check(Run(true).Retry && File.Exists(expired),"锁定的临时文件不得清理");
+        Run(true);
+        Check(!Directory.Exists(empty) && !File.Exists(expired) && File.Exists(fresh) &&
+            File.Exists(nonempty) && File.Exists(foreign) && File.Exists(never) && File.Exists(metadata),
+            "只清理确定来源的过期空临时文件和空事务目录");
+        Add("0.8.1",-10,InstallationStage.Committed,out var interrupted);
+        var pendingRecords=TransactionProgramRoot(root,interrupted.TransactionId);
+        Crash("ReceiptDeleted",15);
+        Check(File.Exists(Child(pendingRecords,"terminal.json")) && !File.Exists(Child(pendingRecords,"payload.json")),
+            "回执清理断电后终态应保持可核验");
+        Run(true,15);
+        Check(!Directory.Exists(pendingRecords) && Directory.Exists(TransactionProgramRoot(root,confirmed.TransactionId)),
+            "清理中断恢复只应处理结案事务");
+        Console.WriteLine("PASS 历史安装回执、未知内容保护、临时文件、空目录、预览与中断续作。");
+        Console.WriteLine("PASS 历史桌面残缺版本、完整版本、暂存、冲突证据和分批回收。");
         await journal.WriteAsync(confirmed with {Stage=InstallationStage.Prepared},default);
         try { Run(true,5); throw new Exception("未决事务允许执行"); } catch (InvalidDataException) { }
         Console.WriteLine("PASS 安装目录只读预览、占用、降级、二次核验、隔离、两处断电、幂等与未决保护。");
+    }
+
+    private sealed class StageInspector : ILegacyDesktopStageInspector
+    {
+        public bool Marked { get; set; } = true;
+        public int VerifiedFiles { get; private set; }
+        public (string Identity,bool? Marked) InspectStage(string path) =>
+            ("stage-id",Directory.EnumerateFiles(path,"*",SearchOption.AllDirectories).Any() ? Marked : null);
+        public void VerifyStageFile(string path,bool marked)
+        {
+            if (!marked || !Marked || !File.Exists(path)) throw new InvalidDataException();
+            VerifiedFiles++;
+        }
     }
 }

@@ -174,11 +174,14 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
         LoginStatus = login.CurrentStatus;
         SessionChanged = true;
         ResetPortfolioImport();
+        managed = [];
+        LocateSymbol = null;
         ManageList.ItemsSource = null;
         PortfolioCode.Clear();
+        DestinationGroup.ItemsSource = null;
         DestinationGroup.Text = "";
         ManageSearch.Clear();
-        managed = [];
+        FilterManaged();
         UpdateActions();
         Feedback.Text = "登录状态已更新。";
     }

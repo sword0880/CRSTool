@@ -8,5 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Installer/CRS.Installer.Core/CRS.Installer.Core.csproj" />
     <Compile Include="../../src/Installer/CRS.Desktop.Installer/Installation/DesktopPackageInstaller.cs" Link="DesktopPackageInstaller.cs" />
+    <Compile Include="../../src/Installer/CRS.Installer.Windows/Installation/WindowsDirectoryMaintenance.cs" Link="WindowsDirectoryMaintenance.cs" />
+    <Compile Include="../../src/Installer/CRS.Installer.Windows/Security/WindowsDirectoryAcl.cs" Link="WindowsDirectoryAcl.cs" />
   </ItemGroup>
 </Project>

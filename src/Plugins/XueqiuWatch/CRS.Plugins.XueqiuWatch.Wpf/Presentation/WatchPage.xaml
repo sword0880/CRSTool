@@ -263,6 +263,7 @@
    <WrapPanel Margin="0,4,0,6">
     <ComboBox x:Name="PortfolioGroup" MinWidth="160" MaxWidth="250" VerticalAlignment="Center"
               AutomationProperties.Name="组合分组" SelectionChanged="PortfolioFilterChanged" Margin="0,0,8,3"/>
+    <TextBlock Text="调仓截至" VerticalAlignment="Center" Style="{DynamicResource UiHintText}" Margin="6,0,8,3"/>
     <DatePicker x:Name="AsOfDate" ToolTip="查看截至所选日期的调仓记录" AutomationProperties.Name="调仓截至日期"
                 Width="156" VerticalAlignment="Center" SelectedDateChanged="AsOfChanged" Margin="0,0,6,3"/>
     <Button Content="最新调仓" Click="ReturnToLatest" Style="{DynamicResource UiGhostButton}" Margin="0,0,8,3"/>

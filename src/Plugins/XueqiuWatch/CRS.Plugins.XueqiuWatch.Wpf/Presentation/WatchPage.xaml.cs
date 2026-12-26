@@ -48,6 +48,7 @@ public partial class WatchPage : UserControl
         MessagesHost.Content = messages;
         PortfolioFilter.ItemsSource = new[] { "全部", "未读", "异常", "暂停", "归档" };
         PortfolioFilter.SelectedIndex = 0;
+        AsOfDate.DisplayDateEnd = WatchProtocol.BeijingNow.Date;
         PortfolioTabs.SelectedIndex = 0;
         ViewTabs.SelectedIndex = 0;
         PeriodFilter.DisplayMemberPath = nameof(ReviewPeriod.Label);

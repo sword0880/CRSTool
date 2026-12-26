@@ -222,14 +222,46 @@ internal static class UpgradeExecutionChecks
                 Task<MaintenanceResult> Maintain(int days) => new InstallationMaintenance(program,
                     Path.Combine(dir,"ledger"),true,_=>"identity",DateTimeOffset.UtcNow.AddDays(days),default)
                     .WorkerAsync(data,()=>Task.CompletedTask);
-                Check((await Maintain(0)).IsolatedBytes>0 && !Directory.Exists(olderPath) && Directory.Exists(layout.Previous),
-                    "维护只能隔离早于当前回滚代次的已提交程序。");
+                try
+                {
+                    await new InstallationMaintenance(program,Path.Combine(dir,"ledger"),true,_=>"identity",
+                        DateTimeOffset.UtcNow,default,s=> { if(s=="Quarantined") throw new Exception("隔离后中断"); })
+                        .WorkerAsync(data,()=>Task.CompletedTask);
+                    throw new Exception("未经过整目录隔离");
+                }
+                catch (Exception e) when (e.Message=="隔离后中断") { }
+                Check(!Directory.Exists(olderPath) && Directory.Exists(layout.Previous),"维护只能隔离早于当前回滚代次的已提交程序。");
                 File.Delete(archive);
-                Check((await Maintain(2)).RemovedBytes==0,"归档缺失时不回收隔离程序。");
+                Check((await Maintain(0)).RemovedBytes==0,"归档缺失时不回收隔离程序。");
                 UpgradeFiles.WriteNewJson(archive,older);
-                Check((await Maintain(3)).RemovedBytes>0 && (await Maintain(4)).RemovedBytes==0 &&
+                Check((await Maintain(0)).RemovedBytes>0 && (await Maintain(0)).RemovedBytes==0 &&
+                    !Directory.Exists(Path.GetDirectoryName(olderPath)) && File.Exists(archive) &&
+                    File.Exists(Path.Combine(Path.GetDirectoryName(layout.Previous)!,"terminal.json")) &&
                     UpgradeFiles.Hash(Path.Combine(layout.Previous,"release.json"))==oldHash,
-                    "隔离期满仅回收一次，当前上代保持完整。");
+                    "完整隔离版本证据恢复后立即回收一次，当前上代保持完整。");
+                foreach (int? oldLayout in new int?[]{null,1})
+                {
+                    var historical = older with {Id=Guid.NewGuid().ToString("N"),ProgramLayout=oldLayout};
+                    var path = UpgradeFiles.Paths(program,historical).Previous;
+                    historical = historical with {PreviousReleaseHash=Package(path,"2.0.4","old")};
+                    var receipt = Path.Combine(data,"maintenance",historical.Id+".json");
+                    UpgradeFiles.WriteNewJson(receipt,historical);
+                    File.WriteAllText(Path.Combine(path,"unexpected.txt"),"unknown");
+                    Check((await Maintain(5)).IsolatedBytes==0 && Directory.Exists(path),"旧 Worker 额外文件不得移走");
+                    File.Delete(Path.Combine(path,"unexpected.txt"));
+                    Check((await Maintain(5)).RemovedBytes>0 && !Directory.Exists(path) &&
+                        (await Maintain(5)).RemovedBytes==0 && Directory.Exists(layout.Previous),
+                        "两种历史 Worker 布局均应通过归档和发行清单核对后同轮回收");
+                }
+                var rollback = older with {Id=Guid.NewGuid().ToString("N"), Stage="RolledBack",NewFactsPossible=false,
+                    CandidateVersion="2.0.4"};
+                var failed = UpgradeFiles.Paths(program,rollback).Failed;
+                rollback = rollback with {CandidateReleaseHash=Package(failed,"2.0.4","old")};
+                UpgradeFiles.WriteNewJson(Path.Combine(data,"maintenance",rollback.Id+".json"),rollback);
+                Check((await Maintain(8)).IsolatedBytes>0 && !Directory.Exists(failed) &&
+                    (await Maintain(8)).RemovedBytes==0 && (await Maintain(10)).RemovedBytes>0 && Directory.Exists(layout.Previous),
+                    "Maintenance 中仅回收已归档回滚的候选程序");
+                Console.WriteLine("PASS 历史 Worker 两种布局、额外文件保护及 Maintenance 回滚版本。");
             }
             else
             {

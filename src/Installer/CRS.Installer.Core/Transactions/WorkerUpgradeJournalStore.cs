@@ -64,7 +64,7 @@ public sealed class WorkerUpgradeJournalStore(string dataDirectory)
         finally { _gate.Release(); }
     }
 
-    private static void Validate(WorkerUpgradeRecord record)
+    internal static void Validate(WorkerUpgradeRecord record)
     {
         if (record.Format != 1 || !Guid.TryParseExact(record.Id, "N", out _) ||
             !Stages.Contains(record.Stage) || !IsHash(record.PreviousReleaseHash) ||

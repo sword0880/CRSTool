@@ -4,12 +4,20 @@ using static CRS.Installer.Core.Transactions.UpgradeFiles;
 
 namespace CRS.Installer.Core.Transactions;
 
+/// <summary>仅用于已由旧回执和回滚日志确认的 Desktop 暂存载荷。空目录无文件标记。</summary>
+public interface ILegacyDesktopStageInspector
+{
+    (string Identity, bool? Marked) InspectStage(string path);
+    void VerifyStageFile(string path, bool marked);
+}
+
 public sealed record MaintenanceItem(string Name, string State, string Reason, long Bytes = 0, DateTimeOffset? Due = null);
 public sealed record MaintenanceResult(DateTimeOffset At, List<MaintenanceItem> Items)
 {
     public long RemovedBytes => Items.Where(i => i.State == "Purged").Sum(i => i.Bytes);
+    public long MetadataBytes => Items.Where(i => i.State == "Cleaned").Sum(i => i.Bytes);
     public long IsolatedBytes => Items.Where(i => i.State == "Quarantined").Sum(i => i.Bytes);
-    public bool Retry => Items.Any(i => i.State == "Blocked");
+    public bool Retry => Items.Any(i => i.State is "Blocked" or "Deferred");
 }
 
 /// <summary>调用方负责固定根、ACL、产品锁与系统占用校验。日志只能提供身份，不能指定删除路径。</summary>
@@ -26,10 +34,25 @@ public sealed partial class InstallationMaintenance
     private sealed record DesktopProof(int Format, InstallationJournalEntry Journal, string ReceiptHash);
     private sealed record Payload(int Format, Guid TransactionId, string Version, string ArchiveSha256,
         Dictionary<string,string> Files);
-    private sealed record Candidate(string Id, string Name, string Path, string Proof, Dictionary<string,string> Files);
+    private sealed record Candidate(string Id, string Name, string Path, string Proof, Dictionary<string,string> Files,
+        bool AllowSubset = false, bool RolledBack = false, bool LegacyStage = false);
+    private readonly ILegacyDesktopStageInspector? stageInspector;
+    private readonly Func<DateTimeOffset> isolationTime;
+    private readonly Action<string>? protectEvidence;
+    private readonly int batchSize;
+    private int processed;
+
+    private bool Defer(string name)
+    {
+        if (!execute || processed<batchSize) return false;
+        items.Add(new(name,"Deferred","本轮已达处理上限，下一轮继续"));
+        return true;
+    }
 
     public InstallationMaintenance(string program, string protectedLedger, bool execute,
-        Func<string,string> inspect, DateTimeOffset now, CancellationToken token, Action<string>? checkpoint = null)
+        Func<string,string> inspect, DateTimeOffset now, CancellationToken token, Action<string>? checkpoint = null,
+        Action<string>? protectEvidence = null, int batchSize = 2, Func<DateTimeOffset>? isolationTime = null,
+        ILegacyDesktopStageInspector? stageInspector = null, Action<string,bool>? inspectMetadata = null)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(program));
         var parent = Path.GetDirectoryName(root)!;
@@ -42,8 +65,13 @@ public sealed partial class InstallationMaintenance
         this.inspect = inspect;
         this.execute = execute;
         this.now = now;
+        this.stageInspector = product=="Desktop" ? stageInspector : null;
+        this.inspectMetadata = inspectMetadata;
+        this.isolationTime = isolationTime ?? (()=>now);
         this.token = token;
         this.checkpoint = checkpoint;
+        this.protectEvidence = protectEvidence;
+        this.batchSize = batchSize>0 ? batchSize : throw new ArgumentOutOfRangeException(nameof(batchSize));
     }
 
     // 当前日志会被下一次安装覆盖。在锁内绑定事务与逐文件回执，历史事件日志不作为执行凭据。
@@ -109,14 +137,19 @@ public sealed partial class InstallationMaintenance
             !shortcutMatches(Child(root,active.CandidateVersion)))
             throw new InvalidDataException("桌面版本未提交或快捷方式不一致。");
 
+        var legacy = new List<(string Id,string Path)>();
         var history = new List<(InstallationJournalEntry Journal,Payload Receipt,string Proof)>();
         foreach (var (id,scope) in Transactions())
         {
+            if (id!=active.TransactionId.ToString("N") && VacantTransaction(id,scope)) continue;
             var proofPath = Child(scope,"terminal.json");
-            if (!File.Exists(proofPath)) { items.Add(new(id,"Review","旧事务缺少独立终态凭据")); continue; }
+            if (!File.Exists(proofPath)) { legacy.Add((id,scope)); continue; }
             var proof = Read<DesktopProof>(proofPath,32768);
             var j = proof.Journal;
             var receiptPath = Child(scope,"payload.json");
+            if (j!=null && j.TransactionId.ToString("N")==id && j.TransactionId!=active.TransactionId &&
+                j.UpdatedAt<active.UpdatedAt && !File.Exists(receiptPath) &&
+                ResumeDesktopRecord(id,scope,proofPath,j)) continue;
             if (proof.Format != 1 || j is not { SchemaVersion: 1, Product: "CRS.Desktop.Wpf" } ||
                 j.TransactionId.ToString("N") != id || !InstalledDesktopVersions.TryParseVersion(j.CandidateVersion,out _) ||
                 !Equal(Hash(receiptPath),proof.ReceiptHash) || j.UpdatedAt > active.UpdatedAt)
@@ -152,20 +185,23 @@ public sealed partial class InstallationMaintenance
             }
             else Consider(c);
         }
+        LegacyDesktop(legacy, history.Select(x=>x.Receipt.Version).ToHashSet(),active,retained);
         foreach (var path in Directory.EnumerateDirectories(root))
         {
             var name = Path.GetFileName(path);
-            if (InstalledDesktopVersions.TryParseVersion(name,out _) && !confirmed.Any(x=>x.Receipt.Version==name))
+            if (InstalledDesktopVersions.TryParseVersion(name,out _) && !confirmed.Any(x=>x.Receipt.Version==name) &&
+                !items.Any(i=>i.Name==name))
                 items.Add(new(name,"Review","历史版本待核验，不自动删除"));
         }
         foreach (var (j,receipt,proof) in history.Where(x=>x.Journal is { Stage: InstallationStage.RolledBack, IsRepair:false }))
         {
             var id = j.TransactionId.ToString("N");
             var name = receipt.Version + "/staged";
-            if (now-j.UpdatedAt < Grace || j.UpdatedAt >= active.UpdatedAt)
-                items.Add(new(name,"Keep","回滚观察期",0,j.UpdatedAt+Grace));
-            else Consider(new(id,name,Child(transactions,id+"/staged"),proof,receipt.Files));
+            if (j.UpdatedAt >= active.UpdatedAt)
+                items.Add(new(name,"Keep","尚无后续已提交版本"));
+            else Consider(new(id,name,Child(transactions,id+"/staged"),proof,receipt.Files,RolledBack:true));
         }
+        CleanupMetadata(active.TransactionId.ToString("N"),retained==2);
         return new(now,items);
     }
 
@@ -192,31 +228,75 @@ public sealed partial class InstallationMaintenance
         await verifyHealth();
         items.Add(new(current.CandidateVersion,"Keep","当前 Worker"));
         items.Add(new(current.PreviousVersion,"Keep","最近可用上代"));
-        foreach (var (id,scope) in Transactions())
+        foreach (var id in WorkerTransactions(data))
         {
-            if (current.Id == id) continue;
-            var proof = Child(scope,"terminal.json");
-            var archive = Child(data,"maintenance/"+id+".json");
-            if (!File.Exists(proof) || !File.Exists(archive))
+            if (id==current.Id || id==first?.TransactionId.ToString("N")) continue;
+            try
             {
-                items.Add(new(id,"Review","缺少已提交的后台归档或独立终态凭据"));
-                continue;
+                var scope = Child(transactions,id);
+                if (Directory.Exists(scope) && VacantTransaction(id,scope)) continue;
+                var proof = Child(scope,"terminal.json");
+                var archive = Child(data,"maintenance/"+id+".json");
+                if (!File.Exists(archive))
+                {
+                    items.Add(new(id,"Review","缺少后台归档"));
+                    continue;
+                }
+                protectEvidence?.Invoke(archive);
+                var past = Read<WorkerUpgradeRecord>(archive,16384);
+                WorkerUpgradeJournalStore.Validate(past);
+                if (past.Id!=id || past.UpdatedUtc==default || past.UpdatedUtc>=current.UpdatedUtc ||
+                    past.Stage is not ("Committed" or "RolledBack"))
+                    throw new InvalidDataException();
+                bool legacy = !File.Exists(proof);
+                if (!legacy && (past.ProgramLayout!=1 || past!=Read<WorkerUpgradeRecord>(proof,16384)))
+                    throw new InvalidDataException();
+                var paths = Paths(root,past);
+                var rolledBack = past.Stage=="RolledBack";
+                var staged = Directory.Exists(paths.Stage);
+                var failed = Directory.Exists(paths.Failed);
+                var previous = Directory.Exists(paths.Previous);
+                var ledgerFile = Child(ledger,id+".json");
+                bool tracked = File.Exists(ledgerFile);
+                if (!previous && !staged && !failed && !Directory.Exists(scope) &&
+                    !Directory.Exists(Child(quarantine,id)) && tracked &&
+                    Read<Ticket>(ledgerFile) is { State:"Purged" } completed && completed.Id==id)
+                    continue;
+                if ((rolledBack && (previous || staged && failed)) || (!rolledBack && (staged || failed)) ||
+                    (past.ProgramLayout==null && Directory.Exists(scope)))
+                    throw new InvalidDataException();
+                if (!previous && !staged && !failed && !tracked && !Directory.Exists(Child(quarantine,id)))
+                {
+                    if (Directory.Exists(scope)) items.Add(new(id,"Review","历史程序不在原位置且无隔离记录"));
+                    continue;
+                }
+                // 回滚后只认当时的候选版本。隔离后用账本区分两个固定位置，不接受外部路径。
+                var useStage = rolledBack && (staged || (!failed && tracked &&
+                    Read<Ticket>(ledgerFile).Name==past.CandidateVersion+"/staged"));
+                var path = !rolledBack ? paths.Previous : useStage ? paths.Stage : paths.Failed;
+                var version = rolledBack ? past.CandidateVersion : past.PreviousVersion;
+                var name = version+(!rolledBack ? "/previous" : useStage ? "/staged" : "/failed");
+                if (Directory.Exists(path))
+                {
+                    if (Defer(name)) continue;
+                    await Verify(path,rolledBack ? past.CandidateReleaseHash : past.PreviousReleaseHash,version);
+                }
+                else if (tracked && !rolledBack && Directory.Exists(Child(quarantine,id)) &&
+                    Read<Ticket>(ledgerFile) is { State:"Quarantined", Observe:false })
+                {
+                    // 旧账本没有等待策略。释放前用独立归档再核对隔离中的完整 Worker。
+                    if (Defer(name)) continue;
+                    await Verify(Child(quarantine,id),past.PreviousReleaseHash,version);
+                }
+                Consider(new(id,name,path,Hash(legacy ? archive : proof),
+                    Directory.Exists(path) ? Inventory(path,false,token) : [],RolledBack:rolledBack));
             }
-            var past = Read<WorkerUpgradeRecord>(proof,16384);
-            if (past is not { Format:1, Stage:"Committed", ProgramLayout:1, NewFactsPossible:true } ||
-                past.Id != id || past.UpdatedUtc >= current.UpdatedUtc || past != Read<WorkerUpgradeRecord>(archive,16384))
+            catch (Exception e) when (Expected(e))
             {
-                items.Add(new(id,"Review","后台归档证据不一致"));
-                continue;
+                items.Add(new(id,e is IOException ? "Blocked" : "Review","后台归档、版本或文件无法核验"));
             }
-            var previous = Paths(root,past).Previous;
-            if (Directory.Exists(previous))
-            {
-                await Verify(previous,past.PreviousReleaseHash,past.PreviousVersion);
-                Consider(new(id,past.PreviousVersion+"/previous",previous,Hash(proof),Inventory(previous,false,token)));
-            }
-            else Consider(new(id,past.PreviousVersion+"/previous",previous,Hash(proof),[]));
         }
+        CleanupMetadata(current.Id,true,first?.TransactionId.ToString("N"));
         return new(now,items);
     }
 }

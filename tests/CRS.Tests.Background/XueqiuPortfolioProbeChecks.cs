@@ -344,6 +344,8 @@ internal static class XueqiuPortfolioProbeChecks
                 new XueqiuPortfolioApi(new FixtureHandler(request =>
                 {
                     var uri = request.RequestUri!;
+                    if (uri.AbsolutePath.EndsWith("/history.json") && !uri.Query.Contains("count=20"))
+                        throw new InvalidOperationException("组合历史只能按已验证的 20 条分页。");
                     var line = new { stock_symbol = "SH600000", stock_name = "示例股票", weight = 60, prev_weight = 50, target_weight = target };
                     var page = uri.Query.Contains("page=") ? int.Parse(uri.Query.Split("page=")[1].Split('&')[0]) : 1;
                     object json = Path.GetFileName(uri.AbsolutePath) switch

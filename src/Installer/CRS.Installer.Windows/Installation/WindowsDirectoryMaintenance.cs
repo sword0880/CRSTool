@@ -11,7 +11,7 @@ using static CRS.Installer.Core.Transactions.UpgradeFiles;
 namespace CRS.Installer.Windows.Installation;
 
 /// <summary>两个安装器共享的 Windows 适配层。所有写入都以固定的机器目录为边界。</summary>
-internal sealed class WindowsDirectoryMaintenance(bool desktop)
+internal sealed class WindowsDirectoryMaintenance(bool desktop) : ILegacyDesktopStageInspector
 {
     private readonly string product = desktop ? "Desktop" : "Background";
     private readonly string task = desktop ? "DesktopMaintenance" : "WorkerMaintenance";
@@ -65,14 +65,14 @@ internal sealed class WindowsDirectoryMaintenance(bool desktop)
             RequireProtected(new DirectoryInfo(Path.GetDirectoryName(Manager)!));
             RequireProtected(new FileInfo(Manager));
             dynamic def = service.NewTask(0);
-            def.RegistrationInfo.Description = "小财牛安装目录维护，核验版本后整目录隔离，到期复查回收。";
+            def.RegistrationInfo.Description = "小财牛安装目录维护。正常旧版隔离复核后立即回收，异常残留观察 24 小时后复核。";
             def.Settings.StartWhenAvailable = true;
             def.Settings.AllowDemandStart = true;
             def.Settings.DisallowStartIfOnBatteries = false;
             def.Settings.StopIfGoingOnBatteries = false;
-            def.Settings.ExecutionTimeLimit = "PT10M";
+            def.Settings.ExecutionTimeLimit = "PT20M";
             def.Settings.MultipleInstances = 2;
-            def.Settings.RestartCount = 3;
+            def.Settings.RestartCount = 6;
             def.Settings.RestartInterval = "PT15M";
             def.Settings.Enabled = previous is null || (bool)previous.Enabled;
             dynamic trigger = def.Triggers.Create(2);
@@ -103,7 +103,7 @@ internal sealed class WindowsDirectoryMaintenance(bool desktop)
         RequireAdministrator();
         if (execute && !Equal(Environment.ProcessPath, Manager))
             throw new InvalidOperationException("请使用已安装的维护入口。");
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
         var ct = timeout.Token;
         var root = Child(Programs,product);
         var data = Child(Data,"Background");
@@ -138,7 +138,18 @@ internal sealed class WindowsDirectoryMaintenance(bool desktop)
                     ((execute || Directory.Exists(ledger)) && !WindowsDirectoryAcl.EnsureAdministratorsOnly(ledger,execute)))
                     throw new UnauthorizedAccessException("隔离记录目录权限异常。");
             }
-            var job = new InstallationMaintenance(root,ledger,execute,Inspect,DateTimeOffset.UtcNow,ct);
+            // 后台归档沿用 ApplyDataDirectory 的服务账号修改权限，程序和隔离目录仍仅信任管理主体。
+            string? workerSid = desktop ? null : new NTAccount("NT SERVICE","CRSBackgroundService")
+                .Translate(typeof(SecurityIdentifier)).Value;
+            var job = new InstallationMaintenance(root,ledger,execute,Inspect,DateTimeOffset.UtcNow,ct,
+                protectEvidence: path =>
+                {
+                    var parent = Path.GetDirectoryName(path)!;
+                    var writer = !desktop && Equal(parent,Child(data,"maintenance")) ? workerSid : null;
+                    RequireProtected(new DirectoryInfo(parent),writer);
+                    RequireProtected(new FileInfo(path),writer);
+                }, isolationTime: ()=>DateTimeOffset.UtcNow, stageInspector: desktop ? this : null,
+                inspectMetadata: InspectMetadata);
             MaintenanceResult result;
             try { result = desktop ? job.Desktop(shortcut!) : job.WorkerAsync(data,health!).GetAwaiter().GetResult(); }
             catch (Exception e) when (execute)
@@ -159,7 +170,7 @@ internal sealed class WindowsDirectoryMaintenance(bool desktop)
         finally { mutex.ReleaseMutex(); }
     }
 
-    private static void RequireProtected(FileSystemInfo info)
+    private static void RequireProtected(FileSystemInfo info, string? dataWriter = null)
     {
         RejectLinks(info.FullName);
         FileSystemSecurity acl = info is DirectoryInfo dir ? dir.GetAccessControl() : ((FileInfo)info).GetAccessControl();
@@ -170,14 +181,47 @@ internal sealed class WindowsDirectoryMaintenance(bool desktop)
         if (!Trusted(acl.GetOwner(typeof(SecurityIdentifier))?.Value) ||
             acl.GetAccessRules(true,true,typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Any(r =>
                 r.AccessControlType==AccessControlType.Allow && !r.PropagationFlags.HasFlag(PropagationFlags.InheritOnly) &&
-                (r.FileSystemRights & modify)!=0 && !Trusted(r.IdentityReference.Value)))
+                (r.FileSystemRights & modify)!=0 && !Trusted(r.IdentityReference.Value) &&
+                (r.IdentityReference.Value!=dataWriter ||
+                 (r.FileSystemRights & (FileSystemRights.ChangePermissions|FileSystemRights.TakeOwnership))!=0)))
             throw new UnauthorizedAccessException("安装目录或文件存在非管理主体写权限。");
     }
 
-    private static string Inspect(string path)
+    private void InspectMetadata(string path,bool directory)
+    {
+        if (directory)
+        {
+            RequireProtected(new DirectoryInfo(path));
+            RejectDirectoryStreams(path);
+            return;
+        }
+        RequireProtected(new DirectoryInfo(Path.GetDirectoryName(path)!));
+        RequireProtected(new FileInfo(path));
+        // 旧版桌面回执和同一安装器的空临时文件也可能附带相同的已知来源标记。
+        CheckStreams(path,desktop && (Path.GetFileName(path)=="payload.json" ||
+            path.EndsWith(".tmp",StringComparison.Ordinal)));
+        using var file = File.OpenHandle(path,FileMode.Open,FileAccess.Read,FileShare.None);
+        if (!GetFileInformationByHandle(file,out var info) || info.Links!=1)
+            throw new InvalidDataException("维护文件存在硬链接或不可核验。");
+    }
+
+    private static string Inspect(string path) => InspectTree(path,false).Identity;
+
+    (string Identity,bool? Marked) ILegacyDesktopStageInspector.InspectStage(string path) =>
+        InspectTree(path,desktop);
+
+    void ILegacyDesktopStageInspector.VerifyStageFile(string path,bool marked)
+    {
+        if (CheckStreams(path,desktop && marked)!=marked)
+            throw new InvalidDataException("回收前文件来源标记已变化。");
+    }
+
+    private static (string Identity,bool? Marked) InspectTree(string path,bool legacyStage)
     {
         RejectLinks(path);
         RequireProtected(new DirectoryInfo(path));
+        bool? marked = null;
+        if (legacyStage) RejectDirectoryStreams(path);
         var prefix = Path.TrimEndingDirectorySeparator(path)+Path.DirectorySeparatorChar;
         foreach (var process in Process.GetProcesses())
         using (process)
@@ -202,22 +246,61 @@ internal sealed class WindowsDirectoryMaintenance(bool desktop)
         {
             if (++entries>100000 || entry.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new InvalidDataException();
             RequireProtected(entry);
-            if (entry is DirectoryInfo child) { pending.Push(child); continue; }
-            RejectAdditionalStreams(entry.FullName);
+            if (entry is DirectoryInfo child)
+            {
+                if (legacyStage) RejectDirectoryStreams(child.FullName);
+                pending.Push(child);
+                continue;
+            }
+            var present = CheckStreams(entry.FullName,legacyStage);
+            if (marked.HasValue && marked!=present)
+                throw new InvalidDataException("同一暂存载荷的文件标记不一致。");
+            marked = present;
             using var file = File.OpenHandle(entry.FullName,FileMode.Open,FileAccess.Read,FileShare.None);
             if (!GetFileInformationByHandle(file,out var info) || info.Links!=1) throw new InvalidDataException("文件存在硬链接或不可核验。");
         }
-        return $"{data.Volume:X8}-{data.High:X8}{data.Low:X8}";
+        return ($"{data.Volume:X8}-{data.High:X8}{data.Low:X8}",marked);
     }
 
-    private static void RejectAdditionalStreams(string path)
+    private static void RejectDirectoryStreams(string path)
+    {
+        var first = FindFirstStreamW(path,0,out _,0);
+        if (first==new IntPtr(-1))
+        {
+            if (Marshal.GetLastWin32Error()==38) return; // ERROR_HANDLE_EOF，目录无命名流
+            throw new IOException("无法检查目录数据流。");
+        }
+        FindClose(first);
+        throw new InvalidDataException("暂存目录附有数据流。");
+    }
+
+    // 旧版暂存样本中的 29 字节标记。仅核验，不单独移除或修改任何数据流。
+    internal static bool CheckStreams(string path,bool allowMarker)
     {
         var first = FindFirstStreamW(path,0,out var stream,0);
         if (first == new IntPtr(-1)) throw new IOException("无法检查文件流。");
         try
         {
-            if (stream.Name != "::$DATA" || FindNextStreamW(first,out _) || Marshal.GetLastWin32Error()!=38)
+            var expected = "[AsiaIdentifier]\r\nfilesrc=7\r\n"u8;
+            bool main = false, marked = false;
+            do
+            {
+                if (!main && stream.Name=="::$DATA") main=true;
+                else if (allowMarker && !marked && stream.Name==":Asia.Identifier:$DATA" && stream.Size==expected.Length)
+                    marked=true;
+                else throw new InvalidDataException("安装文件含未知数据流。");
+            } while (FindNextStreamW(first,out stream));
+            if (Marshal.GetLastWin32Error()!=38 || !main)
                 throw new InvalidDataException("安装文件含额外数据流或枚举不完整。");
+            if (marked)
+            {
+                using var input = new FileStream(path+":Asia.Identifier",FileMode.Open,FileAccess.Read,FileShare.None);
+                Span<byte> bytes = stackalloc byte[expected.Length];
+                input.ReadExactly(bytes);
+                if (input.ReadByte()!=-1 || !bytes.SequenceEqual(expected))
+                    throw new InvalidDataException("暂存标记与已知内容不一致。");
+            }
+            return marked;
         }
         finally { FindClose(first); }
     }

@@ -151,6 +151,7 @@ public partial class WatchPage
             var points = snapshot.Nav;
             var last = points[^1];
             Add(Label($"单位净值   {last.Value:0.0000}     {last.Day:yyyy-MM-dd}", true));
+            Add(CompareNav(h, points));
             Add(Label($"最近 {points.Length} 个观测日，按观测日等距排列，间隔超过 3 天用虚线连接。"));
             var min = points.Min(x => x.Value);
             var max = points.Max(x => x.Value);
@@ -184,7 +185,9 @@ public partial class WatchPage
             return;
         }
 
-        Add(Label(h.History != null ? h.Coverage ?? "" : $"本地成功调仓 {h.Events} 次   ·   {h.Coverage}"));
+        Add(Label(h.History is { Complete: true } audit
+            ? $"成功调仓 {h.Events} 次   ·   历史核对 {audit.Scanned} / {audit.Total} 条   ·   最早 {audit.Earliest:yyyy-MM-dd}"
+            : h.History != null ? h.Coverage ?? "" : $"本地成功调仓 {h.Events} 次   ·   {h.Coverage}"));
         if (AsOfDate.SelectedDate is { } date) Add(Label($"截至 {date:yyyy-MM-dd} 的成功调仓 · 北京时间", true));
         if (timeline.Count == 0) Add(Label("此范围暂无已保存的成功调仓。"));
         Add(Label("差值按百分点计算。列表摘要可能仅含部分证券，目标权重不代表实际成交。"));
@@ -202,6 +205,54 @@ public partial class WatchPage
             });
             Add(more);
         }
+    }
+
+    private Expander CompareNav(PortfolioHeader currentHeader, PortfolioNav[] series)
+    {
+        var host = new StackPanel { Margin = new Thickness(8) };
+        var select = new ComboBox { DisplayMemberPath = "Title", MinHeight = 32, MaxDropDownHeight = 240 };
+        System.Windows.Automation.AutomationProperties.SetName(select, "对比组合");
+        var comparison = new StackPanel();
+        host.Children.Add(select);
+        host.Children.Add(comparison);
+        var panel = new Expander { Header = "与其他组合对比", Content = host, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        panel.Expanded += async (_, _) => await RunAsync(async () =>
+        {
+            if (select.Items.Count > 0) return;
+            var options = new List<PortfolioRow>();
+            for (int offset = 0; ; offset += 30)
+            {
+                var page = await client.PortfoliosAsync(new("", Offset: offset), lifetime);
+                options.AddRange(page.Items.Where(x => x.Symbol != currentHeader.Symbol && x.Synced != null)
+                    .Select(x => new PortfolioRow(x)));
+                if (page.Items.Length == 0 || offset + page.Items.Length >= page.Total) break;
+            }
+            select.ItemsSource = options.Select(x => new { x.Header, Title = x.Title + " · " + x.Header.Symbol }).ToArray();
+            select.SelectedValuePath = "Header";
+            comparison.Children.Clear();
+            comparison.Children.Add(Label(options.Count == 0 ? "还没有其他已同步的组合。" : "请选择一个组合，比较最近 90 个观测日中的共同区间。"));
+        });
+        select.SelectionChanged += async (_, _) =>
+        {
+            if (select.SelectedValue is not PortfolioHeader peer) return;
+            await RunAsync(async () =>
+            {
+                comparison.Children.Clear();
+                var result = await client.PortfoliosAsync(new(peer.Symbol, "detail", peer.Revision), lifetime);
+                var rows = PortfolioComparison.Align(series, result.Snapshot?.Nav ?? []);
+                if (rows.Length == 0) { comparison.Children.Add(Label("有效共同日期不足，暂无法比较。")); return; }
+                var end = rows[^1];
+                comparison.Children.Add(Label($"{rows[0].Day:yyyy-MM-dd} 至 {end.Day:yyyy-MM-dd}   ·   共 {rows.Length} 个共同观测日"));
+                comparison.Children.Add(Label("以共同首日为基准，显示净值累计变化。差值为当前组合减对比组合，单位为百分点。"));
+                comparison.Children.Add(TableRow(true, "日期", currentHeader.Symbol, peer.Symbol, "差值"));
+                var list = new StackPanel();
+                foreach (var row in rows.Reverse())
+                    list.Children.Add(TableRow(false, $"{row.Day:yyyy-MM-dd}", Percent(row.First), Percent(row.Second),
+                        (row.First - row.Second).ToString("+0.00;-0.00;0")));
+                comparison.Children.Add(new ScrollViewer { Content = list, MaxHeight = 190, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            });
+        };
+        return panel;
     }
 
     private Expander EventPanel(PortfolioEvent row, bool open)

@@ -34,11 +34,12 @@ internal sealed partial class XueqiuPortfolioApi
         for (int n = 0; n < 2; n++)
         {
             var number = page + n;
-            var requested = size > 0 ? size : 100;
+            // 与已验证的首页及探测器一致，部分账号会拒绝大页请求。
+            const int requested = 20;
             var address = new Uri(ApiRoot, $"cubes/rebalancing/history.json?cube_symbol={symbol}&page={number}&count={requested}");
             var (endpoint, raw) = await ReadJsonPayloadAsync("HistoryPage" + number, address, token);
             if (endpoint.State != "PASS" || raw == null)
-                return Fail($"补采第 {number} 页失败，已保留上次进度。{endpoint.Detail}", endpoint);
+                return Fail($"补采第 {number} 页失败（HTTP {endpoint.HttpStatus}，业务码 {endpoint.BusinessCode}），已保留上次进度。{endpoint.Detail}", endpoint);
             var root = Data(raw.Value);
             if (!BelongsTo(root, symbol) || FindArray(root, "list") is not { } list ||
                 ReadInteger(root, "page") != number) return Fail("组合或页码不符，需重新核对历史。");
@@ -57,8 +58,8 @@ internal sealed partial class XueqiuPortfolioApi
             foreach (var row in list.EnumerateArray())
             {
                 if (Key(row) is not { } id || !ids.Add(id) || ReadIdentifier(row, "cube_id") != item.Cube ||
-                    !BelongsTo(row, symbol) || When(row) is not { } stamp ||
-                    ReadString(row, "status") is not { Length: > 0 and <= 40 } status || status.Any(char.IsControl))
+                    !BelongsTo(row, symbol) || ReadString(row, "status") is not { Length: > 0 and <= 40 } status ||
+                    status.Any(char.IsControl) || (When(row) ?? (status.Equals("success", StringComparison.OrdinalIgnoreCase) ? null : When(row, "created_at"))) is not { } stamp)
                     return Fail($"第 {number} 页存在重复、身份冲突或时间与状态异常。");
                 last = id;
                 if (overlap) continue;

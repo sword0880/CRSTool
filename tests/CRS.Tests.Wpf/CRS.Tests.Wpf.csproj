@@ -3,6 +3,7 @@
  <ItemGroup><ProjectReference Include="../../src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj"/></ItemGroup>
  <ItemGroup>
   <ProjectReference Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Core/CRS.Plugins.XueqiuWatch.Core.csproj"/>
+  <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/PortfolioComparison.cs" Link="PortfolioComparison.cs"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/AuthorListFilter.cs" Link="AuthorListFilter.cs"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/Editors/AuthorExcelImport.cs" Link="AuthorExcelImport.cs"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/Editors/PortfolioExcelImport.cs" Link="PortfolioExcelImport.cs"/>
