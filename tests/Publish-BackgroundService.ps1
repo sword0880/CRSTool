@@ -63,7 +63,7 @@ foreach($file in Get-ChildItem -LiteralPath $package -Recurse -File){$relative=[
 # 只在宿主可靠性隔离套件中显式选择心跳包，实际安装默认包含ETF公开采集入口。
 if(-not $HeartbeatOnly){
     $etf=Join-Path $output "Plugins/crs.national-team/$etfVersion"
-    & (Join-Path $PSScriptRoot 'Publish-NationalTeamPackage.ps1') -OutputDirectory $etf -Configuration $Configuration
+    & (Join-Path $PSScriptRoot 'Publish-NationalTeamPackage.ps1') -OutputDirectory $etf -Configuration $Configuration -BackgroundOnly
     if ([Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $etf 'CRS.Plugins.NationalTeam.Jobs.dll')).ProductVersion.Split('+')[0] -cne $etfVersion -or
         (Get-Content -LiteralPath (Join-Path $etf 'plugin.json') -Raw | ConvertFrom-Json).version -cne $etfVersion) { throw 'National Team Worker assembly/manifest version mismatch.' }
     if ($SelfContained) { Select-CrsWindowsPayload $etf 'national-team-worker' $symbols }

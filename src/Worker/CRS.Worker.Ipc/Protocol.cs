@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Reflection;
 using System.Text.Json;
 using CRS.Worker.Abstractions;
-using CRS.ExchangeRates;
 
 namespace CRS.Worker.Ipc;
 

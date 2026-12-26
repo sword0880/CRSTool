@@ -11,6 +11,7 @@ namespace CRS.DesktopClient;
 public partial class App : System.Windows.Application
 {
     private readonly System.IO.FileStream? versionLease = DesktopVersionRetention.AcquireLease(AppContext.BaseDirectory);
+    private IDisposable? desktopReady;
     private CRS.Application.Abstractions.IVaultService? vault;
     private CRS.Application.Abstractions.IDesktopSettingsService? vaultSettings;
     private MainWindow? workspace;
@@ -71,7 +72,8 @@ public partial class App : System.Windows.Application
             if (smoke) Console.Error.WriteLine("smoke: isolated store");
             if(!smoke)
             {
-                vault=DesktopComposition.CreateVault(); vaultSettings=DesktopComposition.CreateSettings();
+                vault ??= DesktopComposition.CreateVault();
+                vaultSettings ??= DesktopComposition.CreateSettings();
                 OpenWorkspace(); return;
             }
             var runtime = DesktopComposition.Create(true);
@@ -110,6 +112,14 @@ public partial class App : System.Windows.Application
         {
             if (authenticationRendered) return;
             authenticationRendered = true;
+            if (versionLease is not null)
+            {
+                // 仅真实认证窗口能发布信号。旧版安装器或管道不可用时，仍允许用户正常登录。
+                try { desktopReady = CRS.Installer.Core.Transactions.DesktopReadySignal.Publish(); }
+                catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException
+                    or System.ComponentModel.Win32Exception or System.Security.SecurityException)
+                { System.Diagnostics.Trace.WriteLine("无法发布桌面启动信号，保留原回退版本。"); }
+            }
             try
             {
                 if (startupAttempt is { } id)
@@ -277,6 +287,7 @@ public partial class App : System.Windows.Application
             try { DesktopComposition.Shutdown(); } catch { /* 进程退出不能因某个清理器异常而中断。 */ }
         }
         base.OnExit(e);
+        desktopReady?.Dispose();
         versionLease?.Dispose();
         LaunchUpdatedDesktop();
     }

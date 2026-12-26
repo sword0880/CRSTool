@@ -162,7 +162,7 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
     }
     private async Task<BackgroundResponse> HandleRequestAsync(BackgroundRequest request, BackgroundCaller caller, CancellationToken token)
     {
-        if (request.Command is "GetFinancialDataSettings" or "SaveFinancialDataSettings" or "TestFinancialDataSettings" or "FetchFinancialData")
+        if (request.Command is "GetFutuSettings" or "SaveFutuSettings" or "TestFutuSettings" or "FetchFutuSnapshot" or "GetFinancialDataSettings" or "SaveFinancialDataSettings" or "TestFinancialDataSettings" or "FetchFinancialData")
             return await HandleFinancialDataAsync(request,caller,token);
         if (request.Command == WorkerProtocol.GetAnnualExchangeRates)
             return annualRates?.Query(request, token) ?? new(WorkerProtocol.Version, request.RequestId, "UnknownCommand");

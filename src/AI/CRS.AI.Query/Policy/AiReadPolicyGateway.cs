@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using CRS.AI.Contracts;
@@ -8,14 +7,10 @@ namespace CRS.AI.Query;
 /// <summary>单进程准入与两阶段审计。审计成功后才访问 Worker 或返回结果。</summary>
 internal sealed class AiReadPolicyGateway : IAiReadGateway
 {
-    private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
     private readonly IAiReadGateway _inner;
     private readonly BoundedAiAuditWriter _audit;
-    private readonly AiReadPolicyLimits _limits;
+    private readonly AiReadBudget _budget;
     private readonly SemaphoreSlim _slots;
-    private readonly object _gate = new();
-    private readonly Dictionary<string, Queue<long>> _recent = new(StringComparer.Ordinal);
-    private readonly Queue<long> _total = new();
 
     public AiReadPolicyGateway(IAiReadGateway inner, IAiReadAuditSink audit, AiReadPolicyLimits limits)
     {
@@ -29,7 +24,7 @@ internal sealed class AiReadPolicyGateway : IAiReadGateway
             throw new ArgumentOutOfRangeException(nameof(limits));
         _inner = inner;
         _audit = new(audit);
-        _limits = limits;
+        _budget = new(limits, TimeProvider.System);
         _slots = new SemaphoreSlim(limits.MaxConcurrent, limits.MaxConcurrent);
     }
 
@@ -52,7 +47,7 @@ internal sealed class AiReadPolicyGateway : IAiReadGateway
         try
         {
             var subjectHash = Fingerprint(caller.Subject);
-            if (!Reserve(subjectHash)) return AiResult.Reject(safeTool, "BudgetExceeded");
+            if (!_budget.TryReserve(subjectHash)) return AiResult.Reject(safeTool, "BudgetExceeded");
             var start = new AiReadAuditEvent(Guid.NewGuid(), DateTimeOffset.UtcNow,
                 subjectHash, safeTool, "Attempt", "Received", ArgumentsFingerprint(call));
             if (!await _audit.WriteAsync(start)) return AiResult.Reject(safeTool, "AuditUnavailable");
@@ -84,37 +79,6 @@ internal sealed class AiReadPolicyGateway : IAiReadGateway
         {
             _slots.Release();
         }
-    }
-
-    private bool Reserve(string subjectHash)
-    {
-        lock (_gate)
-        {
-            var now = Stopwatch.GetTimestamp();
-            Prune(_total, now);
-            if (_total.Count >= _limits.MaxTotalCallsPerMinute) return false;
-            foreach (var entry in _recent.ToArray())
-            {
-                Prune(entry.Value, now);
-                if (entry.Value.Count == 0) _recent.Remove(entry.Key);
-            }
-            if (!_recent.TryGetValue(subjectHash, out var calls))
-            {
-                if (_recent.Count >= _limits.MaxSubjects) return false;
-                calls = new Queue<long>();
-                _recent.Add(subjectHash, calls);
-            }
-            if (calls.Count >= _limits.MaxCallsPerMinute) return false;
-            calls.Enqueue(now);
-            _total.Enqueue(now);
-            return true;
-        }
-    }
-
-    private static void Prune(Queue<long> calls, long now)
-    {
-        while (calls.Count > 0 && Stopwatch.GetElapsedTime(calls.Peek(), now) >= Window)
-            calls.Dequeue();
     }
 
     private async Task<AiResult> FinishAsync(AiReadAuditEvent start, AiResult result)

@@ -221,6 +221,9 @@
       "crs.domain": {
         "type": "Project"
       },
+      "crs.exchangerates": {
+        "type": "Project"
+      },
       "crs.security": {
         "type": "Project",
         "dependencies": {

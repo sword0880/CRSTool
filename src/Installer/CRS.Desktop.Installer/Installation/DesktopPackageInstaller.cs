@@ -69,6 +69,8 @@ internal static class DesktopPackageInstaller
         var log = new InstallerLog(Path.Combine(maintenance, "installer.jsonl"));
         var existing = journal.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
         InstallationMaintenance.RememberDesktop(root, existing);
+        // 升级入口运行时，旧版通常仍在前台。先绑定其启动状态，避免新事务覆盖当前日志。
+        WindowsDirectoryMaintenance.CaptureDesktopStartup(root, existing, CancellationToken.None);
         if (existing is not null && existing.Stage is not (InstallationStage.Committed or InstallationStage.RolledBack))
         {
             if (existing.IsRepair && existing.CandidateVersion == version &&

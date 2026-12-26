@@ -30,7 +30,7 @@ internal static class InstallationMaintenanceChecks
             return path;
         }
         var old = Add("1.0.2",-4,InstallationStage.Committed,out var previous);
-        var back = Add("1.0.3",-3,InstallationStage.Committed,out _);
+        var back = Add("1.0.3",-3,InstallationStage.Committed,out var backEntry);
         var current = Add("1.0.1",-1,InstallationStage.Committed,out var confirmed);
         await journal.WriteAsync(confirmed,default);
         Directory.CreateDirectory(Child(root,"9.9.9"));
@@ -44,6 +44,13 @@ internal static class InstallationMaintenanceChecks
         MaintenanceResult Run(bool write,int days=0,string? crash=null) =>
             new InstallationMaintenance(root,ledger,write,Inspect,now.AddDays(days),default,
                 stage=> { if (stage==crash) throw new Exception("模拟断电"); }).Desktop(p=>p==current);
+        Check(!Run(false).Items.Any(i=>i.State=="Eligible") && !Directory.Exists(ledger),
+            "连续提交但没有启动证据时，预览必须保留历史版本");
+        Check(!InstallationMaintenance.RecordDesktopStartup(root, backEntry, (_,_)=>null),
+            "启动提前退出不得写确认");
+        Check(InstallationMaintenance.RecordDesktopStartup(root, backEntry, (exe,at)=>
+            exe==Child(back,"CRS.Desktop.Wpf.exe") && at==backEntry.UpdatedAt ? 101 : null),
+            "启动确认绑定版本路径和提交时间");
         Check(Run(false).Items.Count(i=>i.State=="Eligible")==1 && !Directory.Exists(ledger),"预览不得写盘");
         using (var hold=File.Open(Path.Combine(old,"lib","busy.dll"),FileMode.Open,FileAccess.Read,FileShare.Read))
             Check(Run(true).Retry && Same(original,Inventory(old,false)),"旧版文件占用必须整代保留");
@@ -206,6 +213,48 @@ internal static class InstallationMaintenanceChecks
         await journal.WriteAsync(confirmed with {Stage=InstallationStage.Prepared},default);
         try { Run(true,5); throw new Exception("未决事务允许执行"); } catch (InvalidDataException) { }
         Console.WriteLine("PASS 安装目录只读预览、占用、降级、二次核验、隔离、两处断电、幂等与未决保护。");
+
+        // 独立目录模拟 A 正常运行、B/C 安装成功但连续提前退出、D 恢复正常。
+        root = Path.Combine(parent,"StartupSandbox","Desktop");
+        ledger = Path.Combine(parent,"StartupLedger");
+        journal = new JsonInstallationJournal(root,"desktop-installation.json");
+        var a = Add("3.0.1",-5,InstallationStage.Committed,out var first);
+        var b = Add("3.0.2",-4,InstallationStage.Committed,out var second);
+        current = Add("3.0.3",-3,InstallationStage.Committed,out var third);
+        await journal.WriteAsync(third,default);
+        var fake = Child(root,"maintenance/ready.json");
+        WriteNewJson(fake,new {Version="3.0.2", ProcessId=101});
+        Check(Run(true).RemovedBytes==0 && Directory.Exists(a),"用户回执不能授权回收 A");
+        var file = Child(a,"lib/busy.dll");
+        File.WriteAllText(file,"damaged");
+        try { InstallationMaintenance.RecordDesktopStartup(root,first,(_,_)=>101); throw new Exception("损坏版本允许确认"); }
+        catch (InvalidDataException) { }
+        File.WriteAllText(file,"loaded");
+        Check(InstallationMaintenance.RecordDesktopStartup(root,first,(_,_)=>101) &&
+            !InstallationMaintenance.RecordDesktopStartup(root,first,(_,_)=>102),"启动回执不可覆盖");
+        var proofA = Child(TransactionProgramRoot(root,first.TransactionId),"startup.json");
+        var proofB = Child(TransactionProgramRoot(root,second.TransactionId),"startup.json");
+        File.Copy(proofA,proofB);
+        try { Run(true); throw new Exception("跨事务复用启动确认"); } catch (InvalidDataException) { }
+        File.Delete(proofB);
+        Check(Run(true).Items.Any(i=>i.Name=="3.0.1" && i.State=="Keep") &&
+            Directory.Exists(a) && Directory.Exists(b) && Directory.Exists(current),"B/C 连续失败必须保留 A");
+        current = Add("3.0.4",-2,InstallationStage.Committed,out var fourth);
+        await journal.WriteAsync(fourth,default);
+        Check(Run(true).RemovedBytes>0 && !Directory.Exists(b) && Directory.Exists(a),
+            "可回收中间未确认版本但不可淘汰 A");
+        Check(InstallationMaintenance.RecordDesktopStartup(root,fourth,(_,_)=>104),"确认 D");
+        Check(Run(true).RemovedBytes==0 && Directory.Exists(a),"当前 D 不能充当自身回退版本");
+        current = Add("3.0.5",-1,InstallationStage.Committed,out var fifth);
+        await journal.WriteAsync(fifth,default);
+        File.WriteAllText(Child(root,"3.0.4/lib/busy.dll"),"damaged");
+        Check(Run(true).Items.Any(i=>i.Name=="3.0.4" && i.State=="Review") && Directory.Exists(a),
+            "已确认的 D 损坏时仍应保护 A");
+        File.WriteAllText(Child(root,"3.0.4/lib/busy.dll"),"loaded");
+        Run(true);
+        Check(!Directory.Exists(a) && !File.Exists(proofA) && Directory.Exists(Child(root,"3.0.4")) &&
+            Directory.Exists(current) && Run(true).RemovedBytes==0,"D 可用后回收 A 及其凭据，重复执行幂等");
+        Console.WriteLine("PASS 连续启动失败、伪造回执、载荷损坏、回退保护及确认轮换。");
     }
 
     private sealed class StageInspector : ILegacyDesktopStageInspector

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using CRS.Common.Net;
+using CRS.Timing;
 using CRS.Plugins.NationalTeamWatch.Domain;
 
 namespace CRS.Plugins.NationalTeamWatch.Infrastructure;
@@ -19,8 +19,8 @@ public static class HithinkEtfHolderSource
         {
             var rank = item.GetProperty("rank").GetInt32();
             var name = item.GetProperty("holder_name").GetString()?.Trim();
-            var report = HithinkFinanceClient.BeijingDate(item.GetProperty("report_date_ms").GetInt64());
-            var publish = HithinkFinanceClient.BeijingDate(item.GetProperty("publish_date_ms").GetInt64());
+            var report = ReadDate(item.GetProperty("report_date_ms").GetInt64());
+            var publish = ReadDate(item.GetProperty("publish_date_ms").GetInt64());
             var shares = NullableNumber(item.GetProperty("hold_share"));
             var percent = NullableNumber(item.GetProperty("hold_rate_pct"));
             if (rank is < 1 or > 10 || string.IsNullOrWhiteSpace(name) || name.Length > 300 || shares < 0 || percent is < 0 or > 100 || publish < report || publish > DateOnly.FromDateTime(capturedAt.DateTime))
@@ -35,6 +35,10 @@ public static class HithinkEtfHolderSource
             .Select(x => $"{x.HoldingAsOf:yyyy-MM-dd} {x.Account}").Distinct().ToArray();
         return new(key, capturedAt, requestId, rows.OrderBy(x => x.Rank).ToArray(), absent);
     }
+
+    // 独立发布也可针对旧版 Worker 的 Common 构建，仅使用其已有的时间接口。
+    private static DateOnly ReadDate(long value) =>
+        DateOnly.FromDateTime(BeijingClock.Normalize(DateTimeOffset.FromUnixTimeMilliseconds(value)).DateTime);
 
     private static decimal? NullableNumber(JsonElement value) => value.ValueKind == JsonValueKind.Null ? null : value.GetDecimal();
 }

@@ -1,19 +1,20 @@
 # 当前架构
 
- > 基线：2026-12-17，Git main；WPF 项目版本 1.0.2，Worker 版本 2.0.3。PR #57 合并 WPF 桌面生命周期状态机，PR #58 及后续文档同步补齐架构说明。本文只描述当前源码中的分层、进程、依赖和数据所有权；部署证据见 [ARCHITECTURE_STATUS.md](ARCHITECTURE_STATUS.md)，未关闭事项见 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md)。
+> 本文只描述当前源码中的分层、进程、依赖和数据所有权；部署证据见 [ARCHITECTURE_STATUS.md](ARCHITECTURE_STATUS.md)，未关闭事项见 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md)。
 
 ## 1. 解决方案分层
 
-源码按职责组织在 `src/AI`、`src/Worker`、`src/Desktop`、`src/Core`、`src/Shared`、`src/PluginHost` 和 `src/Plugins`。解决方案的 `src` 节点采用相同分组。
+源码按职责组织在 `src/AI`、`src/Worker`、`src/Desktop`、`src/Core`、`src/Shared`、`src/PluginHost`、`src/Plugins`、`src/Installer` 和 `src/Update`。解决方案的 `src` 节点采用相同分组。
 
 | 领域 | 主要项目 | 职责与边界 |
 | --- | --- | --- |
 | 领域与应用 | CRS.Domain、CRS.Application | 业务规则、用例和应用端口；不依赖 WPF、MCP 或具体数据库 |
 | 基础设施与安全 | CRS.Infrastructure、CRS.Security | 数据访问、加密、安全机制和外部基础设施适配 |
-| 通用能力 | CRS.Common、CRS.Documents、CRS.Feed | Common 提供跨模块纯通用能力；Documents 提供通用 PDF/Excel 文档处理，不承载业务模板或金融计算 |
+| 通用能力 | CRS.Common、CRS.Documents、CRS.Feed、CRS.ExchangeRates | Common 保留通用能力和部分金融、维护契约。Documents 提供通用 PDF/Excel 文档处理。ExchangeRates 提供官方报价读取和快照校验 |
 | WPF 桌面 | CRS.Desktop.Wpf、CRS.Plugin.Abstractions、CRS.Plugin.Wpf、CRS.PluginHost、src/Plugins | 主窗口、导航、设置、插件 UI、用户交互及 Worker 更新客户端协调 |
 | Worker 后台 | CRS.Worker.Abstractions、CRS.Worker.Ipc、CRS.Worker.PluginHost、CRS.Worker.PluginRunner、CRS.Worker.Service | 后台契约、授权 IPC、插件执行、Quartz 调度、持久任务、健康和维护 |
-| AI | CRS.AI.Contracts、CRS.AI.Query、CRS.AI.Adapters、CRS.AI.Infrastructure、CRS.AI.Gateway、CRS.AI.Client、CRS.AI.Models | 统一只读工具契约、查询、协议适配、审计、Gateway、MCP/Responses 入口和模型供应商适配 |
+| AI | CRS.AI.Contracts、CRS.AI.Query、CRS.AI.Adapters、CRS.AI.Infrastructure、CRS.AI.Transport、CRS.AI.Gateway、CRS.AI.Client、CRS.AI.Models | 统一只读工具契约、查询、协议适配、审计、Gateway、MCP/Responses 入口和模型供应商适配 |
+| 安装与更新 | CRS.Update.Core、CRS.Installer.Core、Windows / Desktop 安装器与 CLI | 发行校验、安装事务、升级与恢复、目录维护 |
 | 测试 | tests/CRS.Tests.*、tests/Plugin | 领域、应用、基础设施、Worker、WPF、AI、安全和架构验证 |
 
 具体项目清单以 CRS.sln 和项目文件为准。目录名称或历史设计稿不能替代实际项目引用。
@@ -30,7 +31,7 @@
 
 Worker Service 是唯一 Quartz 调度宿主。WPF 与 Worker 通过版本化 IPC/Named Pipes 契约通信；不得在 WPF 或 AI Gateway 中再创建第二套后台调度器。
 
-WPF 侧有三条互不混淆的维护链。Worker 业务版本更新仍由 `BackgroundServiceViewModel.Updates` 展示状态、由 `WorkerUpdateService` 协调 GitHub 检查、环境门禁、下载/安装和临时包生命周期；`WorkerGitHubReleases` 负责发行数据传输，`WorkerReleaseInstaller` 负责 Worker 本机维护安装。桌面主程序更新由 `DesktopUpdateService` 处理：检查 `desktop-v*` 正式发行、下载并校验 ZIP/清单/资产摘要，等待用户确认后，机器级安装调用独立 C# Desktop Installer，个人目录安装按版本分目录激活；正常保留最新及一个回滚版本，并保护当前/未决事务引用的版本。桌面插件更新由 `DesktopPluginReleaseService`、`DesktopPluginUpdateStore` 和 `PluginRuntime` 处理，按插件通道及当前 WPF 版本/构建选择候选包，核验插件清单、逐文件哈希、Worker 协议和共享程序集，待下次启动验证页面后才确认版本；启动失败时回退到上一可用版本。Worker 插件则通过管理员 C# 安装管理器独立升级与恢复，不由 WPF 自动热替换。安装器结束后仍需重新读取 Worker 健康快照核实版本与运行状态，不能把安装进程退出直接等同于服务升级成功。
+WPF 侧有三条互不混淆的维护链。Worker 业务版本更新仍由 `BackgroundServiceViewModel.Updates` 展示状态、由 `WorkerUpdateService` 协调 GitHub 检查、环境门禁、下载/安装和临时包生命周期；`WorkerGitHubReleases` 负责发行数据传输，`WorkerReleaseInstaller` 负责 Worker 本机维护安装。桌面主程序更新由 `DesktopUpdateService` 处理：检查 `desktop-v*` 正式发行、下载并校验 ZIP/清单/资产摘要，等待用户确认后，机器级安装调用独立 C# Desktop Installer，个人目录安装按版本分目录激活；机器级清理保护当前版本、最近完整上代和最近经启动确认的不同版本。找不到已确认的回退目标时暂缓回收历史提交，未决事务继续受保护。详见[安装目录维护](INSTALLATION_DIRECTORY_CLEANUP_PLAN.md)。桌面插件更新由 `DesktopPluginReleaseService`、`DesktopPluginUpdateStore` 和 `PluginRuntime` 处理，按插件通道及当前 WPF 版本/构建选择候选包，核验插件清单、逐文件哈希、Worker 协议和共享程序集，待下次启动验证页面后才确认版本；启动失败时回退到上一可用版本。Worker 插件则通过管理员 C# 安装管理器独立升级与恢复，不由 WPF 自动热替换。安装器结束后仍需重新读取 Worker 健康快照核实版本与运行状态，不能把安装进程退出直接等同于服务升级成功。
 
 ## 2.1 WPF 桌面生命周期边界
 
@@ -61,6 +62,7 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 - NationalTeam.Core：领域规则、DTO 和窄端口，不依赖 WPF 或数据库实现。
 - NationalTeam.Jobs：采集、来源策略、类型化用例、Store、任务和一致性读写。
 - NationalTeamWatch：工作台页面、展示模型和功能客户端，通过 Worker 授权管道交互。
+- Windows 发行按宿主拆包。国家队和雪球在 Worker 只发布 Jobs 及其依赖，完整发行和独立插件更新通过 `tools/background/Get-WorkerPluginManifest.ps1` 生成后台清单，保留国家队迁移入口。桌面正式包只发布 UI 入口。开发预览可同时包含两个入口。
 - 公开市场研究数据与个人税务保险库分属不同数据域；ETF 份额、全市场成交额不能直接归因为国家队真实买卖。
 - 具名披露、NAV、行业估值、周期和退出研究都必须保留来源、知识时点、修订、审核状态和缺口；资料不足时失败关闭。
 
@@ -75,7 +77,7 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 
 ## 5. AI 双入口与附件
 
-- WPF 内置助手通过受控 Gateway 使用 Responses API 或已配置的模型适配器。
+- WPF 内置助手通过 Models 调用模型供应商。只读工具请求经 Transport 进入独立 Gateway，授权、审计及查询实现只随服务端发布。
 - ChatGPT 等外部 MCP 客户端通过 MCP 协议调用同一受控只读工具边界；本机 MCP 当前只监听 127.0.0.1，远程连接需受支持的远程 HTTPS 或 Secure MCP Tunnel。
 - 当前实际开放的公开研究查询工具只有 ETF overview 和 coverage 两类；目标架构中的其他工具不能写成已开放。
 - WPF 与 MCP 共用附件解析策略。首版只接受 UTF-8 TXT/MD/CSV/JSON；原始文件不写入本机临时文件或聊天历史。完整规则见 [AI 双入口与附件实现](../implementation/AI_DUAL_ENTRY_POC.md#ai-附件处理)。
@@ -84,7 +86,7 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 
 - Domain 不引用 Application、Infrastructure、WPF、Worker、AI 或数据库实现。
 - Application 依赖领域和抽象端口，不引用 UI、MCP SDK、OpenAI SDK 或具体存储。
-- Common 保持纯通用能力，不放 AI、NationalTeam、税务或绩效业务规则。
+- Common 保持纯 BCL 依赖。同花顺网络实现已迁入 Worker，金融设置管理消息位于 Worker IPC。插件读取契约与旧版日期入口保留兼容，官方汇率已独立到 CRS.ExchangeRates，维护契约待拆分，见[整体架构复核](ARCHITECTURE_REVIEW_20261226.md)。
 - Documents 只提供通用文档处理；券商/税务解析规则归各自领域。
 - Worker 插件通过版本化契约与窄端口工作；桌面 UI 不共享 Worker DI 容器或数据库连接。
 - AI 适配器只调用固定白名单工具，不接收任意 SQL、路径、插件 operation 或用户自报身份。
@@ -94,17 +96,18 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 源码存在不代表已部署；离线测试通过不代表 Windows 服务安装成功；服务运行不代表金融数据覆盖或模型有效；模型输出不代表税务金额正确。发布判断只看 [发布验收](../validation/RELEASE_ACCEPTANCE.md) 及可复核证据。
 ## 8. 解决方案项目清单与直接依赖
 
-> 本节与 `CRS.sln` 及各 `.csproj` 的直接项目引用保持一一对应。测试门禁会校验项目名称和生产项目直接依赖；新增、删除或调整项目引用时必须同步更新本表。依赖清单是机器可验证的架构事实，不应为追求篇幅而省略。
+> 本节与 `CRS.sln` 及各 `.csproj` 的直接项目引用保持一一对应。测试门禁会校验项目名称、生产项目直接依赖及关键跨进程引用链；新增、删除或调整项目引用时必须同步更新本表。依赖清单是机器可验证的架构事实，不应为追求篇幅而省略。
 
 | 项目 | 直接项目依赖 | 职责 / 边界 |
 | --- | --- | --- |
 | CRS.Domain | 无 | 交易事实、FIFO、税务及绩效规则 |
 | CRS.Application | CRS.Common, CRS.Domain | 用例、端口、冻结结果、DesktopWorkflow |
 | CRS.Security | 无 | 密码学、认证和保险库机制 |
-| CRS.Infrastructure | CRS.Domain, CRS.Application, CRS.Security, CRS.Documents | 券商解析、持久化、汇率、导出、装配 |
+| CRS.Infrastructure | CRS.ExchangeRates, CRS.Domain, CRS.Application, CRS.Security, CRS.Documents | 券商解析、持久化、汇率、导出、装配 |
 | CRS.Desktop.Wpf | CRS.Application, CRS.Infrastructure, CRS.Installer.Core, CRS.PluginHost, CRS.Worker.Ipc, CRS.AI.Models | 桌面进程，具体基础设施仅由 Composition 装配 |
 | CRS.Plugin.Abstractions | CRS.Common | 桌面插件的 BCL 契约 |
-| CRS.Common | 无 | 全CRS可复用的纯BCL能力：北京时间+08:00、JSON时间转换、读取公平租约、SHA256内容指纹、有界HTTP正文读取；不依赖业务或宿主 |
+| CRS.Common | 无 | 通用基础能力、金融数据读取与维护契约、兼容日期入口。只引用 BCL |
+| CRS.ExchangeRates | 无 | 官方汇率读取、报价快照校验和历史年度汇率格式。只引用 BCL |
 | CRS.Feed | CRS.Common | 公共 Feed 抓取与标准化；不负责调度、持久化和来源业务规则 |
 | CRS.Documents | 无 | 公共PDF文字/坐标读取、Excel工作表读取及工作簿生成；文件/行列限额、原始值与显示值分离；依赖PdfPig、NPOI及其运行库，不含券商、税务或持仓规则 |
 | CRS.Plugin.Wpf | CRS.Plugin.Abstractions, CRS.Common | WPF页面贡献、通用分类菜单与宿主顶栏移交契约；时间转换器只适配绑定 |
@@ -123,13 +126,14 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.AI.Contracts | 无 | AI 只读工具的 BCL 契约、Schema 与调用者标记；源码已进入 main，远程发布未验收 |
 | CRS.AI.Query | CRS.AI.Contracts, CRS.Worker.Ipc | 固定 NationalTeam 只读查询 Facade、参数/分页上限、质量检查与脱敏 |
 | CRS.AI.Infrastructure | CRS.AI.Query | 最小 AI 审计事件追加、维护互斥及离线归档校验 |
-| CRS.AI.Gateway | CRS.AI.Contracts, CRS.AI.Query, CRS.AI.Infrastructure, CRS.Worker.Ipc | 独立 Windows 服务宿主与本地命令入口；校验 Windows 用户身份、授权/撤销并通过专用 Worker 管道查询公开 ETF；尚未作为正式发行部署 |
+| CRS.AI.Transport | CRS.AI.Contracts, CRS.Worker.Ipc | 本机管道协议、Windows 只读客户端、服务身份校验。对外只暴露 WindowsAiReadClient |
+| CRS.AI.Gateway | CRS.AI.Contracts, CRS.AI.Query, CRS.AI.Infrastructure, CRS.AI.Transport, CRS.Worker.Ipc | 独立 Windows 服务宿主与本地命令入口；校验 Windows 用户身份、授权/撤销并通过专用 Worker 管道查询公开 ETF；尚未作为正式发行部署 |
 | CRS.AI.Adapters | CRS.AI.Contracts | MCP 与 OpenAI 两种工具协议描述与调用分发 |
-| CRS.AI.Client | CRS.AI.Contracts, CRS.AI.Adapters, CRS.AI.Gateway, CRS.AI.Models | 本机 MCP Streamable HTTP 与 OpenAI Responses 命令行入口；MCP 当前仅监听 loopback，不等于远程 ChatGPT 已接通 |
-| CRS.AI.Models | CRS.AI.Adapters, CRS.AI.Contracts, CRS.AI.Gateway, CRS.Common | OpenAI Responses、Anthropic/MiMo/DeepSeek 等模型适配、用户凭证、工具调用及统一附件解析/内存会话 |
+| CRS.AI.Client | CRS.AI.Contracts, CRS.AI.Adapters, CRS.AI.Transport, CRS.AI.Models | 本机 MCP Streamable HTTP 与 OpenAI Responses 命令行入口；MCP 当前仅监听 loopback，不等于远程 ChatGPT 已接通 |
+| CRS.AI.Models | CRS.AI.Adapters, CRS.AI.Contracts, CRS.AI.Transport, CRS.Common | OpenAI Responses、Anthropic/MiMo/DeepSeek 等模型适配、用户凭证、工具调用及统一附件解析/内存会话 |
 | CRS.Notifications | CRS.Common | 公共多渠道通知契约、渠道注册表与邮件适配器；不依赖业务插件或Worker |
-| CRS.Worker.Service | CRS.Worker.PluginHost, CRS.Worker.Ipc, CRS.Update.Core, CRS.Notifications | Windows Service、唯一 Quartz 调度和加密任务库；仅装配和授权调用公共通知组件 |
-| CRS.Worker.Service.Linux | CRS.Worker.Ipc.Linux, CRS.Worker.PluginHost, CRS.Update.Core | Linux 试运行宿主，以 cgroup v2 监督独立 Runner，复用 Quartz、加密仓储与持久管理命令。首装核对全包指纹，systemd 提供主机绑定凭据。空库首装默认离线。业务调度和恢复首装初始暂停计划。联网、SMTP 和 Webhook 可在首装时选择或在原机事务中调整，包升级保留已登记的配置。面向本机 root 提供失败通知只读查询和调度模式下的雪球登录设置。与 Windows 冷备导出共享认证传输、清单格式、数据库检查和原件对账。 |
+| CRS.Worker.Service | CRS.ExchangeRates, CRS.Worker.PluginHost, CRS.Worker.Ipc, CRS.Update.Core, CRS.Notifications | Windows Service、唯一 Quartz 调度和加密任务库；仅装配和授权调用公共通知组件 |
+| CRS.Worker.Service.Linux | CRS.ExchangeRates, CRS.Worker.Ipc.Linux, CRS.Worker.PluginHost, CRS.Update.Core | Linux 试运行宿主，以 cgroup v2 监督独立 Runner，复用 Quartz、加密仓储与持久管理命令。首装核对全包指纹，systemd 提供主机绑定凭据。空库首装默认离线。业务调度和恢复首装初始暂停计划。联网、SMTP 和 Webhook 可在首装时选择或在原机事务中调整，包升级保留已登记的配置。面向本机 root 提供失败通知只读查询和调度模式下的雪球登录设置。与 Windows 冷备导出共享认证传输、清单格式、数据库检查和原件对账。 |
 | CRS.Plugins.Demo | CRS.Plugin.Wpf | 桌面页面验证插件 |
 | CRS.Plugins.Heartbeat | CRS.Worker.Abstractions | 后台心跳插件 |
 | CRS.Plugins.NationalTeam.Core | CRS.Common | ETF 领域与只读契约文件实体归属 Core；无跨项目源码链接 |

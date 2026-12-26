@@ -7,7 +7,7 @@ CRS 主程序、后台 Worker 与各业务插件共同使用的基础实现库�
 例如从 `src/Plugins/<Plugin>/` 下的插件后台项目引用公共项目：
 
 ```xml
-<ProjectReference Include="../../CRS.Common/CRS.Common.csproj" />
+<ProjectReference Include="../../../Shared/CRS.Common/CRS.Common.csproj" />
 ```
 
 示例：每个插件或证据仓储单独创建自己的实例：
@@ -32,6 +32,15 @@ if (!ContentFingerprint.Matches(identity, payload))
 - `CRS.Common` 不允许引用 `CRS.Plugins.*`、`CRS.Worker.*`、`CRS.Infrastructure`、WPF、Sqlite 或税务业务。
 - 已有宿主级来源共享预算在 `CRS.Worker.Abstractions.IBackgroundSourceContext`，通知发送在 `CRS.Notifications`；不要在这里重复造全局来源限速或通知引擎。
 - `RawEvidenceStore` 的发行人白名单、8MiB/受审16MiB等单源大小规则、SQLite证据生命周期及Q15审计仍属于 `NationalTeam`；后续分离文件原子写入时只能共享原语，必须由业务插件注入其限制与授权。
+
+## 金融数据边界
+
+- 插件仍通过 `IFinancialDataGateway`、`FinancialDataRequest`、`FinancialDataReply` 与宿主交互。`FinancialDataSettings` 也保留在原程序集。新增供应商配置和管理命令放到 [Worker IPC](../../Worker/CRS.Worker.Ipc/FinancialDataManagement.cs)，Windows 与 Linux 共享同一份定义。
+- [同花顺传输](../../Worker/CRS.Worker.Service/Sources/HithinkHttpClient.cs) 由 Worker 负责，使用宿主提供的凭据和来源预算。Common 中的 `HithinkFinanceClient` 仅保留旧插件调用的两个静态时间方法，新代码使用 `BeijingClock`。直接调用旧 HTTP 构造函数、请求方法或旧管理类型的外部项目需要迁移并重新编译。
+- 官方汇率读取、报价快照和历史记录已移至 [CRS.ExchangeRates](../CRS.ExchangeRates)，命名空间与 JSON 格式保持不变。直接引用旧程序集的外部程序需要改用新项目并重新编译。
+- 清理和日志设置仍在 Common。`ExecutionRecord.FromDataCleanupTask` 的公开参数依赖清理任务类型，迁移前需验证旧宿主、插件和 Runner 的兼容性。
+
+保留静态方法只解决调用接口兼容。Runner 加载共享库时仍按字节校验指纹。独立插件必须使用 [New-WorkerPluginRelease.ps1](../../../tools/background/New-WorkerPluginRelease.ps1) 针对目标 Worker 的可信基线构建，禁止直接从另一整包移植插件。可用 `CRS.Tests.Background --plugin-package-compatibility <宿主包目录> <合并后包目录>` 在隔离数据目录验证插件启动和国家队概览查询。
 
 ## 时间处理已经归并
 

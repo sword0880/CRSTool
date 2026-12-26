@@ -47,11 +47,7 @@ try {
         if ((Get-FileHash -LiteralPath (Get-WorkerChild $plugin $name)).Hash -ne
             (Get-FileHash -LiteralPath (Get-WorkerChild $runner $name)).Hash) { throw "后台插件与基线共享组件不匹配：$name" }
     }
-    $manifest=Get-Content -LiteralPath (Join-Path $repo "src/Plugins/$($profile.Manifest)") -Raw | ConvertFrom-Json -AsHashtable
-    $manifest.version=$PluginVersion
-    foreach ($key in 'entryAssembly','entryType','contractApi','minHostVersion','requestedCapabilities','files') {
-        $null=$manifest.Remove($key)
-    }
+    $manifest = & (Join-Path $PSScriptRoot 'Get-WorkerPluginManifest.ps1') -Path (Join-Path $repo "src/Plugins/$($profile.Manifest)") -Version $PluginVersion
     Write-WorkerJson (Get-WorkerChild $plugin 'plugin.json') $manifest
 
     $candidate=Get-Content -LiteralPath (Get-WorkerChild $baseline 'release.json') -Raw | ConvertFrom-Json -AsHashtable

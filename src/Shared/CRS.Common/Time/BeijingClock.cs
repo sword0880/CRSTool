@@ -11,6 +11,8 @@ public static class BeijingClock
     public static DateTime Today => Now.Date;
     public static DateTimeOffset Read(TimeProvider provider) => Normalize(provider.GetUtcNow());
     public static DateTimeOffset Normalize(DateTimeOffset value) => value.ToOffset(Offset);
+    public static DateOnly DateFromUnixMilliseconds(long value) =>
+        DateOnly.FromDateTime(Normalize(DateTimeOffset.FromUnixTimeMilliseconds(value)).DateTime);
     public static DateTimeOffset At(DateOnly date, TimeOnly time) => new(date.ToDateTime(time), Offset);
     public static DateTimeOffset Parse(string value) => Normalize(DateTimeOffset.Parse(value, CultureInfo.InvariantCulture));
     public static string Serialize(DateTimeOffset value) => Normalize(value).ToString("O", CultureInfo.InvariantCulture);

@@ -5,6 +5,7 @@
     <UseAppHost>false</UseAppHost>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj" />
     <ProjectReference Include="../CRS.Worker.Ipc.Linux/CRS.Worker.Ipc.Linux.csproj" />
     <ProjectReference Include="../CRS.Worker.PluginHost/CRS.Worker.PluginHost.csproj" />
     <ProjectReference Include="../../Update/CRS.Update.Core/CRS.Update.Core.csproj" />

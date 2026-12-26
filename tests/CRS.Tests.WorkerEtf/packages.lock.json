@@ -512,6 +512,9 @@
           "SkiaSharp": "[3.119.4, )"
         }
       },
+      "crs.exchangerates": {
+        "type": "Project"
+      },
       "crs.notifications": {
         "type": "Project",
         "dependencies": {
@@ -555,7 +558,7 @@
         "dependencies": {
           "CRS.Plugin.Wpf": "[1.0.0, )",
           "CRS.Plugins.NationalTeam.Core": "[2.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.13, )",
+          "CRS.Worker.Ipc": "[2.0.15, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "DataGridExtensions": "[2.9.1, )",
           "LiveChartsCore.SkiaSharpView.WPF": "[2.0.5, )",
@@ -592,9 +595,10 @@
       "crs.worker.service": {
         "type": "Project",
         "dependencies": {
+          "CRS.ExchangeRates": "[1.0.0, )",
           "CRS.Notifications": "[1.0.0, )",
           "CRS.Update.Core": "[1.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.13, )",
+          "CRS.Worker.Ipc": "[2.0.15, )",
           "CRS.Worker.PluginHost": "[2.0.0, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "Microsoft.Extensions.Hosting": "[8.0.0, )",

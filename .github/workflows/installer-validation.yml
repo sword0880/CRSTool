@@ -7,6 +7,10 @@ on:
       - 'src/Installer/**'
       - 'tests/CRS.Tests.Installer/**'
       - 'tests/CRS.Tests.DesktopInstaller/**'
+      - 'tests/fixtures/DesktopRecovery/**'
+      - 'tests/Test-DesktopRollback.ps1'
+      - 'src/Desktop/CRS.Desktop.Wpf/App.xaml.cs'
+      - 'src/Desktop/CRS.Desktop.Wpf/Services/DesktopStartupConfirmation.cs'
       - 'tools/desktop/**'
       - 'tools/installer/**'
       - 'tools/background/windows/**'
@@ -46,6 +50,12 @@ jobs:
         run: dotnet run --project tests/CRS.Tests.Installer/CRS.Tests.Installer.csproj --configuration Release -- --installation-lock-checks
       - name: Exercise isolated Desktop transactions and real Windows shortcuts
         run: dotnet run --project tests/CRS.Tests.DesktopInstaller/CRS.Tests.DesktopInstaller.csproj --configuration Release
+      - name: Verify WPF authentication window recovery after two failed launches
+        shell: pwsh
+        run: |
+          dotnet build src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj -c Release -p:SyncDevelopmentPlugins=false
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed.' }
+          ./tests/Test-DesktopRollback.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'desktop-rollback')
       - name: Publish and audit the minimal Desktop installer
         shell: pwsh
         run: |

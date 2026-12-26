@@ -12,5 +12,6 @@ foreach ($project in $projects) {
     if ($LASTEXITCODE -ne 0) { throw "雪球观点追踪入口发布失败：$project" }
 }
 if ($BackgroundOnly) {
-    Copy-Item -LiteralPath (Join-Path $projectRoot 'plugin.json') -Destination $output
+    & (Join-Path $repo 'tools/background/Get-WorkerPluginManifest.ps1') -Path (Join-Path $projectRoot 'plugin.json') |
+        ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $output 'plugin.json') -Encoding utf8
 }

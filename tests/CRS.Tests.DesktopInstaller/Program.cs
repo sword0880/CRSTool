@@ -1,13 +1,25 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Security.Principal;
+using System.Text.Json;
 using CRS.Installer.Core.Diagnostics;
 using CRS.Installer.Core.Transactions;
 using CRS.Installer.Windows.Installation;
+using CRS.Installer.Windows.Security;
 
 const string version = "7.1.2";
 const string executable = "CRS.Desktop.Wpf.exe";
 const string shortcutName = "小财牛 (CRSTool).lnk";
 if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Windows shortcut acceptance requires Windows.");
+
+if (args is ["--ready-child"])
+{
+    using var lease = File.Open(Environment.ProcessPath!, FileMode.Open, FileAccess.Read, FileShare.Read);
+    using var signal = DesktopReadySignal.Publish();
+    Console.WriteLine("ready");
+    await Console.In.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(60));
+    return;
+}
 
 if (args.Length == 3 && args[0] is "--install-child" or "--recover-child")
 {
@@ -23,6 +35,32 @@ if (args.Length == 3 && args[0] is "--install-child" or "--recover-child")
 var parent = Directory.CreateTempSubdirectory("CRS-DesktopInstaller-");
 try
 {
+    if (args is ["--wpf-recovery", var packages])
+    {
+        await DesktopRecoveryChecks.RunAsync(parent.FullName, packages);
+        return;
+    }
+    var current = Environment.ProcessPath!;
+    Check(DesktopReadySignal.Observe(current, DateTimeOffset.MinValue) is null, "未渲染不得确认");
+    using (DesktopReadySignal.Publish())
+    {
+        Check(DesktopReadySignal.Observe(current, DateTimeOffset.UtcNow.AddHours(1)) is null, "早于事务启动的进程不得确认");
+        Check(DesktopReadySignal.Observe(Path.Combine(parent.FullName, Path.GetFileName(current)), DateTimeOffset.MinValue) is null,
+            "同名不同目录不得确认");
+        Check(DesktopReadySignal.Observe(current, DateTimeOffset.MinValue)==Environment.ProcessId, "核对真实内核管道 PID");
+        for (var i = 0; i < 3; i++)
+            Check(DesktopReadySignal.Observe(current, DateTimeOffset.MinValue)==Environment.ProcessId, "连续维护观察不能丢失启动信号");
+    }
+    Check(DesktopReadySignal.Observe(current, DateTimeOffset.MinValue) is null, "进程释放信号后不得确认");
+    Console.WriteLine("PASS 桌面启动信号、路径、时间、管道 PID 与释放。");
+    if (args.Length == 0 || args is ["--startup-checks"])
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+            await VerifyStartupReceiptAsync(parent.FullName);
+        else Console.WriteLine("SKIP 受保护目录启动确认需要管理员身份。");
+        if (args is ["--startup-checks"]) return;
+    }
     {
         var file = Path.Combine(parent.FullName,"marker-test.txt");
         File.WriteAllText(file,"original");
@@ -350,6 +388,50 @@ static async Task VerifyInstallationLockAsync(string fixture)
 }
 static (string Root, string Programs, string Archive) Paths(string fixture) =>
     (Path.Combine(fixture, "Desktop"), Path.Combine(fixture, "StartMenu"), Path.Combine(fixture, "desktop.zip"));
+
+// 在独立的受保护目录中安装可运行的测试宿主，覆盖真实 Windows 管道、文件占用和管理器写回。
+static async Task VerifyStartupReceiptAsync(string parent)
+{
+    var fixture = Path.Combine(parent, "startup-receipt");
+    WindowsDirectoryAcl.EnsureAdministratorsOnly(fixture, create: true);
+    var (root, programs, archive) = Paths(fixture);
+    Directory.CreateDirectory(programs);
+    var assembly = typeof(DesktopPackageInstaller).Assembly.Location;
+    using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+    {
+        zip.CreateEntryFromFile(Path.ChangeExtension(assembly, ".exe"), executable);
+        zip.CreateEntryFromFile(assembly, "CRS.Desktop.Wpf.dll");
+        foreach (var file in new[] { assembly, Path.ChangeExtension(assembly, ".deps.json"),
+            Path.ChangeExtension(assembly, ".runtimeconfig.json"), typeof(UpgradeFiles).Assembly.Location,
+            Path.Combine(AppContext.BaseDirectory, "CRS.Update.Core.dll") })
+            zip.CreateEntryFromFile(file, Path.GetFileName(file));
+    }
+    var digest = UpgradeFiles.Hash(archive);
+    DesktopPackageInstaller.InstallAt(archive, digest, version, root, programs);
+    var active = Read(root);
+    var marker = Path.Combine(UpgradeFiles.TransactionProgramRoot(root, active.TransactionId), "startup.json");
+    Check(!File.Exists(marker), "提交不能替代启动确认");
+    using var child = Process.Start(new ProcessStartInfo(Path.Combine(root, version, executable), "--ready-child")
+    {
+        UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
+    }) ?? throw new Exception("未启动测试宿主");
+    try
+    {
+        Check(await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(15)) == "ready", "宿主信号不可用");
+        DesktopPackageInstaller.InstallAt(archive, digest, version, root, programs);
+        using var proof = JsonDocument.Parse(File.ReadAllBytes(marker));
+        Check(proof.RootElement.GetProperty("ProcessId").GetInt32() == child.Id &&
+            proof.RootElement.GetProperty("TransactionId").GetGuid() == active.TransactionId,
+            "安装器未绑定真实运行进程与安装事务");
+    }
+    finally
+    {
+        child.StandardInput.Close();
+        if (!child.WaitForExit(5000)) { child.Kill(); await child.WaitForExitAsync(); }
+    }
+    Check(child.ExitCode == 0, "测试宿主异常退出");
+    Console.WriteLine("PASS 受保护安装目录、跨进程租约、管道和安装事务启动凭据。");
+}
 
 string CreateFixture(string parent, string name)
 {

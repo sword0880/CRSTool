@@ -34,8 +34,8 @@
         "dependencies": {
           "CRS.AI.Adapters": "[0.1.0, )",
           "CRS.AI.Contracts": "[0.1.0, )",
-          "CRS.AI.Gateway": "[1.0.0, )",
           "CRS.AI.Models": "[1.0.0, )",
+          "CRS.AI.Transport": "[1.0.0, )",
           "ModelContextProtocol.AspNetCore": "[2.4.0, )"
         }
       },
@@ -48,7 +48,8 @@
           "CRS.AI.Contracts": "[0.1.0, )",
           "CRS.AI.Infrastructure": "[0.1.0, )",
           "CRS.AI.Query": "[0.1.0, )",
-          "CRS.Worker.Ipc": "[2.0.1, )",
+          "CRS.AI.Transport": "[1.0.0, )",
+          "CRS.Worker.Ipc": "[2.0.15, )",
           "System.ServiceProcess.ServiceController": "[8.0.0, )"
         }
       },
@@ -63,7 +64,7 @@
         "dependencies": {
           "CRS.AI.Adapters": "[0.1.0, )",
           "CRS.AI.Contracts": "[0.1.0, )",
-          "CRS.AI.Gateway": "[1.0.0, )",
+          "CRS.AI.Transport": "[1.0.0, )",
           "CRS.Common": "[1.0.0, )",
           "System.Security.Cryptography.ProtectedData": "[10.0.12, )"
         }
@@ -72,7 +73,14 @@
         "type": "Project",
         "dependencies": {
           "CRS.AI.Contracts": "[0.1.0, )",
-          "CRS.Worker.Ipc": "[2.0.1, )"
+          "CRS.Worker.Ipc": "[2.0.15, )"
+        }
+      },
+      "crs.ai.transport": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.AI.Contracts": "[0.1.0, )",
+          "CRS.Worker.Ipc": "[2.0.15, )"
         }
       },
       "crs.common": {

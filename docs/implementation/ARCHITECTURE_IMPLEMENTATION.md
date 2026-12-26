@@ -8,6 +8,16 @@
 
 本文归纳已经进入实现的机制；项目清单和依赖以[当前架构](../architecture/CURRENT_ARCHITECTURE.md)为准，未关闭风险以[架构状态](../architecture/ARCHITECTURE_STATUS.md)及[发布验收](../validation/RELEASE_ACCEPTANCE.md)为准，不另维护一份完成状态台账。
 
+## 升级回退与金融数据边界
+
+[桌面启动确认](../../src/Installer/CRS.Installer.Core/Transactions/InstallationMaintenance.Startup.cs) 使用受保护事务目录，读取或生成记录均绑定安装终态。WPF 只发布已渲染信号，Windows 管理器核验进程并写入记录，清理器决定保留范围。详见[保留规则](../architecture/INSTALLATION_DIRECTORY_CLEANUP_PLAN.md)。
+
+[金融数据读取接口](../../src/Shared/CRS.Common/Net/FinancialDataContracts.cs) 供插件复用。[管理消息](../../src/Worker/CRS.Worker.Ipc/FinancialDataManagement.cs) 由 IPC 层维护，沿用现有命令与 JSON 字段。Worker 的 [HithinkHttpClient](../../src/Worker/CRS.Worker.Service/Sources/HithinkHttpClient.cs) 限制请求端点、禁用重定向并将响应限制为 4 MiB。时间换算使用公共时钟，旧插件仍可调用原来的静态日期方法。
+
+[CRS.ExchangeRates](../../src/Shared/CRS.ExchangeRates) 独立于 Common 和插件契约。Windows 与 Linux Worker 使用同一官方报价适配器，年度缓存调度、持久化和重试留在 Worker。Infrastructure 读取相同的快照格式，负责历史估值和业务换算。IPC 只传递已有命令及 JSON。
+
+本机开发发行可使用 [New-LocalWorkerCandidate.ps1](../../tools/background/New-LocalWorkerCandidate.ps1)。它调用原有发布和打包脚本，生成未签名的 ZIP 和解包目录，复核清单并在包外记录 `build-evidence.json`。记录包含提交号、工作树内容摘要、构建参数、SDK、Mihomo、清单、归档与插件索引摘要。构建前后输入不一致时停止，不能将无证据的输出用于本机部署。该记录用于定位本机构建，不能替代发布者签名或复现未提交的源码。
+
 <a id="worker-agent-handoff"></a>
 
 ## Worker 插件升级代理交接
@@ -122,6 +132,8 @@ Desktop 文件提交与运行确认分开。旧进程退出工作区后，以当
 首次解锁后，“设置 → 关于”单独展示本次更新启动时的桌面版本及插件状态。写入 `plugins.json` 前重新核对首次渲染回执的尝试 ID、进程、路径及桌面版本。已启动的插件显示实际版本，禁用、失败、状态待核实、无插件和宿主不可用分别提示。插件记录仅包含标识、版本与状态，不保存异常正文。当前进程再次解锁或重新检查更新时保留首次结果。日常启动不显示这段信息，后续热更新的当前状态以插件管理为准。
 
 Windows 本机 `--desktop-release-checks` 使用独立的 WPF 测试子进程，验证带内容窗口的首次渲染、进程提前异常退出、重复启动拦截和恢复入口启动。另用隔离目录检查版本和路径不符、错误 PID、无效回执、超时及跨进程自动安装去重。`--desktop-lifecycle-checks` 和 `--automatic-lock-checks` 均通过。测试没有解锁用户保险库，也未替换已安装的 Desktop。
+
+[2026-12-26 安装更新核查](../validation/WINDOWS_UPDATE_AUDIT_2026-12-26.md)记录了本机 Desktop 1.0.22、Worker 2.0.23 的升级、自动清理和富途只读数据源验收。
 
 第四期仍在进行。尚需完成跨组件计划的持久化与中断续作、任务中心与设置的跨组件状态展示、机器级安装器和 Worker 清理时对已确认版本的共同保护，以及两代正式客户端的真实更新验收。
 

@@ -256,6 +256,20 @@ async Task TestUnifiedInstallationDiagnosticsAsync()
     }
     catch (InvalidDataException) { }
     await File.WriteAllTextAsync(desktopJournalPath, originalJournal);
+    var maintenance = Directory.CreateDirectory(Path.Combine(root, "Maintenance")).FullName;
+    var snapshot = new MaintenanceResult(now, [
+        new("one", "Quarantined", "已隔离", 10), new("two", "Purged", "已回收", 20),
+        new("three", "Review", "待核验"), new("four", "Blocked", "占用")]);
+    await File.WriteAllTextAsync(Path.Combine(maintenance, "Desktop-maintenance.json"), JsonSerializer.Serialize(snapshot));
+    var other = Path.Combine(maintenance, "Background-maintenance.json");
+    foreach (var invalid in new[] { "{", """{"At":"2026-12-01T00:00:00Z","Items":[null]}""", new string(' ', 1024 * 1024) })
+    {
+        await File.WriteAllTextAsync(other, invalid);
+        var summary = await reader.ReadAsync(workerData, desktopRoot);
+        Assert(summary.Maintenance.Single() == new InstallationMaintenanceSummary("Desktop", now, 10, 20, 2, "待核验") &&
+            summary.LogWarnings.Contains("Background 维护摘要不可用。") && summary.Transactions.Count == 3,
+            "损坏或超限的维护摘要不得影响其它产品或恢复事务");
+    }
     passed++;
 }
 

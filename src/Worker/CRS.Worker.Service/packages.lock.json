@@ -403,6 +403,9 @@
       "crs.common": {
         "type": "Project"
       },
+      "crs.exchangerates": {
+        "type": "Project"
+      },
       "crs.notifications": {
         "type": "Project",
         "dependencies": {

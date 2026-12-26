@@ -95,6 +95,36 @@ internal sealed class WindowsDirectoryMaintenance(bool desktop) : ILegacyDesktop
         }
     }
 
+    // 在安装器的全局互斥量及文件锁内执行。不能由用户目录下的 ready.json 触发版本淘汰。
+    internal static void CaptureDesktopStartup(string root, InstallationJournalEntry? active, CancellationToken token)
+    {
+        if (active is not { Stage: InstallationStage.Committed }) return;
+        try
+        {
+            void Protected(string file)
+            {
+                RequireProtected(new DirectoryInfo(Path.GetDirectoryName(file)!));
+                RequireProtected(new FileInfo(file));
+            }
+            InstallationMaintenance.RecordDesktopStartup(root, active, (exe, committed) =>
+            {
+                var pid = DesktopReadySignal.Observe(exe, committed);
+                if (pid is null) return null;
+                RequireProtected(new DirectoryInfo(root));
+                Protected(exe);
+                var assembly = Path.ChangeExtension(exe, ".dll");
+                Protected(assembly);
+                return FileVersionInfo.GetVersionInfo(assembly).ProductVersion?.Split('+')[0] == active.CandidateVersion
+                    ? pid : null;
+            }, Protected, token);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+            or JsonException or System.ComponentModel.Win32Exception or InvalidOperationException or System.Security.SecurityException)
+        {
+            Console.Error.WriteLine("无法核实桌面启动，保留已有回退凭据：" + error.GetType().Name);
+        }
+    }
+
     public void Run(string[] args, Func<string,bool>? shortcut=null, Func<Task>? health=null)
     {
         if (args is not ["maintenance-cleanup","--scheduled" or "--preview"])
@@ -151,7 +181,13 @@ internal sealed class WindowsDirectoryMaintenance(bool desktop) : ILegacyDesktop
                 }, isolationTime: ()=>DateTimeOffset.UtcNow, stageInspector: desktop ? this : null,
                 inspectMetadata: InspectMetadata);
             MaintenanceResult result;
-            try { result = desktop ? job.Desktop(shortcut!) : job.WorkerAsync(data,health!).GetAwaiter().GetResult(); }
+            try
+            {
+                if (desktop && execute)
+                    CaptureDesktopStartup(root, new JsonInstallationJournal(root,"desktop-installation.json")
+                        .ReadAsync(ct).GetAwaiter().GetResult(), ct);
+                result = desktop ? job.Desktop(shortcut!) : job.WorkerAsync(data,health!).GetAwaiter().GetResult();
+            }
             catch (Exception e) when (execute)
             {
                 Console.Error.WriteLine(e.Message);

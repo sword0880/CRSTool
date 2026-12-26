@@ -5,6 +5,7 @@
     <!-- 两个平台沿用同一份消息结构，Windows 程序集的契约类型位置保持不变。 -->
     <Compile Include="../CRS.Worker.Ipc/Protocol.cs" Link="Protocol.cs" />
     <Compile Include="../CRS.Worker.Ipc/BackgroundServiceException.cs" Link="BackgroundServiceException.cs" />
+    <Compile Include="../CRS.Worker.Ipc/FinancialDataManagement.cs" Link="FinancialDataManagement.cs" />
     <Compile Include="../CRS.Worker.Ipc/VpnContracts.cs" Link="VpnContracts.cs" />
     <Compile Include="../CRS.Worker.Ipc/Gateway/AiGatewayWorkerRequestPolicy.cs" Link="Gateway/AiGatewayWorkerRequestPolicy.cs" />
     <InternalsVisibleTo Include="CRS.Tests.WorkerLinux" />

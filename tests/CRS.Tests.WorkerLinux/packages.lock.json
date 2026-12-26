@@ -155,6 +155,9 @@
       "crs.common": {
         "type": "Project"
       },
+      "crs.exchangerates": {
+        "type": "Project"
+      },
       "crs.plugins.heartbeat": {
         "type": "Project",
         "dependencies": {
@@ -194,8 +197,9 @@
       "crs.worker.service.linux": {
         "type": "Project",
         "dependencies": {
+          "CRS.ExchangeRates": "[1.0.0, )",
           "CRS.Update.Core": "[1.0.0, )",
-          "CRS.Worker.Ipc.Linux": "[2.0.13, )",
+          "CRS.Worker.Ipc.Linux": "[2.0.15, )",
           "CRS.Worker.PluginHost": "[2.0.0, )",
           "MailKit": "[4.17.0, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",

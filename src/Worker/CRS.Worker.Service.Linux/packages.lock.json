@@ -212,6 +212,9 @@
       "crs.common": {
         "type": "Project"
       },
+      "crs.exchangerates": {
+        "type": "Project"
+      },
       "crs.update.core": {
         "type": "Project"
       },

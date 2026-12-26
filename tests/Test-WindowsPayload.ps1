@@ -26,7 +26,20 @@ try {
         if (!$blocked) { throw "未拒绝 $bad" }
         Remove-Item -LiteralPath $file
     }
-    'PASS Windows RID、通用托管库、插件原生路径、PDB 归档、非目标二进制检测。'
+    # 项目引用合规仍可能在发布阶段误把另一个入口复制进来。
+    $ui=Join-Path $stage 'Plugins/crs.national-team/CRS.Plugins.NationalTeamWatch.dll'
+    $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($ui))
+    [IO.File]::WriteAllText($ui,'fixture')
+    Assert-CrsWindowsPayload $stage 'desktop'
+    $blocked=$false
+    try { Assert-CrsWindowsPayload $stage 'worker-full' } catch { $blocked=$_.Exception.Message.Contains('NationalTeamWatch.dll') }
+    if (!$blocked) { throw '后台发行未拒绝 WPF 入口。' }
+    $manifest = & (Join-Path $PSScriptRoot '../tools/background/Get-WorkerPluginManifest.ps1') -Path (
+        Join-Path $PSScriptRoot '../src/Plugins/NationalTeam/CRS.Plugins.NationalTeamWatch/plugin.json') -Version '9.1.2'
+    if ($manifest.version -ne '9.1.2' -or $manifest.ContainsKey('entryAssembly') -or
+        $manifest.ContainsKey('requestedCapabilities') -or $manifest.ContainsKey('files') -or
+        !$manifest.storageMigrationEntry.type -or !$manifest.backgroundEntry.type) { throw '后台清单投影错误。' }
+    'PASS Windows RID、通用托管库、插件原生路径、PDB 归档、非目标二进制及桌面入口检测。'
 } finally {
     $absolute=[IO.Path]::GetFullPath($work.FullName)
     if ([IO.Path]::GetDirectoryName($absolute) -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -and

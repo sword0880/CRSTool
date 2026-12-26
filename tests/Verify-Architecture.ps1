@@ -24,7 +24,7 @@ Assert-Boundary ($appReferences.Count -eq 2 -and @($appReferences | Where-Object
 }).Count -eq 0) 'Application 只能引用 Domain 与纯BCL时间策略。'
 [xml]$infraProject = Get-Content -Raw (Join-Path $infra 'CRS.Infrastructure.csproj')
 foreach ($reference in $infraProject.SelectNodes('//ProjectReference')) {
-    Assert-Boundary ($reference.Include -match 'CRS\.(Domain|Application|Security|Documents)/CRS\.(Domain|Application|Security|Documents)\.csproj$') 'Infrastructure 反向引用前台。'
+    Assert-Boundary ($reference.Include -match 'CRS\.(Domain|Application|Security|Documents|ExchangeRates)/CRS\.\1\.csproj$') 'Infrastructure 出现未登记依赖。'
 }
 foreach ($root in @($domain,$app)) {
     foreach ($file in Get-ChildItem $root -Filter '*.cs' -Recurse | Where-Object FullName -NotMatch '[\\/](bin|obj)[\\/]') {
@@ -111,7 +111,8 @@ foreach($name in @('Abstractions','PluginHost','Ipc','Service','PluginRunner')){
         $sharedNotification=$name -eq 'Service' -and $reference.Include -eq '../../Shared/CRS.Notifications/CRS.Notifications.csproj'
         $sharedUpdateCore=$name -eq 'Service' -and $reference.Include -eq '../../Update/CRS.Update.Core/CRS.Update.Core.csproj'
         $sharedTime=$name -eq 'Abstractions' -and $reference.Include -eq '../../Shared/CRS.Common/CRS.Common.csproj'
-        Assert-Boundary ($reference.Include -match 'CRS\.Worker\.' -or $sharedNotification -or $sharedUpdateCore -or $sharedTime) "后台项目越过服务边界：$name"
+        $rates=$name -eq 'Service' -and $reference.Include -eq '../../Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj'
+        Assert-Boundary ($reference.Include -match 'CRS\.Worker\.' -or $sharedNotification -or $sharedUpdateCore -or $sharedTime -or $rates) "后台项目越过服务边界：$name"
     }
 }
 # Update.Core 是 Desktop、Worker 与安装器共享的纯 BCL 更新规则，不属于 Worker 业务实现。
@@ -133,12 +134,19 @@ Assert-Boundary (-not (Test-Path (Join-Path $RepositoryRoot 'src/Shared/CRS.Time
 $workerServiceProject=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Service/CRS.Worker.Service.csproj')
 Assert-Boundary ($workerServiceProject -notmatch 'CRS.Time.dll' -and $workerServiceProject -match 'CRS.Common.dll') 'Worker Runner只打包当前公共实现。'
 $pluginCommon=Join-Path $RepositoryRoot 'src/Shared/CRS.Common'
+[xml]$rateProject=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj')
+Assert-Boundary ($rateProject.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '汇率组件只能使用 BCL。'
 [xml]$pluginCommonProject=Get-Content -Raw (Join-Path $pluginCommon 'CRS.Common.csproj')
 Assert-Boundary ($pluginCommonProject.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '公共基础组件不得引入宿主、业务或UI依赖。'
 foreach($file in Get-ChildItem $pluginCommon -Filter '*.cs' -Recurse | Where-Object FullName -NotMatch '[\\/](bin|obj)[\\/]'){
     $source=Get-Content -Raw -LiteralPath $file.FullName
+    Assert-Boundary ($source -notmatch 'CRS\.ExchangeRates|CentralParity(Snapshot|Quote)|safe\.gov\.cn') "Common 混入汇率业务：$($file.Name)"
+    Assert-Boundary ($source -notmatch 'fuyao\.aicubes\.cn|webapi\.futunn\.com|\b(HithinkHttpClient|HithinkFinanceException|FutuQuoteClient|FinancialDataEdit|FutuEdit|FutuSettings|FutuSnapshot|FutuResult)\b') "Common 混入金融供应商网络实现或管理消息：$($file.Name)"
     Assert-Boundary (-not ($source -match 'using CRS\.(Worker|Plugins|Infrastructure|Application|Desktop)|using Microsoft\.Data\.Sqlite|using System\.Windows')) "公共基础组件存在越界依赖：$($file.Name)"
 }
+$compatibility = Get-Content -Raw (Join-Path $pluginCommon 'Net/HithinkFinanceClient.cs')
+Assert-Boundary ($compatibility -notmatch 'HttpClient|GetAsync|X-api-key|/api/' -and
+    $compatibility -match 'BeijingDate\(' -and $compatibility -match 'BeijingMilliseconds\(') '旧插件的同花顺兼容类型只保留日期换算。'
 Write-Output '后台服务无 WPF/私人税务依赖门禁通过。'
 # 有第三方解析依赖的文档机制独立于纯BCL Common及税务基础设施。
 [xml]$documentsProject=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.Documents/CRS.Documents.csproj')

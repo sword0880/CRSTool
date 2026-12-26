@@ -14,7 +14,7 @@ $package = Get-Item -LiteralPath $PackageDirectory
 if (-not $package.PSIsContainer -or ($package.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw '请选择可信的 Gateway 发布目录。'
 }
-foreach ($name in @('CRS.AI.Gateway.exe', 'CRS.AI.Gateway.dll', 'CRS.AI.Gateway.deps.json', 'CRS.AI.Gateway.runtimeconfig.json')) {
+foreach ($name in @('CRS.AI.Gateway.exe', 'CRS.AI.Gateway.dll', 'CRS.AI.Transport.dll', 'CRS.AI.Gateway.deps.json', 'CRS.AI.Gateway.runtimeconfig.json')) {
     if (-not (Test-Path -LiteralPath (Join-Path $package.FullName $name) -PathType Leaf)) {
         throw '发布目录缺少 Gateway 程序文件。'
     }

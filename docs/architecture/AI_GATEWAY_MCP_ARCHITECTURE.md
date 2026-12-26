@@ -4,7 +4,7 @@
 
 ## 1. 决策摘要
 
-1. **一个受控业务边界、两个模型入口。** WPF 助手通过 Gateway 调用模型 API；ChatGPT 等外部客户端通过 MCP 调用同一组受控只读工具。两条路径共享工具契约、数据质量、授权、脱敏和审计。
+1. **两个入口共用只读工具。** WPF 助手通过 Models 调用模型 API。它与 MCP 客户端分别通过 Transport 向独立 Gateway 发起只读工具请求，共享工具契约、数据质量、授权、脱敏和审计。
 2. **AI 不成为金融事实源。** ETF、行业、持仓披露、周期和税务金额由现有确定性领域服务产生；模型只能解释、比较和提出待核验问题，不重算正式金额、不回写账本、不下单、不申报。
 3. **首期只开放公开研究数据。** 个人税务、交易流水、持仓账户、绩效保险库和 TOTP/恢复密钥均不通过 Worker 或 MCP 暴露。
 4. **Worker 仍是唯一后台调度宿主。** AI Gateway 不创建第二个 Quartz、不直接访问 Worker DI 容器或业务数据库。
@@ -18,6 +18,7 @@
 | CRS.AI.Query | 固定只读业务映射、Worker IPC、数据质量、分页、策略门禁 | 不接收任意 SQL、路径或 operation |
 | CRS.AI.Adapters | MCP 与 OpenAI 工具协议适配 | 两入口复用同一业务网关 |
 | CRS.AI.Infrastructure | 本地追加式审计文件实现 | 不是操作系统 WORM；ACL、备份和留存仍需运维验收 |
+| CRS.AI.Transport | Windows 只读管道客户端与共享消息格式 | 客户端校验服务进程，授权与审计仍由服务端执行 |
 | CRS.AI.Gateway | 本机服务身份、授权/撤销、审计及受限 Worker 查询 | 生产安装和最新 Worker 配套尚未完成完整验收 |
 | CRS.AI.Client | 本机 MCP Streamable HTTP 与客户端传输入口 | MCP 当前仅监听 127.0.0.1 |
 | CRS.AI.Models | 模型供应商适配、模型设置和工具分发 | 真实供应商账户、地区、费用和外发策略另行验收 |

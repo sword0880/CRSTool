@@ -1,0 +1,8 @@
+<Project>
+  <Import Project="../../../Directory.Build.props" />
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'CRS.Desktop.Wpf'">
+    <OutputPath>$(ExerciseRoot)/$(Version)/</OutputPath>
+    <IntermediateOutputPath>$(ExerciseRoot)/obj/$(Version)/</IntermediateOutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+</Project>

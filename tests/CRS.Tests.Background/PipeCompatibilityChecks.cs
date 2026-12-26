@@ -1,15 +1,35 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Json;
 using CRS.Worker.Ipc;
 
 internal static class PipeCompatibilityChecks
 {
-    public static async Task RunAsync(string package,bool includePlugins=false,bool checkXueqiu=false,bool checkOriginalPage=false)
+    public static async Task RunAsync(string package,bool includePlugins=false,bool checkXueqiu=false,bool checkOriginalPage=false,
+        string? pluginPackage = null)
     {
         var root=Path.Combine(Path.GetTempPath(),"CRS.PipeCompatibility",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
         var plugins=Path.Combine(root,"empty-plugins");Directory.CreateDirectory(plugins);
         var trust=Path.Combine(root,"empty-trust.json");File.WriteAllText(trust,"[]");
-        if(includePlugins){plugins=Path.Combine(Path.GetFullPath(package),"Plugins");trust=Path.Combine(Path.GetFullPath(package),"trusted-background-plugins.json");}
+        if (includePlugins)
+        {
+            // 交叉验证两个版本时，插件目录和信任清单必须来自同一个原始发行包。
+            var source = Path.GetFullPath(pluginPackage ?? package);
+            plugins = Path.Combine(source, "Plugins");
+            trust = Path.Combine(source, "trusted-background-plugins.json");
+            if (pluginPackage is not null)
+            {
+                using var runnerCommon = File.OpenRead(Path.Combine(package, "Runner", "CRS.Common.dll"));
+                var hostDigest = Convert.ToHexString(SHA256.HashData(runnerCommon));
+                using var index = JsonDocument.Parse(File.ReadAllBytes(trust));
+                foreach (var entry in index.RootElement.EnumerateArray())
+                {
+                    if (entry.GetProperty("files").TryGetProperty("CRS.Common.dll", out var hash) &&
+                        !string.Equals(hash.GetString(), hostDigest, StringComparison.OrdinalIgnoreCase))
+                        Console.Error.WriteLine($"{entry.GetProperty("id").GetString()} 的 CRS.Common.dll 与目标 Runner 指纹不同，请按目标基线构建。");
+                }
+            }
+        }
         var pipe="CRS.PipeCompatibility."+Guid.NewGuid().ToString("N");
         var start=new ProcessStartInfo(Path.Combine(Path.GetFullPath(package),"CRS.Worker.Service.exe"))
             {UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
@@ -25,13 +45,14 @@ internal static class PipeCompatibilityChecks
                 try
                 {
                     var response=await client.QueryAsync("GetHealth",deadline.Token);
-                    if(response.Code!="Ok"||response.Health?.State!="Running")throw new Exception("隔离宿主健康不通过。");
+                    if(response.Code!="Ok"||response.Health?.State!="Running")
+                        throw new InvalidOperationException($"隔离宿主健康检查失败，{response.Code} / {response.Health?.State}，插件 {JsonSerializer.Serialize(response.Plugins)}");
                     if(includePlugins)
                     {
                         if(response.Plugins?.Any(x=>x.PluginId=="crs.national-team"&&x.State=="Started")!=true)throw new Exception("后台插件未启动。");
                         var overview=await client.SendAsync(new(WorkerProtocol.Version,Guid.NewGuid(),"QueryPlugin","crs.national-team",Payload:"{\"Operation\":\"overview\"}"),deadline.Token);
                         if(overview.Code!="Ok"||overview.Payload is null)throw new Exception("隔离概览失败："+overview.Code);
-                        Console.WriteLine("PASS 原宿主与新插件包：插件Started并通过真实概览查询；仅隔离新数据库。");
+                        Console.WriteLine($"PASS 宿主 {response.Health.WorkerVersion} 与{(pluginPackage is null ? "同包" : "独立发行包")}插件，国家队已启动并通过隔离数据库概览查询。");
                         if (checkXueqiu)
                         {
                             if (response.Plugins?.Any(x => x.PluginId == "crs.xueqiu-watch" && x.State == "Started") != true)

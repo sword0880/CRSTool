@@ -35,6 +35,10 @@ function Assert-CrsWindowsPayload([string]$Directory, [string]$Role, [long]$Base
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "发布目录含链接：$item" }
         if ($item.PSIsContainer) { continue }
         $name=[IO.Path]::GetRelativePath($root,$item.FullName).Replace('\','/')
+        if ($Role -in 'worker-full','worker-release','national-team-worker','xueqiu-worker' -and
+            $item.Name -match '^(CRS\.Plugin\.Wpf|CRS\.Plugins\.NationalTeamWatch|CRS\.Plugins\.XueqiuWatch\.Wpf|Wpf\.Ui|LiveChartsCore\.SkiaSharpView\.WPF|PresentationFramework)\.dll$') {
+            throw "Worker 发行包中含桌面组件：$name"
+        }
         $stream=$item.OpenRead()
         try { Assert-CrsWindowsAsset $name $stream } finally { $stream.Dispose() }
         $size+=$item.Length

@@ -105,19 +105,24 @@ public sealed partial class InstallationMaintenance
             Attempt(label,()=>
             {
                 if (desktop && File.Exists(Child(scope,"payload.json"))) Temps(scope,"payload.json","tmp");
+                if (desktop) Temps(scope,"startup.json","tmp");
                 if (File.Exists(Child(scope,"terminal.json"))) Temps(scope,"terminal.json","tmp");
                 if (!canRetire) return;
                 if (vacant.Contains(id)) { Empty(scope,label); return; }
                 if (!settled.TryGetValue(id,out var digest) || InstallationStateDetector.PathExists(Child(quarantine,id))) return;
                 var entries=Directory.EnumerateFileSystemEntries(scope).ToArray();
                 if (entries.Any(f=>Directory.Exists(f) ||
-                    (Path.GetFileName(f)!="terminal.json" && (!desktop || Path.GetFileName(f)!="payload.json"))))
+                    (Path.GetFileName(f)!="terminal.json" && (!desktop || Path.GetFileName(f) is not ("payload.json" or "startup.json")))))
                 {
                     items.Add(new(label,"Review","事务中还有其他文件，保留回执"));
                     return;
                 }
                 var terminal=Child(scope,"terminal.json");
                 var payload=Child(scope,"payload.json");
+                var startup=Child(scope,"startup.json");
+                if (desktop && File.Exists(startup) && (!File.Exists(terminal) ||
+                    !HasDesktopStartup(Read<DesktopProof>(terminal,32768).Journal,digest)))
+                    throw new InvalidDataException();
                 var proof=File.Exists(terminal) ? terminal : payload;
                 if (!File.Exists(proof) || !Equal(Hash(proof),digest)) throw new InvalidDataException();
                 if (desktop && File.Exists(terminal) && File.Exists(payload) &&
@@ -127,6 +132,7 @@ public sealed partial class InstallationMaintenance
                 var bytes=entries.Sum(f=>new FileInfo(f).Length);
                 if (execute)
                 {
+                    if (desktop && File.Exists(startup)) File.Delete(startup);
                     if (desktop && File.Exists(payload))
                     {
                         File.Delete(payload);

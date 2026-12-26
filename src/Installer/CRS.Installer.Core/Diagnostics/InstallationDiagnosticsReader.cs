@@ -34,11 +34,50 @@ public sealed class InstallationDiagnosticsReader
         await ReadErrorLogAsync(
             Path.Combine(desktopRoot, "maintenance", "installer.jsonl"), "Desktop", errors, logWarnings, cancellationToken);
 
+        var summaries = new List<InstallationMaintenanceSummary>();
+        if (Directory.GetParent(desktopRoot) is { } parent)
+        {
+            foreach (var product in new[] { "Desktop", "Background" })
+                await ReadMaintenanceAsync(parent.FullName, product, summaries, logWarnings, cancellationToken);
+        }
+
         return new InstallationDiagnosticsReport(
             DateTimeOffset.UtcNow,
             transactions.OrderByDescending(x => x.UpdatedAt).ToArray(),
             errors.OrderByDescending(x => x.TimestampUtc).Take(MaximumLogEvents).ToArray())
-        { LogWarnings = logWarnings.ToArray() };
+        { LogWarnings = logWarnings.ToArray(), Maintenance = summaries.ToArray() };
+    }
+
+    // 维护摘要仅供展示。即使某个产品的摘要损坏，也应能核对其它产品及恢复事务。
+    private static async Task ReadMaintenanceAsync(string root, string product,
+        List<InstallationMaintenanceSummary> output, List<string> warnings, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var path = Path.Combine(root, "Maintenance", product + "-maintenance.json");
+        try
+        {
+            UpgradeFiles.RejectLinks(path);
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Delete, 4096, FileOptions.Asynchronous);
+            var length = stream.Length;
+            if (length is <= 0 or >= MaximumLogBytes) throw new InvalidDataException();
+            var bytes = new byte[(int)length];
+            await stream.ReadExactlyAsync(bytes, token);
+            var result = JsonSerializer.Deserialize<MaintenanceResult>(bytes);
+            if (result?.Items is null || result.At == default ||
+                result.Items.Any(i => i is null || i.Bytes < 0 || i.State is null || i.Reason is null))
+                throw new InvalidDataException();
+            var holds = result.Items.Where(i => i.State is "Blocked" or "Review").ToArray();
+            output.Add(new(product, result.At, result.IsolatedBytes, result.RemovedBytes,
+                holds.Length, holds.FirstOrDefault()?.Reason));
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+            or System.Security.SecurityException or JsonException or OverflowException)
+        {
+            warnings.Add($"{product} 维护摘要不可用。");
+        }
     }
 
     private static async Task ReadInstallationJournalAsync(
@@ -164,10 +203,14 @@ public sealed record InstallationDiagnosticsReport(
     IReadOnlyList<InstallationLogDiagnostic> Errors)
 {
     public IReadOnlyList<string> LogWarnings { get; init; } = [];
+    public IReadOnlyList<InstallationMaintenanceSummary> Maintenance { get; init; } = [];
 
     public bool HasUnresolvedTransactions => Transactions.Any(x =>
         x.Stage is not ("Committed" or "RolledBack"));
 }
+
+public sealed record InstallationMaintenanceSummary(string Product, DateTimeOffset At, long IsolatedBytes,
+    long RemovedBytes, int ReviewCount, string? FirstReason);
 
 public sealed record InstallationTransactionDiagnostic(
     string Source,

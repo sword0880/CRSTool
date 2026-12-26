@@ -156,12 +156,16 @@
       "crs.domain": {
         "type": "Project"
       },
+      "crs.exchangerates": {
+        "type": "Project"
+      },
       "crs.infrastructure": {
         "type": "Project",
         "dependencies": {
           "CRS.Application": "[1.0.0, )",
           "CRS.Documents": "[1.0.0, )",
           "CRS.Domain": "[1.0.0, )",
+          "CRS.ExchangeRates": "[1.0.0, )",
           "CRS.Security": "[1.0.0, )",
           "Dapper": "[2.1.89, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",

@@ -27,7 +27,7 @@ public sealed class SourceBudgetRegistry : IDisposable
         this.clock = clock ?? TimeProvider.System;
         try
         {
-            foreach (var source in new[] { "SSE", "SZSE", "ISSUER-600153", "ISSUER-601398", "ISSUER-601288", "ISSUER-603195", "EFUNDS", "CNINDEX", "EASTMONEY-SOUTHBOUND", "CNINFO", "HITHINK" })
+            foreach (var source in new[] { "SSE", "SZSE", "ISSUER-600153", "ISSUER-601398", "ISSUER-601288", "ISSUER-603195", "EFUNDS", "CNINDEX", "EASTMONEY-SOUTHBOUND", "CNINFO", "HITHINK", "FUTU" })
             {
                 _=store.Read(source); // 在任何插件/调度启动前验证持久状态，不能把损坏行当成空预算。
                 budgets.Add(source,new());
@@ -55,7 +55,8 @@ public sealed class SourceBudgetRegistry : IDisposable
         "datacenter-web.eastmoney.com" => "EASTMONEY-SOUTHBOUND",
         // 正式披露平台与其静态原文域名共用冷却，固定文件之外的路径仍由插件拒绝。
         "www.cninfo.com.cn" or "static.cninfo.com.cn" => "CNINFO",
-        "fuyao.aicubes.cn" => "HITHINK",
+        HithinkHttpClient.Host => "HITHINK",
+        FutuQuoteClient.Host => "FUTU",
         _ => throw new ArgumentException("来源域名尚未获准使用共享预算。", nameof(host))
     };
     public async Task<IBackgroundSourceLease> AcquireAsync(string plugin, string host, SourceBudgetState legacy, CancellationToken token)

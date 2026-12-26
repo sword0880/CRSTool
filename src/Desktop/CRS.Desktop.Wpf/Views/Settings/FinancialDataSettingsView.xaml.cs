@@ -1,3 +1,4 @@
+using CRS.Worker.Ipc;
 using System.Windows;
 using System.Windows.Controls;
 using CRS.Common.Net;
@@ -11,10 +12,11 @@ public partial class FinancialDataSettingsView : UserControl
     public FinancialDataSettingsView()
     {
         InitializeComponent();
-        IsVisibleChanged+=async (_,_)=>{if(IsVisible) await RunAsync(()=>gateway.ReadSettingsAsync(CancellationToken.None));else ClearInputs();};
-        Loaded+=async (_,_)=>{if(IsVisible) await RunAsync(()=>gateway.ReadSettingsAsync(CancellationToken.None));};
+        FutuPane.IsVisibleChanged += FutuVisibilityChanged;
+        HithinkPane.IsVisibleChanged+=async (_,_)=>{if(HithinkPane.IsVisible) await RunAsync(()=>gateway.ReadSettingsAsync(CancellationToken.None));else ClearInputs();};
+        Loaded+=async (_,_)=>{if(HithinkPane.IsVisible) await RunAsync(()=>gateway.ReadSettingsAsync(CancellationToken.None));};
     }
-    public void ClearInputs(){KeyBox.Clear();ClearBox.IsChecked=false;}
+    public void ClearInputs(){FutuAppKey.Clear();KeyBox.Clear();ClearBox.IsChecked=false;}
     private async void RefreshClick(object sender,RoutedEventArgs e)=>await RunAsync(()=>gateway.ReadSettingsAsync(CancellationToken.None));
     private async void SaveClick(object sender,RoutedEventArgs e)
     {

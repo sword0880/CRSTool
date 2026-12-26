@@ -111,6 +111,11 @@ if(args is ["--notifications"]){await NotificationChecks.Run();await WebhookNoti
 if(args is ["--ipc-boundaries"]){await PipeBoundaryChecks.RunAsync();return;}
 if(args is ["--ipc-compatibility",var ipcPackage]){await PipeCompatibilityChecks.RunAsync(ipcPackage);return;}
 if(args is ["--plugin-package-compatibility",var pluginPackage]){await PipeCompatibilityChecks.RunAsync(pluginPackage,true);return;}
+if(args is ["--plugin-package-compatibility",var hostPackage,var separatePlugins])
+{
+    await PipeCompatibilityChecks.RunAsync(hostPackage,true,pluginPackage:separatePlugins);
+    return;
+}
 if(args is ["--xueqiu-private-data",var xueqiuPackage]){await PipeCompatibilityChecks.RunAsync(xueqiuPackage,true,true);return;}
 if(args is ["--feed-engine"]){await FeedEngineChecks.RunAsync();return;}
 if(args is ["--xueqiu-portfolio-worker", ..])

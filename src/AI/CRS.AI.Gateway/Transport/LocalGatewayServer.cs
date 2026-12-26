@@ -2,7 +2,7 @@ using System.IO.Pipes;
 using System.Text.Json;
 using CRS.AI.Contracts;
 using CRS.AI.Gateway.Authorization;
-using CRS.Worker.Ipc;
+using static CRS.AI.Gateway.Transport.LocalGatewayProtocol;
 
 namespace CRS.AI.Gateway.Transport;
 
@@ -132,20 +132,6 @@ internal sealed class LocalGatewayServer(IAiReadGateway gateway, LocalAuthorizat
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (IOException) { disconnected.Cancel(); }
-    }
-
-    private static async Task<T> ReadAsync<T>(Stream pipe, CancellationToken token)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(4));
-        return await Framing.ReadAsync<T>(pipe, deadline.Token, LocalGatewayProtocol.MaxRequestBytes);
-    }
-
-    private static async Task ReplyAsync<T>(Stream pipe, T reply, CancellationToken token)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(2));
-        await Framing.WriteAsync(pipe, reply, deadline.Token);
     }
 
     private NamedPipeServerStream CreatePipe(bool management, bool first) =>

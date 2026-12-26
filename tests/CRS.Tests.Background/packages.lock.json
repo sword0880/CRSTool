@@ -308,6 +308,9 @@
       "crs.common": {
         "type": "Project"
       },
+      "crs.exchangerates": {
+        "type": "Project"
+      },
       "crs.feed": {
         "type": "Project",
         "dependencies": {
@@ -378,9 +381,10 @@
       "crs.worker.service": {
         "type": "Project",
         "dependencies": {
+          "CRS.ExchangeRates": "[1.0.0, )",
           "CRS.Notifications": "[1.0.0, )",
           "CRS.Update.Core": "[1.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.13, )",
+          "CRS.Worker.Ipc": "[2.0.15, )",
           "CRS.Worker.PluginHost": "[2.0.0, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "Microsoft.Extensions.Hosting": "[8.0.0, )",

@@ -11,7 +11,7 @@ $symbols=if($env:CRS_SYMBOLS_ROOT){$env:CRS_SYMBOLS_ROOT}else{"$destination.symb
 $runtime=@('--no-restore','-p:DebugType=None','-p:DebugSymbols=false')
 if ($DesktopOnly) {
     if ((Test-Path -LiteralPath $destination) -and (Get-ChildItem -LiteralPath $destination -Force)) { throw '正式发布需要空目录。' }
-    $runtime=@('-r','win-x64','--self-contained','false','-p:CrsDesktopPublishRid=win-x64','--artifacts-path',"$destination.build",'-p:NuGetLockFilePath=obj/desktop-host-win-x64.publish.lock.json')
+    $runtime=@('-r','win-x64','--self-contained','false','--artifacts-path',"$destination.build",'-p:NuGetLockFilePath=obj/desktop-host-win-x64.publish.lock.json')
 }
 New-Item -ItemType Directory -Force -Path $destination | Out-Null
 dotnet publish "$repo/src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj" -c $Configuration @runtime -m:1 -p:SyncDevelopmentPlugins=false -o $destination

@@ -194,22 +194,11 @@ public partial class BackgroundServiceViewModel
                 : $"发现 {unresolved} 条尚未完成的安装事务，请先核对恢复状态。";
             if (report.LogWarnings.Count > 0)
                 InstallationDiagnosticsSummary += Environment.NewLine + string.Join(Environment.NewLine, report.LogWarnings);
-            foreach (var product in new[] { "Desktop", "Background" })
+            foreach (var summary in report.Maintenance)
             {
-                var file = Path.Combine(programFiles,"CRS","Maintenance",product+"-maintenance.json");
-                try
-                {
-                    if (new FileInfo(file) is not { Exists:true, Length: >0 and < 1048576 }) continue;
-                    var result = System.Text.Json.JsonSerializer.Deserialize<CRS.Installer.Core.Transactions.MaintenanceResult>(
-                        await File.ReadAllBytesAsync(file,lifetime));
-                    if (result?.Items is null) continue;
-                    var holds = result.Items.Where(i=>i.State is "Blocked" or "Review").ToArray();
-                    InstallationDiagnosticsSummary += Environment.NewLine +
-                        $"{product} 维护 {result.At.ToLocalTime():MM-dd HH:mm} · 隔离 {result.IsolatedBytes/1048576d:F1} MiB · 回收 {result.RemovedBytes/1048576d:F1} MiB · 待核查 {holds.Length}" +
-                        (holds.Length==0 ? "" : "（"+holds[0].Reason+"）");
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-                { InstallationDiagnosticsSummary += Environment.NewLine + product + " 维护摘要不可用。"; }
+                InstallationDiagnosticsSummary += Environment.NewLine +
+                    $"{summary.Product} 维护 {summary.At.ToLocalTime():MM-dd HH:mm} · 隔离 {summary.IsolatedBytes/1048576d:F1} MiB · 回收 {summary.RemovedBytes/1048576d:F1} MiB · 待核查 {summary.ReviewCount}" +
+                    (summary.FirstReason is null ? "" : $"（{summary.FirstReason}）");
             }
             lastInstallationDiagnosticsSucceeded = true;
             InstallationDiagnosticsStatus = $"读取于 {report.GeneratedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}；本检查只读，不会自动执行恢复。";

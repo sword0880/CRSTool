@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <ProjectReference Include="../../Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj" />
     <ProjectReference Include="../CRS.Domain/CRS.Domain.csproj" />
     <ProjectReference Include="../CRS.Application/CRS.Application.csproj" />
     <!-- 安全核心不认识文件和业务模型，所有持久化仍由基础设施协调。 -->

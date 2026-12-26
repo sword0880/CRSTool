@@ -1,0 +1,9 @@
+<Project>
+  <!-- 仅供隔离构建使用。正式桌面没有故障注入入口。 -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'CRS.Desktop.Wpf'">
+    <StartupObject>CRS.DesktopClient.RecoveryFixture</StartupObject>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'CRS.Desktop.Wpf'">
+    <Compile Include="$(MSBuildThisFileDirectory)RecoveryFixture.cs" />
+  </ItemGroup>
+</Project>

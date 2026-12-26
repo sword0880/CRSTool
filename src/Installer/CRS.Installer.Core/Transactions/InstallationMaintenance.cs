@@ -162,34 +162,48 @@ public sealed partial class InstallationMaintenance
                 throw new InvalidDataException("桌面载荷回执不一致。");
             history.Add((j,receipt,Hash(proofPath)));
         }
-        var confirmed = history.Where(h=>h.Journal.Stage==InstallationStage.Committed)
+        var committed = history.Where(h=>h.Journal.Stage==InstallationStage.Committed)
             .OrderByDescending(h=>h.Journal.UpdatedAt).DistinctBy(h=>h.Receipt.Version).ToArray();
-        if (confirmed.Length == 0 || confirmed[0].Journal != active)
+        if (committed.Length == 0 || committed[0].Journal != active)
             throw new InvalidDataException("缺少当前目标版本的已提交回执。");
-        var retained = 0;
-        foreach (var (j,receipt,proof) in confirmed)
+
+        // 先确定完整、已启动且不同于当前版本的回退目标，再允许任何隔离操作。
+        // 首次升级、连续提前退出及旧安装器无回执时，宁可多留版本。
+        var current = committed[0].Receipt;
+        if (!Same(Inventory(Child(root,current.Version),false,token), current.Files))
+            throw new InvalidDataException("当前桌面版本与回执不符。");
+        items.Add(new(current.Version,"Keep","当前已提交版本"));
+        string? rollback = null;
+        string? previous = null;
+        var candidates = new List<Candidate>();
+        foreach (var (j,receipt,proof) in committed.Skip(1))
         {
             var version = receipt.Version;
             var path = Child(root,version);
-            var c = new Candidate(j.TransactionId.ToString("N"),version,path,proof,receipt.Files);
-            if (retained < 2)
+            var started = rollback is null && HasDesktopStartup(j,proof);
+            if (previous is null || started)
             {
-                // 不把已隔离、残缺或含有新文件的版本计作可用上代。
                 if (!Directory.Exists(path) || !Same(Inventory(path,false,token),receipt.Files))
                 {
-                    if (retained == 0) throw new InvalidDataException("当前桌面版本与回执不符。");
                     items.Add(new(version,"Review","历史版本不完整或已移走"));
                     continue;
                 }
-                items.Add(new(version,"Keep",retained++ == 0 ? "当前已提交版本" : "最近可用上代"));
+                previous ??= version;
+                if (started) rollback = version;
+                items.Add(new(version,"Keep",started ? "最近已验证启动的回退版本" : "最近完整上代，启动待确认"));
             }
-            else Consider(c);
+            else candidates.Add(new(j.TransactionId.ToString("N"),version,path,proof,receipt.Files));
         }
-        LegacyDesktop(legacy, history.Select(x=>x.Receipt.Version).ToHashSet(),active,retained);
+        foreach (var candidate in candidates)
+        {
+            if (rollback is null) items.Add(new(candidate.Name,"Keep","缺少已确认启动的回退版本"));
+            else Consider(candidate);
+        }
+        LegacyDesktop(legacy, history.Select(x=>x.Receipt.Version).ToHashSet(),active,rollback is not null);
         foreach (var path in Directory.EnumerateDirectories(root))
         {
             var name = Path.GetFileName(path);
-            if (InstalledDesktopVersions.TryParseVersion(name,out _) && !confirmed.Any(x=>x.Receipt.Version==name) &&
+            if (InstalledDesktopVersions.TryParseVersion(name,out _) && !committed.Any(x=>x.Receipt.Version==name) &&
                 !items.Any(i=>i.Name==name))
                 items.Add(new(name,"Review","历史版本待核验，不自动删除"));
         }
@@ -201,7 +215,7 @@ public sealed partial class InstallationMaintenance
                 items.Add(new(name,"Keep","尚无后续已提交版本"));
             else Consider(new(id,name,Child(transactions,id+"/staged"),proof,receipt.Files,RolledBack:true));
         }
-        CleanupMetadata(active.TransactionId.ToString("N"),retained==2);
+        CleanupMetadata(active.TransactionId.ToString("N"),rollback is not null);
         return new(now,items);
     }
 

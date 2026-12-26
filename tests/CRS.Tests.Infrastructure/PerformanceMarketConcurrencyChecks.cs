@@ -12,28 +12,19 @@ internal static class PerformanceMarketConcurrencyChecks
     {if(!value)throw new InvalidOperationException(name);Console.WriteLine("PASS 行情并发："+name);}
     public static async Task RunAsync()
     {
-        await ParallelAndStable();await Cancel();await FailedSibling();await BodyAdmission();await HithinkContractAsync();await HithinkGatewayAsync();
+        await ParallelAndStable();await Cancel();await FailedSibling();await BodyAdmission();HithinkContract();await HithinkGatewayAsync();
     }
-    private static async Task HithinkContractAsync()
+    private static void HithinkContract()
     {
         var from=new DateOnly(2025,1,2);var to=new DateOnly(2025,1,3);
         var first=CRS.Common.Net.HithinkFinanceClient.BeijingMilliseconds(from);
         var second=CRS.Common.Net.HithinkFinanceClient.BeijingMilliseconds(to);
         var json=JsonSerializer.Serialize(new{code=0,request_id="synthetic",data=new{adjust=(string?)null,item=new[]{new{date_ms=first,close_price=3100.25m},new{date_ms=second,close_price=3110.5m}}}});
-        {
-            using var http=new HttpClient(new Handler((request,_)=>
-            {
-                Check(request.RequestUri!.Host==CRS.Common.Net.HithinkFinanceClient.Host&&request.Headers.GetValues("X-api-key").Single()=="synthetic-key"&&!request.RequestUri.Query.Contains("synthetic-key"),"同花顺凭据仅进入请求头");
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(json)});
-            }));
-            var bytes=await new CRS.Common.Net.HithinkFinanceClient(http).GetAsync("/api/a-share-index/prices/historical?thscode=000300.SH","synthetic-key",default);
-            var quotes=HithinkPerformanceMarketData.Parse(bytes,from,to);
-            Check(quotes.SequenceEqual(new[]{(from,3100.25m),(to,3110.5m)}),"同花顺毫秒时间戳按北京时间转换与收盘价一致");
-            try{HithinkPerformanceMarketData.Parse(Encoding.UTF8.GetBytes(json.Replace(second.ToString(),first.ToString())),from,to);throw new InvalidOperationException("重复指数日线未拒绝");}catch(CRS.Domain.CrsException){}
-            using var denied=new HttpClient(new Handler((_,_)=>Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("""{"code":2004,"request_id":"synthetic","data":null}""")})));
-            try{await new CRS.Common.Net.HithinkFinanceClient(denied).GetAsync("/api/fund/holders/top?thscode=510300.SH","synthetic-key",default);throw new InvalidOperationException("业务错误未拒绝");}
-            catch(CRS.Common.Net.HithinkFinanceException error){Check(error.Status==403,"HTTP 200 的业务授权错误被识别");}
-        }
+        var quotes=HithinkPerformanceMarketData.Parse(Encoding.UTF8.GetBytes(json),from,to);
+        Check(quotes.SequenceEqual(new[]{(from,3100.25m),(to,3110.5m)}),"同花顺毫秒时间戳按北京时间转换与收盘价一致");
+        Check(CRS.Timing.BeijingClock.DateFromUnixMilliseconds(first-1)==from.AddDays(-1)
+            && CRS.Timing.BeijingClock.DateFromUnixMilliseconds(first)==from,"北京时间跨日边界");
+        try{HithinkPerformanceMarketData.Parse(Encoding.UTF8.GetBytes(json.Replace(second.ToString(),first.ToString())),from,to);throw new InvalidOperationException("重复指数日线未拒绝");}catch(CRS.Domain.CrsException){}
     }
     private static async Task HithinkGatewayAsync()
     {

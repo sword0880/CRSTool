@@ -19,9 +19,13 @@ internal sealed class WorkerFinancialDataGateway : IFinancialDataGateway
         try { return await SendAsync<FinancialDataReply>("FetchFinancialData",request,token); }
         catch (Exception error) when(error is BackgroundServiceException or InvalidDataException or JsonException) { return new("WorkerUnavailable"); }
     }
+    public Task<FutuSettings> ReadFutuAsync() => SendAsync<FutuSettings>("GetFutuSettings", null, CancellationToken.None);
+    public Task<FutuSettings> SaveFutuAsync(FutuEdit edit) => SendAsync<FutuSettings>("SaveFutuSettings", edit, CancellationToken.None);
+    public Task<FutuResult> QueryFutuAsync(string? code) => SendAsync<FutuResult>(
+        code is null ? "TestFutuSettings" : "FetchFutuSnapshot", code, CancellationToken.None);
     private async Task<T> SendAsync<T>(string command,object? data,CancellationToken token)
     {
-        var reply=await client.SendAsync(new(WorkerProtocol.Version,Guid.NewGuid(),command,Payload:data is null?null:JsonSerializer.Serialize(data)),token);
+        var reply=await client.SendAsync(new(WorkerProtocol.Version,Guid.NewGuid(),command,Payload:data is string raw ? raw : data is null ? null : JsonSerializer.Serialize(data)),token);
         if (reply.Code!="Ok" || reply.Payload is null) throw new InvalidDataException(reply.Code);
         return JsonSerializer.Deserialize<T>(reply.Payload)??throw new InvalidDataException("InvalidResponse");
     }

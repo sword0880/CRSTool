@@ -1,6 +1,7 @@
 # 架构与开发约定
 
 - [当前架构](CURRENT_ARCHITECTURE.md)：源码项目、依赖方向、进程边界和数据所有权。
+- [2026-12-26 整体架构复核](ARCHITECTURE_REVIEW_20261226.md) 记录跨进程依赖、实际发行包、已实施优化及下一步验收条件。
 - [架构状态](ARCHITECTURE_STATUS.md)：当前实现、最近合并、部署证据和未关闭风险。
 - [项目目录](PROJECT_STRUCTURE.md)：Solution、项目和源码布局。
 - [WPF 桌面生命周期](DESKTOP_LIFECYCLE.md)：锁定、认证、退出、更新重启及 Windows 会话事件边界。

@@ -36,6 +36,7 @@ public sealed partial class BackgroundRuntime
             Payload:data is null?null:JsonSerializer.Serialize(data));
         if (financialData is null) return Reply("UnknownCommand");
         if (fault is not null) return Reply(fault);
+        if (request.Command == "GetFutuSettings") return Reply("Ok", financialData.ReadFutu());
         if (request.Command=="GetFinancialDataSettings") return Reply("Ok",financialData.Read());
         if (request.Command=="FetchFinancialData")
         {
@@ -44,6 +45,25 @@ public sealed partial class BackgroundRuntime
             return Reply("Ok",await financialData.FetchAsync("performance",query,token));
         }
         if (!caller.CanManage) return Reply("Forbidden");
+        if (request.Command == "SaveFutuSettings")
+        {
+            try
+            {
+                var edit = JsonSerializer.Deserialize<FutuEdit>(request.Payload ?? "");
+                if (edit is null) return Reply("InvalidSettings");
+                var saved = financialData.SaveFutu(edit);
+                repository.Audit(caller.Sid, request.RequestId, request.Command, "Ok");
+                return Reply("Ok", saved);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException) { return Reply("InvalidSettings"); }
+        }
+        if (request.Command is "TestFutuSettings" or "FetchFutuSnapshot")
+        {
+            var symbol = request.Command == "FetchFutuSnapshot" ? request.Payload ?? "" : null;
+            var query = await financialData.QueryFutuAsync(symbol, token);
+            repository.Audit(caller.Sid, request.RequestId, request.Command, query.Status);
+            return Reply("Ok", query);
+        }
         if (request.Command=="SaveFinancialDataSettings")
         {
             var edit=JsonSerializer.Deserialize<FinancialDataEdit>(request.Payload??"")??throw new InvalidDataException();

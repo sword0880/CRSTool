@@ -10,7 +10,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $forbiddenExtensions = @('.pdb','.mdb','.cache','.tmp','.log','.user','.suo','.pfx','.p12','.key',
     '.bak','.db','.sqlite','.sqlite3','.crsvault','.crsbak','.ps1','.psm1','.psd1','.ps1xml','.psc1','.pssc','.psrc','.bat','.cmd','.sh','.dmp')
-$forbiddenNames = @('appsettings.Development.json','secrets.json','development-plugin-outputs.txt')
+$forbiddenNames = @('appsettings.Development.json','secrets.json','development-plugin-outputs.txt',
+    'CRS.AI.Gateway.exe','CRS.AI.Gateway.dll','CRS.AI.Gateway.deps.json','CRS.AI.Gateway.runtimeconfig.json',
+    'CRS.AI.Query.dll','CRS.AI.Infrastructure.dll')
 $records = [Collections.Generic.List[object]]::new()
 
 function Assert-CleanFiles([string]$Root, [string]$Label) {
@@ -35,7 +37,7 @@ if ($DesktopDirectory) {
     $root = [IO.Path]::GetFullPath($DesktopDirectory)
     if (Test-Path -LiteralPath (Join-Path $root 'WorkerInstaller')) { throw 'Worker installer must not be embedded in the Desktop package.' }
     foreach ($required in @('CRS.Desktop.Wpf.exe','CRS.Desktop.Wpf.dll','CRS.Desktop.Wpf.deps.json',
-        'CRS.Desktop.Wpf.runtimeconfig.json','Plugins/trusted-plugins.json')) {
+        'CRS.Desktop.Wpf.runtimeconfig.json','CRS.AI.Transport.dll','Plugins/trusted-plugins.json')) {
         if (!(Test-Path -LiteralPath (Join-Path $root $required) -PathType Leaf)) { throw "Desktop package missing $required" }
     }
     $records.Add([pscustomobject]@{
@@ -63,8 +65,9 @@ if ($ArchivePath) {
             }
             if ($entry.Length -gt 512MB) { throw "Desktop ZIP contains an oversized entry: $name" }
         }
-        if (!$names.Contains('CRS.Desktop.Wpf.exe') -or !$names.Contains('Plugins/trusted-plugins.json')) {
-            throw 'Desktop ZIP does not contain the expected WPF entry point and trusted plugin index.'
+        if (!$names.Contains('CRS.Desktop.Wpf.exe') -or !$names.Contains('Plugins/trusted-plugins.json') -or
+            !$names.Contains('CRS.AI.Transport.dll')) {
+            throw 'Desktop ZIP is missing the WPF entry point, AI transport or trusted plugin index.'
         }
         $records.Add([pscustomobject]@{Kind='DesktopArchive';FileCount=$archive.Entries.Count;Bytes=(Get-Item -LiteralPath $ArchivePath).Length;Sha256=(Get-FileHash -LiteralPath $ArchivePath).Hash.ToLowerInvariant()})
     } finally { $archive.Dispose() }

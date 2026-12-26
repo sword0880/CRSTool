@@ -12,10 +12,40 @@ internal static class AdversarialReadChecks
 
     public static async Task RunAsync(Action<bool, string> check)
     {
+        CheckSlidingBudget(check);
         await CheckAdmissionAsync(check);
         await CheckAuditFailureAsync(check);
         await CheckCoverageAsync(check);
         await CheckSinglePageAsync(check);
+    }
+
+    private sealed class BudgetClock : TimeProvider
+    {
+        public long Seconds { get; set; }
+        public override long TimestampFrequency => 1;
+        public override long GetTimestamp() => Seconds;
+    }
+
+    private static void CheckSlidingBudget(Action<bool, string> check)
+    {
+        var clock = new BudgetClock();
+        var budget = new AiReadBudget(new(MaxCallsPerMinute: 2, MaxSubjects: 2)
+            { MaxTotalCallsPerMinute = 3 }, clock);
+        check(budget.TryReserve("a") && budget.TryReserve("b") && !budget.TryReserve("c"),
+            "主体名额已满，拒绝的新主体不占用总预算");
+        clock.Seconds = 30;
+        check(budget.TryReserve("a") && !budget.TryReserve("b"), "已有主体可以用完总预算");
+        clock.Seconds = 59;
+        check(!budget.TryReserve("c"), "未满一分钟不提前释放");
+        clock.Seconds = 60;
+        check(budget.TryReserve("c") && budget.TryReserve("a") && !budget.TryReserve("a"),
+            "边界同时过期时回收空主体，保留窗口内调用");
+        clock.Seconds = 90;
+        check(!budget.TryReserve("b") && budget.TryReserve("a"), "部分过期后主体仍占名额");
+        clock.Seconds = 150;
+        var admitted = 0;
+        Parallel.For(0, 50, _ => { if (budget.TryReserve("a")) Interlocked.Increment(ref admitted); });
+        check(admitted == 2 && budget.TryReserve("b"), "空闲后并发准入严格遵守单主体及总预算");
     }
 
     private static async Task CheckAdmissionAsync(Action<bool, string> check)

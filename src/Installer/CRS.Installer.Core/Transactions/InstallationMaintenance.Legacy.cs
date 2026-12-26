@@ -32,7 +32,7 @@ public sealed partial class InstallationMaintenance
     }
 
     private void LegacyDesktop(List<(string Id,string Path)> scopes, HashSet<string> reserved,
-        InstallationJournalEntry active, int retained)
+        InstallationJournalEntry active, bool hasRollback)
     {
         if (scopes.Count==0) return;
         Dictionary<Guid,List<DesktopEvent>> log;
@@ -69,7 +69,7 @@ public sealed partial class InstallationMaintenance
                     ("DesktopInstallCommitted","Committed")])
                     throw new InvalidDataException();
                 var name = receipt.Version + (staged ? "/staged" : "");
-                if (retained<2 || reserved.Contains(receipt.Version) || receipt.Version==active.PreviousVersion)
+                if (!hasRollback || reserved.Contains(receipt.Version) || receipt.Version==active.PreviousVersion)
                 {
                     items.Add(new(name,"Keep","尚未确认两代或仍受版本保护"));
                     continue;

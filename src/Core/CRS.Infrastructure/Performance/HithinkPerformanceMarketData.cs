@@ -42,7 +42,6 @@ internal sealed class HithinkPerformanceMarketData(IFinancialDataGateway? gatewa
             return new(hash, $"同花顺 {symbol} {from:yyyy-MM-dd} - {to:yyyy-MM-dd}", new PerformanceData { Prices = prices }, raw, "HithinkIndexJSON");
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested) { throw new CrsException("同花顺指数更新超时。"); }
-        catch (HithinkFinanceException error) { throw new CrsException(error.Message); }
         catch (Exception error) when (InvalidProviderResponse(error))
         { throw new CrsException("同花顺指数或汇率数据无效，原有资料已保留。"); }
     }
@@ -71,7 +70,7 @@ internal sealed class HithinkPerformanceMarketData(IFinancialDataGateway? gatewa
         var data = json.RootElement.GetProperty("data");
         if (data.GetProperty("adjust").ValueKind != JsonValueKind.Null) throw new CrsException("指数复权口径不符。");
         var quotes = data.GetProperty("item").EnumerateArray().Select(row =>
-            (Date: HithinkFinanceClient.BeijingDate(row.GetProperty("date_ms").GetInt64()), Close: row.GetProperty("close_price").GetDecimal())).ToArray();
+            (Date: CRS.Timing.BeijingClock.DateFromUnixMilliseconds(row.GetProperty("date_ms").GetInt64()), Close: row.GetProperty("close_price").GetDecimal())).ToArray();
         if ((!allowEmpty && quotes.Length == 0) || quotes.Any(q => q.Date < from || q.Date > to || q.Close <= 0) || quotes.Select(q => q.Date).Distinct().Count() != quotes.Length)
             throw new CrsException("同花顺指数日线缺失、重复或超出查询区间。");
         return quotes.OrderBy(q => q.Date).ToArray();

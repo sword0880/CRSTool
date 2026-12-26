@@ -34,6 +34,33 @@ internal static class SmokeCheck
                 }, args.Contains("--portfolio-local"));
                 return;
             }
+            if (args.Contains("--financial-data-only"))
+            {
+                var model = shell.Settings ?? throw new InvalidOperationException("设置服务未装配。");
+                model.SelectedSection = model.Sections.Single(x => x.Key == "financial-data");
+                var dialog = new SettingsWindow(model) { Owner = window };
+                dialog.Show();
+                try
+                {
+                    var view = dialog.FinancialDataSection;
+                    view.Providers.SelectedIndex = 1;
+                    for (var i=0; i<100 && !view.FutuReady; i++) await Task.Delay(100);
+                    dialog.UpdateLayout();
+                    if (!view.FutuReady || !view.FutuPane.IsVisible || view.FutuAppKey.Password.Length > 0 ||
+                        view.GenerateKey.IsVisible == view.CopyKey.IsVisible || bindingErrors.Errors.Count != 0)
+                        throw new InvalidOperationException("富途配置读取或布局失败。" + string.Join(" ",bindingErrors.Errors));
+                    var index = Array.IndexOf(args, "--image");
+                    if (index >= 0 && index+1 < args.Length) Capture(dialog, args[index+1]);
+                    view.FutuAppKey.Password = "fixture";
+                    view.Providers.SelectedIndex = 0;
+                    dialog.UpdateLayout();
+                    if (!view.HithinkPane.IsVisible || view.FutuAppKey.Password.Length != 0)
+                        throw new InvalidOperationException("切换来源未清理输入。");
+                    Console.Error.WriteLine("smoke: financial data settings passed");
+                }
+                finally { dialog.Close(); }
+                return;
+            }
             if (args.Contains("--rates-only"))
             {
                 await window.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);

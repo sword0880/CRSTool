@@ -242,6 +242,12 @@ jobs:
       - name: Verify common Beijing time semantics
         shell: pwsh
         run: dotnet run --project tests/Plugin/CRS.Tests.NationalTeamWatch -c Release --no-build -- --common-time
+      - name: Verify Worker financial data transport and management contracts
+        shell: pwsh
+        run: dotnet run --project tests/CRS.Tests.Background -c Release --no-build -- --financial-data
+      - name: Verify market data concurrency and Beijing date boundaries
+        shell: pwsh
+        run: dotnet run --project tests/CRS.Tests.Infrastructure -c Release --no-build -- --performance-market-concurrency
       - name: Verify shared bounded HTTP body reads and cancellation
         shell: pwsh
         run: dotnet run --project tests/Plugin/CRS.Tests.NationalTeamWatch -c Release --no-build -- --bounded-content

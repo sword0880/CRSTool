@@ -1,3 +1,4 @@
+using CRS.Worker.Ipc;
 using CRS.Common.Net;
 namespace CRS.Worker.Service;
 public sealed partial class EncryptedTaskRepository : IFinancialDataSettingsStore
