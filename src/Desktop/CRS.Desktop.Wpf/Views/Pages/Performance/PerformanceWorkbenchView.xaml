@@ -5,17 +5,87 @@
  xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF" xmlns:converters="clr-namespace:CRS.DesktopClient.Converters">
  <!-- 从绩效主页面抽出的 UI 子视图；模型由父 Page 提供，业务计算与敏感状态不迁移。 -->
  <UserControl.Resources><converters:PerformanceScopeHeightConverter x:Key="ScopeHeight"/></UserControl.Resources>
- <Grid Margin="12"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-    <Expander Header="账户范围、命名组合与计算口径" IsExpanded="True" MaxHeight="{Binding ActualHeight,RelativeSource={RelativeSource AncestorType=TabControl},Converter={StaticResource ScopeHeight}}" Margin="0,0,0,10"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel IsEnabled="{Binding State.IsIdle}">
+
+ <Grid Margin="0,6,0,0">
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+   <RowDefinition Height="3*"/><RowDefinition Height="Auto"/><RowDefinition Height="2*"/>
+  </Grid.RowDefinitions>
+  <DockPanel>
+   <WrapPanel x:Name="ExportActions" DockPanel.Dock="Right" VerticalAlignment="Top">
+    <Button Content="普通 Excel 导出" Command="{Binding ExportCommand}" Margin="8,0,0,0"/>
+    <Button Content="加密归档导出" Command="{Binding ExportEncryptedCommand}" Margin="8,0,0,0"/>
+    <Button Content="取消操作" Command="{Binding CancelCommand}" Margin="8,0,0,0"/>
+   </WrapPanel>
+   <Expander Header="账户范围与计算口径" IsExpanded="False" MaxHeight="{Binding ActualHeight,RelativeSource={RelativeSource AncestorType=TabControl},Converter={StaticResource ScopeHeight}}" Margin="0,0,0,4"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel IsEnabled="{Binding State.IsIdle}">
      <ItemsControl ItemsSource="{Binding Accounts}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal" Margin="0,8,18,8"><CheckBox IsChecked="{Binding Selected}" Content="{Binding Alias}" ToolTip="{Binding Broker}"/><!-- 小眼睛保留账户详情命令，悬停提示与无障碍名称说明用途。 --><Button ToolTip="查看完整信息" AutomationProperties.Name="查看完整信息" Command="{Binding DataContext.RevealAccountCommand,RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Margin="8,0,0,0" Width="32" Height="32" Padding="4" VerticalAlignment="Center"><ui:SymbolIcon Symbol="Eye24" FontSize="18"/></Button></StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
      <Border Visibility="{Binding HasAccountDetails,Converter={StaticResource BooleanVisibility}}" Background="{DynamicResource BrandAccentPaleBrush}" Padding="12" Margin="0,0,0,8"><StackPanel><TextBlock Text="{Binding AccountDetails}" TextWrapping="Wrap"/><Button Content="收起完整信息" Command="{Binding HideAccountDetailsCommand}" HorizontalAlignment="Left" Margin="0,8,0,0"/></StackPanel></Border>
      <WrapPanel><ComboBox ItemsSource="{Binding Portfolios}" SelectedItem="{Binding SelectedPortfolio}" DisplayMemberPath="Name" Width="145" Margin="0,0,8,0"/><TextBox Text="{Binding PortfolioName,UpdateSourceTrigger=PropertyChanged}" Width="150" Margin="0,0,8,0"/><Button Content="保存组合" Command="{Binding SavePortfolioCommand}" Margin="0,0,12,0"/><ComboBox Width="188" ItemsSource="{Binding Methods}" SelectedIndex="{Binding MethodIndex}" Margin="0,0,12,0"/><TextBlock Text="价格回退天数（0—7）" VerticalAlignment="Center"/><TextBox Text="{Binding FallbackDays}" Width="36" Margin="8,0,0,0"/></WrapPanel>
      <TextBlock Text="起点按日末快照时点计，之后至结束快照的流量纳入区间；精确 TWR 缺流量前后估值时不可计算。" Foreground="{DynamicResource BrandTextHintBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
     </StackPanel></ScrollViewer></Expander>
-    <Grid Grid.Row="1"><Grid.RowDefinitions><RowDefinition Height="2*"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <DataGrid Style="{DynamicResource UiReadOnlyDataGrid}" MinColumnWidth="90" ItemsSource="{Binding Metrics}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="指标" Binding="{Binding Name}" Width="205"/><DataGridTextColumn Header="数值" Binding="{Binding Value}" Width="160"/><DataGridTextColumn Header="质量" Binding="{Binding Quality}" Width="95"/><DataGridTextColumn Header="定义与计算依据" Binding="{Binding Explanation}" Width="*"/></DataGrid.Columns></DataGrid>
-     <DataGrid Style="{DynamicResource UiReadOnlyDataGrid}" MinColumnWidth="90" Grid.Row="1" ItemsSource="{Binding AccountResults}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" Margin="0,10,0,0"><DataGrid.Columns><DataGridTextColumn Header="账户别名" Binding="{Binding AccountAlias}" Width="*"/><DataGridTextColumn Header="券商" Binding="{Binding Broker}"/><DataGridTextColumn Header="期初 NAV" Binding="{Binding OpeningNav,TargetNullValue=不可计算,StringFormat=N2}"/><DataGridTextColumn Header="期末 NAV" Binding="{Binding EndingNav,TargetNullValue=不可计算,StringFormat=N2}"/><DataGridTextColumn Header="现金" Binding="{Binding Cash,StringFormat=N2}"/><DataGridTextColumn Header="融资负债" Binding="{Binding Liabilities,StringFormat=N2}"/><DataGridTextColumn Header="外部净投入" Binding="{Binding NetInvestment,TargetNullValue=不可计算,StringFormat=N2}"/><DataGridTextColumn Header="投资损益" Binding="{Binding Profit,TargetNullValue=不可计算,StringFormat=N2}"/></DataGrid.Columns></DataGrid>
-     <WrapPanel x:Name="ExportActions" Grid.Row="2" Margin="0,12,0,0"><Button Content="普通 Excel 导出" Command="{Binding ExportCommand}" Margin="0,0,12,0"/><Button Content="加密归档导出" Command="{Binding ExportEncryptedCommand}"/><Button Content="取消操作" Command="{Binding CancelCommand}" Margin="12,0,0,0"/></WrapPanel>
-    </Grid>
+  </DockPanel>
+  <ItemsControl Grid.Row="1" ItemsSource="{Binding Highlights}">
+   <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+   <ItemsControl.ItemTemplate><DataTemplate>
+    <Border Style="{StaticResource UiDivider}" Padding="8,6" ToolTip="{Binding Explanation}">
+     <StackPanel>
+      <TextBlock Style="{StaticResource UiHintText}"><Run Text="{Binding Name,Mode=OneWay}"/> · <Run Text="{Binding Quality,Mode=OneWay}"/></TextBlock>
+      <TextBlock Text="{Binding Headline}" FontFamily="{DynamicResource UiNumberFont}" TextWrapping="Wrap" FontSize="19" Margin="0,2,0,0">
+       <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource MetricValue}">
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding Direction}" Value="1"><Setter Property="Foreground" Value="{DynamicResource BrandGainBrush}"/></DataTrigger>
+         <DataTrigger Binding="{Binding Direction}" Value="-1"><Setter Property="Foreground" Value="{DynamicResource BrandLossBrush}"/></DataTrigger>
+        </Style.Triggers>
+       </Style></TextBlock.Style>
+      </TextBlock>
+     </StackPanel>
+    </Border>
+   </DataTemplate></ItemsControl.ItemTemplate>
+  </ItemsControl>
+  <DockPanel Grid.Row="2" Margin="0,5">
+   <ToggleButton DockPanel.Dock="Right" x:Name="ShowMetrics" Content="指标与依据" Padding="10,3"/>
+   <TextBlock Text="净值走势" Style="{StaticResource UiSectionTitle}" VerticalAlignment="Center"/>
+   <ToggleButton x:Name="ShowNav" Content="显示净资产" Margin="14,0" Padding="10,3" HorizontalAlignment="Left"/>
+  </DockPanel>
+  <Grid Grid.Row="3">
+   <Grid><Grid.Style><Style TargetType="Grid"><Style.Triggers>
+    <DataTrigger Binding="{Binding IsChecked,ElementName=ShowMetrics}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+   </Style.Triggers></Style></Grid.Style>
+     <Grid>
+      <Grid.Style><Style TargetType="Grid">
+       <Setter Property="Visibility" Value="Visible"/>
+       <Style.Triggers><DataTrigger Binding="{Binding IsChecked,ElementName=ShowNav}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+      </Style></Grid.Style>
+      <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <lvc:CartesianChart Series="{Binding ComparisonChart.Series}" XAxes="{Binding ComparisonChart.XAxes}" YAxes="{Binding ComparisonChart.YAxes}"
+        Visibility="{Binding HasComparisonPoints,Converter={StaticResource BooleanVisibility}}" LegendPosition="Top" AnimationsSpeed="0:0:0"/>
+      <StackPanel VerticalAlignment="Center" Visibility="{Binding NoComparisonPoints,Converter={StaticResource BooleanVisibility}}">
+       <TextBlock Text="暂无对比曲线" HorizontalAlignment="Center" Style="{StaticResource UiSectionTitle}"/>
+       <Button Content="更新曲线" HorizontalAlignment="Center" Command="{Binding RefreshCurveCommand}" Margin="0,8,0,0"/>
+      </StackPanel>
+      <TextBlock Grid.Row="1" Text="{Binding ComparisonStatus}" Style="{StaticResource UiHintText}" ToolTip="{Binding CurveExplanation}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+     </Grid>
+     <Grid>
+      <Grid.Style><Style TargetType="Grid">
+       <Setter Property="Visibility" Value="Collapsed"/>
+       <Style.Triggers><DataTrigger Binding="{Binding IsChecked,ElementName=ShowNav}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+      </Style></Grid.Style>
+      <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <lvc:CartesianChart Series="{Binding NetAssetsChart.Series}" XAxes="{Binding NetAssetsChart.XAxes}" YAxes="{Binding NetAssetsChart.YAxes}"
+        Visibility="{Binding HasNetAssetsPoints,Converter={StaticResource BooleanVisibility}}" LegendPosition="Top" AnimationsSpeed="0:0:0"/>
+      <StackPanel VerticalAlignment="Center" Visibility="{Binding NoNetAssetsPoints,Converter={StaticResource BooleanVisibility}}">
+       <TextBlock Text="暂无净资产曲线" HorizontalAlignment="Center" Style="{StaticResource UiSectionTitle}"/>
+       <Button Content="更新曲线" HorizontalAlignment="Center" Command="{Binding RefreshCurveCommand}" Margin="0,8,0,0"/>
+      </StackPanel>
+      <TextBlock Grid.Row="1" Text="{Binding NetAssetsStatus}" Style="{StaticResource UiHintText}" ToolTip="{Binding CurveExplanation}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+     </Grid>
    </Grid>
+   <DataGrid Visibility="{Binding IsChecked,ElementName=ShowMetrics,Converter={StaticResource BooleanVisibility}}" Style="{DynamicResource UiDenseDataGrid}" MinColumnWidth="90" ItemsSource="{Binding Metrics}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="指标" Binding="{Binding Name}" Width="205"/><DataGridTextColumn Header="数值" Binding="{Binding Value}" Width="SizeToCells" MinWidth="160"/><DataGridTextColumn Header="质量" Binding="{Binding Quality}" Width="95"/><DataGridTextColumn Header="定义与计算依据" Binding="{Binding Explanation}" Width="SizeToCells"/></DataGrid.Columns></DataGrid>
+  </Grid>
+  <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,7">
+   <TextBlock Text="分账户表现" Style="{StaticResource UiSectionTitle}"/>
+   <TextBlock Text="{Binding AccountResults.Count,StringFormat=共 {0} 个账户}" Style="{StaticResource UiHintText}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+  </StackPanel>
+  <DataGrid Style="{DynamicResource UiDenseDataGrid}" MinColumnWidth="88" FrozenColumnCount="1" Grid.Row="5" ItemsSource="{Binding AccountResults}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="账户别名" Binding="{Binding AccountAlias}" Width="*"/><DataGridTextColumn Header="券商" Binding="{Binding Broker}"/><DataGridTextColumn Header="期初 NAV" Binding="{Binding OpeningNav,TargetNullValue=不可计算,StringFormat=N2}" ElementStyle="{StaticResource UiNumericCell}"/><DataGridTextColumn Header="期末 NAV" Binding="{Binding EndingNav,TargetNullValue=不可计算,StringFormat=N2}" ElementStyle="{StaticResource UiNumericCell}"/><DataGridTextColumn Header="现金" Binding="{Binding Cash,TargetNullValue=不可计算,StringFormat=N2}" ElementStyle="{StaticResource UiNumericCell}"/><DataGridTextColumn Header="融资负债" Binding="{Binding Liabilities,TargetNullValue=不可计算,StringFormat=N2}" ElementStyle="{StaticResource UiNumericCell}"/><DataGridTextColumn Header="外部净投入" Binding="{Binding NetInvestment,TargetNullValue=不可计算,StringFormat=N2}" ElementStyle="{StaticResource UiNumericCell}"/><DataGridTextColumn Header="投资损益" Binding="{Binding Profit,TargetNullValue=不可计算,StringFormat=N2}" ElementStyle="{StaticResource UiNumericCell}"/></DataGrid.Columns></DataGrid>
+ </Grid>
 </UserControl>

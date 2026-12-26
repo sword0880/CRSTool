@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小财牛 · Desktop 设计提案 01（合成数据）</title>
+<link rel="stylesheet" href="preview.css">
+<body>
+<header>
+  <div class="brand"><button id="toggle" aria-label="折叠或展开导航" data-icon="menu"></button><img src="../../../images/PNG/XiaoCaiNiu_64.png" alt="">小财牛</div>
+  <div class="demo">设计预览　/　模拟数据
+    <select aria-label="预览页面" id="page"><option value="performance">投资绩效</option><option value="trades">交易记录</option><option value="overview">概览</option></select>
+    <select aria-label="预览状态" id="state"><option value="normal">正常</option><option value="busy">加载中</option><option value="error">读取失败</option><option value="empty">空数据</option></select>
+  </div>
+  <div class="chrome" aria-hidden="true"><i data-icon="minus"></i><i data-icon="square"></i><i data-icon="x"></i></div>
+</header>
+<div class="shell">
+  <nav aria-label="主导航">
+    <section>
+      <small>工作区</small>
+      <button data-page="overview" data-icon="home">概览</button>
+      <button data-page="performance" data-icon="chart">投资绩效</button>
+      <button data-icon="upload">数据导入</button>
+      <button data-icon="clock">导入历史</button>
+      <button data-page="trades" data-icon="rows">交易记录</button>
+      <button data-icon="calc" class="more">税务与报表</button>
+      <small>研究</small>
+      <button data-icon="eye">观点追踪</button>
+      <button data-icon="building">国家队</button>
+      <button data-icon="chat">我的助手</button>
+      <small>系统</small>
+      <button data-icon="tasks">任务中心</button>
+      <button data-icon="plugin">插件管理</button>
+      <button data-icon="pulse">服务状态</button>
+    </section>
+    <section class="tools">
+      <button data-icon="refresh">检查更新</button>
+      <button data-icon="settings">设置</button>
+      <button data-icon="lock">锁定</button>
+    </section>
+  </nav>
+  <main></main>
+</div>
+<footer><span><b class="dot"></b>后台服务正常</span><span>运行中 <strong>2</strong>　 等待 <strong>0</strong></span><span class="push" data-icon="check">无异常</span></footer>
+<div id="note" role="status" hidden></div>
+<dialog><form method="dialog"><button aria-label="关闭" data-icon="x"></button></form><article></article></dialog>
+<script src="preview.js"></script>
+</body>
+</html>

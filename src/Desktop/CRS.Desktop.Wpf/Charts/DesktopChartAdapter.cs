@@ -87,8 +87,8 @@ public static class DesktopChartAdapter
 
     private sealed record Line(string Name,Func<PerformanceCurvePoint,decimal?> Value);
     private static ChartPresentation Build(PerformanceCurve curve,Line[] lines,string unit)=>new(
-        lines.Select((line,index)=>(ISeries)new LineSeries<ObservablePoint>{Name=line.Name,GeometrySize=6,Fill=null,LineSmoothness=0,
-            Stroke=new SolidColorPaint(index==0?SKColors.DodgerBlue:SKColors.OrangeRed){StrokeThickness=2},GeometryFill=new SolidColorPaint(index==0?SKColors.DodgerBlue:SKColors.OrangeRed),
+        lines.Select((line,index)=>(ISeries)new LineSeries<ObservablePoint>{Name=line.Name,GeometrySize=curve.Points.Length > 24 ? 0 : 5,Fill=null,LineSmoothness=0,
+            Stroke=new SolidColorPaint(index==0?SKColor.Parse("#086B68"):SKColor.Parse("#798C9F")){StrokeThickness=2},GeometryFill=new SolidColorPaint(index==0?SKColor.Parse("#086B68"):SKColor.Parse("#798C9F")),
             Values=curve.Points.Where(p=>line.Value(p).HasValue).Select(p=>new ObservablePoint(p.Date.DayNumber,(double)line.Value(p)!.Value)).ToArray()}).ToArray(),
         [new Axis{MinStep=1,Labeler=v=>v>=DateOnly.MinValue.DayNumber && v<=DateOnly.MaxValue.DayNumber?DateOnly.FromDayNumber((int)v).ToString("yy-MM-dd"):""}],
         [new Axis{Name=unit,MinStep=Step(curve,lines),Labeler=v=>v.ToString("N2")}]);

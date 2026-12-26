@@ -54,42 +54,8 @@
     </Setter.Value>
    </Setter>
   </Style>
-  <Style x:Key="WatchViewTabItem" TargetType="TabItem" BasedOn="{StaticResource WatchTabItem}">
-   <Setter Property="MinHeight" Value="32"/>
-   <Setter Property="Padding" Value="9,4,9,6"/>
-   <Setter Property="Template">
-    <Setter.Value>
-     <ControlTemplate TargetType="TabItem">
-      <Grid x:Name="TabSurface" Background="Transparent">
-       <Border x:Name="TabFocus" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4"
-               Padding="{TemplateBinding Padding}">
-        <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"
-                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
-       </Border>
-       <Border x:Name="TabUnderline" Height="2" Margin="9,0" VerticalAlignment="Bottom"
-               Background="{DynamicResource BrandAccentBrush}" Visibility="Hidden"/>
-      </Grid>
-      <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True">
-        <Setter TargetName="TabFocus" Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/>
-       </Trigger>
-       <Trigger Property="IsSelected" Value="True">
-        <Setter Property="Foreground" Value="{DynamicResource BrandAccentDarkBrush}"/>
-        <Setter TargetName="TabUnderline" Property="Visibility" Value="Visible"/>
-       </Trigger>
-       <Trigger Property="IsKeyboardFocused" Value="True">
-        <Setter TargetName="TabFocus" Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/>
-       </Trigger>
-       <Trigger Property="IsEnabled" Value="False">
-        <Setter TargetName="TabSurface" Property="Opacity" Value="0.65"/>
-       </Trigger>
-      </ControlTemplate.Triggers>
-     </ControlTemplate>
-    </Setter.Value>
-   </Setter>
-  </Style>
  </UserControl.Resources>
- <Grid Margin="16">
+ <Grid Margin="{DynamicResource UiPageInset}">
   <Grid.RowDefinitions>
    <RowDefinition Height="Auto"/><RowDefinition Height="*"/>
   </Grid.RowDefinitions>
@@ -99,10 +65,10 @@
     <Grid.ColumnDefinitions>
      <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
     </Grid.ColumnDefinitions>
-    <TextBlock x:Name="WatchTitle" Text="观点追踪" Style="{DynamicResource UiPageTitle}" FontSize="16"
+    <TextBlock x:Name="WatchTitle" Text="观点追踪" Style="{DynamicResource UiPageTitle}"
                Margin="0,0,14,0" VerticalAlignment="Center"/>
     <TabControl x:Name="ViewTabs" Grid.Column="1" Style="{StaticResource WatchTabStrip}"
-                ItemContainerStyle="{StaticResource WatchViewTabItem}"
+                ItemContainerStyle="{DynamicResource UiWorkspaceTab}"
                 AutomationProperties.Name="观点追踪视图" SelectionChanged="ViewChanged">
      <TabItem Header="标的跟踪"/>
      <TabItem x:Name="MessagesTab" AutomationProperties.Name="最近消息">
@@ -129,7 +95,7 @@
    <Grid.RowDefinitions>
     <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
    </Grid.RowDefinitions>
-  <WrapPanel Margin="0,0,0,7">
+  <WrapPanel Margin="{DynamicResource UiSectionGap}">
    <TabControl x:Name="MarketTabs" Style="{StaticResource WatchTabStrip}" Margin="0,0,10,0"
                ItemContainerStyle="{StaticResource WatchTabItem}" VerticalAlignment="Center"
                AutomationProperties.Name="股票市场" SelectionChanged="MarketChanged"/>
@@ -164,7 +130,7 @@
     <ColumnDefinition x:Name="SplitterColumn" Width="10"/>
     <ColumnDefinition Width="*"/>
    </Grid.ColumnDefinitions>
-   <Border x:Name="StockPane" Style="{DynamicResource UiSurfaceCard}" Padding="10">
+   <Border x:Name="StockPane" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource BrandBorderBrush}" Padding="0,0,8,0">
     <Grid>
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <DockPanel LastChildFill="True">
@@ -229,13 +195,13 @@
      </ControlTemplate>
     </GridSplitter.Template>
    </GridSplitter>
-   <Border x:Name="DetailPane" Grid.Column="2" Style="{DynamicResource UiSurfaceCard}" Padding="12">
+   <Border x:Name="DetailPane" Grid.Column="2" Padding="4,0,0,0">
    <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
      <RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel Margin="0,0,0,7">
      <WrapPanel>
-      <TextBlock x:Name="DetailTitle" Text="请选择股票" Style="{DynamicResource UiSectionTitle}" FontSize="16" Margin="0,0,8,0"/>
+      <TextBlock x:Name="DetailTitle" Text="请选择股票查看原帖" Style="{DynamicResource UiSectionTitle}" Margin="0,0,8,0"/>
       <TextBlock x:Name="DetailCode" VerticalAlignment="Center" Style="{DynamicResource UiHintText}"/>
      </WrapPanel>
      <TextBlock x:Name="StockMentionSummary" Margin="0,4,0,0" FontSize="13" TextWrapping="Wrap" Visibility="Collapsed">
@@ -282,7 +248,7 @@
    </TextBlock>
    <Grid x:Name="Workspace" Grid.Row="2">
     <Grid.ColumnDefinitions><ColumnDefinition x:Name="PortfolioColumn" Width="300"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Border x:Name="PortfolioMaster" Background="{DynamicResource BrandSurfaceBrush}" BorderThickness="1" CornerRadius="9"
+    <Border x:Name="PortfolioMaster" Background="{DynamicResource BrandSurfaceBrush}" BorderThickness="0,0,1,0"
             BorderBrush="{DynamicResource BrandBorderSubtleBrush}">
      <DockPanel Margin="12">
       <StackPanel DockPanel.Dock="Top">
@@ -360,8 +326,8 @@
       </ListBox>
      </DockPanel>
     </Border>
-    <Border Grid.Column="1" x:Name="PortfolioPane" Background="{DynamicResource BrandSurfaceBrush}" BorderThickness="1"
-            BorderBrush="{DynamicResource BrandBorderSubtleBrush}" CornerRadius="9" Margin="12,0,0,0">
+    <Border Grid.Column="1" x:Name="PortfolioPane" Background="{DynamicResource BrandSurfaceBrush}" BorderThickness="0"
+            BorderBrush="{DynamicResource BrandBorderSubtleBrush}" Margin="12,0,0,0">
      <DockPanel Margin="18,14">
       <Button DockPanel.Dock="Top" Content="‹ 返回组合列表" x:Name="PortfolioBack" Click="ReturnToPortfolios"
               HorizontalAlignment="Left" Visibility="Collapsed" Style="{DynamicResource UiGhostButton}"/>
@@ -370,7 +336,7 @@
        <TextBlock x:Name="PortfolioByline" Margin="0,5,0,5" Style="{DynamicResource UiHintText}" TextWrapping="Wrap"/>
        <WrapPanel x:Name="PortfolioActions"/>
        <TextBlock x:Name="PortfolioNote" Margin="0,4,0,6" TextWrapping="Wrap" Foreground="{DynamicResource BrandStatusWarningBrush}"/>
-       <TabControl x:Name="PortfolioTabs" Style="{StaticResource WatchTabStrip}" ItemContainerStyle="{StaticResource WatchViewTabItem}"
+       <TabControl x:Name="PortfolioTabs" Style="{StaticResource WatchTabStrip}" ItemContainerStyle="{DynamicResource UiWorkspaceTab}"
                    SelectionChanged="SwitchPortfolioTab">
         <TabItem Header="调仓时间线"/><TabItem Header="持仓"/><TabItem Header="净值"/><TabItem Header="同步记录"/>
        </TabControl>

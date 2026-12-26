@@ -17,7 +17,13 @@ public sealed partial class PerformanceAccountSelection(InvestmentAccount accoun
     [ObservableProperty] private bool selected=account.Included;
     partial void OnSelectedChanged(bool value)=>changed();
 }
-public sealed record PerformanceMetricDisplay(string Name,string Value,string Quality,string Explanation);
+public sealed record PerformanceMetricDisplay(string Name,string Value,string Quality,string Explanation)
+{
+    // 用领域指标 ID 选取摘要，不依赖本地化名称、排序或对格式化金额的反向解析。
+    public string Id { get; init; } = "";
+    public int Direction { get; init; }
+    public string Headline => Direction > 0 ? "+" + Value : Value;
+}
 public sealed record PerformanceAccountOverviewRow(string Broker, string Alias, DateOnly? Date, string? Currency, decimal? NetAssets, decimal? Cash)
 {
     public PerformanceCurrencyAmount[] CashByCurrency { get; init; } = [];
@@ -135,6 +141,10 @@ public partial class PerformanceViewModel : ObservableObject
     [ObservableProperty] private bool showAccountOverview;
     [ObservableProperty] private string accountBrokerSummary = "正在读取账户资料…";
     public ObservableCollection<PerformanceMetricDisplay> Metrics {get;}=[];
+    public IEnumerable<PerformanceMetricDisplay> Highlights =>
+        from id in new[] { "EndingNav", "Profit", "Twr", "NetInvestment" }
+        join metric in Metrics on id equals metric.Id
+        select metric;
     public ObservableCollection<PerformanceIssue> Issues {get;}=[];
     public ObservableCollection<PerformanceAccountResult> AccountResults {get;}=[];
     public ObservableCollection<PerformanceEventDisplay> Events {get;}=[];
@@ -197,6 +207,7 @@ public partial class PerformanceViewModel : ObservableObject
     public WorkspaceState State=>state;
     public PerformanceViewModel(WorkspaceState state,IPerformanceUseCases? useCases)
     {
+        Metrics.CollectionChanged += (_, _) => OnPropertyChanged(nameof(Highlights));
         this.state=state;this.useCases=useCases;useCases?.SetOnlineUpdatesAllowed(true);
         state.PropertyChanged+=(_,e)=>{if(e.PropertyName==nameof(state.IsBusy))RefreshCommands();};
     }
@@ -372,7 +383,18 @@ public partial class PerformanceViewModel : ObservableObject
     {
         if(closed)return;
         var displayPrivacy=new PerformanceAccountPrivacy(value.Input.Accounts.Concat(workspace?.Data.Accounts??[]),workspace?.AccountIdentities??[]);
-        run=value;Metrics.Clear();foreach(var m in value.Result.Metrics)Metrics.Add(new(m.Name,m.Value is null?"不可计算":m.Unit=="比例"?$"{m.Value:P4}":$"{m.Value:N2} {value.Result.Request.Currency}",Quality(m.Quality),m.Explanation));
+        run=value;
+        Metrics.Clear();
+        foreach (var metric in value.Result.Metrics)
+        {
+            var formatted = metric.Value is null ? "不可计算" : metric.Unit == "比例"
+                ? $"{metric.Value:P4}" : $"{metric.Value:N2} {value.Result.Request.Currency}";
+            Metrics.Add(new(metric.Name, formatted, Quality(metric.Quality), metric.Explanation)
+            {
+                Id = metric.Id,
+                Direction = metric.Id is "Profit" or "Twr" && metric.Value is decimal number ? Math.Sign(number) : 0
+            });
+        }
         Issues.Clear();foreach(var issue in value.Result.Issues)Issues.Add(issue with{AccountAlias=displayPrivacy.Text(issue.AccountAlias)});AccountResults.Clear();foreach(var a in value.Result.Accounts)AccountResults.Add(a with{AccountAlias=displayPrivacy.Text(a.AccountAlias)});
         Exposure.Clear();foreach(var e in value.Result.Exposure)Exposure.Add(e with{AccountAlias=displayPrivacy.Text(e.AccountAlias)});
         Summary=$"{value.Result.EffectiveFrom:yyyy-MM-dd} → {value.Result.Request.To:yyyy-MM-dd} · {value.Result.Request.Currency} · {string.Join("、",value.Result.Accounts.Select(a=>displayPrivacy.Text(a.AccountAlias)))} · 每项指标独立标记质量 · {value.Id[..8]}";RefreshCommands();

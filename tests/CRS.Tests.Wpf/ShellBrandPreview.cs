@@ -27,8 +27,8 @@ internal static class ShellBrandPreview
                 catch(InvalidOperationException) { rejectedMissingResources=true; }
                 if(!rejectedMissingResources)throw new InvalidOperationException("插件 UI 契约未拒绝资源缺失。");
                 var window=new MainWindow(new ShellViewModel(new FakeUseCases(),new SilentInteraction()));
-                if(window.IsNavigationExpanded)
-                    throw new InvalidOperationException("首次主窗体没有默认收起Logo/左侧品牌区。");
+                if(!window.IsNavigationExpanded)
+                    throw new InvalidOperationException("首次主窗体没有默认展开Logo/左侧品牌区。");
                 var button=window.FindName("NavigationToggleButton") as System.Windows.Controls.Button
                     ??throw new InvalidOperationException("主窗口缺少统一导航按钮。");
                 var brand=window.FindName("BrandIdentity") as FrameworkElement
@@ -63,7 +63,7 @@ internal static class ShellBrandPreview
                             throw new InvalidOperationException($"全局运行状态栏未正确布局: width={width}, expanded={expanded}, footer={footer.ActualHeight}");
                         if(Math.Abs(footer.TranslatePoint(new Point(0,0),layout).Y+footer.ActualHeight-880)>2)
                             throw new InvalidOperationException("底部状态栏未固定在主窗口底边。");
-                        var expected=expanded?206:56;
+                        var expected=expanded?182:56;
                         if(window.IsNavigationExpanded!=expanded||Math.Abs(header.ActualWidth-expected)>1
                             ||Math.Abs(pluginSurface.Margin.Left-expected)>1
                             ||brand.Visibility!=(expanded?Visibility.Visible:Visibility.Collapsed)
@@ -73,7 +73,7 @@ internal static class ShellBrandPreview
                                 $"expandedActual={window.IsNavigationExpanded}, header={header.ActualWidth}, expected={expected}, " +
                                 $"margin={pluginSurface.Margin.Left}, brand={brand.Visibility}, hit={brand.IsHitTestVisible}, toggleHit={button.IsHitTestVisible}");
                         // 真正执行布局后的命中测试：检查鼠标落点是否击中按钮，而非仅 RaiseEvent 模拟 Click。
-                        foreach(var clickX in (expanded ? new[]{28d,80d,156d,192d} : new[]{28d}))
+                        foreach(var clickX in (expanded ? new[]{28d,80d,146d,174d} : new[]{28d}))
                         {
                             var hitPoint=button.TranslatePoint(new Point(clickX,26),layout);
                             var visual=VisualTreeHelper.HitTest(layout,hitPoint)?.VisualHit;

@@ -8,8 +8,7 @@
   <converters:UtcTimestampConverter x:Key="TaskTime"/>
  </Page.Resources>
  <ScrollViewer VerticalScrollBarVisibility="Auto">
-  <StackPanel Margin="24,26,32,24">
-   <TextBlock Text="概览" Style="{StaticResource PageTitle}" Margin="0,0,0,16"/>
+  <StackPanel Margin="{DynamicResource UiPageInset}">
    <DockPanel Margin="0,0,0,12">
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
      <Label Content="税务年度" Target="{Binding ElementName=YearSelector}" VerticalAlignment="Center"/>
@@ -21,7 +20,7 @@
       </ComboBox.ItemTemplate>
      </ComboBox>
     </StackPanel>
-    <TextBlock Text="年度税务" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    <TextBlock Text="年度概览" Style="{StaticResource PageTitle}" Margin="0" VerticalAlignment="Center"/>
    </DockPanel>
    <TextBlock Text="正在读取年度结果……" Style="{StaticResource Subtitle}"
               Visibility="{Binding IsReading, Converter={StaticResource BooleanVisibility}}" AutomationProperties.LiveSetting="Polite"/>
@@ -77,38 +76,36 @@
        </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
-    <Grid Margin="0,0,0,20">
-     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-     <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-     <Button Style="{StaticResource MetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="trades" Margin="0,0,6,12">
+    <UniformGrid Columns="4" Margin="0,4,0,12">
+     <Button BorderThickness="0" Style="{StaticResource MetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="trades">
       <StackPanel>
-       <TextBlock Text="交易记录" Foreground="#64748B"/>
+       <TextBlock Text="交易记录" Foreground="{DynamicResource BrandTextHintBrush}"/>
        <TextBlock Text="{Binding TradeCount}" Style="{StaticResource MetricValue}"/>
-       <TextBlock Text="该结果已导入的交易笔数" Foreground="{DynamicResource BrandTextHintBrush}"/>
+       <TextBlock Text="该结果已导入的交易笔数" Style="{StaticResource UiHintText}"/>
       </StackPanel>
      </Button>
-     <Button Grid.Column="1" Style="{StaticResource MetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="review" Margin="6,0,0,12">
+     <Button Style="{StaticResource MetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="review">
       <StackPanel>
-       <TextBlock Text="待核对" Foreground="#64748B"/>
-       <TextBlock Text="{Binding IssueCount}" Style="{StaticResource MetricValue}"/>
-       <TextBlock Text="查看问题与人工依据" Foreground="{DynamicResource BrandTextHintBrush}"/>
+       <TextBlock Text="待核对" Foreground="{DynamicResource BrandTextHintBrush}"/>
+       <TextBlock Text="{Binding IssueCount}" Foreground="{DynamicResource BrandStatusWarningBrush}" Style="{StaticResource MetricValue}"/>
+       <TextBlock Text="查看问题与人工依据" Style="{StaticResource UiHintText}"/>
       </StackPanel>
      </Button>
-     <Button Grid.Row="1" Style="{StaticResource MetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="fifo" Margin="0,0,6,0">
+     <Button Style="{StaticResource MetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="fifo">
       <StackPanel>
-       <TextBlock Text="FIFO 匹配明细" Foreground="#64748B"/>
+       <TextBlock Text="FIFO 匹配明细" Foreground="{DynamicResource BrandTextHintBrush}"/>
        <TextBlock Text="{Binding MatchCount}" Style="{StaticResource MetricValue}"/>
-       <TextBlock Text="已生成的成本匹配批次" Foreground="{DynamicResource BrandTextHintBrush}"/>
+       <TextBlock Text="已生成的成本匹配批次" Style="{StaticResource UiHintText}"/>
       </StackPanel>
      </Button>
-     <Button Grid.Row="1" Grid.Column="1" Style="{StaticResource MetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="tax" Margin="6,0,0,0">
+     <Button Style="{StaticResource MetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="tax">
       <StackPanel>
-       <TextBlock Text="税务计算" Foreground="#64748B"/>
-       <TextBlock Text="{Binding TaxStatus}" Style="{StaticResource MetricValue}"/>
-       <TextBlock Text="{Binding TaxHint}" Foreground="{DynamicResource BrandTextHintBrush}"/>
+       <TextBlock Text="税务计算" Foreground="{DynamicResource BrandTextHintBrush}"/>
+       <TextBlock Text="{Binding TaxStatus}" TextWrapping="Wrap" FontSize="18" Style="{StaticResource MetricValue}"/>
+       <TextBlock Text="{Binding TaxHint}" Style="{StaticResource UiHintText}"/>
       </StackPanel>
      </Button>
-    </Grid>
+    </UniformGrid>
    </StackPanel>
    <Border BorderBrush="{DynamicResource BrandBorderSubtleBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,0" Margin="0,0,0,16"
            Visibility="{Binding Performance.Available, Converter={StaticResource BooleanVisibility}}">
@@ -122,25 +119,33 @@
      </TextBlock>
     </DockPanel>
    </Border>
-   <Border Style="{StaticResource Card}">
+   <Border Style="{StaticResource UiDivider}" BorderThickness="0,1,0,0">
     <StackPanel>
      <DockPanel Margin="0,0,0,14">
       <ui:Button DockPanel.Dock="Right" Content="查看全部" Command="{Binding NavigateCommand}" CommandParameter="history"
                  Appearance="Transparent" Foreground="{DynamicResource BrandAccentBrush}"/>
-      <TextBlock Text="最近导入（所有年度）" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      <TextBlock Text="最近导入（所有年度）" Style="{StaticResource UiSectionTitle}" VerticalAlignment="Center"/>
      </DockPanel>
+     <Border Background="{DynamicResource BrandSurfaceAltBrush}" Padding="10,7">
+      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="170"/><ColumnDefinition Width="100"/><ColumnDefinition Width="100"/></Grid.ColumnDefinitions>
+       <TextBlock Text="券商 · 税务年度" Style="{StaticResource UiHintText}"/>
+       <TextBlock Grid.Column="1" Text="导入时间（北京时间）" Style="{StaticResource UiHintText}"/>
+       <TextBlock Grid.Column="2" Text="待核对" Style="{StaticResource UiHintText}"/>
+       <TextBlock Grid.Column="3" Text="任务状态" Style="{StaticResource UiHintText}"/>
+      </Grid>
+     </Border>
      <ItemsControl ItemsSource="{Binding RecentTasks}">
       <ItemsControl.ItemTemplate>
        <DataTemplate>
         <Button Command="{Binding DataContext.OpenTaskCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                CommandParameter="{Binding}" Style="{StaticResource MetricButton}" BorderThickness="0" Padding="0,12"
+                CommandParameter="{Binding}" Style="{StaticResource MetricButton}" BorderThickness="0,0,0,1" Padding="10,9"
                 ToolTip="打开这份任务的核算结果">
          <Grid>
           <Grid.ColumnDefinitions>
            <ColumnDefinition Width="*"/><ColumnDefinition Width="170"/><ColumnDefinition Width="100"/><ColumnDefinition Width="100"/>
           </Grid.ColumnDefinitions>
           <TextBlock VerticalAlignment="Center"><Run Text="{Binding Broker, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Year, Mode=OneWay}"/></TextBlock>
-          <TextBlock Grid.Column="1" Text="{Binding CreatedUtc, Converter={StaticResource TaskTime}}" Foreground="#64748B" VerticalAlignment="Center"/>
+          <TextBlock Grid.Column="1" Text="{Binding CreatedUtc, Converter={StaticResource TaskTime}}" Foreground="{DynamicResource BrandTextHintBrush}" VerticalAlignment="Center"/>
           <TextBlock Grid.Column="2" Text="{Binding Issues, StringFormat=待核对 {0} 项}" VerticalAlignment="Center"/>
           <TextBlock Grid.Column="3" Text="{Binding Complete, Converter={StaticResource HistoryStatus}}" VerticalAlignment="Center"/>
          </Grid>

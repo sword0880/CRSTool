@@ -1,21 +1,61 @@
 <Page x:Class="CRS.DesktopClient.Views.Pages.TradesPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
- <Grid Margin="24,26,32,24"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-  <StackPanel><TextBlock Text="交易记录" Style="{StaticResource PageTitle}"/><TextBlock Text="{Binding TradesHint}" Style="{StaticResource Subtitle}"/></StackPanel>
-  <DataGrid Grid.Row="1" ItemsSource="{Binding Trades}" AutoGenerateColumns="False">
+ <Grid Margin="{DynamicResource UiPageInset}">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <DockPanel Margin="0,0,0,12">
+   <TextBlock Text="交易记录" Style="{StaticResource PageTitle}" Margin="0,0,16,0"/>
+   <TextBlock Text="{Binding TradesHint}" Style="{StaticResource UiHintText}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+  </DockPanel>
+  <DataGrid x:Name="TradesGrid" Grid.Row="1" ItemsSource="{Binding Trades}" AutoGenerateColumns="False"
+            Style="{StaticResource UiFilterableDataGrid}" FrozenColumnCount="1" MinColumnWidth="64"
+            RowHeight="32" AutomationProperties.Name="交易记录">
    <DataGrid.Columns>
-    <DataGridTextColumn Header="账户" Binding="{Binding Key.Account}"/>
-    <DataGridTextColumn Header="券商" Binding="{Binding Key.Broker}"/>
     <DataGridTextColumn Header="证券" Binding="{Binding Symbol}"/>
-    <DataGridTextColumn Header="币种" Binding="{Binding Key.Currency}"/>
     <DataGridTextColumn Header="成交时间" Binding="{Binding Time, StringFormat=yyyy-MM-dd HH:mm:ss}" Width="170"/>
     <DataGridTextColumn Header="方向" Binding="{Binding Side}"/>
-    <DataGridTextColumn Header="数量" Binding="{Binding Quantity, StringFormat=G29}"/>
-    <DataGridTextColumn Header="价格" Binding="{Binding Price, StringFormat=G29}"/>
-    <DataGridTextColumn Header="金额" Binding="{Binding Gross, StringFormat=N2}"/>
-    <DataGridTextColumn Header="费用" Binding="{Binding Fee, StringFormat=N2}"/>
-    <DataGridTextColumn Header="净变动" Binding="{Binding Net, StringFormat=N2}"/>
-    <DataGridTextColumn Header="来源文件" Binding="{Binding File}" Width="*"/>
+    <DataGridTextColumn Header="数量" Binding="{Binding Quantity, StringFormat=G29}" ElementStyle="{StaticResource UiNumericCell}"/>
+    <DataGridTextColumn Header="价格" Binding="{Binding Price, StringFormat=G29}" ElementStyle="{StaticResource UiNumericCell}"/>
+    <DataGridTextColumn Header="币种" Binding="{Binding Key.Currency}"/>
+    <DataGridTextColumn Header="金额" Binding="{Binding Gross, StringFormat=N2}" ElementStyle="{StaticResource UiNumericCell}"/>
+    <DataGridTextColumn Header="费用" Binding="{Binding Fee, StringFormat=N2}" ElementStyle="{StaticResource UiNumericCell}"/>
+    <DataGridTextColumn Header="净变动" Binding="{Binding Net, StringFormat=N2}" ElementStyle="{StaticResource UiNumericCell}"/>
+    <DataGridTextColumn Header="账户" Binding="{Binding Key.Account}"/>
+    <DataGridTextColumn Header="券商" Binding="{Binding Key.Broker}"/>
+    <DataGridTextColumn Header="来源文件" Binding="{Binding File}" Width="SizeToCells" MinWidth="160"/>
    </DataGrid.Columns>
   </DataGrid>
+  <TextBlock Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Text="当前没有可显示的交易" IsHitTestVisible="False">
+   <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource UiHintText}">
+    <Setter Property="Visibility" Value="Collapsed"/>
+    <Style.Triggers><DataTrigger Binding="{Binding HasItems,ElementName=TradesGrid}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+   </Style></TextBlock.Style>
+  </TextBlock>
+  <!-- 详情仅引用当前选中项，筛选或清空时不能滞留旧文件名。 -->
+  <Border Grid.Row="2" DataContext="{Binding SelectedItem,ElementName=TradesGrid}" BorderThickness="0,1,0,0" Padding="8,10,8,0">
+   <Border.Style><Style TargetType="Border" BasedOn="{StaticResource UiDivider}">
+    <Style.Triggers><DataTrigger Binding="{Binding}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+   </Style></Border.Style>
+   <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1.4*"/><ColumnDefinition/><ColumnDefinition Width="2.6*"/><ColumnDefinition Width="1.5*"/></Grid.ColumnDefinitions>
+    <StackPanel Grid.Column="0" Margin="0,0,10,0">
+     <TextBlock Style="{StaticResource UiHintText}" Text="证券"/>
+     <TextBlock Text="{Binding Symbol}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Symbol}"/>
+    </StackPanel>
+    <StackPanel Grid.Column="1" Margin="0,0,10,0">
+     <TextBlock Style="{StaticResource UiHintText}" Text="账户"/>
+     <TextBlock Text="{Binding Key.Account}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Key.Account}"/>
+    </StackPanel>
+    <StackPanel Grid.Column="2" Margin="0,0,10,0">
+     <TextBlock Style="{StaticResource UiHintText}" Text="券商"/>
+     <TextBlock Text="{Binding Key.Broker}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Key.Broker}"/>
+    </StackPanel>
+    <StackPanel Grid.Column="3" Margin="0,0,10,0">
+     <TextBlock Style="{StaticResource UiHintText}" Text="来源文件"/>
+     <TextBlock Text="{Binding File}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding File}"/>
+    </StackPanel>
+    <StackPanel Grid.Column="4" Margin="0,0,10,0">
+     <TextBlock Style="{StaticResource UiHintText}" Text="{Binding Key.Currency,StringFormat=净变动 · {0}}"/>
+     <TextBlock Text="{Binding Net,StringFormat=N2}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Net}"/>
+    </StackPanel>
+   </Grid>
+  </Border>
  </Grid>
 </Page>

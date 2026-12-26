@@ -2,7 +2,7 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml" xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF" Style="{DynamicResource UiPageRoot}">
  <!-- 公布序列和完整低估研究分开标识，缺PB/覆盖/基本面不能由图表低点代替。 -->
- <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="20">
+ <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="{DynamicResource UiPageInset}">
   <TextBlock Text="行业估值研究" Style="{DynamicResource UiPageTitle}"/>
   <TextBlock Text="国证行业公布滚动PE · 深沪京市场 · 一级行业 · 剔亏样本" Margin="0,8" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock Text="PB、市值覆盖率、价格走势和基本面尚未齐全；公布PE较低或区间分位较低都不能单独证明低估。" TextWrapping="Wrap"/>

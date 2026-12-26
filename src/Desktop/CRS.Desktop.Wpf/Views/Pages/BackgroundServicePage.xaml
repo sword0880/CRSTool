@@ -12,7 +12,7 @@
    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
   </Style>
  </UserControl.Resources>
- <Grid Margin="24">
+ <Grid Margin="{DynamicResource UiPageInset}">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
   <StackPanel>
    <TextBlock Text="任务中心" FontSize="24"/>

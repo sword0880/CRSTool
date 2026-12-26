@@ -2,8 +2,8 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF" Style="{DynamicResource UiPageRoot}">
  <!-- 研究页只消费后端报告；来源未接入主产品前不在主导航伪装为可用实时能力。 -->
- <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="20">
-  <TextBlock Text="行业比较研究" Style="{DynamicResource UiPageTitle}" FontSize="24"/>
+ <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="{DynamicResource UiPageInset}">
+  <TextBlock Text="行业比较研究" Style="{DynamicResource UiPageTitle}"/>
   <TextBlock Text="{Binding Caption}" Margin="0,8"/>
   <TextBlock Text="{Binding Provenance}" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <WrapPanel Margin="0,12"><TextBlock Text="显示指标" VerticalAlignment="Center" Margin="0,0,12,0"/>

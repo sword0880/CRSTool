@@ -4,20 +4,20 @@
  <SolidColorBrush x:Key="BrandAccentBrush" Color="#C13D24"/>
  <SolidColorBrush x:Key="BrandAccentDarkBrush" Color="#A83A24"/>
  <SolidColorBrush x:Key="BrandAccentPaleBrush" Color="#FFF1E8"/>
- <SolidColorBrush x:Key="BrandAccentSoftBrush" Color="#FFF4E9"/>
- <SolidColorBrush x:Key="BrandCanvasBrush" Color="#FBF7F2"/>
+ <SolidColorBrush x:Key="BrandAccentSoftBrush" Color="#FDF4EF"/>
+ <SolidColorBrush x:Key="BrandCanvasBrush" Color="#FFFFFF"/>
  <SolidColorBrush x:Key="BrandSurfaceBrush" Color="#FFFFFF"/>
- <SolidColorBrush x:Key="BrandSurfaceAltBrush" Color="#FFFCF9"/>
- <SolidColorBrush x:Key="BrandHoverSurfaceBrush" Color="#FFF6EF"/>
- <SolidColorBrush x:Key="BrandPressedSurfaceBrush" Color="#FCE8DB"/>
- <SolidColorBrush x:Key="StockPostHighlightBrush" Color="#EDE8E1"/>
- <SolidColorBrush x:Key="BrandBorderBrush" Color="#EADFD5"/>
- <SolidColorBrush x:Key="BrandBorderSubtleBrush" Color="#F0E6DC"/>
- <SolidColorBrush x:Key="BrandBorderStrongBrush" Color="#E5AD95"/>
- <SolidColorBrush x:Key="BrandScrollThumbBrush" Color="#CDBAAE"/>
- <SolidColorBrush x:Key="BrandTextPrimaryBrush" Color="#38251F"/>
- <SolidColorBrush x:Key="BrandTextSecondaryBrush" Color="#865F4B"/>
- <SolidColorBrush x:Key="BrandTextMutedBrush" Color="#846F60"/>
+ <SolidColorBrush x:Key="BrandSurfaceAltBrush" Color="#F5F6F7"/>
+ <SolidColorBrush x:Key="BrandHoverSurfaceBrush" Color="#EEF1F3"/>
+ <SolidColorBrush x:Key="BrandPressedSurfaceBrush" Color="#FFE8DE"/>
+ <SolidColorBrush x:Key="StockPostHighlightBrush" Color="#E6E9EB"/>
+ <SolidColorBrush x:Key="BrandBorderBrush" Color="#D9DEE1"/>
+ <SolidColorBrush x:Key="BrandBorderSubtleBrush" Color="#E7EAEC"/>
+ <SolidColorBrush x:Key="BrandBorderStrongBrush" Color="#CE785E"/>
+ <SolidColorBrush x:Key="BrandScrollThumbBrush" Color="#B4BEC4"/>
+ <SolidColorBrush x:Key="BrandTextPrimaryBrush" Color="#20272C"/>
+ <SolidColorBrush x:Key="BrandTextSecondaryBrush" Color="#505D66"/>
+ <SolidColorBrush x:Key="BrandTextMutedBrush" Color="#5B6871"/>
  <!-- 语义状态色：不能将涨跌、审核与业务风险误认为品牌强调色。 -->
  <SolidColorBrush x:Key="BrandStatusInfoBrush" Color="#475569"/>
  <SolidColorBrush x:Key="BrandStatusInfoSurfaceBrush" Color="#F1F5F9"/>
@@ -28,5 +28,8 @@
  <SolidColorBrush x:Key="BrandStatusErrorBrush" Color="#B42318"/>
  <SolidColorBrush x:Key="BrandStatusErrorSurfaceBrush" Color="#FEF2F2"/>
  <!-- 面板说明、数据质量状态与通用标签共用的辅助文本资源。 -->
- <SolidColorBrush x:Key="BrandTextHintBrush" Color="#64748B"/>
+ <SolidColorBrush x:Key="BrandTextHintBrush" Color="#5E6971"/>
+ <!-- 盈亏与操作状态分离。现金变动不使用这两种颜色。 -->
+ <SolidColorBrush x:Key="BrandGainBrush" Color="#B42D38"/>
+ <SolidColorBrush x:Key="BrandLossBrush" Color="#087654"/>
 </ResourceDictionary>

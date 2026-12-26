@@ -162,6 +162,7 @@ public partial class MainWindow : FluentWindow
         var route = page.Route;
         var pluginId = page.PluginId;
         var research = route == MarketResearchRoute;
+        var direct = research || pluginId == "crs.xueqiu-watch";
         var item = research ? CreateMenuItem("市场研究", SymbolRegular.Search24) : CreateMenuItem(page.Contribution.Title, SymbolRegular.Apps24);
         item.Tag = route; item.ToolTip = page.Contribution.Title;
         item.Click += (_, _) =>
@@ -173,13 +174,13 @@ public partial class MainWindow : FluentWindow
                 // Resolve by route, never retain a delegate or page from the previous session.
                 var current = plugins?.Pages.SingleOrDefault(p => p.Route == route);
                 if (current is null) return;
-                OpenNavigationGroup(research ? null : ExtensionsGroup);
+                OpenNavigationGroup(direct ? null : ExtensionsGroup);
                 ShowHostedPage(current.Contribution.CreateView(), pluginId);
             }
             catch (Exception error) { HidePlugin(); System.Windows.MessageBox.Show(this,"插件页面无法打开；类别："+error.GetType().Name,"插件状态"); }
         };
         RegisterNavigationLeaf(item); pluginItems.Add(item);
-        if (research) Navigation.MenuItems.Insert(Navigation.MenuItems.IndexOf(ExtensionsGroup), item);
+        if (direct) Navigation.MenuItems.Insert(Navigation.MenuItems.IndexOf(ExtensionsGroup), item);
         else { ExtensionsGroup.MenuItems.Add(item); ExtensionsGroup.Visibility = System.Windows.Visibility.Visible; }
     }
 

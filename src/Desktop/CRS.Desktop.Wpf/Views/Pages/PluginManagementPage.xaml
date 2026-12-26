@@ -3,32 +3,32 @@
  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
  <!-- 表格风格归全局语义样式；此页只保留插件数据与布局。 -->
 
- <TabControl x:Name="PluginTabs" Margin="28,24" SelectionChanged="OnPluginTabChanged">
+ <TabControl x:Name="PluginTabs" Margin="{DynamicResource UiPageInset}" SelectionChanged="OnPluginTabChanged">
  <TabItem Header="已安装">
- <Grid Margin="0,16,0,0"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-  <StackPanel Margin="0,0,0,20"><TextBlock Text="插件管理" Style="{DynamicResource UiPageTitle}"/>
+ <Grid Margin="0,10,0,0"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+  <StackPanel Margin="0,0,0,8"><TextBlock Text="插件管理" Style="{DynamicResource UiPageTitle}"/>
    <TextBlock Text="查看插件运行状态，管理下次启动时的启用设置。" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,8,0,0"/>
   </StackPanel>
   <!-- 概览与比例条仅投影宿主实际状态，不把待生效设置计入当前运行数。 -->
-  <Border Grid.Row="1" Background="{DynamicResource BrandAccentPaleBrush}" BorderBrush="{DynamicResource BrandAccentSoftBrush}" BorderThickness="1" CornerRadius="12" Padding="20" Margin="0,0,0,20">
+  <Border Grid.Row="1" Style="{StaticResource UiDivider}" Margin="0,0,0,10">
    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <StackPanel><TextBlock Text="运行中" Foreground="{DynamicResource BrandTextSecondaryBrush}"/><TextBlock Text="{Binding Running}" FontSize="30" FontWeight="SemiBold" Foreground="{DynamicResource BrandAccentBrush}" Margin="0,4"/></StackPanel>
-    <StackPanel Grid.Column="1"><TextBlock Text="已禁用" Foreground="{DynamicResource BrandTextSecondaryBrush}"/><TextBlock Text="{Binding Disabled}" FontSize="30" FontWeight="SemiBold" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,4"/></StackPanel>
-    <StackPanel Grid.Column="2"><TextBlock Text="异常" Foreground="{DynamicResource BrandTextSecondaryBrush}"/><TextBlock Text="{Binding Failed}" FontSize="30" FontWeight="SemiBold" Foreground="{DynamicResource BrandStatusWarningBrush}" Margin="0,4"/></StackPanel>
+    <StackPanel><TextBlock Text="运行中" Foreground="{DynamicResource BrandTextSecondaryBrush}"/><TextBlock Text="{Binding Running}" FontSize="21" FontWeight="SemiBold" Foreground="{DynamicResource BrandStatusSuccessBrush}" Margin="0,4"/></StackPanel>
+    <StackPanel Grid.Column="1"><TextBlock Text="已禁用" Foreground="{DynamicResource BrandTextSecondaryBrush}"/><TextBlock Text="{Binding Disabled}" FontSize="21" FontWeight="SemiBold" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,4"/></StackPanel>
+    <StackPanel Grid.Column="2"><TextBlock Text="异常" Foreground="{DynamicResource BrandTextSecondaryBrush}"/><TextBlock Text="{Binding Failed}" FontSize="21" FontWeight="SemiBold" Foreground="{DynamicResource BrandStatusWarningBrush}" Margin="0,4"/></StackPanel>
    </Grid>
   </Border>
-  <Border Grid.Row="2" Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="18">
+  <Border Grid.Row="2" Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="0" Padding="0">
    <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <DockPanel Margin="0,0,0,12"><TextBlock DockPanel.Dock="Right" Text="{Binding TotalLabel}" Foreground="{DynamicResource BrandTextHintBrush}"/><TextBlock Text="本机插件" FontSize="18" FontWeight="SemiBold"/></DockPanel>
+    <DockPanel Margin="0,0,0,12"><TextBlock DockPanel.Dock="Right" Text="{Binding TotalLabel}" Foreground="{DynamicResource BrandTextHintBrush}"/><TextBlock Text="本机插件" Style="{StaticResource UiSectionTitle}"/></DockPanel>
     <ProgressBar Grid.Row="1" Height="5" Minimum="0" Maximum="{Binding ChartMaximum,Mode=OneWay}" Value="{Binding Running,Mode=OneWay}" Foreground="{DynamicResource BrandAccentBrush}" Background="{DynamicResource BrandBorderBrush}" ToolTip="{Binding RunningLabel}" Margin="0,0,0,16"/>
-    <DataGrid x:Name="PluginTable" SelectionChanged="OnPluginSelectionChanged" Grid.Row="2" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserSortColumns="False" HeadersVisibility="Column" GridLinesVisibility="None" RowHeaderWidth="0" BorderThickness="0" Background="{DynamicResource BrandSurfaceBrush}" RowHeight="88" HorizontalScrollBarVisibility="Disabled" SelectionMode="Single" SelectionUnit="FullRow" AlternationCount="2" EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AutomationProperties.Name="插件运行状态表格" ColumnHeaderStyle="{DynamicResource UiPluginTableHeader}" RowStyle="{DynamicResource UiPluginTableRow}" CellStyle="{DynamicResource UiPluginTableCell}">
+    <DataGrid x:Name="PluginTable" SelectionChanged="OnPluginSelectionChanged" Grid.Row="2" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserSortColumns="False" HeadersVisibility="Column" GridLinesVisibility="None" RowHeaderWidth="0" BorderThickness="0" Background="{DynamicResource BrandSurfaceBrush}" RowHeight="64" HorizontalScrollBarVisibility="Auto" SelectionMode="Single" SelectionUnit="FullRow" AlternationCount="2" EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AutomationProperties.Name="插件运行状态表格" ColumnHeaderStyle="{DynamicResource UiPluginTableHeader}" RowStyle="{DynamicResource UiPluginTableRow}" CellStyle="{DynamicResource UiPluginTableCell}">
      <DataGrid.Columns>
       <DataGridTemplateColumn Header="插件" Width="2*" MinWidth="190"><DataGridTemplateColumn.CellTemplate><DataTemplate>
        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0"><Border Background="{DynamicResource BrandAccentPaleBrush}" CornerRadius="9" Padding="10" Margin="0,0,12,0"><ui:SymbolIcon Symbol="Apps24" FontSize="22" Foreground="{DynamicResource BrandAccentBrush}"/></Border>
         <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Name}" Foreground="{DynamicResource BrandTextPrimaryBrush}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/><TextBlock Text="{Binding Id}" FontSize="12" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,5,0,0"/></StackPanel>
        </StackPanel>
       </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-      <DataGridTextColumn Header="版本" Binding="{Binding Version}" Width="78"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Foreground" Value="#475569"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
+      <DataGridTextColumn Header="版本" Binding="{Binding Version}" Width="78"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Foreground" Value="{DynamicResource BrandTextSecondaryBrush}"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
       <DataGridTemplateColumn Header="当前状态" Width="100"><DataGridTemplateColumn.CellTemplate><DataTemplate>
        <Border Style="{DynamicResource UiPluginStatePill}"><TextBlock Text="{Binding StateLabel}" Style="{DynamicResource UiPluginStateText}"/></Border>
       </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
@@ -65,7 +65,7 @@
     <ItemsControl x:Name="CatalogEntries">
      <ItemsControl.ItemTemplate><DataTemplate>
       <Border Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="1"
-       CornerRadius="10" Padding="16" Margin="0,0,0,10">
+       Padding="6,12" Margin="0,0,0,4" CornerRadius="0">
        <DockPanel>
         <Button DockPanel.Dock="Right" Content="{Binding Action}" IsEnabled="{Binding CanAct}" Click="OnInstallCatalogPlugin"
          Tag="{Binding}" VerticalAlignment="Center" Padding="12,5" Margin="12,0,0,0"/>

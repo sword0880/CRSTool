@@ -32,6 +32,7 @@ internal static class CompactNavigationChecks
                 app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri($"pack://application:,,,/CRS.Desktop.Wpf;component/Styles/{name}.xaml")});
             Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(((SolidColorBrush)app.FindResource("BrandAccentBrush")).Color,Wpf.Ui.Appearance.ApplicationTheme.Light);
             var shell=new MainWindow(new ShellViewModel(new FakeUseCases(),new SilentInteraction()));
+            shell.IsNavigationExpanded=false;
             var layout=(FrameworkElement)shell.Content;shell.Content=null;layout.DataContext=shell.DataContext;
             var canvas=new Border{Background=(Brush)app.FindResource("BrandCanvasBrush"),Child=layout};
             var host=new Window{Content=canvas,Width=1040,Height=700,WindowStartupLocation=WindowStartupLocation.CenterScreen};

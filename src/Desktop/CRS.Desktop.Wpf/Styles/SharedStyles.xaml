@@ -2,17 +2,71 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
  xmlns:vm="clr-namespace:CRS.DesktopClient.ViewModels" xmlns:local="clr-namespace:CRS.DesktopClient.Views"
  xmlns:extensions="clr-namespace:DataGridExtensions;assembly=DataGridExtensions">
+
+ <!-- 工作区通用资源，插件使用动态引用，不持有宿主类型。 -->
+ <Thickness x:Key="UiPageInset">18,12,18,12</Thickness>
+ <Thickness x:Key="UiSectionGap">0,8,0,8</Thickness>
+ <FontFamily x:Key="UiNumberFont">Segoe UI, Microsoft YaHei UI</FontFamily>
+ <Style x:Key="UiNumericCell" TargetType="TextBlock">
+  <Setter Property="TextAlignment" Value="Right"/>
+  <Setter Property="VerticalAlignment" Value="Center"/>
+  <Setter Property="Margin" Value="5,0,8,0"/>
+  <Setter Property="FontFamily" Value="{DynamicResource UiNumberFont}"/>
+  <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+ </Style>
+ <Style x:Key="UiWorkspaceTab" TargetType="TabItem">
+   <Setter Property="FontSize" Value="13"/>
+   <Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
+   <Setter Property="MinHeight" Value="32"/>
+   <Setter Property="Padding" Value="9,4,9,6"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="TabItem">
+      <Grid x:Name="TabSurface" Background="Transparent">
+       <Border x:Name="TabFocus" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4"
+               Padding="{TemplateBinding Padding}">
+        <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       </Border>
+       <Border x:Name="TabUnderline" Height="2" Margin="9,0" VerticalAlignment="Bottom"
+               Background="{DynamicResource BrandAccentBrush}" Visibility="Hidden"/>
+      </Grid>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="TabFocus" Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/>
+       </Trigger>
+       <Trigger Property="IsSelected" Value="True">
+        <Setter Property="Foreground" Value="{DynamicResource BrandAccentDarkBrush}"/>
+        <Setter TargetName="TabUnderline" Property="Visibility" Value="Visible"/>
+       </Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True">
+        <Setter TargetName="TabFocus" Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/>
+       </Trigger>
+       <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="TabSurface" Property="Opacity" Value="0.65"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+ <Style TargetType="TabItem" BasedOn="{StaticResource UiWorkspaceTab}"/>
+ <Style x:Key="UiDivider" TargetType="Border">
+  <Setter Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/>
+  <Setter Property="BorderThickness" Value="0,0,0,1"/>
+  <Setter Property="Padding" Value="0,8"/>
+ </Style>
  <BooleanToVisibilityConverter x:Key="BooleanVisibility"/>
  <!-- 通用原生按钮沿用认证页的圆角、边框、聚焦与禁用状态。不要在业务页面重建模板。 -->
  <Style x:Key="BrandButton" TargetType="Button">
-  <Setter Property="Cursor" Value="Hand"/><Setter Property="MinHeight" Value="36"/>
-  <Setter Property="Padding" Value="14,8"/><Setter Property="FontSize" Value="14"/>
+  <Setter Property="Cursor" Value="Hand"/><Setter Property="MinHeight" Value="32"/>
+  <Setter Property="Padding" Value="11,5"/><Setter Property="FontSize" Value="14"/>
   <Setter Property="Background" Value="{DynamicResource BrandSurfaceAltBrush}"/>
   <Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
   <Setter Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/>
   <Setter Property="BorderThickness" Value="1"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-   <Border x:Name="ButtonBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+   <Border x:Name="ButtonBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" Padding="{TemplateBinding Padding}">
     <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
    </Border>
    <ControlTemplate.Triggers>
@@ -62,7 +116,7 @@
   <Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="8"/>
   <Setter Property="HasDropShadow" Value="True"/><Setter Property="SnapsToDevicePixels" Value="True"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
-   <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12" Padding="{TemplateBinding Padding}">
+   <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" Padding="{TemplateBinding Padding}">
     <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <TextBlock Text="{Binding Tag,RelativeSource={RelativeSource TemplatedParent}}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource BrandTextSecondaryBrush}" Margin="12,8,12,10"/>
      <Border Grid.Row="1" Height="1" Background="{DynamicResource BrandBorderSubtleBrush}" Margin="4,0,4,6"/>
@@ -96,30 +150,28 @@
   <Setter Property="Foreground" Value="White"/>
   <Setter Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/>
   <Setter Property="FontWeight" Value="SemiBold"/>
-  <Setter Property="MinHeight" Value="44"/>
+  <Setter Property="MinHeight" Value="32"/>
  </Style>
- <Style x:Key="PageTitle" TargetType="TextBlock"><Setter Property="FontSize" Value="26"/><Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="Margin" Value="0,0,0,8"/></Style>
- <Style x:Key="Subtitle" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource BrandTextSecondaryBrush}"/><Setter Property="Margin" Value="0,0,0,22"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
- <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="{DynamicResource BrandSurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="20"/></Style>
+ <Style x:Key="PageTitle" TargetType="TextBlock"><Setter Property="FontSize" Value="21"/><Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="Margin" Value="0,0,0,8"/></Style>
+ <Style x:Key="Subtitle" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource BrandTextSecondaryBrush}"/><Setter Property="Margin" Value="0,0,0,12"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+ <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="{DynamicResource BrandSurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="4"/><Setter Property="Padding" Value="14"/></Style>
  <Style x:Key="MetricButton" TargetType="Button" BasedOn="{StaticResource BrandButton}">
-  <Setter Property="Background" Value="{DynamicResource BrandSurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/>
-  <Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="18"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-   <Border x:Name="CardBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
-   <ControlTemplate.Triggers>
-    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="CardBorder" Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/></Trigger>
-    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="CardBorder" Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/></Trigger>
-   </ControlTemplate.Triggers>
-  </ControlTemplate></Setter.Value></Setter>
+  <Setter Property="Background" Value="Transparent"/>
+  <Setter Property="Padding" Value="12,8"/>
+  <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+  <Setter Property="BorderThickness" Value="1,0,0,0"/>
+  <Style.Triggers>
+   <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/></Trigger>
+  </Style.Triggers>
  </Style>
- <Style x:Key="MetricValue" TargetType="TextBlock"><Setter Property="FontSize" Value="30"/><Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="Margin" Value="0,8,0,4"/></Style>
+ <Style x:Key="MetricValue" TargetType="TextBlock"><Setter Property="FontSize" Value="23"/><Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="Margin" Value="0,8,0,4"/></Style>
  <Style x:Key="InputLabel" TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/><Setter Property="Margin" Value="0,14,0,6"/></Style>
  <Style x:Key="TaskPlanHeading" TargetType="TextBlock"><Setter Property="FontSize" Value="22"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
  <Style x:Key="TaskPlanIdentity" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource BrandTextHintBrush}"/><Setter Property="Margin" Value="0,5,0,0"/></Style>
  <Style x:Key="TaskPlanCaption" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource BrandStatusInfoBrush}"/><Setter Property="Margin" Value="0,0,0,6"/></Style>
  <Style x:Key="TaskPlanCard" TargetType="Border">
   <Setter Property="Background" Value="{DynamicResource BrandSurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/>
-  <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="16"/>
+  <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="4"/><Setter Property="Padding" Value="16"/>
  </Style>
  <Style x:Key="TaskPlanTimesCard" TargetType="Border">
   <Setter Property="Background" Value="{DynamicResource BrandAccentPaleBrush}"/><Setter Property="CornerRadius" Value="10"/>
@@ -130,13 +182,20 @@
  </Style>
  <Style x:Key="ActionButton" TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}"><Setter Property="Margin" Value="0,0,10,8"/><Setter Property="MinHeight" Value="36"/></Style>
  <Style TargetType="DataGrid">
+  <Setter Property="BorderThickness" Value="0"/>
+  <Setter Property="FontSize" Value="13"/>
+  <Setter Property="FontFamily" Value="{DynamicResource UiNumberFont}"/>
+  <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+  <Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
+  <Setter Property="RowStyle" Value="{DynamicResource UiPluginTableRow}"/>
+  <Setter Property="CellStyle" Value="{DynamicResource UiPluginTableCell}"/>
   <Setter Property="IsReadOnly" Value="True"/><Setter Property="CanUserAddRows" Value="False"/><Setter Property="CanUserDeleteRows" Value="False"/>
   <Setter Property="EnableRowVirtualization" Value="True"/><Setter Property="EnableColumnVirtualization" Value="True"/><Setter Property="RowHeight" Value="36"/>
   <Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="SelectionMode" Value="Single"/><Setter Property="HeadersVisibility" Value="Column"/>
   <Setter Property="Background" Value="{DynamicResource BrandSurfaceBrush}"/>
   <Setter Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/>
   <Setter Property="RowBackground" Value="{DynamicResource BrandSurfaceBrush}"/>
-  <Setter Property="AlternatingRowBackground" Value="{DynamicResource BrandSurfaceAltBrush}"/>
+ 
   <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource BrandBorderSubtleBrush}"/>
   <Setter Property="local:GridPresentation.UseChineseHeaders" Value="True"/><Setter Property="extensions:DataGridFilter.IsAutoFilterEnabled" Value="True"/>
  </Style>
@@ -152,7 +211,7 @@
   <Setter Property="FontWeight" Value="SemiBold"/>
  </Style>
  <Style x:Key="UiSectionTitle" TargetType="TextBlock">
-  <Setter Property="FontSize" Value="18"/><Setter Property="FontWeight" Value="SemiBold"/>
+  <Setter Property="FontSize" Value="15"/><Setter Property="FontWeight" Value="SemiBold"/>
   <Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
  </Style>
  <Style x:Key="UiBodyText" TargetType="TextBlock">
@@ -171,7 +230,7 @@
   <Setter Property="Foreground" Value="{DynamicResource BrandStatusWarningBrush}"/>
  </Style>
  <Style x:Key="UiSurfaceCard" TargetType="Border" BasedOn="{StaticResource Card}">
-  <Setter Property="Padding" Value="16"/><Setter Property="CornerRadius" Value="12"/>
+  <Setter Property="Padding" Value="16"/><Setter Property="CornerRadius" Value="4"/>
  </Style>
  <Style x:Key="UiStatusBanner" TargetType="Border">
   <Setter Property="Background" Value="{DynamicResource BrandStatusInfoSurfaceBrush}"/>
@@ -200,7 +259,7 @@
   <Setter Property="extensions:DataGridFilter.IsAutoFilterEnabled" Value="True"/>
  </Style>
  <Style x:Key="UiDenseDataGrid" TargetType="DataGrid" BasedOn="{StaticResource UiReadOnlyDataGrid}">
-  <Setter Property="RowHeight" Value="32"/><Setter Property="ColumnHeaderHeight" Value="36"/>
+  <Setter Property="RowHeight" Value="30"/><Setter Property="ColumnHeaderHeight" Value="32"/>
  </Style>
  <Style x:Key="UiEditableDataGrid" TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
   <Setter Property="IsReadOnly" Value="False"/><Setter Property="CanUserAddRows" Value="False"/>
@@ -219,7 +278,6 @@
   <Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
   <Setter Property="BorderBrush" Value="{DynamicResource BrandBorderSubtleBrush}"/>
   <Style.Triggers>
-   <Trigger Property="AlternationIndex" Value="1"><Setter Property="Background" Value="{DynamicResource BrandSurfaceAltBrush}"/></Trigger>
    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/></Trigger>
    <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource BrandPressedSurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandBorderStrongBrush}"/></Trigger>
   </Style.Triggers>
@@ -229,8 +287,9 @@
   <Setter Property="Background" Value="Transparent"/>
   <Setter Property="BorderBrush" Value="Transparent"/>
   <Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
-  <Setter Property="Padding" Value="8,0"/>
+  <Setter Property="Padding" Value="6,0"/>
   <Style.Triggers>
+   <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource BrandPressedSurfaceBrush}"/></Trigger>
    <Trigger Property="IsKeyboardFocusWithin" Value="True">
     <Setter Property="BorderBrush" Value="{DynamicResource BrandAccentDarkBrush}"/>
    </Trigger>
@@ -243,7 +302,7 @@
  <!-- 插件状态以业务语义命名；颜色只在共享资源中映射，行模型不输出色值。 -->
  <Style x:Key="UiPluginStatePill" TargetType="Border">
   <Setter Property="Background" Value="{DynamicResource BrandStatusInfoSurfaceBrush}"/>
-  <Setter Property="CornerRadius" Value="12"/>
+  <Setter Property="CornerRadius" Value="4"/>
   <Setter Property="Padding" Value="10,4"/>
   <Setter Property="HorizontalAlignment" Value="Left"/>
   <Setter Property="VerticalAlignment" Value="Center"/>
