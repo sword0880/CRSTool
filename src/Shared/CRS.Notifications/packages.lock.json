@@ -32,6 +32,12 @@
         }
       },
       "crs.common": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
+        }
+      },
+      "crs.maintenance.contracts": {
         "type": "Project"
       },
       "System.Security.Cryptography.Pkcs": {

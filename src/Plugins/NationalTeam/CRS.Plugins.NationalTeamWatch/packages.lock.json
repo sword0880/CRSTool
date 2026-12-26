@@ -205,6 +205,12 @@
         "contentHash": "7Kj9DmCCo4SOCd1jAiw4+EcMFP2nR8rLLvitAYzVtzbWToTsodkbie24+8x9C4LDLxkopWEUGX62szqqNy7oeg=="
       },
       "crs.common": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
+        }
+      },
+      "crs.maintenance.contracts": {
         "type": "Project"
       },
       "crs.plugin.abstractions": {
@@ -229,7 +235,8 @@
       "crs.worker.abstractions": {
         "type": "Project",
         "dependencies": {
-          "CRS.Common": "[1.0.0, )"
+          "CRS.Common": "[1.0.0, )",
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
         }
       },
       "crs.worker.ipc": {

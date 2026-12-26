@@ -27,7 +27,10 @@ internal static class RecoveryFixture
         if (!Directory.Exists(profile)) return 91;
         if (args is ["--monitor", var version] && version is "7.8.2" or "7.8.3")
         {
-            var monitor = new DesktopStartupConfirmation(Path.Combine(profile, "attempts"));
+            // 只有提权边界由演练进程接管。版本与事务绑定使用正式逻辑。
+            var monitor = new DesktopStartupConfirmation(Path.Combine(profile, "attempts"), request =>
+                DesktopDefaultRollback.CaptureMachine(request,Path.Combine(sandbox,"Desktop"),(id,previous) =>
+                    File.WriteAllLines(Path.Combine(profile,"restore-" + version),[id.ToString("N"),previous])));
             var target = Path.Combine(sandbox, "Desktop", version, "CRS.Desktop.Wpf.exe");
             var attempt = monitor.Prepare(Environment.ProcessPath!, target, Version.Parse(version));
             return monitor.Launch(attempt) == DesktopStartupConfirmation.Outcome.Exited ? 0 : 92;

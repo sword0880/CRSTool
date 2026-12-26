@@ -335,14 +335,17 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
         protected override Assembly? Load(AssemblyName name)
         {
             if (name.Name == typeof(IBackgroundPluginEntry).Assembly.GetName().Name) return typeof(IBackgroundPluginEntry).Assembly;
-            if(name.Name==typeof(CRS.Common.Concurrency.WorkAdmissionException).Assembly.GetName().Name)
+            var maintenance = typeof(CRS.Maintenance.DataCleanupTask).Assembly;
+            var common = typeof(CRS.Common.Concurrency.WorkAdmissionException).Assembly;
+            if(name.Name==common.GetName().Name || name.Name==maintenance.GetName().Name)
             {
                 // 公共异常/执行上下文也是后台契约的一部分，不能在两个加载上下文形成不相等的类型。
                 // 包若携带公共库，仍逐字节核验与宿主相同；不能静默替换成另一版本。
-                var shared=typeof(CRS.Common.Concurrency.WorkAdmissionException).Assembly;
-                if(files.TryGetValue("CRS.Common.dll",out var commonHash))
+                var shared = name.Name == common.GetName().Name ? common : maintenance;
+                var fileName = shared.GetName().Name + ".dll";
+                if(files.TryGetValue(fileName,out var commonHash))
                 {
-                    Verify(directory,"CRS.Common.dll",commonHash);
+                    Verify(directory,fileName,commonHash);
                     using var input=File.OpenRead(shared.Location);
                     if(!Convert.ToHexString(SHA256.HashData(input)).Equals(commonHash,StringComparison.OrdinalIgnoreCase))
                         throw new FileLoadException("后台公共契约与宿主发行不一致。");

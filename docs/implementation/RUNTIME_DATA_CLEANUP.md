@@ -59,7 +59,7 @@
 
 ## 所有权与执行边界
 
-- `CRS.Common/Maintenance` 只定义固定选项、预览项与结果合同，不接受客户端文件路径。
+- [CRS.Maintenance.Contracts](../../src/Shared/CRS.Maintenance.Contracts) 定义清理选项、预览项、进度、结果、自动计划、日志设置与原件保留标记，不接受客户端指定的清理路径。Common 仅为九个历史类型提供转发。任务提交、执行和身份校验仍由服务负责。
 - `CRS.Application/Abstractions/IDataCleanupGateway` 定义设置端口。桌面 `WorkerDataCleanupGateway` 负责IPC及用户主动操作期间的状态查询；WPF只展示结果。
 - `CRS.Worker.Service/Maintenance/WorkerDataCleanup*` 由后台资料所有者执行用途判断、摘要核验、维护互斥、删除和审计，不解密当前库或密钥。
 - 新命令为 `BeginDataCleanupPreview`、`GetDataCleanupStatus`、`ExecuteDataCleanup`。全部再次验证实际Windows调用者的管理员身份；执行走管理员控制管道。记录按SID隔离，拒绝路径、重复字段和未知字段。

@@ -1,12 +1,39 @@
 param([Parameter(Mandatory)][string]$PreviousDirectory,[Parameter(Mandatory)][string]$CandidateDirectory,
     [string]$OutputPath='artifacts/pipe-eof-binary-api.json')
 $ErrorActionPreference='Stop'
+# 旧版 ExecutionRecord 的签名仍指向 Common。用未经重编译的旧程序集实际解析并调用。
+$contractFile = Join-Path $CandidateDirectory 'CRS.Maintenance.Contracts.dll'
+if(Test-Path -LiteralPath $contractFile){
+    $bridge=[Runtime.Loader.AssemblyLoadContext]::new(('CRS.LegacyCleanup.'+[Guid]::NewGuid().ToString('N')),$true)
+    try {
+        $contracts=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($contractFile))
+        $commonBridge=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath((Join-Path $CandidateDirectory 'CRS.Common.dll')))
+        $legacy=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath((Join-Path $PreviousDirectory 'CRS.Worker.Abstractions.dll')))
+        foreach($name in 'DataCleanupOptions','DataCleanupEntry','DataCleanupProgress','DataCleanupStatus','DataCleanupTask',
+            'DataCleanupAutomaticPlan','DataCleanupTaskOverview','WorkerLogSettings','NationalTeamRawRetention'){
+            if($commonBridge.GetType("CRS.Maintenance.$name",$true) -ne $contracts.GetType("CRS.Maintenance.$name",$true)){
+                throw "维护类型没有转发到唯一的契约程序集：$name"
+            }
+        }
+        $method=$legacy.GetType('CRS.Worker.Abstractions.ExecutionRecord',$true).GetMethod('FromDataCleanupTask')
+        if ($method) {
+            $taskType=$contracts.GetType('CRS.Maintenance.DataCleanupTask',$true)
+            if ($method.GetParameters()[0].ParameterType -ne $taskType) { throw '旧清理任务签名解析失败。' }
+            $task=[Text.Json.JsonSerializer]::Deserialize('{"Origin":"Manual","State":"Completed","Message":"fixture","CountsComplete":true}', $taskType, [Text.Json.JsonSerializerOptions]::Default)
+            $result=$method.Invoke($null, [object[]]@($task))
+            if($result.JobId -ne 'data-cleanup' -or $result.Result -ne 'Succeeded'){throw '旧清理历史映射失败。'}
+            Write-Output 'PASS 9 个维护类型转发，旧 Worker 程序集调用清理历史映射成功。'
+        }
+    } finally { $bridge.Unload() }
+}
 $contexts=@();$apis=@()
 try{
     foreach($root in @($PreviousDirectory,$CandidateDirectory)){
         $context=[Runtime.Loader.AssemblyLoadContext]::new(('CRS.ApiAudit.'+[Guid]::NewGuid().ToString('N')),$true)
         $contexts+=,$context;$types=@{}
         # 公开接口引用Common的共享并发类型；在各自隔离上下文加载同代依赖，不能混用候选与旧发行。
+        $maintenance=Join-Path $root 'CRS.Maintenance.Contracts.dll'
+        if(Test-Path -LiteralPath $maintenance){$null=$context.LoadFromAssemblyPath([IO.Path]::GetFullPath($maintenance))}
         $common=Join-Path $root 'CRS.Common.dll'
         if(Test-Path -LiteralPath $common){$null=$context.LoadFromAssemblyPath([IO.Path]::GetFullPath($common))}
         foreach($name in @('CRS.Worker.Abstractions.dll','CRS.Worker.Ipc.dll')){

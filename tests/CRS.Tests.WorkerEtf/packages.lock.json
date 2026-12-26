@@ -501,7 +501,10 @@
         "contentHash": "XE8a+11nZg0LRaf+RGABEWaHIf8yGd5w8v/Ra1iWxMBmAVzwuKbW7G21mS0U7w7sh1lYcgckInWGgnz4qyET8A=="
       },
       "crs.common": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
+        }
       },
       "crs.documents": {
         "type": "Project",
@@ -513,6 +516,9 @@
         }
       },
       "crs.exchangerates": {
+        "type": "Project"
+      },
+      "crs.maintenance.contracts": {
         "type": "Project"
       },
       "crs.notifications": {
@@ -571,7 +577,8 @@
       "crs.worker.abstractions": {
         "type": "Project",
         "dependencies": {
-          "CRS.Common": "[1.0.0, )"
+          "CRS.Common": "[1.0.0, )",
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
         }
       },
       "crs.worker.etffixture": {

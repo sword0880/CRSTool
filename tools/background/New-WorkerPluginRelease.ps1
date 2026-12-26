@@ -43,7 +43,11 @@ try {
     if ([Diagnostics.FileVersionInfo]::GetVersionInfo($entry).ProductVersion.Split('+')[0] -cne $PluginVersion) {
         throw '后台插件的构建版本与发行版本不一致。'
     }
-    foreach ($name in @('CRS.Worker.Abstractions.dll','CRS.Common.dll')) {
+    $shared = @('CRS.Worker.Abstractions.dll','CRS.Common.dll')
+    if (Test-Path -LiteralPath (Join-Path $runner 'CRS.Maintenance.Contracts.dll')) {
+        $shared += 'CRS.Maintenance.Contracts.dll'
+    }
+    foreach ($name in $shared) {
         if ((Get-FileHash -LiteralPath (Get-WorkerChild $plugin $name)).Hash -ne
             (Get-FileHash -LiteralPath (Get-WorkerChild $runner $name)).Hash) { throw "后台插件与基线共享组件不匹配：$name" }
     }

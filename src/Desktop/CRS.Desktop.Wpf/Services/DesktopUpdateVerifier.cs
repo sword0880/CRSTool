@@ -74,6 +74,12 @@ internal static class DesktopUpdateVerifier
     }
 
     internal static void UpdateStartMenuShortcut(string executablePath, string programsDirectory)
+        => WriteShortcut(executablePath,programsDirectory,null);
+
+    internal static void RestoreStartMenuShortcut(string previous,string programs,string failed)
+        => WriteShortcut(previous,programs,failed);
+
+    private static void WriteShortcut(string executablePath,string programsDirectory,string? failed)
     {
         var executable = Path.GetFullPath(executablePath);
         var directory = Path.GetDirectoryName(executable)
@@ -84,6 +90,9 @@ internal static class DesktopUpdateVerifier
         var programs = Path.GetFullPath(programsDirectory);
         Directory.CreateDirectory(programs);
         var shortcutPath = Path.Combine(programs, "小财牛 (CRSTool).lnk");
+        using var gate = new FileStream(Path.Combine(programs,"CRS.Desktop.shortcut.lock"),
+            FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,1,FileOptions.DeleteOnClose);
+        if (failed is not null && !File.Exists(shortcutPath)) throw new InvalidOperationException("用户快捷方式已移除。");
         var temporaryPath = Path.Combine(programs, $"{Guid.NewGuid():N}.lnk");
         object? shell = null;
         object? shortcut = null;
@@ -99,7 +108,9 @@ internal static class DesktopUpdateVerifier
 
                 var existingAssembly = Path.ChangeExtension(existingTarget, ".dll");
                 var nextAssembly = Path.ChangeExtension(executable, ".dll");
-                if (File.Exists(existingAssembly) && File.Exists(nextAssembly) &&
+                if (failed is not null && !string.Equals(existingTarget,failed,StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("用户快捷方式已变化。");
+                if (failed is null && File.Exists(existingAssembly) && File.Exists(nextAssembly) &&
                     Version.TryParse(FileVersionInfo.GetVersionInfo(existingAssembly).ProductVersion?.Split('+')[0], out var current) &&
                     Version.TryParse(FileVersionInfo.GetVersionInfo(nextAssembly).ProductVersion?.Split('+')[0], out var next) &&
                     current > next)
@@ -122,10 +133,18 @@ internal static class DesktopUpdateVerifier
             ReleaseCom(shell);
             shell = null;
 
+            if (failed is not null &&
+                !string.Equals(ReadShortcutTarget(shortcutPath,out shell,out shortcut),failed,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("用户快捷方式在回退期间已变化。");
+            ReleaseCom(shortcut); shortcut = null;
+            ReleaseCom(shell); shell = null;
             if (File.Exists(shortcutPath))
                 File.Replace(temporaryPath, shortcutPath, null, ignoreMetadataErrors: true);
             else
                 File.Move(temporaryPath, shortcutPath);
+            if (failed is not null &&
+                !string.Equals(ReadShortcutTarget(shortcutPath,out shell,out shortcut),executable,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("用户快捷方式回退未通过核验。");
         }
         finally
         {

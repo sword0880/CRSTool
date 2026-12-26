@@ -10,6 +10,10 @@
 
 ## 升级回退与金融数据边界
 
+[默认版本恢复](../../src/Desktop/CRS.Desktop.Wpf/Services/DesktopDefaultRollback.cs) 在新进程启动前绑定目标身份。机器级切换由已安装的 [管理器](../../src/Installer/CRS.Desktop.Installer/Installation/DesktopPackageInstaller.Rollback.cs) 在安装锁内完成。最近已确认且仍完整的目标由清理器和回退逻辑共用，回退只更换开始菜单默认入口，保留最新安装终态与载荷。
+
+[维护契约](../../src/Shared/CRS.Maintenance.Contracts) 独立承载资料清理和日志设置模型。Application 和 Worker.Abstractions 直接引用。Common 用类型转发保持旧程序集调用兼容。验证脚本加载未重编译的上一版 Worker.Abstractions，调用清理历史映射并比较类型身份。宿主与插件共享维护程序集时核验文件指纹，独立插件需按目标基线构建。
+
 [桌面启动确认](../../src/Installer/CRS.Installer.Core/Transactions/InstallationMaintenance.Startup.cs) 使用受保护事务目录，读取或生成记录均绑定安装终态。WPF 只发布已渲染信号，Windows 管理器核验进程并写入记录，清理器决定保留范围。详见[保留规则](../architecture/INSTALLATION_DIRECTORY_CLEANUP_PLAN.md)。
 
 [金融数据读取接口](../../src/Shared/CRS.Common/Net/FinancialDataContracts.cs) 供插件复用。[管理消息](../../src/Worker/CRS.Worker.Ipc/FinancialDataManagement.cs) 由 IPC 层维护，沿用现有命令与 JSON 字段。Worker 的 [HithinkHttpClient](../../src/Worker/CRS.Worker.Service/Sources/HithinkHttpClient.cs) 限制请求端点、禁用重定向并将响应限制为 4 MiB。时间换算使用公共时钟，旧插件仍可调用原来的静态日期方法。

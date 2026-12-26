@@ -306,7 +306,10 @@
         "contentHash": "fdYxcRjQqTTacKId/2IECojlDSFvp7LP5N78+0z/xH7v/Tuw5ZAxu23Y6PTCRinqyu2ePx+Gn1098NC6jM6d+A=="
       },
       "crs.common": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
+        }
       },
       "crs.exchangerates": {
         "type": "Project"
@@ -330,6 +333,9 @@
           "System.Security.Cryptography.Pkcs": "[10.0.13, )",
           "System.ServiceProcess.ServiceController": "[8.0.0, )"
         }
+      },
+      "crs.maintenance.contracts": {
+        "type": "Project"
       },
       "crs.notifications": {
         "type": "Project",
@@ -357,7 +363,8 @@
       "crs.worker.abstractions": {
         "type": "Project",
         "dependencies": {
-          "CRS.Common": "[1.0.0, )"
+          "CRS.Common": "[1.0.0, )",
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
         }
       },
       "crs.worker.fixtureplugin": {

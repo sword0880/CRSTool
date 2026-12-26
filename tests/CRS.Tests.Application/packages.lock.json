@@ -6,13 +6,20 @@
         "type": "Project",
         "dependencies": {
           "CRS.Common": "[1.0.0, )",
-          "CRS.Domain": "[1.0.0, )"
+          "CRS.Domain": "[1.0.0, )",
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
         }
       },
       "crs.common": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
+        }
       },
       "crs.domain": {
+        "type": "Project"
+      },
+      "crs.maintenance.contracts": {
         "type": "Project"
       }
     }

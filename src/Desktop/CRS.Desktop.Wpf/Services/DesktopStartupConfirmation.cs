@@ -7,7 +7,7 @@ using CRS.PluginHost;
 namespace CRS.DesktopClient.Services;
 
 /// <summary>安装器提交的是文件事务。此回执仅表示当前用户会话已启动指定版本并显示认证界面。</summary>
-internal sealed class DesktopStartupConfirmation(string root)
+internal sealed class DesktopStartupConfirmation(string root, Func<DesktopStartupConfirmation.Attempt,Action?>? captureDefault = null)
 {
     internal const string Argument = "--desktop-startup-attempt";
     internal const string RecoveryArgument = "--desktop-startup-recovery";
@@ -17,7 +17,7 @@ internal sealed class DesktopStartupConfirmation(string root)
 
     internal sealed record Attempt(Guid Id, string Previous, string Target, string Version);
     internal sealed record Receipt(Guid Id, int ProcessId, string Executable, string Version);
-    internal enum Outcome { Waiting, Ready, Exited, Cancelled, TimedOut, Invalid, StartFailed }
+    internal enum Outcome { Waiting, Ready, Exited, Cancelled, TimedOut, Invalid, StartFailed, DefaultUnchanged }
 
     private string Folder(Guid id) => Path.Combine(root, id.ToString("N"));
 
@@ -109,6 +109,27 @@ internal sealed class DesktopStartupConfirmation(string root)
     internal Outcome Launch(Attempt attempt)
     {
         var folder = Folder(attempt.Id);
+        // 只绑定本次内存中的启动目标，绝不使用用户可编辑的回执选择回退路径或安装事务。
+        Action? rollback = null;
+        try { rollback = (captureDefault ?? DesktopDefaultRollback.Capture)(attempt); }
+        catch (Exception error) { Trace.TraceWarning("无法绑定默认启动版本：{0}",error.GetType().Name); }
+        Outcome Restore(Outcome failure)
+        {
+            RestorePrevious(attempt);
+            if (rollback is null) return Outcome.DefaultUnchanged;
+            try { rollback(); return failure; }
+            catch (Exception error)
+            {
+                Trace.TraceWarning("旧版已重新启动，默认入口恢复未确认：{0}",error.GetType().Name);
+                return Outcome.DefaultUnchanged;
+            }
+        }
+        void Note(string file, object data)
+        {
+            try { UpgradeFiles.WriteNewJson(Path.Combine(folder,file),data); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            { Trace.TraceWarning("启动诊断写入失败：{0}",error.GetType().Name); }
+        }
         // 同一尝试只能由一个启动者消费。已有文件表明执行可能已发生，禁止重复拉起。
         UpgradeFiles.RejectLinks(folder);
         using var marker = new FileStream(Path.Combine(folder, "launch.started"), FileMode.CreateNew, FileAccess.Write, FileShare.Read);
@@ -122,13 +143,12 @@ internal sealed class DesktopStartupConfirmation(string root)
         try { child = Process.Start(start) ?? throw new InvalidOperationException("无法启动新版桌面程序。"); }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {
-            UpgradeFiles.WriteNewJson(Path.Combine(folder, "result.json"), new { State = nameof(Outcome.StartFailed) });
-            RestorePrevious(attempt);
-            return Outcome.StartFailed;
+            Note("result.json",new { State = nameof(Outcome.StartFailed) });
+            return Restore(Outcome.StartFailed);
         }
         using var lifetime = child;
         var timer = Stopwatch.StartNew();
-        UpgradeFiles.WriteNewJson(Path.Combine(folder, "process.json"), new { ProcessId = child.Id });
+        Note("process.json",new { ProcessId = child.Id });
         Outcome result;
         do
         {
@@ -136,9 +156,8 @@ internal sealed class DesktopStartupConfirmation(string root)
             result = Inspect(attempt, child.Id, exited, timer.Elapsed);
         } while (result == Outcome.Waiting);
         if (result == Outcome.Exited && child.ExitCode == 0) result = Outcome.Cancelled;
-        UpgradeFiles.WriteNewJson(Path.Combine(folder, "result.json"), new { ProcessId = child.Id, State = result.ToString() });
-        if (result == Outcome.Exited) RestorePrevious(attempt);
-        return result;
+        Note("result.json",new { ProcessId = child.Id, State = result.ToString() });
+        return result == Outcome.Exited ? Restore(result) : result;
     }
 
     private static void RestorePrevious(Attempt attempt)

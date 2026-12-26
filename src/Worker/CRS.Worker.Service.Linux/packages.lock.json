@@ -210,9 +210,15 @@
         }
       },
       "crs.common": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
+        }
       },
       "crs.exchangerates": {
+        "type": "Project"
+      },
+      "crs.maintenance.contracts": {
         "type": "Project"
       },
       "crs.update.core": {
@@ -221,7 +227,8 @@
       "crs.worker.abstractions": {
         "type": "Project",
         "dependencies": {
-          "CRS.Common": "[1.0.0, )"
+          "CRS.Common": "[1.0.0, )",
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
         }
       },
       "crs.worker.ipc.linux": {

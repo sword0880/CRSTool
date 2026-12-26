@@ -10,7 +10,7 @@ using CRS.Installer.Core.Transactions;
 namespace CRS.Installer.Windows.Installation;
 
 /// <summary>按版本部署桌面程序并通过事务切换开始菜单快捷方式。</summary>
-internal static class DesktopPackageInstaller
+internal static partial class DesktopPackageInstaller
 {
     private const long MaxArchiveBytes = 512L * 1024 * 1024;
     private const long MaxExpandedBytes = 2L * 1024 * 1024 * 1024;
@@ -568,12 +568,21 @@ internal static class DesktopPackageInstaller
 
     internal static void UpdateStartMenuShortcut(string executable, string programs, Guid? transactionId = null,
         Action<string>? checkpoint = null)
+        => ReplaceShortcut(executable, programs, transactionId, checkpoint, null);
+
+    private static void ReplaceShortcut(string executable, string programs, Guid? transactionId,
+        Action<string>? checkpoint, string? expectedFailedTarget)
     {
         var shortcutPath = UpgradeFiles.Child(programs, "小财牛 (CRSTool).lnk");
         var temporaryPath = TemporaryShortcut(programs, transactionId ?? Guid.NewGuid());
         if (File.Exists(temporaryPath) || Directory.Exists(temporaryPath))
             throw new InvalidDataException("Desktop temporary shortcut already exists.");
-        if (File.Exists(shortcutPath))
+        if (expectedFailedTarget is not null)
+        {
+            if (TryShortcutPointsTo(shortcutPath, expectedFailedTarget) != true)
+                throw new InvalidOperationException("开始菜单已变化，拒绝回退。");
+        }
+        else if (File.Exists(shortcutPath))
         {
             var currentTarget = ReadShortcutTarget(shortcutPath);
             var currentAssembly = Path.ChangeExtension(currentTarget, ".dll");
@@ -602,6 +611,8 @@ internal static class DesktopPackageInstaller
             if (TryShortcutPointsTo(temporaryPath, executable) != true)
                 throw new InvalidOperationException("New Desktop shortcut target cannot be verified.");
             checkpoint?.Invoke("ShortcutPrepared");
+            if (expectedFailedTarget is not null && TryShortcutPointsTo(shortcutPath, expectedFailedTarget) != true)
+                throw new InvalidOperationException("开始菜单已变化，拒绝覆盖。");
             if (File.Exists(shortcutPath)) File.Replace(temporaryPath, shortcutPath, null, ignoreMetadataErrors: true);
             else File.Move(temporaryPath, shortcutPath);
         }

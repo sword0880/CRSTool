@@ -129,13 +129,16 @@ public sealed partial class InstallationMaintenance
         }
     }
 
-    public MaintenanceResult Desktop(Func<string,bool> shortcutMatches)
+    public MaintenanceResult Desktop(Func<string,bool> shortcutMatches) => DesktopCore(shortcutMatches, null);
+
+    private MaintenanceResult DesktopCore(Func<string,bool> shortcutMatches, Action<InstallationJournalEntry,InstallationJournalEntry?>? select)
     {
         var active = new JsonInstallationJournal(root,"desktop-installation.json").ReadAsync(token).GetAwaiter().GetResult();
         if (active is not { Product: "CRS.Desktop.Wpf", Stage: InstallationStage.Committed } ||
-            !InstalledDesktopVersions.TryParseVersion(active.CandidateVersion,out _) ||
-            !shortcutMatches(Child(root,active.CandidateVersion)))
+            !InstalledDesktopVersions.TryParseVersion(active.CandidateVersion,out _))
             throw new InvalidDataException("桌面版本未提交或快捷方式不一致。");
+        var pointsToLatest = shortcutMatches(Child(root,active.CandidateVersion));
+        var restored = pointsToLatest ? null : ReadDefaultRollback(active);
 
         var legacy = new List<(string Id,string Path)>();
         var history = new List<(InstallationJournalEntry Journal,Payload Receipt,string Proof)>();
@@ -170,10 +173,11 @@ public sealed partial class InstallationMaintenance
         // 先确定完整、已启动且不同于当前版本的回退目标，再允许任何隔离操作。
         // 首次升级、连续提前退出及旧安装器无回执时，宁可多留版本。
         var current = committed[0].Receipt;
-        if (!Same(Inventory(Child(root,current.Version),false,token), current.Files))
+        if (select is null && !Same(Inventory(Child(root,current.Version),false,token), current.Files))
             throw new InvalidDataException("当前桌面版本与回执不符。");
         items.Add(new(current.Version,"Keep","当前已提交版本"));
         string? rollback = null;
+        InstallationJournalEntry? fallback = null;
         string? previous = null;
         var candidates = new List<Candidate>();
         foreach (var (j,receipt,proof) in committed.Skip(1))
@@ -189,10 +193,19 @@ public sealed partial class InstallationMaintenance
                     continue;
                 }
                 previous ??= version;
-                if (started) rollback = version;
-                items.Add(new(version,"Keep",started ? "最近已验证启动的回退版本" : "最近完整上代，启动待确认"));
+                if (started) { rollback = version; fallback = j; }
+                items.Add(new(version,"Keep",started ? (restored is null ? "最近已验证启动的回退版本" : "已回退的默认启动版本") : "最近完整上代，启动待确认"));
             }
             else candidates.Add(new(j.TransactionId.ToString("N"),version,path,proof,receipt.Files));
+        }
+        // 默认启动版本与最新安装事务分开记录。只有受保护的回退记录与实际快捷方式都匹配才允许清理。
+        if (!pointsToLatest && (fallback is null || restored?.Target != fallback.TransactionId ||
+            !shortcutMatches(Child(root,fallback.CandidateVersion))))
+            throw new InvalidDataException("开始菜单目标与已确认的回退版本不一致。");
+        if (select is not null)
+        {
+            select(active, fallback);
+            return new(now,items);
         }
         foreach (var candidate in candidates)
         {

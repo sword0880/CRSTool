@@ -345,8 +345,10 @@ public partial class App : System.Windows.Application
                 {
                     try
                     {
-                        if (DesktopStartupConfirmation.Current.Launch(attempt) is
-                            DesktopStartupConfirmation.Outcome.TimedOut or DesktopStartupConfirmation.Outcome.Invalid)
+                        var outcome = DesktopStartupConfirmation.Current.Launch(attempt);
+                        if (outcome == DesktopStartupConfirmation.Outcome.DefaultUnchanged)
+                            MessageBox.Show($"已尝试重新打开旧版，未能确认开始菜单已恢复。必要时请从以下位置启动旧版：\n{attempt.Previous}", "桌面更新");
+                        else if (outcome is DesktopStartupConfirmation.Outcome.TimedOut or DesktopStartupConfirmation.Outcome.Invalid)
                             MessageBox.Show("新版启动状态尚未确认，请检查登录窗口。已保留原版本和启动记录。", "桌面更新");
                     }
                     catch (Exception error)

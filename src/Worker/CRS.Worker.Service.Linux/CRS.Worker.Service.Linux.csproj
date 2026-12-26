@@ -38,7 +38,7 @@
     </MSBuild>
     <PropertyGroup><_LinuxRunnerDirectory>@(_LinuxRunnerAssembly->'%(RootDir)%(Directory)')</_LinuxRunnerDirectory></PropertyGroup>
     <ItemGroup>
-      <_LinuxRunnerContent Include="$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.dll;$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.deps.json;$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.runtimeconfig.json;$(_LinuxRunnerDirectory)CRS.Worker.PluginHost.dll;$(_LinuxRunnerDirectory)CRS.Worker.Abstractions.dll;$(_LinuxRunnerDirectory)CRS.Common.dll" />
+      <_LinuxRunnerContent Include="$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.dll;$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.deps.json;$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.runtimeconfig.json;$(_LinuxRunnerDirectory)CRS.Worker.PluginHost.dll;$(_LinuxRunnerDirectory)CRS.Worker.Abstractions.dll;$(_LinuxRunnerDirectory)CRS.Common.dll;$(_LinuxRunnerDirectory)CRS.Maintenance.Contracts.dll" />
       <ContentWithTargetPath Include="@(_LinuxRunnerContent)"
                              TargetPath="Runner/%(_LinuxRunnerContent.Filename)%(_LinuxRunnerContent.Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>

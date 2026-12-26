@@ -241,7 +241,10 @@
         "contentHash": "XE8a+11nZg0LRaf+RGABEWaHIf8yGd5w8v/Ra1iWxMBmAVzwuKbW7G21mS0U7w7sh1lYcgckInWGgnz4qyET8A=="
       },
       "crs.common": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
+        }
       },
       "crs.documents": {
         "type": "Project",
@@ -252,6 +255,9 @@
           "SkiaSharp": "[3.119.4, )",
           "System.Security.Cryptography.Xml": "[10.0.13, )"
         }
+      },
+      "crs.maintenance.contracts": {
+        "type": "Project"
       },
       "crs.plugin.abstractions": {
         "type": "Project",
@@ -289,7 +295,7 @@
         "dependencies": {
           "CRS.Plugin.Wpf": "[1.0.0, )",
           "CRS.Plugins.NationalTeam.Core": "[2.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.1, )",
+          "CRS.Worker.Ipc": "[2.0.15, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "DataGridExtensions": "[2.9.1, )",
           "LiveChartsCore.SkiaSharpView.WPF": "[2.0.5, )",
@@ -299,7 +305,8 @@
       "crs.worker.abstractions": {
         "type": "Project",
         "dependencies": {
-          "CRS.Common": "[1.0.0, )"
+          "CRS.Common": "[1.0.0, )",
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
         }
       },
       "crs.worker.ipc": {

@@ -33,11 +33,13 @@ internal static class DesktopStartupConfirmationChecks
         var folder = Directory.CreateDirectory(path);
         try
         {
-            var monitor = new DesktopStartupConfirmation(ProbeRoot);
+            var restores = 0;
+            var monitor = new DesktopStartupConfirmation(ProbeRoot, _ => () => restores++);
             UpgradeFiles.WriteNewJson(Path.Combine(path, "request.json"), request);
             if (crash) File.WriteAllText(Path.Combine(path, "exit-before-render"), "");
             if (monitor.Launch(request) != (crash ? Outcome.Exited : Outcome.Ready))
                 throw new Exception("新进程首次渲染或提前退出状态判断错误。");
+            if (restores != (crash ? 1 : 0)) throw new Exception("默认版本回退触发次数错误。");
             try { monitor.Launch(request); throw new Exception("同一启动请求被重复执行。"); }
             catch (IOException) { }
             Console.WriteLine(crash ? "PASS 独立子进程提前异常退出并拉起恢复入口。" : "PASS 独立 WPF 子进程首次渲染、启动回读与重复启动拦截。");
@@ -51,6 +53,7 @@ internal static class DesktopStartupConfirmationChecks
         try
         {
             var root = temp.FullName;
+            CheckPersonalRollback(root);
             var target = Path.Combine(root, DesktopRelease.Executable);
             var source = typeof(DesktopUpdateService).Assembly.Location;
             File.Copy(source, Path.ChangeExtension(target, ".dll"));
@@ -116,5 +119,41 @@ internal static class DesktopStartupConfirmationChecks
             catch (InvalidDataException) { return; }
             throw new Exception("错误的启动身份没有被拒绝。");
         }
+    }
+
+    private static void CheckPersonalRollback(string root)
+    {
+        var menu = Path.Combine(root, "isolated-menu");
+        string Stub(string version)
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(root,version));
+            var exe = Path.Combine(folder.FullName,DesktopRelease.Executable);
+            File.Copy(Environment.ProcessPath!,exe);
+            File.Copy(typeof(DesktopUpdateService).Assembly.Location, Path.ChangeExtension(exe,".dll"));
+            return exe;
+        }
+        var previous = Stub("7.1.1");
+        var next = Stub("7.1.2");
+        var other = Stub("7.1.3");
+        var request = new Attempt(Guid.NewGuid(),previous,next,"7.1.2");
+        DesktopUpdateVerifier.UpdateStartMenuShortcut(next,menu);
+        var restore = DesktopDefaultRollback.CapturePersonal(request,root,menu)
+            ?? throw new Exception("无法绑定个人安装恢复目标。");
+        restore();
+        var shortcut = Path.Combine(menu,"小财牛 (CRSTool).lnk");
+        var hash = UpgradeFiles.Hash(shortcut);
+        try { restore(); throw new Exception("重复回退覆盖原快捷方式。"); }
+        catch (InvalidOperationException) { }
+        if (UpgradeFiles.Hash(shortcut) != hash) throw new Exception("重复回退改变快捷方式。");
+        DesktopUpdateVerifier.UpdateStartMenuShortcut(other,menu);
+        hash = UpgradeFiles.Hash(shortcut);
+        try { restore(); throw new Exception("回退覆盖后续升级。"); }
+        catch (InvalidOperationException) { }
+        if (UpgradeFiles.Hash(shortcut) != hash) throw new Exception("后续升级的快捷方式被改写。");
+        DesktopUpdateVerifier.UpdateStartMenuShortcut(next,menu);
+        File.AppendAllText(previous,"changed");
+        try { restore(); throw new Exception("恢复了被修改的旧版。"); }
+        catch (InvalidDataException) { }
+        Console.WriteLine("PASS 个人默认入口回退、重复请求、后续版本保护及原版篡改。");
     }
 }

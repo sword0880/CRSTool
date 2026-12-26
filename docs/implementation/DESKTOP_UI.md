@@ -39,6 +39,7 @@
 - 用户完成保险库解锁后，应用检查官方仓库的 `desktop-v*` 正式 Release；草稿和预发行不会作为正式更新候选。
 - `DesktopUpdateService` 在后台下载桌面 ZIP 和 `SHA256SUMS.txt`，核对资产文件名、长度、SHA-256 及 GitHub Release 资产摘要。若发行同时提供 `SHA256SUMS.txt.p7s`，还会要求独立配置发布者指纹并核验 CMS/Authenticode。
 - 下载完成不覆盖正在运行的目录。用户在左下角确认「安装更新」后，程序再次检查当前操作状态，安装到当前用户的 `%LOCALAPPDATA%\CRSTool\DesktopVersions\<版本>`，更新开始菜单快捷方式并启动新版本；旧版本目录保留。
+- 应用内更新重启时，若新版未能启动或在认证窗口首次渲染前异常退出，旧进程会尝试拉起原版并恢复默认快捷方式。机器级安装通过固定管理器执行，可能提示提权。取消提权或无法核实回退目标时会显示原版位置。正常取消、启动超时和异常回执不会自动切换默认版本。详见[默认入口恢复规则](../architecture/INSTALLATION_DIRECTORY_CLEANUP_PLAN.md)。
 - 校验失败、网络/限流异常或磁盘/权限检查失败时停止安装，保留当前可运行版本。无签名发行的信任来源是指定 GitHub 仓库、HTTPS 和 SHA-256，不等同于代码签名。
 - 首次安装器由 Inno Setup 6.7.4 构建，采用 per-user 模式，不要求管理员权限，依赖 .NET 10 Desktop Runtime x64。应用内更新直接使用已校验 ZIP，不调用首装 Setup EXE。
 - **发行状态：** 以上能力在 main 的 WPF 1.0.2 源码中；已发布桌面 1.0.1 仍是手动 ZIP，没有 Setup EXE，也没有自动更新器。1.0.2 尚未正式发布。

@@ -206,7 +206,7 @@ internal sealed class WindowsDirectoryMaintenance(bool desktop) : ILegacyDesktop
         finally { mutex.ReleaseMutex(); }
     }
 
-    private static void RequireProtected(FileSystemInfo info, string? dataWriter = null)
+    internal static void RequireProtected(FileSystemInfo info, string? dataWriter = null)
     {
         RejectLinks(info.FullName);
         FileSystemSecurity acl = info is DirectoryInfo dir ? dir.GetAccessControl() : ((FileInfo)info).GetAccessControl();

@@ -3,6 +3,12 @@
   "dependencies": {
     "net10.0-windows10.0.19041": {
       "crs.common": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
+        }
+      },
+      "crs.maintenance.contracts": {
         "type": "Project"
       },
       "crs.plugin.abstractions": {

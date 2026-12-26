@@ -18,6 +18,7 @@
     <ProjectReference Include="../../../Shared/CRS.Documents/CRS.Documents.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(WorkerPluginHostDirectory)' != ''">
+    <Reference Include="$(WorkerPluginHostDirectory)/CRS.Maintenance.Contracts.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.Maintenance.Contracts.dll')" />
     <Reference Include="$(WorkerPluginHostDirectory)/CRS.Worker.Abstractions.dll;$(WorkerPluginHostDirectory)/CRS.Common.dll;$(WorkerPluginBaselineDirectory)/CRS.Plugin.Abstractions.dll;$(WorkerPluginBaselineDirectory)/CRS.Documents.dll" />
   </ItemGroup>
 </Project>

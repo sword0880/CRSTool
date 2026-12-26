@@ -9,22 +9,29 @@
         "type": "Project",
         "dependencies": {
           "CRS.AI.Contracts": "[0.1.0, )",
-          "CRS.Worker.Ipc": "[2.0.1, )"
+          "CRS.Worker.Ipc": "[2.0.15, )"
         }
       },
       "crs.common": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
+        }
+      },
+      "crs.maintenance.contracts": {
         "type": "Project"
       },
       "crs.worker.abstractions": {
         "type": "Project",
         "dependencies": {
-          "CRS.Common": "[1.0.0, )"
+          "CRS.Common": "[1.0.0, )",
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
         }
       },
       "crs.worker.ipc": {
         "type": "Project",
         "dependencies": {
-          "CRS.Worker.Abstractions": "[1.0.0, )"
+          "CRS.Worker.Abstractions": "[2.0.0, )"
         }
       }
     }

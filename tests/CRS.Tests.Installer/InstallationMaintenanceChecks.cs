@@ -244,6 +244,15 @@ internal static class InstallationMaintenanceChecks
         Check(Run(true).RemovedBytes>0 && !Directory.Exists(b) && Directory.Exists(a),
             "可回收中间未确认版本但不可淘汰 A");
         Check(InstallationMaintenance.RecordDesktopStartup(root,fourth,(_,_)=>104),"确认 D");
+        try
+        {
+            new InstallationMaintenance(root,ledger,false,_=>throw new Exception("回退选择不应触发清理"),
+                DateTimeOffset.UtcNow,default).PrepareDefaultRollback(fourth.TransactionId,"3.0.1",
+                    path => path == current,_=>throw new Exception("已启动的新版本不应回退"));
+            throw new Exception("允许回退已确认启动的版本");
+        }
+        catch (InvalidOperationException) { }
+        Check(!File.Exists(Child(root,"maintenance/desktop-default.json")),"已确认启动的新版不得触发默认回退");
         Check(Run(true).RemovedBytes==0 && Directory.Exists(a),"当前 D 不能充当自身回退版本");
         current = Add("3.0.5",-1,InstallationStage.Committed,out var fifth);
         await journal.WriteAsync(fifth,default);

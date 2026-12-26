@@ -137,11 +137,15 @@
         "type": "Project",
         "dependencies": {
           "CRS.Common": "[1.0.0, )",
-          "CRS.Domain": "[1.0.0, )"
+          "CRS.Domain": "[1.0.0, )",
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
         }
       },
       "crs.common": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
+        }
       },
       "crs.documents": {
         "type": "Project",
@@ -176,6 +180,9 @@
           "Serilog.Sinks.File": "[7.0.0, )",
           "System.Security.Cryptography.ProtectedData": "[10.0.12, )"
         }
+      },
+      "crs.maintenance.contracts": {
+        "type": "Project"
       },
       "crs.security": {
         "type": "Project",

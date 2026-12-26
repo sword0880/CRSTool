@@ -135,13 +135,19 @@
         "contentHash": "inRnbpCS0nwO/RuoZIAqxQUuyjaknOOnCEZB55KSMMjRhl0RQDttSmLSGsUJN3RQ3ocf5NDLFd2mOQViHqMK5w=="
       },
       "crs.common": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "CRS.Maintenance.Contracts": "[1.0.0, )"
+        }
       },
       "crs.installer.core": {
         "type": "Project",
         "dependencies": {
           "CRS.Update.Core": "[1.0.0, )"
         }
+      },
+      "crs.maintenance.contracts": {
+        "type": "Project"
       },
       "crs.plugin.abstractions": {
         "type": "Project",

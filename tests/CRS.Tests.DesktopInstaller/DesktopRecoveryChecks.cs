@@ -67,6 +67,17 @@ internal static class DesktopRecoveryChecks
             }
             finally { if (!initial.HasExited) await CloseAsync(initial); }
         }
+        void Reject(Action action)
+        {
+            try { action(); }
+            catch (Exception e) when (e is InvalidDataException or InvalidOperationException or IOException) { return; }
+            throw new Exception("不安全的默认切换未被拒绝。");
+        }
+        void ExpectShortcut(string target)
+        {
+            if (DesktopPackageInstaller.TryShortcutPointsTo(shortcut,target) != true)
+                throw new Exception("开始菜单没有指向预期的版本。");
+        }
         foreach (var version in new[] { "7.8.2", "7.8.3" })
         {
             if (version == "7.8.3") Install(version);
@@ -75,7 +86,25 @@ internal static class DesktopRecoveryChecks
             if (monitor.ExitCode != 0) throw new Exception($"未识别 {version} 的提前退出。");
             using var restored = await WaitForWindowAsync(first.UpdatedAt);
             await CloseAsync(restored);
-            Console.WriteLine($"PASS {version} 在首次渲染前退出，恢复进程 {restored.Id} 已显示 7.8.1 认证窗口。");
+            var request = File.ReadAllLines(Path.Combine(profile,"restore-" + version));
+            var failed = Guid.ParseExact(request[0],"N");
+            var current = Path.Combine(root,version,exe);
+            void Rollback(Action<string>? checkpoint = null) =>
+                DesktopPackageInstaller.RollbackDefaultAt(root,menu,failed,request[1],checkpoint);
+            Reject(() => DesktopPackageInstaller.RollbackDefaultAt(root,menu,first.TransactionId,request[1]));
+            Reject(() => DesktopPackageInstaller.RollbackDefaultAt(root,menu,failed,"7.8.2"));
+            var unexpected = Path.Combine(root,"7.8.1","unexpected.txt");
+            File.WriteAllText(unexpected,"unexpected");
+            try { Reject(() => Rollback()); }
+            finally { File.Delete(unexpected); }
+            ExpectShortcut(current);
+            Reject(() => Rollback(stage => { if (stage == "RollbackPrepared") throw new IOException("模拟切换前中断"); }));
+            ExpectShortcut(current);
+            Reject(() => Rollback(stage => { if (stage == "RollbackSwitched") throw new IOException("模拟切换后中断"); }));
+            ExpectShortcut(previous);
+            Rollback();
+            ExpectShortcut(previous);
+            Console.WriteLine($"PASS {version} 提前退出，恢复进程 {restored.Id} 显示 7.8.1 认证窗口，默认快捷方式已回退；过期事务、错误版本、损坏及中断重试通过。");
         }
         var preview = new InstallationMaintenance(root, Path.Combine(sandbox, "ledger"), false,
             _ => throw new Exception("受保护版本不应进入隔离检查。"), DateTimeOffset.UtcNow, default)

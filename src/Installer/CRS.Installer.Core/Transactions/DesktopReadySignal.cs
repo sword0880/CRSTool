@@ -25,10 +25,28 @@ public static class DesktopReadySignal
         foreach (var sid in new[] { WellKnownSidType.LocalSystemSid, WellKnownSidType.BuiltinAdministratorsSid })
             acl.AddAccessRule(new(new SecurityIdentifier(sid, null), PipeAccessRights.Read | PipeAccessRights.Synchronize,
                 AccessControlType.Allow));
-        var pipe = NamedPipeServerStreamAcl.Create(Name(Environment.ProcessId), PipeDirection.InOut, 1,
-            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, 0, 0, acl);
-        _ = ListenAsync(pipe);
-        return pipe;
+        // 安装、维护与启动检查可能紧邻发生。预先创建独立实例，让下一次核验
+        // 无需等待上一条连接的异步关闭回调。首实例仍须独占名称。
+        const int capacity = 4;
+        var pipes = new List<NamedPipeServerStream>(capacity);
+        var signal = new Signal(pipes);
+        try
+        {
+            for (var i=0; i<capacity; i++)
+            {
+                var options = PipeOptions.Asynchronous | (i == 0 ? PipeOptions.FirstPipeInstance : PipeOptions.None);
+                pipes.Add(NamedPipeServerStreamAcl.Create(Name(Environment.ProcessId), PipeDirection.InOut,
+                    capacity, PipeTransmissionMode.Byte, options, 0, 0, acl));
+            }
+            foreach (var pipe in pipes) _ = ListenAsync(pipe);
+            return signal;
+        }
+        catch { signal.Dispose(); throw; }
+    }
+
+    private sealed class Signal(List<NamedPipeServerStream> pipes) : IDisposable
+    {
+        public void Dispose() { foreach (var pipe in pipes) pipe.Dispose(); }
     }
 
     private static async Task ListenAsync(NamedPipeServerStream pipe)

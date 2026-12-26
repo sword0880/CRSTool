@@ -5,6 +5,50 @@ namespace CRS.Installer.Core.Transactions;
 public sealed partial class InstallationMaintenance
 {
     private sealed record StartupProof(int Format, Guid TransactionId, string Version, string TerminalHash, int ProcessId);
+    private sealed record DefaultRollback(int Format, Guid Failed, Guid Target);
+
+    private string DefaultFile => Child(root,"maintenance/desktop-default.json");
+
+    private DefaultRollback ReadDefaultRollback(InstallationJournalEntry active)
+    {
+        if (!File.Exists(DefaultFile)) throw new InvalidDataException("开始菜单不指向当前安装，缺少回退记录。");
+        protectEvidence?.Invoke(DefaultFile);
+        var receipt = Read<DefaultRollback>(DefaultFile, 4096);
+        if (receipt.Format != 1 || receipt.Failed != active.TransactionId || receipt.Target == Guid.Empty)
+            throw new InvalidDataException("默认启动记录已过期。");
+        return receipt;
+    }
+
+    // 管理器持有安装锁时调用。选择规则与维护保留规则共用，不能由调用方指定任意回退路径。
+    public string PrepareDefaultRollback(Guid expected, string previousVersion, Func<string,bool> matches,
+        Action<string> validateTarget)
+    {
+        if (execute || expected == Guid.Empty) throw new InvalidOperationException("回退不得执行清理。");
+        string? target = null;
+        DesktopCore(matches, (active, fallback) =>
+        {
+            if (active.TransactionId != expected || fallback is null || fallback.CandidateVersion != previousVersion ||
+                fallback.UpdatedAt >= active.UpdatedAt || Version.Parse(previousVersion) >= Version.Parse(active.CandidateVersion))
+                throw new InvalidOperationException("安装事务已变化或旧版缺少启动确认。");
+            if (InstallationStateDetector.PathExists(Child(TransactionProgramRoot(root,expected),"startup.json")))
+                throw new InvalidOperationException("新版已有启动凭据，拒绝自动回退。");
+            target = Child(root,previousVersion);
+            foreach (var entry in new[] { active, fallback })
+            {
+                var scope = TransactionProgramRoot(root,entry.TransactionId);
+                protectEvidence?.Invoke(Child(scope,"terminal.json"));
+                protectEvidence?.Invoke(Child(scope,"payload.json"));
+            }
+            validateTarget(target);
+            if (matches(target)) return; // 中断后重试已完成的原子切换。
+            if (!matches(Child(root,active.CandidateVersion))) throw new InvalidOperationException("开始菜单目标已变化。");
+            // 先写意图，替换快捷方式为提交点。旧快捷方式仍在时清理继续按原版处理。
+            var temporary = DefaultFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            WriteNewJson(temporary,new DefaultRollback(1,expected,fallback.TransactionId));
+            File.Move(temporary,DefaultFile,true);
+        });
+        return target ?? throw new InvalidOperationException("未找到默认回退目标。");
+    }
 
     /// <summary>仅由持有安装锁的管理器调用。终态摘要绑定安装日志、归档及逐文件清单。</summary>
     public static bool RecordDesktopStartup(string root, InstallationJournalEntry active,
