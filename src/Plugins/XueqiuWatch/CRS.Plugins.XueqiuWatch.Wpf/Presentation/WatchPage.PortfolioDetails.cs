@@ -50,6 +50,19 @@ public partial class WatchPage
         return grid;
     }
 
+    // 按证券代码在本地组合中交叉查询。清除原状态条件，避免遗漏暂停的组合。
+    private async void FindRelatedPortfolios(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button { Tag: string code }) return;
+        rebuilding = true;
+        PortfolioFilter.SelectedIndex = 0;
+        PortfolioGroup.SelectedIndex = 0;
+        rebuilding = false;
+        PortfolioSearch.Text = code;
+        detailOpen = false;
+        await RunAsync(SearchPortfolioAsync);
+    }
+
     private void SwitchPortfolioTab(object sender, SelectionChangedEventArgs e)
     {
         if (e.Source == PortfolioTabs && selectedPortfolio != null) RenderPortfolio();
@@ -68,6 +81,33 @@ public partial class WatchPage
             Add(TableRow(false, "最近成功", Moment(h.Synced)));
             Add(TableRow(false, "下次计划", Moment(h.Due)));
             Add(Label($"本地已保存 {h.Events} 条成功调仓。{h.Coverage}"));
+            if (h.History is { } history)
+            {
+                Add(Label($"历史核对时间 {Moment(history.Checked)}   ·   最早记录 {Moment(history.Earliest)}"));
+                if (history.Total > 0 && !history.Complete) Add(new ProgressBar { Maximum = history.Total, Value = history.Scanned, Height = 6 });
+                if (history.Scanned > history.Successful)
+                {
+                    var others = PortfolioButton("查看非成功记录");
+                    int offset = 0;
+                    others.Click += async (_, _) => await RunAsync(async () =>
+                    {
+                        var page = await client.PortfoliosAsync(new(h.Symbol, "other-states", h.Revision, Offset: offset), lifetime);
+                        PortfolioBody.Children.Remove(others);
+                        if (offset == 0) Add(TableRow(true, "来源时间", "编号", "来源状态"));
+                        foreach (var record in page.OtherStates ?? [])
+                        {
+                            Add(TableRow(false, Moment(record.Time), record.Id, record.Status));
+                            offset++;
+                        }
+                        if (offset < history.Scanned - history.Successful && page.OtherStates?.Length > 0)
+                        {
+                            others.Content = "查看更多";
+                            Add(others);
+                        }
+                    });
+                    Add(others);
+                }
+            }
             Add(Label(h.Issue ?? "暂无同步异常。"));
             Add(Label("提醒处于核对阶段，仅生成本地模拟记录，不会发送。"));
             Add(Label("跟踪中的组合约每 30 分钟检查一次。历史补采按批次运行，本地暂停或归档不会修改雪球账号。"));
@@ -77,10 +117,32 @@ public partial class WatchPage
         if (PortfolioTabs.SelectedIndex == 1)
         {
             Add(Label($"当前持仓  ·  {snapshot.Holdings.Length} 只     现金 {Percent(snapshot.Cash)}", true));
-            Add(Label($"最近调仓 {Moment(snapshot.AsOf)}    持仓获取 {Moment(h.Synced)}"));
-            Add(TableRow(true, "证券", "代码", "权重"));
+            Add(Label($"来源时间 {Moment(snapshot.AsOf)}    持仓获取 {Moment(h.Synced)}"));
+            var origin = originEvent is { HasDetail: true, Revised: false } ? originEvent : null;
+            var targets = origin?.Rows.ToDictionary(x => x.Code, x => x.Weight, StringComparer.Ordinal);
+            Add(Label(targets == null ? "没有对应调仓详情，仅展示持仓快照。点击证券名称可查找同持仓组合。" :
+                "点击证券名称查找同持仓组合。快照与同次调仓目标的差值按百分点显示，不能据此判断买卖。"));
+            Add(targets == null ? TableRow(true, "证券", "代码", "快照权重") :
+                TableRow(true, "证券", "代码", "快照权重", "调仓目标", "差值"));
             foreach (var stock in snapshot.Holdings)
-                Add(TableRow(false, stock.Name, stock.Code, Percent(stock.Weight)));
+            {
+                var target = targets?.GetValueOrDefault(stock.Code);
+                var line = targets == null ? TableRow(false, stock.Name, stock.Code, Percent(stock.Weight)) :
+                    TableRow(false, stock.Name, stock.Code, Percent(stock.Weight), Percent(target),
+                        (stock.Weight - target)?.ToString("+0.00;-0.00;0") ?? "—");
+                line.Children.RemoveAt(0);
+                var find = new Button
+                {
+                    Content = new TextBlock { Text = stock.Name, TextTrimming = TextTrimming.CharacterEllipsis },
+                    Padding = new Thickness(6, 3, 0, 3), HorizontalContentAlignment = HorizontalAlignment.Left,
+                    ToolTip = $"查找持有 {stock.Name}（{stock.Code}）的组合", Tag = stock.Code
+                };
+                find.SetResourceReference(StyleProperty, "UiGhostButton");
+                find.SetResourceReference(ForegroundProperty, "BrandAccentBrush");
+                find.Click += FindRelatedPortfolios;
+                line.Children.Add(find);
+                Add(line);
+            }
             return;
         }
         if (PortfolioTabs.SelectedIndex == 2)
@@ -122,7 +184,9 @@ public partial class WatchPage
             return;
         }
 
-        Add(Label($"本地成功调仓 {h.Events} 次   ·   {h.Coverage}"));
+        Add(Label(h.History != null ? h.Coverage ?? "" : $"本地成功调仓 {h.Events} 次   ·   {h.Coverage}"));
+        if (AsOfDate.SelectedDate is { } date) Add(Label($"截至 {date:yyyy-MM-dd} 的成功调仓 · 北京时间", true));
+        if (timeline.Count == 0) Add(Label("此范围暂无已保存的成功调仓。"));
         Add(Label("差值按百分点计算。列表摘要可能仅含部分证券，目标权重不代表实际成交。"));
         foreach (var row in timeline) Add(EventPanel(row, row == timeline[0]));
         if (nextEvent is { } cursor)
@@ -140,7 +204,7 @@ public partial class WatchPage
         }
     }
 
-    private static Expander EventPanel(PortfolioEvent row, bool open)
+    private Expander EventPanel(PortfolioEvent row, bool open)
     {
         var differences = row.Rows.Where(x => x.Before != null && x.Weight != null && x.Before != x.Weight).ToArray();
         var content = new StackPanel { Margin = new Thickness(6, 3, 6, 6) };
@@ -154,6 +218,20 @@ public partial class WatchPage
             if (content.Children.Count != 0) return;
             var source = row.HasDetail ? "调仓详情" : "列表摘要";
             content.Children.Add(Label($"{source}  #{row.Id}    ·    {row.Rows.Length} 行"));
+            if (!row.HasDetail && selectedPortfolio is { State: "跟踪中", Queued: false } selected)
+            {
+                var verify = PortfolioButton("读取该次调仓详情");
+                verify.HorizontalAlignment = HorizontalAlignment.Left;
+                verify.Click += async (_, _) => await RunAsync(async () =>
+                {
+                    var reply = await client.PortfoliosAsync(new(selected.Symbol, "verify-detail", selected.Revision, Cursor: row.Id), lifetime);
+                    rebuilding = true;
+                    AsOfDate.SelectedDate = row.Time.Date;
+                    rebuilding = false;
+                    await FinishPortfolioAction(reply.Items.Single(), reply.RestrictedUntil);
+                });
+                content.Children.Add(verify);
+            }
             if (row.Revised) content.Children.Add(Label("来源记录有修订，保留原始结果待核实。"));
             else if (row.Draft) content.Children.Add(Label("已记录模拟提醒，未发送。"));
             if (row.Rows.Length == 0) { content.Children.Add(Label("仅取得调仓记录，明细未核实。")); return; }

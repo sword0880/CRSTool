@@ -1,17 +1,17 @@
 using System.IO;
 using System.Windows;
-using CRS.Plugins.XueqiuWatch.Core;
 using CRS.Worker.Abstractions;
 using CRS.Worker.Ipc;
+using CRS.Plugins.XueqiuWatch.Wpf;
 
-namespace CRS.Plugins.XueqiuWatch.Wpf;
+namespace CRS.Xueqiu.Settings;
 
-public partial class WatchPage
+internal partial class WatchSettingsWindow
 {
     private bool portfolioRunning;
     private sealed record ProbeRow(string Title, string Description, string Reference);
 
-    private async void RefreshPortfolio(object sender, RoutedEventArgs e) => await RunAsync(RefreshPortfolioWorkspaceAsync);
+    private async void RefreshPortfolio(object sender, RoutedEventArgs e) => await RunSettingsAsync(RefreshPortfolioAsync);
 
     private async Task RefreshPortfolioAsync()
     {
@@ -22,7 +22,7 @@ public partial class WatchPage
         PortfolioLoginTime.Text = "";
         var login = (await client.AskAsync(new("login-status"), lifetime)).Login
             ?? throw new InvalidOperationException("Worker 未提供登录状态。");
-        ShowLoginStatus(login);
+        LoginStatus = login;
         PortfolioLogin.Text = login.UpdatedAt == null ? "尚未配置雪球登录" : "后台已保存登录会话";
         PortfolioLoginTime.Text = login.UpdatedAt is { } updated
             ? $"上次变更  {updated:yyyy-MM-dd HH:mm:ss}（北京时间）"
@@ -87,11 +87,11 @@ public partial class WatchPage
         try
         {
             var request = await client.StartPortfolioAsync(lifetime);
-            PortfolioState.Text = "后台正在验证，可切换到其他页签。";
+            PortfolioState.Text = "后台正在验证，可切换设置分类。";
             var row = await client.WaitForPortfolioAsync(request, lifetime);
             PortfolioState.Text = Describe(row);
             portfolioRunning = false;
-            if (PortfolioView.IsVisible && !updating) await RunAsync(RefreshPortfolioAsync);
+            if (PortfolioDiagnostic.IsVisible) await RunSettingsAsync(RefreshPortfolioAsync);
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or InvalidDataException or BackgroundServiceException or UnauthorizedAccessException)

@@ -40,7 +40,7 @@ public sealed partial class XueqiuBackgroundEntry
                     if (result.Blocked != null)
                         new PortfolioProbeResult(original.Header.Symbol, result.Time, [result.Blocked]).SavePause(db);
                     token.ThrowIfCancellationRequested();
-                    if (!db.CommitPortfolio(cookie, original, result.Item, result.Events, result.Unread, result.Time))
+                    if (!db.CommitPortfolio(cookie, original, result.Item, result.Events, result.Unread, result.Time, result.Observations))
                         return new("Rejected", "会话或跟踪状态已变化，本轮结果已丢弃。");
                     return result.Item.Header.Issue is { } error ? new("Rejected", error) :
                         BackgroundJobResult.Success($"组合已同步，本次核对 {result.Events.Length} 条调仓记录。");

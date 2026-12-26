@@ -1,0 +1,195 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using CRS.Plugins.XueqiuWatch.Core;
+using CRS.Plugins.XueqiuWatch.Wpf;
+using Microsoft.Win32;
+
+namespace CRS.Xueqiu.Settings;
+
+internal partial class WatchSettingsWindow
+{
+    private PortfolioHeader[] managed = [];
+    private PortfolioImportRow[] pendingImport = [];
+    internal bool PortfoliosChanged { get; private set; }
+    internal string? LocateSymbol { get; private set; }
+
+    private async Task LoadManagedPortfoliosAsync()
+    {
+        var rows = new Dictionary<string, PortfolioHeader>(StringComparer.Ordinal);
+        foreach (var filter in new[] { "全部", "归档" })
+        {
+            for (int offset = 0; ; offset += 30)
+            {
+                var page = await client.PortfoliosAsync(new("", Offset: offset, Filter: filter), lifetime);
+                foreach (var header in page.Items) rows[header.Symbol] = header;
+                if (page.Items.Length == 0 || offset + page.Items.Length >= page.Total) break;
+            }
+        }
+        managed = rows.Values.ToArray();
+        var group = DestinationGroup.Text;
+        DestinationGroup.ItemsSource = managed.Select(x => x.Group).OfType<string>().Where(x => x.Length > 0)
+            .Distinct().OrderBy(x => x).ToArray();
+        DestinationGroup.Text = group;
+        FilterManaged();
+    }
+
+    private void FilterManaged()
+    {
+        var query = ManageSearch.Text.Trim();
+        var result = managed.Where(h => $"{h.Symbol} {h.Name} {h.Manager} {h.Group ?? ""} {h.State}"
+            .Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        ManageList.ItemsSource = result;
+        ManageCount.Text = $"组合清单 · {result.Length}";
+        if (LocateSymbol != null && result.FirstOrDefault(h => h.Symbol == LocateSymbol) is { } row)
+        {
+            ManageList.SelectedItem = row;
+            ManageList.ScrollIntoView(row);
+        }
+    }
+
+    private void SearchManagedPortfolios(object sender, TextChangedEventArgs e)
+    {
+        if (ManageList != null) FilterManaged();
+    }
+
+    private async void RefreshManagedPortfolios(object sender, RoutedEventArgs e) =>
+        await RunSettingsAsync(LoadManagedPortfoliosAsync);
+
+    private void OnPortfolioKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        CreatePortfolio(sender, e);
+    }
+
+    private async void CreatePortfolio(object sender, RoutedEventArgs e) => await RunSettingsAsync(async () =>
+    {
+        var symbol = PortfolioCommand.Normalize(PortfolioCode.Text);
+        var group = PortfolioCommand.NormalizeGroup(DestinationGroup.Text);
+        var reply = await client.PortfoliosAsync(new(symbol, "preview", Group: group), lifetime);
+        var header = reply.Items.Single();
+        PortfoliosChanged = true;
+        LocateSymbol = header.State == "已归档" ? null : symbol;
+        ManageSearch.Clear();
+        PortfolioCode.Clear();
+        if (reply.Created && reply.RestrictedUntil == null)
+        {
+            await client.RequestPortfolioSyncAsync(lifetime);
+            for (var i = 0; i < 5; i++)
+            {
+                await Task.Delay(800, lifetime);
+                var page = await client.PortfoliosAsync(new("", Search: symbol), lifetime);
+                if (page.Items.Any(x => x.Symbol == symbol && !x.Queued)) break;
+            }
+        }
+        await LoadManagedPortfoliosAsync();
+        var state = managed.FirstOrDefault(x => x.Symbol == symbol);
+        Feedback.Text = !reply.Created ? $"{symbol} 已存在（{header.State}），已保留原有设置。" :
+            state?.Issue ?? (state?.State == "预览" ? "已读取预览。请核对组合名称和主理人后再确认跟踪。" : "已排队，请稍后刷新查看预览。");
+    });
+
+    private void SavePortfolioTemplate(object sender, RoutedEventArgs e)
+    {
+        var picker = new SaveFileDialog { Filter = "Excel 工作簿 (*.xlsx)|*.xlsx", FileName = "雪球组合导入模板.xlsx" };
+        if (picker.ShowDialog(this) != true) return;
+        try
+        {
+            using var buffer = new MemoryStream();
+            PortfolioExcelImport.Template(buffer);
+            File.WriteAllBytes(picker.FileName, buffer.ToArray());
+            Feedback.Text = "已保存模板。请在首张工作表填写组合。";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        { Feedback.Text = "模板未保存，请检查文件是否被占用。"; }
+    }
+
+    private async void ImportPortfolio(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFileDialog { Filter = "Excel 工作簿 (*.xlsx;*.xls)|*.xlsx;*.xls", Title = "导入雪球组合" };
+        if (picker.ShowDialog(this) != true) return;
+        await RunSettingsAsync(async () =>
+        {
+            ResetPortfolioImport();
+            await LoadManagedPortfoliosAsync();
+            var known = managed.Select(x => x.Symbol).ToHashSet(StringComparer.Ordinal);
+            var group = PortfolioCommand.NormalizeGroup(DestinationGroup.Text);
+            var file = picker.FileName;
+            try { pendingImport = await Task.Run(() => PortfolioExcelImport.Read(file, known, group, lifetime), lifetime); }
+            catch (Exception ex) when (ex is not (OperationCanceledException or ArgumentException or OutOfMemoryException))
+            { throw new ArgumentException("工作簿无法读取，请使用未加密的 Excel 模板。"); }
+            var valid = pendingImport.Count(x => x.Allowed);
+            var duplicate = pendingImport.Count(x => x.Result is "已存在" or "表内重复");
+            ImportSummary.Text = $"可添加 {valid}   ·   重复或已有 {duplicate}   ·   无效 {pendingImport.Length - valid - duplicate}";
+            ImportPreview.ItemsSource = pendingImport;
+            ImportPanel.Visibility = Visibility.Visible;
+            Feedback.Text = "仅导入勾选的有效行。预览由后台分批读取，不会自动开启跟踪。";
+        });
+    }
+
+    private void ResetPortfolioImport()
+    {
+        pendingImport = [];
+        ImportPreview.ItemsSource = null;
+        ImportPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void CancelImport(object sender, RoutedEventArgs e)
+    {
+        ResetPortfolioImport();
+        Feedback.Text = "";
+    }
+
+    private async void CommitImport(object sender, RoutedEventArgs e) => await RunSettingsAsync(async () =>
+    {
+        var rows = pendingImport.Where(x => x.Allowed && x.Selected).ToArray();
+        if (rows.Length == 0) throw new ArgumentException("请先勾选需要添加的组合。");
+        var added = 0;
+        LocateSymbol = null;
+        foreach (var row in rows)
+        {
+            Feedback.Text = $"正在排队，已添加 {added} / {rows.Length} 个组合。";
+            var reply = await client.PortfoliosAsync(new(row.Symbol, "preview", Group: row.Group), lifetime);
+            if (reply.Created) { added++; PortfoliosChanged = true; }
+        }
+        ResetPortfolioImport();
+        ManageSearch.Clear();
+        await LoadManagedPortfoliosAsync();
+        if (added > 0) await client.RequestPortfolioSyncAsync(lifetime);
+        Feedback.Text = $"已添加 {added} 个预览，跳过 {rows.Length - added} 个已有组合。后台分批核对，请稍后刷新。";
+    });
+
+    private async void MoveManagedPortfolios(object sender, RoutedEventArgs e) => await RunSettingsAsync(async () =>
+    {
+        var rows = ManageList.SelectedItems.Cast<PortfolioHeader>().ToArray();
+        if (rows.Length == 0) throw new ArgumentException("请选择需要调整分组的组合。");
+        var group = PortfolioCommand.NormalizeGroup(DestinationGroup.Text);
+        var name = group.Length == 0 ? "未分组" : group;
+        if (MessageBox.Show(this, $"将所选 {rows.Length} 个组合移至「{name}」？", "调整分组",
+            MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        foreach (var h in rows)
+        {
+            await client.PortfoliosAsync(new(h.Symbol, "group", h.Revision, Group: group), lifetime);
+            PortfoliosChanged = true;
+        }
+        await LoadManagedPortfoliosAsync();
+        Feedback.Text = $"已将 {rows.Length} 个组合移至「{name}」。";
+    });
+
+    private async void ConfirmManagedPortfolios(object sender, RoutedEventArgs e) => await RunSettingsAsync(async () =>
+    {
+        var ready = ManageList.SelectedItems.Cast<PortfolioHeader>().Where(h => h.State == "预览").ToArray();
+        if (ready.Length == 0) throw new ArgumentException("请选择已读取并核对过主理人的预览。");
+        if (MessageBox.Show(this, $"是否对所选的 {ready.Length} 个就绪预览开启长期跟踪？其余状态的组合不变。",
+            "确认跟踪", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        foreach (var h in ready)
+        {
+            await client.PortfoliosAsync(new(h.Symbol, "follow", h.Revision), lifetime);
+            PortfoliosChanged = true;
+        }
+        await client.RequestPortfolioSyncAsync(lifetime);
+        await LoadManagedPortfoliosAsync();
+        Feedback.Text = $"已开启 {ready.Length} 个组合的长期跟踪。";
+    });
+}

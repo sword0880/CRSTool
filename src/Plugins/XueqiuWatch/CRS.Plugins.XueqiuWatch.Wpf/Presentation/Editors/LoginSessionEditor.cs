@@ -5,41 +5,38 @@ using CRS.Plugins.XueqiuWatch.Core;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
 
-internal sealed class LoginSessionEditor : WatchEditor
+internal sealed class LoginSessionEditor : WatchSettingsForm
 {
     private readonly WorkerWatchClient client;
     private readonly CancellationToken lifetime;
     private readonly PasswordBox cookie = new() { MaxLength = WatchProtocol.MaximumLoginCookieLength, MinHeight = 30 };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 8) };
-    private readonly Button clear;
     internal WatchLoginStatus CurrentStatus { get; private set; }
 
-    internal LoginSessionEditor(Window? owner, WorkerWatchClient client, WatchLoginStatus current, CancellationToken lifetime)
-        : base(owner, "雪球登录设置", 460)
+    internal LoginSessionEditor(WorkerWatchClient client, WatchLoginStatus current, CancellationToken lifetime)
     {
         this.client = client;
         this.lifetime = lifetime;
         CurrentStatus = current;
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        Fields.Children.Add(status);
-        Fields.Children.Add(new TextBlock
+        Children.Add(status);
+        Children.Add(new TextBlock
         {
             Text = "在浏览器登录雪球后，可将新的 Cookie 请求头粘贴到这里。凭据加密保存在本机，下一轮任务生效。",
             TextWrapping = TextWrapping.Wrap
         });
-        Field("雪球 Cookie", cookie);
-        var save = AsyncAction("保存", () => ChangeAsync(clear: false));
-        save.IsDefault = true;
-        clear = AsyncAction("清除凭据", () => ChangeAsync(clear: true));
-        var close = Action("关闭", Close);
-        close.IsCancel = true;
-        Finish(save, clear, close);
-        Closed += (_, _) => cookie.Clear();
+        Children.Add(new Label { Content = "雪球 Cookie", Target = cookie, Padding = new(0, 16, 0, 6) });
+        AutomationProperties.SetName(cookie, "雪球 Cookie");
+        Children.Add(cookie);
+        SaveAsync = () => ChangeAsync(false);
         RefreshStatus();
     }
 
-    private Task ChangeAsync(bool clear) => WithFeedbackAsync(async () =>
+    internal void ClearInput() => cookie.Clear();
+
+    internal async Task ChangeAsync(bool clear)
     {
+        if (!clear && cookie.SecurePassword.Length == 0) throw new ArgumentException("请粘贴新的雪球 Cookie。");
         var request = clear ? new WatchRequest("login-clear") : new WatchRequest("login-save")
         {
             Login = new() { Cookie = cookie.Password }
@@ -51,8 +48,8 @@ internal sealed class LoginSessionEditor : WatchEditor
         RefreshStatus();
         status.Text += Environment.NewLine + (clear ? "已清除登录凭据。" :
             previous == CurrentStatus.UpdatedAt ? "保存时间未变化。请确认粘贴的是重新登录后获取的新 Cookie。" :
-            "后台已保存新会话。关闭后可在「组合追踪」手动验证。");
-    }, lifetime);
+            "后台已保存新会话。可切换到「组合接口诊断」手动验证。");
+    }
 
     private void RefreshStatus()
     {
@@ -76,6 +73,5 @@ internal sealed class LoginSessionEditor : WatchEditor
             if (until is { } resume) state += $"，该接口暂停至 {resume:MM-dd HH:mm}（北京时间）";
             return $"{name}：{state}。";
         }
-        clear.IsEnabled = CurrentStatus.UpdatedAt is not null;
     }
 }

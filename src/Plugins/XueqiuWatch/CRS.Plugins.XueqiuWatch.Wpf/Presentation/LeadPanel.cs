@@ -78,7 +78,7 @@ internal sealed class LeadPanel : UserControl
         (dateFilter.SelectedItem as DateRangeChoice ?? DateRanges[1]).Resolve(WatchProtocol.BeijingToday);
 
     internal LeadPanel(WorkerWatchClient client, CancellationToken lifetime, Func<Func<Task>, Task> run,
-        Func<Task> editAuthors, Func<Task> opinionRecorded)
+        Func<Task> opinionRecorded)
     {
         this.client = client;
         this.lifetime = lifetime;

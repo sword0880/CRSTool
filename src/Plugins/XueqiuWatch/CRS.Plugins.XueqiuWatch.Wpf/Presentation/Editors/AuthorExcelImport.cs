@@ -65,7 +65,7 @@ internal static class AuthorExcelImport
         return new(sheet,authors.ToArray(),duplicates,invalid,issues.ToArray());
     }
 
-    private static int FindColumn(IReadOnlyList<ExcelCell> header,params string[] aliases)
+    internal static int FindColumn(IReadOnlyList<ExcelCell> header,params string[] aliases)
     {
         var matches=header.Where(cell=>cell.Kind==ExcelCellKind.Text &&
             aliases.Contains(cell.RawText.Trim().Replace(" ","",StringComparison.Ordinal),StringComparer.OrdinalIgnoreCase)).ToArray();

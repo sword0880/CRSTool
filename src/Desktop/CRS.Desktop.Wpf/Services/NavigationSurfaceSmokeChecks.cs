@@ -125,6 +125,24 @@ internal static class NavigationSurfaceSmokeChecks
                 if (((System.Windows.Controls.Panel)view.FindName("PortfolioBody")).Children.Count == 0)
                     throw new InvalidOperationException("组合详情为空。");
                 if (index > 0) capture("portfolio-" + new[] { "", "holdings", "nav", "sync" }[index]);
+                if (index == 1)
+                {
+                    var body = (System.Windows.Controls.Panel)view.FindName("PortfolioBody");
+                    var related = body.Children.OfType<System.Windows.Controls.Grid>()
+                        .SelectMany(row => row.Children.OfType<ButtonBase>()).FirstOrDefault();
+                    if (related?.Tag is not string code) continue;
+                    related.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, related));
+                    await Ready();
+                    var search = (System.Windows.Controls.TextBox)view.FindName("PortfolioSearch");
+                    if (search.Text != code || list.Items.Count == 0 || tabs.SelectedIndex != 1)
+                        throw new InvalidOperationException("按持仓检索未保留当前页签。");
+                    capture("portfolio-related");
+                    var clear = (ButtonBase)view.FindName("ClearPortfolioButton");
+                    clear.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, clear));
+                    await Ready();
+                    if (search.Text.Length != 0 || !tabs.IsVisible) throw new InvalidOperationException("持仓检索清除失败。");
+                    Console.Error.WriteLine("smoke: 按持仓证券查找组合、返回清单通过");
+                }
             }
             var back = (ButtonBase)view.FindName("PortfolioBack");
             portfolio.Width = 650;
@@ -139,45 +157,98 @@ internal static class NavigationSurfaceSmokeChecks
             portfolio.ClearValue(FrameworkElement.WidthProperty);
             await Ready();
             if (!list.IsVisible || !tabs.IsVisible) throw new InvalidOperationException("恢复双栏失败。");
+            var date = (System.Windows.Controls.DatePicker)view.FindName("AsOfDate");
+            date.SelectedDate = new DateTime(2025, 12, 31);
+            await Ready();
+            capture("portfolio-history");
+            date.SelectedDate = null;
+            await Ready();
             Console.Error.WriteLine("smoke: 组合四个页签、窄屏返回列表与重新选中通过");
         }
-        var toggle = (ButtonBase)view.FindName("DiagnosticToggle");
-        toggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, toggle));
-        await Ready();
-        var state = (System.Windows.Controls.TextBlock)view.FindName("PortfolioState");
-        var login = (System.Windows.Controls.TextBlock)view.FindName("PortfolioLogin");
-        var records = (ItemsControl)view.FindName("PortfolioHistory");
-        if (!portfolio.IsVisible || stocks.IsVisible || ((FrameworkElement)view.FindName("MessagesHost")).IsVisible ||
-            !((FrameworkElement)view.FindName("PortfolioVerify")).IsVisible || !((FrameworkElement)view.FindName("PortfolioLoginButton")).IsVisible ||
-            login.Text == "登录状态待确认" || state.Text.Contains("无法确认") || state.Text.Contains("升级"))
-            throw new InvalidOperationException("组合页状态或布局异常。");
-        Console.Error.WriteLine($"smoke: {login.Text}，{state.Text}，历史记录 {records.Items.Count} 条");
-        capture("portfolio-diagnostics");
+        if (new[] { "LoginButton", "AuthorsButton", "PortfolioLoginButton", "StockVisibilityButton", "DiagnosticToggle" }
+            .Any(name => view.FindName(name) != null))
+            throw new InvalidOperationException("仍存在分散的雪球设置入口。");
         var gear = (ButtonBase)view.FindName("WatchSettings");
-        gear.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, gear));
-        var menu = gear.ContextMenu ?? throw new InvalidOperationException("未打开观点追踪设置。");
-        var entry = menu.Items.OfType<System.Windows.Controls.MenuItem>().Single(x => Equals(x.Header, "雪球登录设置"));
-        menu.IsOpen = false;
-        entry.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent, entry));
-        var deadline = DateTime.UtcNow.AddSeconds(35);
-        while (true)
+        _ = window.Dispatcher.InvokeAsync(() => gear.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, gear)));
+        var deadline = DateTime.UtcNow.AddSeconds(45);
+        Window? dialog;
+        while ((dialog = window.OwnedWindows.OfType<Window>().FirstOrDefault(w => w.Title == "雪球设置")) == null)
         {
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("无法打开雪球设置。");
             await Task.Delay(100);
-            var dialog = window.OwnedWindows.OfType<Window>().FirstOrDefault(w => w.Title == "雪球登录设置");
-            if (dialog != null)
-            {
-                var hasInput = Find<System.Windows.Controls.PasswordBox>(dialog) != null;
-                dialog.Close();
-                if (!hasInput) throw new InvalidOperationException("缺少登录输入框。");
-                break;
-            }
-            if (DateTime.UtcNow > deadline) throw new TimeoutException("无法从设置菜单打开雪球登录。");
         }
+        try
+        {
+            var body = (FrameworkElement)dialog.FindName("SettingsBody");
+            var nav = (System.Windows.Controls.TreeView)dialog.FindName("SectionNavigation");
+            var search = (System.Windows.Controls.TextBox)dialog.FindName("SectionSearchBox");
+            var items = nav.Items.OfType<System.Windows.Controls.TreeViewItem>()
+                .SelectMany(x => x.Items.OfType<System.Windows.Controls.TreeViewItem>()).ToArray();
+            async Task LoadedSection(string title)
+            {
+                var until = DateTime.UtcNow.AddSeconds(45);
+                do
+                {
+                    await Task.Delay(100);
+                    if (DateTime.UtcNow > until) throw new TimeoutException($"等待雪球设置分类超时 {title}");
+                } while (!body.IsEnabled || ((System.Windows.Controls.TextBlock)dialog.FindName("Heading")).Text != title);
+                dialog.UpdateLayout();
+            }
+            if (items.Length != 7) throw new InvalidOperationException("雪球设置分类不完整。");
+            await LoadedSection("组合管理");
+            if (!((FrameworkElement)dialog.FindName("PortfolioCode")).IsVisible ||
+                !((FrameworkElement)dialog.FindName("ImportPortfolioFile")).IsVisible ||
+                !((FrameworkElement)dialog.FindName("DestinationGroup")).IsVisible)
+                throw new InvalidOperationException("缺少组合添加、Excel 导入或分组入口。");
+            capture("portfolio-manager");
+            items.Single(x => Equals(x.Header, "雪球登录")).IsSelected = true;
+            await LoadedSection("雪球登录");
+            if (Find<System.Windows.Controls.PasswordBox>(dialog) is not { } password || password.SecurePassword.Length > 0)
+                throw new InvalidOperationException("登录表单缺失或回填了凭据。");
+            capture("portfolio-settings");
+            search.Text = "不存在的分类";
+            if (!((FrameworkElement)dialog.FindName("NoMatches")).IsVisible)
+                throw new InvalidOperationException("缺少空搜索提示。");
+            search.Text = "频率";
+            await LoadedSection("后台采集");
+            search.Clear();
+            await Task.Delay(250);
+            var form = (ContentControl)dialog.FindName("FormHost");
+            if (Find<System.Windows.Controls.TextBox>(form) is not { } interval)
+                throw new InvalidOperationException("采集表单缺失。");
+            capture("portfolio-collection");
+            var original = interval.Text;
+            interval.Text = "123";
+            foreach (var title in new[] { "作者管理", "股票显示", "原帖浏览器", "组合接口诊断", "后台采集" })
+            {
+                items.Single(x => Equals(x.Header, title)).IsSelected = true;
+                await LoadedSection(title);
+                if (title is "作者管理" or "股票显示" && !((FrameworkElement)dialog.FindName("OpenDirectory")).IsVisible)
+                    throw new InvalidOperationException("名单管理入口缺失。");
+                if (title == "原帖浏览器")
+                {
+                    if (Find<System.Windows.Controls.CheckBox>(form) == null) throw new InvalidOperationException("浏览器选项缺失。");
+                    capture("portfolio-browser");
+                }
+                if (title != "组合接口诊断") continue;
+                var state = (System.Windows.Controls.TextBlock)dialog.FindName("PortfolioState");
+                var records = (ItemsControl)dialog.FindName("PortfolioHistory");
+                if (!((FrameworkElement)dialog.FindName("PortfolioVerify")).IsVisible ||
+                    state.Text.Contains("无法确认") || state.Text.Contains("升级") || state.Text.Contains("正在读取"))
+                    throw new InvalidOperationException("组合诊断状态异常。");
+                Console.Error.WriteLine($"smoke: {state.Text}，历史记录 {records.Items.Count} 条");
+                capture("portfolio-diagnostics");
+            }
+            if (interval.Text != "123" || !interval.IsVisible) throw new InvalidOperationException("切换丢失未保存的输入。");
+            interval.Text = original;
+            Console.Error.WriteLine("smoke: 雪球设置七个分类、关键词搜索、保留草稿和只读诊断通过");
+        }
+        finally { dialog.Close(); }
         await Ready();
         ((System.Windows.Controls.TabControl)view.FindName("ViewTabs")).SelectedIndex = 0;
         await Ready();
         if (portfolio.IsVisible || !stocks.IsVisible) throw new InvalidOperationException("未正确返回标的跟踪。");
-        Console.Error.WriteLine("smoke: 组合追踪、常驻登录菜单、登录窗口、返回标的跟踪通过");
+        Console.Error.WriteLine("smoke: 组合追踪、统一设置窗口、返回标的跟踪通过");
     }
 
     private static T? Find<T>(DependencyObject parent) where T : DependencyObject

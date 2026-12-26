@@ -4,7 +4,7 @@ using CRS.Plugins.XueqiuWatch.Core;
 namespace CRS.Plugins.XueqiuWatch.Jobs;
 
 internal sealed record PortfolioResult(PortfolioLocal Item, PortfolioEvent[] Events, bool Unread, DateTimeOffset Time,
-    PortfolioEndpointResult? Blocked = null);
+    PortfolioEndpointResult? Blocked = null, PortfolioObservation[]? Observations = null);
 
 internal sealed partial class XueqiuPortfolioApi
 {
@@ -60,6 +60,11 @@ internal sealed partial class XueqiuPortfolioApi
         var symbol = PortfolioCommand.Normalize(header.Symbol);
         var now = WatchProtocol.BeijingNow;
         var preview = header.State == "待预览";
+        if (item.RequestedDetail != null && item.DetailTime != null)
+            return await VerifyDetailAsync(item, token);
+        if (item.Backfill && !item.ForceForward && item.ForwardPage == 1 && !item.Baseline &&
+            item.Cube != null && item.LastForward > now.AddMinutes(-30))
+            return await BackfillAsync(item, token);
         PortfolioEndpointResult? blocked = null;
         string? error = null;
         async Task<JsonElement?> Get(string name, string relative)
@@ -102,10 +107,8 @@ internal sealed partial class XueqiuPortfolioApi
         var events = new List<PortfolioEvent>();
         var allIds = new HashSet<string>(StringComparer.Ordinal);
         var next = item;
-        var historical = item.Backfill && item.ForwardPage == 1 && !item.Baseline &&
-            item.LastForward > now.AddMinutes(-30);
-        var page = historical ? item.BackPage : item.ForwardPage;
-        var anchor = historical ? item.BackAnchor : item.ForwardAnchor;
+        var page = item.ForwardPage;
+        var anchor = item.ForwardAnchor;
         var forwardHead = item.PendingHead;
         var complete = false;
         var linked = false;
@@ -155,7 +158,7 @@ internal sealed partial class XueqiuPortfolioApi
             complete = count == 0 && ids.Count == 0 ||
                 ids.Count > 0 && (max == number || count is > 0 && number * 20 >= count) &&
                 (count == null || count == (number - 1) * 20 + ids.Count);
-            if (complete || !historical && linked) break;
+            if (complete || linked) break;
             if (ids.Count < 20) { valid = false; break; }
         }
         if (blocked != null) return Fail("组合访问受限。");
@@ -163,13 +166,12 @@ internal sealed partial class XueqiuPortfolioApi
         {
             issues.Add(error ?? "历史分页、身份或锚点异常，等待重新核对。");
             events.Clear();
-            next = historical ? next with { BackPage = 1, BackAnchor = null, Backfill = false } :
-                next with { ForwardPage = 1, ForwardAnchor = null, PendingHead = null };
+            next = next with { ForwardPage = 1, ForwardAnchor = null, PendingHead = null };
         }
-        else if (historical || item.Head == null)
+        else if (item.Head == null)
         {
             next = next with { BackPage = lastPage + 1, BackAnchor = anchor, Finished = complete,
-                Backfill = historical && !complete, Head = item.Head ?? forwardHead, Baseline = false };
+                Backfill = item.Backfill, Head = forwardHead, Baseline = false };
         }
         else if (linked)
         {
@@ -212,13 +214,13 @@ internal sealed partial class XueqiuPortfolioApi
         }
         now = WatchProtocol.BeijingNow;
         var snapshot = new PortfolioSnapshot(holdings, cash, When(rb), nav, Key(rb));
-        var coverage = valid ? $"已读至第 {next.BackPage - 1} 页" + (total >= 0 ? $" · 接口共 {total} 条（含非成功）" : "") +
+        var coverage = header.History != null ? header.Coverage : valid ? $"已读至第 {next.BackPage - 1} 页" + (total >= 0 ? $" · 接口共 {total} 条（含非成功）" : "") +
             (next.Finished ? " · 已到分页终点" : " · 更早历史待补") : header.Coverage;
         var updated = header with { Name = Label(info, "name", symbol), Manager = Label(who, "screen_name", "未提供主理人名称"),
             State = preview ? "预览" : "跟踪中", Synced = now, Issue = issues.Count > 0 ? string.Join(" ", issues) : null,
             Due = preview ? null : now.AddMinutes(next.Backfill || next.ForwardPage > 1 ? 2 : 30), Coverage = coverage };
         next = next with { Header = updated, Owner = owner, Cube = cube, Snapshot = snapshot, NavRead = navRead,
-            LastForward = historical || !valid ? item.LastForward : now };
-        return new(next, events.ToArray(), valid && linked && !item.Baseline && !historical && item.ForwardPage == 1, now);
+            ForceForward = false, LastForward = !valid ? item.LastForward : now };
+        return new(next, events.ToArray(), valid && linked && !item.Baseline, now);
     }
 }

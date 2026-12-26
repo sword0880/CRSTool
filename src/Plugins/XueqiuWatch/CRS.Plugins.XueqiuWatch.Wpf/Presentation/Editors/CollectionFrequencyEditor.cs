@@ -6,10 +6,10 @@ using CRS.Plugins.XueqiuWatch.Core;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
 
-internal sealed class CollectionFrequencyEditor : WatchEditor
+internal sealed class CollectionFrequencyEditor : WatchSettingsForm
 {
-    internal CollectionFrequencyEditor(Window? owner, WorkerWatchClient client, CollectionFrequency settings,
-        CancellationToken lifetime) : base(owner, "后台采集设置", 460)
+    internal CollectionFrequencyEditor(WorkerWatchClient client, CollectionFrequency settings,
+        CancellationToken lifetime)
     {
         var hint = new TextBlock
         {
@@ -18,12 +18,12 @@ internal sealed class CollectionFrequencyEditor : WatchEditor
             Margin = new(0, 0, 0, 10)
         };
         hint.SetResourceReference(StyleProperty, "UiHintText");
-        Fields.Children.Add(hint);
+        Children.Add(hint);
         var intervals = new Grid();
         intervals.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         intervals.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
         intervals.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Fields.Children.Add(intervals);
+        Children.Add(intervals);
         var high = AddInterval(intervals, "重点采集", settings.HighMinutes);
         var normal = AddInterval(intervals, "普通采集", settings.NormalMinutes);
         var low = AddInterval(intervals, "低活跃采集", settings.LowMinutes);
@@ -36,9 +36,9 @@ internal sealed class CollectionFrequencyEditor : WatchEditor
             Margin = new(0, 12, 0, 0)
         };
         limits.SetResourceReference(StyleProperty, "UiHintText");
-        Fields.Children.Add(limits);
+        Children.Add(limits);
 
-        var restore = Action("恢复默认", () =>
+        Restore = () =>
         {
             var defaults = CollectionFrequency.Default;
             high.Text = defaults.HighMinutes.ToString(CultureInfo.InvariantCulture);
@@ -46,10 +46,8 @@ internal sealed class CollectionFrequencyEditor : WatchEditor
             low.Text = defaults.LowMinutes.ToString(CultureInfo.InvariantCulture);
             continuation.Text = defaults.ContinueMinutes.ToString(CultureInfo.InvariantCulture);
             historyDays.Text = defaults.NewAuthorHistoryDays.ToString(CultureInfo.InvariantCulture);
-            ErrorText.Text = "";
-        });
-        restore.SetResourceReference(StyleProperty, "UiGhostButton");
-        var save = AsyncAction("保存", () => WithFeedbackAsync(async () =>
+        };
+        SaveAsync = async () =>
         {
             var draft = new CollectionFrequency(Read(high), Read(normal), Read(low), Read(continuation), settings.Revision)
             {
@@ -57,10 +55,9 @@ internal sealed class CollectionFrequencyEditor : WatchEditor
             };
             draft.Validate();
             await client.SaveAsync(new("collection-frequency-save") { Frequency = draft }, lifetime);
-            CloseAfterSave();
-        }, lifetime));
-        save.SetResourceReference(StyleProperty, "UiPrimaryButton");
-        Finish(restore, Action("取消", Close), save);
+            settings = (await client.AskAsync(new("collection-frequency"), lifetime)).Frequency
+                ?? throw new InvalidOperationException("采集设置已提交，请重新打开核对。");
+        };
     }
 
     private static TextBox AddInterval(Grid grid, string label, int minutes, string unitText = "分钟")

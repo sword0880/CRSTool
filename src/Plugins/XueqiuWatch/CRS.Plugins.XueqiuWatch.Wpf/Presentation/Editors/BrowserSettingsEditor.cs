@@ -6,16 +6,15 @@ using System.Windows.Media;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
 
-internal sealed class BrowserSettingsEditor : WatchEditor
+internal sealed class BrowserSettingsEditor : WatchSettingsForm
 {
-    internal BrowserSettingsEditor(Window? owner, CancellationToken lifetime, string? settingsPath = null)
-        : base(owner, "原帖浏览器设置", 520)
+    internal BrowserSettingsEditor(string? settingsPath = null)
     {
         var settings = PostBrowserSettings.Load(settingsPath);
         var heading = new TextBlock { Text = "页面显示", Margin = new(0, 0, 0, 4) };
         heading.SetResourceReference(StyleProperty, "UiSectionTitle");
-        Fields.Children.Add(heading);
-        Fields.Children.Add(Hint("设置将在下次打开原帖时生效。", new Thickness(0, 0, 0, 14)));
+        Children.Add(heading);
+        Children.Add(Hint("设置将在下次打开原帖时生效。", new Thickness(0, 0, 0, 14)));
 
         var hideNavigation = new CheckBox
         {
@@ -42,7 +41,7 @@ internal sealed class BrowserSettingsEditor : WatchEditor
         displayOptions.Children.Add(hideAiAssistant);
         var displayCard = new Border { Child = displayOptions, Margin = new(0, 0, 0, 10) };
         displayCard.SetResourceReference(StyleProperty, "UiSurfaceCard");
-        Fields.Children.Add(displayCard);
+        Children.Add(displayCard);
 
         var selectors = new TextBox
         {
@@ -71,9 +70,9 @@ internal sealed class BrowserSettingsEditor : WatchEditor
         };
         var advancedCard = new Border { Child = advanced };
         advancedCard.SetResourceReference(StyleProperty, "UiSurfaceCard");
-        Fields.Children.Add(advancedCard);
+        Children.Add(advancedCard);
 
-        var restore = Action("恢复默认", () =>
+        Restore = () =>
         {
             var defaults = PostBrowserSettings.Default;
             hideNavigation.IsChecked = defaults.HideNavigation;
@@ -82,11 +81,8 @@ internal sealed class BrowserSettingsEditor : WatchEditor
             hideAiAssistant.IsChecked = defaults.HideAiAssistant;
             selectors.Clear();
             advanced.IsExpanded = false;
-            ErrorText.Text = "";
-        });
-        restore.SetResourceReference(StyleProperty, "UiGhostButton");
-        var cancel = new Button { Content = "取消", IsCancel = true, Margin = new(0, 0, 8, 5), Padding = new(9, 5, 9, 5) };
-        var save = AsyncAction("保存", () => WithFeedbackAsync(() =>
+        };
+        SaveAsync = () =>
         {
             new PostBrowserSettings(
                 HideNavigation: hideNavigation.IsChecked == true,
@@ -94,11 +90,8 @@ internal sealed class BrowserSettingsEditor : WatchEditor
                 HideRightColumn: hideRightColumn.IsChecked == true,
                 HideAiAssistant: hideAiAssistant.IsChecked == true,
                 CustomSelectors: PostBrowserSettings.ParseCustomSelectors(selectors.Text)).Save(settingsPath);
-            CloseAfterSave();
             return Task.CompletedTask;
-        }, lifetime));
-        save.SetResourceReference(StyleProperty, "UiPrimaryButton");
-        Finish(restore, cancel, save);
+        };
     }
 
     private static TextBlock Hint(string text, Thickness margin)

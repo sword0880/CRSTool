@@ -7,6 +7,7 @@ internal static class XueqiuAuthorListChecks
 {
     internal static void Run()
     {
+        CheckPortfolioImport();
         CheckLargeExcelImport();
         foreach (var size in new[] { 800, 2000, 801, 2101 })
         {
@@ -28,6 +29,51 @@ internal static class XueqiuAuthorListChecks
             AuthorListFilter.Filter([archived], true, "", null, null).Length != 1 || AuthorListFilter.PageCount(0) != 1)
             throw new Exception("作者归档或空列表状态错误。");
         Console.WriteLine("作者名单回归通过：800/801/2000/2101 位分页、搜索、组合筛选、归档与空列表。");
+    }
+
+    private static void CheckPortfolioImport()
+    {
+        foreach (var format in new[] { ".xlsx", ".xls" })
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"CRS.PortfolioImport-{Guid.NewGuid():N}{format}");
+            try
+            {
+                if (format == ".xlsx")
+                {
+                    using (var stream = File.Create(path)) PortfolioExcelImport.Template(stream);
+                    using var source = File.OpenRead(path);
+                    using var template = new XSSFWorkbook(source);
+                    if (template.GetSheetAt(0).GetRow(0).GetCell(0).StringCellValue != "组合代码")
+                        throw new Exception("导入模板列名错误。");
+                }
+                using (NPOI.SS.UserModel.IWorkbook book = format == ".xlsx" ? new XSSFWorkbook() : new NPOI.HSSF.UserModel.HSSFWorkbook())
+                {
+                    var sheet = book.CreateSheet("组合");
+                    void Row(int number, params string[] values)
+                    {
+                        var row = sheet.CreateRow(number);
+                        for (var i = 0; i < values.Length; i++) row.CreateCell(i).SetCellValue(values[i]);
+                    }
+                    Row(0, "组合代码", "组合链接", "分组");
+                    Row(1, "zh162137", "", " 红利 ");
+                    Row(2, "", "https://xueqiu.com/P/ZH162137");
+                    Row(3, "ZH000002");
+                    Row(4, "", "https://xueqiu.com/P/ZH000003?abc=1");
+                    Row(5, "ZH000004", "https://xueqiu.com/P/ZH162137");
+                    Row(6, "", "https://example.org/P/ZH162137");
+                    sheet.CreateRow(7).CreateCell(0).SetCellFormula("1+1");
+                    using var stream = File.Create(path);
+                    book.Write(stream);
+                }
+                var rows = PortfolioExcelImport.Read(path, new HashSet<string> { "ZH000002" }, "默认", default);
+                if (rows.Length != 7 || rows.Count(x => x.Selected) != 2 || rows[0].Group != "红利" ||
+                    rows[1].Result != "表内重复" || rows[2].Result != "已存在" ||
+                    rows[3] is not { Symbol: "ZH000003", Group: "默认" } || rows.Skip(4).Any(x => x.Allowed))
+                    throw new Exception("组合导入校验或分组错误。");
+                Console.WriteLine($"PASS 组合 {format} 代码、链接、默认分组、重复、冲突、异域链接及公式");
+            }
+            finally { File.Delete(path); }
+        }
     }
 
     private static void CheckLargeExcelImport()

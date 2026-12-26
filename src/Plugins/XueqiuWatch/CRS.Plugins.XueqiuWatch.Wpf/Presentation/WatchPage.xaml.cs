@@ -7,7 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using CRS.Plugins.XueqiuWatch.Core;
 using CRS.Worker.Ipc;
-using EyePath = System.Windows.Shapes.Path;
+using CRS.Xueqiu.Settings;
 using SymbolIcon = Wpf.Ui.Controls.SymbolIcon;
 using SymbolRegular = Wpf.Ui.Controls.SymbolRegular;
 
@@ -42,7 +42,7 @@ public partial class WatchPage : UserControl
         this.lifetime = lifetime;
         InitializeComponent();
         Details.Configure(client, lifetime, RunAsync);
-        messages = new(client, lifetime, RunAsync, EditAuthorsAsync, () => RefreshStocksAsync());
+        messages = new(client, lifetime, RunAsync, () => RefreshStocksAsync());
         messages.CountChanged += SetLeadCount;
         messages.LoginStatusChanged += ShowLoginStatus;
         MessagesHost.Content = messages;
@@ -50,10 +50,6 @@ public partial class WatchPage : UserControl
         PortfolioFilter.SelectedIndex = 0;
         PortfolioTabs.SelectedIndex = 0;
         ViewTabs.SelectedIndex = 0;
-        var eye = new EyePath { Data = StockVisibilityIcons.Visible, Width = 16, Height = 16,
-            StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round, Stretch = Stretch.Uniform };
-        eye.SetResourceReference(EyePath.StrokeProperty, "BrandTextPrimaryBrush");
-        StockVisibilityButton.Content = eye;
         PeriodFilter.DisplayMemberPath = nameof(ReviewPeriod.Label);
         PeriodFilter.ItemsSource = new ReviewPeriod[]
         {
@@ -147,7 +143,7 @@ public partial class WatchPage : UserControl
         IsEnabled = false;
         var inMessages = MessagesHost.Visibility == Visibility.Visible;
         var feedback = PortfolioView.Visibility == Visibility.Visible ?
-            (PortfolioDiagnostic.Visibility == Visibility.Visible ? PortfolioFeedback : ListFeedback) :
+            ListFeedback :
             inMessages ? messages.Feedback : Status;
         if (inMessages) feedback.Text = "";
         try { await action(); }
@@ -252,15 +248,12 @@ public partial class WatchPage : UserControl
         market.ShowStocks(rows.DistinctBy(stock => stock.Security.Key), consumed, overview, selected);
         StockCount.Text = $"{overview.StockCount} 只";
         SortFilter.Visibility = overview.StockSortSupported ? Visibility.Visible : Visibility.Collapsed;
-        StockVisibilityButton.IsEnabled = overview.StockVisibilitySupported;
-        StockVisibilityButton.ToolTip = overview.HiddenStockCount is > 0
-            ? $"管理股票显示（已隐藏 {overview.HiddenStockCount} 只）" : "管理股票显示";
         var allStocksHidden = overview.StockCount == 0 && overview.HiddenStockCount is > 0;
         StockCoverage.Text = !allStocksHidden && overview.Earliest is { } from && overview.Latest is { } to
             ? $"资料覆盖 {from:yyyy-MM-dd} 至 {to:yyyy-MM-dd} · 最近录入 {overview.LastRecorded:MM-dd HH:mm}"
             : "";
         Status.Text = allStocksHidden
-            ? "当前范围内没有可显示的股票。可通过眼睛图标管理股票显示。"
+            ? "当前范围内没有可显示的股票。请打开右上角「雪球设置 → 股票显示」。"
             : overview.StockCount == 0 && StockCoverage.Text.Length == 0 ? "可切换到「最近消息」查看已抓取的原帖。" : "";
         await RefreshDetailsAsync();
     }
@@ -303,13 +296,6 @@ public partial class WatchPage : UserControl
         await client.SetStockHiddenAsync(stock, true, lifetime);
         await RefreshStocksAsync();
         Status.Text = $"已隐藏「{stock.Name}」。{Status.Text}";
-    });
-
-    private async void ShowStockVisibility(object sender, RoutedEventArgs e) => await RunAsync(async () =>
-    {
-        var dialog = new StockVisibilityEditor(Window.GetWindow(this), client, lifetime, ActiveMarket.Market);
-        dialog.ShowDialog();
-        if (dialog.HasChanges) await RefreshStocksAsync();
     });
 
     private async Task RefreshDetailsAsync()
@@ -456,65 +442,37 @@ public partial class WatchPage : UserControl
         await RefreshDetailsAsync();
     });
 
-    private async void ManageAuthors(object sender, RoutedEventArgs e) => await RunAsync(EditAuthorsAsync);
-
-    private void ConfigureBrowser(object sender, RoutedEventArgs e)
+    private async void OpenWatchSettings(object sender, RoutedEventArgs e) => await RunAsync(async () =>
     {
-        if (sender is not Button anchor) return;
-        var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        var collection = new MenuItem { Header = "后台采集设置" };
-        collection.Click += async (_, _) => await RunAsync(async () =>
-        {
-            var reply = await client.AskAsync(new("collection-frequency"), lifetime);
-            var frequency = reply.Frequency ?? throw new InvalidOperationException("请先升级 Worker 的雪球观点追踪插件。");
-            new CollectionFrequencyEditor(Window.GetWindow(this), client, frequency, lifetime).ShowDialog();
-        });
-        var browser = new MenuItem { Header = "原帖浏览器设置" };
-        browser.Click += async (_, _) => await RunAsync(() =>
-        {
-            new BrowserSettingsEditor(Window.GetWindow(this), lifetime).ShowDialog();
-            return Task.CompletedTask;
-        });
-        var login = new MenuItem { Header = "雪球登录设置" };
-        login.Click += ManageLogin;
-        menu.Items.Add(login);
-        menu.Items.Add(collection);
-        menu.Items.Add(browser);
-        anchor.ContextMenu = menu;
-        menu.IsOpen = true;
-    }
-
-    private async void ManageLogin(object sender, RoutedEventArgs e) => await RunAsync(async () =>
-    {
-        var status = (await client.AskAsync(new("login-status"), lifetime)).Login
-            ?? throw new InvalidOperationException("当前 Worker 未提供雪球登录设置。");
-        var dialog = new LoginSessionEditor(Window.GetWindow(this), client, status, lifetime);
+        var dialog = new WatchSettingsWindow(Window.GetWindow(this), client, lifetime, ActiveMarket.Market, PortfolioView.IsVisible);
         dialog.ShowDialog();
-        ShowLoginStatus(dialog.CurrentStatus);
-        if (PortfolioView.Visibility == Visibility.Visible) await RefreshPortfolioWorkspaceAsync();
+        if (dialog.LoginStatus is { } login) ShowLoginStatus(login);
+        if (dialog.AuthorsChanged && await RefreshAuthorsAsync())
+        {
+            await messages.RefreshIfLoadedAsync();
+            await RefreshLeadCountAsync();
+        }
+        if (dialog.AuthorsChanged || dialog.StocksChanged) await RefreshStocksAsync();
+        if (dialog.PortfoliosChanged || dialog.SessionChanged)
+        {
+            rebuilding = true;
+            PortfolioFilter.SelectedIndex = 0;
+            PortfolioGroup.SelectedIndex = 0;
+            rebuilding = false;
+            PortfolioSearch.Text = filterText = dialog.LocateSymbol ?? "";
+            portfolioOffset = 0;
+            preferred = dialog.LocateSymbol;
+            if (PortfolioView.IsVisible) await RefreshPortfolioWorkspaceAsync();
+        }
     });
 
     private void ShowLoginStatus(WatchLoginStatus? status)
     {
-        if (status is null) return;
-        var http = status.HttpStatus ?? (status.RestrictedUntil is null ? (int?)null : 405);
-        LoginButton.Visibility = status.UpdatedAt is null || http is not null ? Visibility.Visible : Visibility.Collapsed;
-        LoginButton.Content = http is { } code ? $"HTTP {code} · 雪球登录" : "雪球登录";
-        LoginButton.ToolTip = status.RestrictedUntil is { } resume
-            ? $"雪球暂停读取至 {resume:MM-dd HH:mm}（北京时间）" : "雪球登录设置";
+        if (status == null) return;
+        WatchSettings.ToolTip = status.RestrictedUntil is { } until
+            ? $"雪球设置 · 读取暂停至 {until:MM-dd HH:mm}（北京时间）"
+            : status.UpdatedAt == null ? "雪球设置 · 尚未登录" : "雪球设置";
+        WatchSettings.SetResourceReference(ForegroundProperty,
+            status.RestrictedUntil != null || status.HttpStatus is >= 400 ? "BrandStatusWarningBrush" : "BrandTextPrimaryBrush");
     }
-
-    private async Task EditAuthorsAsync()
-    {
-        var current = (await client.ReadDirectoryAsync(false, lifetime)).Authors;
-        var dialog = new AuthorEditor(Window.GetWindow(this), current, client, lifetime);
-        dialog.ShowDialog();
-        if (await RefreshAuthorsAsync())
-        {
-            await messages.RefreshIfLoadedAsync();
-            await RefreshStocksAsync();
-        }
-        await RefreshLeadCountAsync();
-    }
-
 }

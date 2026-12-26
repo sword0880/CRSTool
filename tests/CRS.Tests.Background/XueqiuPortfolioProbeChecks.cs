@@ -337,22 +337,23 @@ internal static class XueqiuPortfolioProbeChecks
         var context = new FixtureContext(path.FullName);
         var total = 23;
         var foreign = false;
+        decimal target = 60m;
         try
         {
             await using var session = new XueqiuBackgroundEntry().CreateProbeSession(context, (_, _) =>
                 new XueqiuPortfolioApi(new FixtureHandler(request =>
                 {
                     var uri = request.RequestUri!;
-                    var line = new { stock_symbol = "SH600000", stock_name = "示例股票", weight = 60, prev_weight = 50, target_weight = 60 };
-                    var page = uri.Query.Contains("page=2") ? 2 : 1;
+                    var line = new { stock_symbol = "SH600000", stock_name = "示例股票", weight = 60, prev_weight = 50, target_weight = target };
+                    var page = uri.Query.Contains("page=") ? int.Parse(uri.Query.Split("page=")[1].Split('&')[0]) : 1;
                     object json = Path.GetFileName(uri.AbsolutePath) switch
                     {
                         "show.json" => new { symbol = "ZH162137", id = 11, owner_id = 23, name = "示例", owner = new { id = 23, screen_name = "作者" } },
                         "current.json" => new { last_rb = new { cube_id = foreign ? 12 : 11, id = total, holdings = new[] { line }, cash = 40, updated_at = 1700000000000L } },
-                        "history.json" => new { totalCount = total, page, maxPage = 2,
+                        "history.json" => new { totalCount = total, page, maxPage = (total + 19) / 20,
                             list = Enumerable.Range(1, total).Reverse().Skip((page - 1) * 20).Take(20).Select(i =>
-                                new { id = i, cube_id = 11, status = "success", updated_at = 1700000000000L + i, rebalancing_histories = new[] { line } }) },
-                        "show_origin.json" => new { rebalancing = new { id = total, cube_id = 11, rebalancing_histories = new[] { line } } },
+                                new { id = i, cube_id = 11, status = total > 40 && i == 7 ? "failed" : "success", updated_at = 1700000000000L + i, rebalancing_histories = new[] { line } }) },
+                        "show_origin.json" => new { rebalancing = new { id = int.Parse(uri.Query.Split("rb_id=")[1].Split('&')[0]), cube_id = 11, rebalancing_histories = new[] { line } } },
                         "all.json" => new[] { new { symbol = "ZH162137", list = new[] { new { time = 1700000000000L, value = 1.23m } } } },
                         _ => throw new InvalidOperationException("出现未知请求")
                     };
@@ -397,6 +398,19 @@ internal static class XueqiuPortfolioProbeChecks
             header = await Sync();
             Require(header.Unread == 1 && (await Call("detail", header)).Events!.Count(x => x.Draft) == 1,
                 "重放不重复提醒且摘要不覆盖已核对详情");
+            target = 59.33m;
+            total++;
+            await Call("refresh", header);
+            header = await Sync();
+            var drift = await Call("detail", header);
+            Require(drift.Snapshot?.Holdings.Single().Weight == 60 && drift.Events![0] is
+                { Draft: false, HasDetail: true, Rows: [{ Weight: 59.33m }] },
+                "同一编号下持仓与目标权重分开保存，差异不触发模拟提醒");
+            var read = (await Call("read", header)).Items.Single();
+            await Call("refresh", read);
+            header = await Sync();
+            Require(header.Unread == 0 && header.Events == 25 && (await Call("detail", header)).Events![0].Draft == false,
+                "标为已读后重放既有调仓不增加未读");
             foreign = true;
             await Call("refresh", header);
             header = await Sync();
@@ -409,6 +423,32 @@ internal static class XueqiuPortfolioProbeChecks
             var archived = (await Call("archive", paused)).Items.Single();
             await Call("delete", archived);
             Require((await Call("list")).Total == 0, "归档与删除");
+            total = 63;
+            foreign = false;
+            var created = (await Ask(new("portfolio") { Portfolio = new("ZH162137", "preview", Group: "低波") })).Portfolio!;
+            var duplicate = await Call("preview");
+            Require(created.Created && !duplicate.Created && duplicate.Items.Single().Group == "低波", "重复预览保留原分组");
+            header = await Sync();
+            await Call("follow", header);
+            header = await Sync();
+            await Call("backfill", header);
+            header = await Sync();
+            Require(header is { Events: 40, Backfilling: true, History.Scanned: 40 }, "按实际容量记录跨批进度");
+            for (var i = 0; i < 2; i++)
+            {
+                await Call("backfill", header);
+                header = await Sync();
+            }
+            Require(header is { Events: 62, Unread: 0, History: { Complete: true, Scanned: 63, Successful: 62 } } &&
+                (await Call("other-states", header)).OtherStates is [{ Status: "failed" }], "按唯一编号对账，单列非成功状态");
+            await Call("verify-detail", header, "62");
+            header = await Sync();
+            Require((await Call("detail", header)).Events![1] is { Id: "62", HasDetail: true, Draft: false } && header.Unread == 0,
+                "单条历史复核静默补全明细");
+            header = (await Ask(new("portfolio") { Portfolio = new("ZH162137", "group", header.Revision, Group: "红利") })).Portfolio!.Items.Single();
+            Require((await Ask(new("portfolio") { Portfolio = new("", Group: "红利") })).Portfolio is { Total: 1, Groups: ["红利"] },
+                "移动分组和按组查询");
+            await Call("delete", (await Call("archive", header)).Items.Single());
             for (var i = 0; i < 105; i++)
                 await Ask(new("portfolio") { Portfolio = new($"ZH{i:000000}", "preview") });
             var first = await Call("list");
@@ -420,6 +460,9 @@ internal static class XueqiuPortfolioProbeChecks
             Require((await Call("list")).Items[0].Symbol == pick.Symbol && (await Call("list", query: "ZH00010")).Total == 5,
                 "跨页置顶与按代码筛选");
             await session.StopAsync(default);
+            using var reopened = new WatchStore(context.DataDirectory, context.OpenDataKey());
+            Require(reopened.GetPortfolio("1", pick.Symbol)?.Header.Pinned == true &&
+                reopened.GetPortfolio("1", "ZH162137") == null, "重开加密库保留置顶和删除状态");
         }
         finally { path.Delete(true); }
     }
