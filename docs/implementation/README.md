@@ -12,7 +12,7 @@
 | [任务中心](TASK_CENTER.md) | 当前活动、历史筛选、手动执行与日志口径 |
 | [查询性能](QUERY_PERFORMANCE.md) | 快照、完整分页、批量传输、取消与测量限制 |
 | [桌面与设置](DESKTOP_UI.md) | 导航、设置草稿、标题栏、桌面自动更新与官方插件独立升级 |
-| [Desktop 界面重设计计划](../architecture/DESKTOP_REDESIGN_PLAN.md) | 待确认的视觉方案、交互预览、组件复用与实机验收计划 |
+| [Desktop 界面重设计计划](../architecture/DESKTOP_REDESIGN_PLAN.md) | 已确认的视觉方案、组件复用与 [WPF 窗口验收](../validation/DESKTOP_UI_ACCEPTANCE.md) |
 | [WPF 桌面生命周期](../architecture/DESKTOP_LIFECYCLE.md) | 锁定、重新认证、进程退出、更新重启和状态机测试 |
 | [品牌视觉](BRAND_VISUAL_SYSTEM.md) | 调色板、公共样式、状态色及界面验收 |
 | [北京时间](BEIJING_TIME.md) | 时间生成、计划、历史混合偏移与日期事实 |

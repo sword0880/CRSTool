@@ -114,6 +114,10 @@ internal static class CompactNavigationChecks
                     Check(opened==1&&extensions.IsActive&&!tax.IsActive&&Menu(shell) is null&&pluginSurface.Visibility==Visibility.Visible,
                         "动态菜单沿用原处理器并同步高亮");
                     Check(ActivePlugin(shell)=="test.dynamic","动态插件页面标识用于热更新空闲门禁");
+                    Invoke(toggle);await Task.Delay(240);
+                    Check(extensions.IsExpanded&&dynamicItem.IsActive&&!tax.IsExpanded,"展开后显示当前插件而非上次内置页面");
+                    Invoke(toggle);await Task.Delay(240);
+                    Check(extensions.IsActive&&!tax.IsActive&&!records.IsActive,"再次折叠后仅高亮插件所属分类");
                     Check(shell.Navigate("history"),"插件页可返回内置页面");await Task.Delay(100);
                     Check(pluginSurface.Visibility==Visibility.Collapsed&&!extensions.IsActive&&!shell.IsNavigationExpanded,"返回内置页面清除插件选中且保持折叠");
                     Check(ActivePlugin(shell) is null,"离开插件页面解除热更新空闲门禁");

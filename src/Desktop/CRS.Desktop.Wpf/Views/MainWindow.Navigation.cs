@@ -53,6 +53,7 @@ public partial class MainWindow
             if(!ReferenceEquals(e.Source,item) || forceClose)return;
             if(item.TargetPageType is null && PluginSurface.Visibility!=Visibility.Visible)return;
             CloseCompactNavigation();SetActiveNavigationItem(item);
+            if(item.TargetPageType is null)RestoreHostedSelection(item);
         };
     }
 
@@ -63,12 +64,25 @@ public partial class MainWindow
             entry.IsActive=ReferenceEquals(entry,item) || !Navigation.IsPaneOpen && entry.MenuItems.Contains(item);
     }
 
+    // WPF UI 仍保留最后一个内置页面。等它完成菜单布局，再按宿主页面恢复高亮。
+    private void RestoreHostedSelection(NavigationViewItem selected)
+    {
+        Dispatcher.InvokeAsync(() =>
+        {
+            if(forceClose || !ReferenceEquals(activeNavigationItem,selected) || PluginSurface.Visibility!=Visibility.Visible)return;
+            SetActiveNavigationItem(selected);
+            if(Navigation.IsPaneOpen)
+                OpenNavigationGroup(Navigation.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(group=>group.MenuItems.Contains(selected)));
+        },System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     private void OnNavigationPaneChanged()
     {
         CloseCompactNavigation();
         if(activeNavigationItem is {} selected)
         {
             SetActiveNavigationItem(selected);
+            if(selected.TargetPageType is null)RestoreHostedSelection(selected);
             foreach(var group in Navigation.MenuItems.OfType<NavigationViewItem>().Where(x=>x.MenuItems.Count>0))
                 group.IsExpanded=Navigation.IsPaneOpen && group.MenuItems.Contains(selected);
         }

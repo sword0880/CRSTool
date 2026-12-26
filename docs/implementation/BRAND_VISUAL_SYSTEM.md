@@ -1,10 +1,21 @@
 # 小财牛全局视觉规范
 
+[已确认方案](../architecture/DESKTOP_REDESIGN_PLAN.md) · [真实窗口与插件截图](../validation/DESKTOP_UI_ACCEPTANCE.md)
+
+## 桌面工作区
+
+- 按内容优先级分配空间。首行交代范围和操作，第二层展示汇总或筛选，余下高度给主表或图表。详情、分页和确认按钮保留在滚动区外。只在需要独立交互边界时使用容器，连续数据优先用 UiDivider 分隔。
+- 尺寸按 DIP 计算。UiPageInset 为左右 18、上下 12，分区间距采用 4、8、12、16、24。主标题 21、正文 13 至 14、提示 12。工作台四列摘要采用 19，长金额可换行。中文优先 Microsoft YaHei UI，数值用 UiNumberFont 和等宽数字。
+- 工作区标签沿用 UiWorkspaceTab。工具区常规按钮最小高度 32，当前动作可使用 UiPrimaryButton，次要动作使用 UiSecondaryButton。禁用遵循命令和权限，确认或取消在原流程内完成。键盘焦点、悬停、按下和禁用样式由共享模板控制。
+- 只读、可筛选、紧凑和编辑表格分别使用 UiReadOnlyDataGrid、UiFilterableDataGrid、UiDenseDataGrid、UiEditableDataGrid。数据行通常 36，密集行 30，交易与 ETF 行 32。保留排序、过滤、复制和虚拟化。UiGridText 垂直居中，UiNumericCell 数值右对齐。未知金额与零严格区分，格式遵循[金额规则](AMOUNT_PRESENTATION.md)。
+- 缺少数据时把 UiEmptyHint 的 DataContext 绑定到同一表格或标签控件，按照过滤后的 HasItems 决定是否显示。状态说明和取消入口不覆盖可读数据。失败保留具体错误与恢复入口，不用零替代缺失值。业务盈亏使用 BrandGainBrush 与 BrandLossBrush 并带正负号，净划入、现金流和交易扣款保持中性。趋势组合用 BrandPortfolioBrush 实线，基准用 BrandBenchmarkBrush 虚线。
+- 应用末尾的 HighContrastPalette 在系统高对比度下覆盖共享画刷。主操作前景取 BrandOnAccentBrush，选中单元格取系统高亮文字色。退出高对比度后清空覆盖。第三方控件、图表缓存和系统模式切换要另做实机复核。
+
 ## 单一来源
 - 认证窗口现有暖白底与橘红色是品牌基线，强调色 #C13D24；其他功能页和插件不自行定义蓝色主色。
 - 品牌色值只允许在 `src/Desktop/CRS.Desktop.Wpf/Styles/BrandPalette.xaml` 中定义，使用 `{DynamicResource BrandAccentBrush}` 等语义资源。
 - `SharedStyles.xaml` 是公共按钮、卡片、页面标题、指标卡和表格的唯一默认样式来源。局部 XAML 可以调整布局、尺寸、业务状态，但不得复制整套按钮模板或单独配置另一套主色。
-- `App.xaml` 按顺序加载 WPF-UI Light、Controls、BrandPalette、SharedStyles。启动时使用 BrandAccentBrush 初始化 WPF-UI 全局强调色；导航、主按钮等第三方控件因此继承统一强调色。
+- `App.xaml` 按顺序加载 WPF-UI Light、Controls、BrandPalette、SharedStyles、HighContrastPalette。启动时使用 BrandAccentBrush 初始化 WPF-UI 全局强调色；导航、主按钮等第三方控件因此继承统一强调色。
 - 插件通过 Application.Resources 使用相同资源；不要在插件程序集放另一份品牌调色板。
 
 ## 语义角色
@@ -21,19 +32,19 @@
 **状态色不一刀切**：错误、成功、风险、预警等必须保留语义区别，不能将所有绿色或红色业务标记替换成品牌橘红；投资图表的多序列数据色也不强行统一。
 
 ## 修改纪律
-1. 新增页面优先直接使用 PageTitle、Subtitle、Card、MetricButton、ActionButton、PrimaryAction。
+1. 新增页面优先使用 UiPageTitle、UiSectionTitle、UiHintText、UiToolbar 和语义按钮样式。旧页面可继续使用 PageTitle、Subtitle、ActionButton、PrimaryAction。
 2. 禁止再使用旧蓝色主色 #2563EB、#EFF6FF、#DBEAFE、#F0F5FF、#1E3A8A 编写新页面；如确为金融图表序列色，应写明其数据语义。
 3. 禁止在业务页面重新创建整套 Style/ControlTemplate 用于主按钮；确需特殊控件请抽出 SharedStyles 中的语义样式。
 4. 如修改品牌颜色，仅更新 BrandPalette.xaml。WPF-UI 全局主色从 BrandAccentBrush 动态读取，不重复定义十六进制色值。
 
 ## 主窗口品牌栏
 
-- `MainWindow.xaml` 使用40px标题栏，左上角单行排列：36px 可点击侧栏切换按钮、30px 现有透明牛头 Logo、16px「小财牛」。主界面不再重复显示口号；认证页口号与交付素材保持不变。
-- 品牌区通过 `Navigation.IsPaneOpen` 统一切换宽度：展开 206px、收起 56px。收起只保留切换按钮，不强行压缩图文；侧栏主体继续交给 WPF-UI `NavigationView`。
+- `MainWindow.xaml` 使用 40 DIP 标题栏，左上角整段品牌区是一个切换按钮，包含折叠图标、30 DIP 牛头 Logo 和「小财牛」。主界面不再重复显示口号；认证页口号与交付素材保持不变。
+- 品牌区通过 `Navigation.IsPaneOpen` 统一切换宽度，展开 182 DIP、收起 56 DIP。收起只保留切换按钮，不强行压缩图文；侧栏主体继续交给 WPF-UI `NavigationView`。
 - 隐藏 NavigationView 自带折叠按钮，避免出现两个入口；标题栏按钮只反转同一个 `IsPaneOpen`，已有 `PluginSurface` 偏移、内置页面及插件互斥规则沿用该状态。不要为某插件复制侧栏布局。
-- 插件页眉的交互内容放在`TitleBar.Header`，不覆盖原生标题栏拖动区域；点击区域只覆盖真实按钮，`WindowChrome.IsHitTestVisibleInChrome` 确保标题栏按钮能接收点击；Logo 与品牌文字不拦截系统标题栏拖拽。保留系统最小化/最大化/关闭按钮。
+- 插件页眉的交互内容放在`TitleBar.Header`，不覆盖原生标题栏拖动区域；点击区域只覆盖真实按钮，`WindowChrome.IsHitTestVisibleInChrome` 确保标题栏按钮能接收点击；Logo 与文字把命中留给品牌切换按钮，拖动使用其右侧的标题空白区。保留系统最小化/最大化/关闭按钮。
 - 切换按钮样式唯一来源为 `SharedStyles.xaml` 的 `BrandNavigationToggle`，含鼠标悬停、按下、键盘焦点与禁用态。折叠/展开的动态提示和箭头在 `MainWindow.xaml` 根据 `Navigation.IsPaneOpen` 切换，不引入额外主题色。
-- WPF 脱离窗口生命周期的视觉回归：`dotnet run --project tests/CRS.Tests.Wpf -c Release -- --shell-brand-preview artifacts/brand-header-preview`。分别输出 1280/1040 宽度、展开/收起截图，并检查按钮点击、品牌图文、插件偏移及拖拽命中。**该预览不能替代 Windows 实际显示/窗口拖拽、DPI、最大化及插件会话实测。**
+- WPF 脱离窗口生命周期的视觉回归：`dotnet run --project tests/CRS.Tests.Wpf -c Release -- --shell-brand-preview artifacts/brand-header-preview`。分别输出 1040、1280、1440 宽度、展开/收起截图，并检查按钮点击、品牌图文、插件偏移及拖拽命中。**该预览不能替代 Windows 实际显示/窗口拖拽、DPI、最大化及插件会话实测。**
 
 ## 验收
 - 身份认证、工作区侧栏与导航选中、概览指标卡、数据导入、历史、税务、绩效、插件管理、设置、日志窗口、任务编辑窗口视觉一致。
