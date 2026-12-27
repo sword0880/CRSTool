@@ -54,6 +54,8 @@ foreach ($assembly in $assemblies) {
             $name = $file.FullName.Substring($directory.TrimEnd('\').Length + 1).Replace('\', '/')
             # 与桌面开发发布包一致，仅保留 Windows x64 原生资源。
             if ($name.StartsWith('runtimes/') -and -not $name.StartsWith('runtimes/win-x64/')) { continue }
+            # 原生调试符号留在构建输出，避免每个插件重复打包并在启动时反复读取。保留项目的托管调试符号。
+            if ($name -like 'runtimes/win-x64/native/*.pdb') { continue }
             $files[$name] = $file
         }
     }

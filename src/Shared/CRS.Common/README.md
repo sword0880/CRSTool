@@ -33,6 +33,10 @@ if (!ContentFingerprint.Matches(identity, payload))
 - 已有宿主级来源共享预算在 `CRS.Worker.Abstractions.IBackgroundSourceContext`，通知发送在 `CRS.Notifications`；不要在这里重复造全局来源限速或通知引擎。
 - `RawEvidenceStore` 的发行人白名单、8MiB/受审16MiB等单源大小规则、SQLite证据生命周期及Q15审计仍属于 `NationalTeam`；后续分离文件原子写入时只能共享原语，必须由业务插件注入其限制与授权。
 
+## 文件存储边界
+
+[CRS.Storage.Files](../CRS.Storage.Files) 独立承载路径校验、内容指纹、已验证文件租约、认证 JSON 文件、严格 JSON 解析、文档暂存及其消息类型。该项目只依赖 BCL。命名空间保持不变，旧客户端通过 [CLR 转发](IO/TypeForwards.cs) 解析 9 个公共类型。文件校验机制不管理数据库事务，来源许可、业务保留期和加密密钥均由调用方负责。
+
 ## 金融数据边界
 
 - 插件仍通过 `IFinancialDataGateway`、`FinancialDataRequest`、`FinancialDataReply` 与宿主交互。这三个类型与 `FinancialDataSettings` 一起定义在 [CRS.FinancialData.Contracts](../CRS.FinancialData.Contracts)，保留原命名空间，Common 为旧客户端提供[类型转发](Net/TypeForwards.cs)。新增供应商配置和管理命令放到 [Worker IPC](../../Worker/CRS.Worker.Ipc/FinancialDataManagement.cs)，Windows 与 Linux 共享同一份定义。

@@ -8,7 +8,7 @@ namespace CRS.Worker.Service;
 /// against an installer-created clone, under the actual SCM identity, without scheduling jobs.</summary>
 internal static class RetainedDataRecoveryProbe
 {
-    public static async Task<bool> TryRunAsync(string data, string program, string plugins, string trust, CancellationToken token)
+    public static async Task<bool> TryRunAsync(IWorkerStorageProvider storage, string data, string program, string plugins, string trust, CancellationToken token)
     {
         var journal = Path.Combine(data, "maintenance", "installation.json");
         StorageSecurity.RejectLinks(journal);
@@ -58,8 +58,8 @@ internal static class RetainedDataRecoveryProbe
                 WorkerStorageMigrationPlans.Read(program).Length != 0)
                 throw new InvalidDataException("Recovery clone or standalone compatibility is unavailable.");
             key = ServiceKey.OpenExisting(copy);
-            using var repository = new EncryptedTaskRepository(Path.Combine(copy, "scheduler-config.db"), key);
-            using var sources = new SourceBudgetRegistry(new SqliteSourceBudgetStore(copy, key));
+            using var repository = storage.OpenRepository(copy, key);
+            using var sources = new SourceBudgetRegistry(storage.OpenBudgets(copy, key));
             var financialData = new FinancialDataService(repository, sources);
             await using (var catalog = new BackgroundPluginCatalog(
                 hostContext: id => new WorkerPluginContext(id, copy, key, sources: sources, financialData: financialData),

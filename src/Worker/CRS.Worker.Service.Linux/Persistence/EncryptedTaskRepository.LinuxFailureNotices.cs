@@ -4,9 +4,15 @@ namespace CRS.Worker.Service;
 
 internal sealed record LinuxFailureNotice(string ExecutionId, string PluginId, string JobId, string Result, DateTimeOffset At);
 
+internal interface ILinuxFailureNoticeReader
+{
+    (IReadOnlyList<LinuxFailureNotice> Rows, long? Next) ReadLinuxFailureNotices(long? before, int pageSize);
+}
+internal partial interface IWorkerRepository : ILinuxFailureNoticeReader { }
+
 public sealed partial class EncryptedTaskRepository
 {
-    internal (IReadOnlyList<LinuxFailureNotice> Rows, long? Next) ReadLinuxFailureNotices(long? before, int pageSize) => Persist(() =>
+    (IReadOnlyList<LinuxFailureNotice> Rows, long? Next) ILinuxFailureNoticeReader.ReadLinuxFailureNotices(long? before, int pageSize) => Persist(() =>
     {
         lock (gate)
         {

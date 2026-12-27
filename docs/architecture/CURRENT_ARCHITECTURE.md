@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 领域与应用 | CRS.Domain、CRS.Application | 业务规则、用例和应用端口；不依赖 WPF、MCP 或具体数据库 |
 | 基础设施与安全 | CRS.Infrastructure、CRS.Security | 数据访问、加密、安全机制和外部基础设施适配 |
-| 通用能力 | CRS.Common、CRS.Documents、CRS.Feed、CRS.ExchangeRates、CRS.Maintenance.Contracts、CRS.FinancialData.Contracts | Common 保留通用机制和旧类型转发。Documents 处理文档，ExchangeRates 读取和校验报价，Maintenance.Contracts 定义清理任务和日志设置 |
+| 通用能力 | CRS.Common、CRS.Storage.Files、CRS.Documents、CRS.Feed、CRS.ExchangeRates、CRS.Maintenance.Contracts、CRS.FinancialData.Contracts | Common 保留通用机制和旧类型转发。Documents 处理文档，ExchangeRates 读取和校验报价，Maintenance.Contracts 定义清理任务和日志设置 |
 | WPF 桌面 | CRS.Desktop.Wpf、CRS.Plugin.Abstractions、CRS.Plugin.Wpf、CRS.PluginHost、src/Plugins | 主窗口、导航、设置、插件 UI、用户交互及 Worker 更新客户端协调 |
 | Worker 后台 | CRS.Worker.Abstractions、CRS.Worker.Ipc、CRS.Worker.PluginHost、CRS.Worker.PluginRunner、CRS.Worker.Service | 后台契约、授权 IPC、插件执行、Quartz 调度、持久任务、健康和维护 |
 | AI | CRS.AI.Contracts、CRS.AI.Query、CRS.AI.Adapters、CRS.AI.Infrastructure、CRS.AI.Transport、CRS.AI.Gateway、CRS.AI.Client、CRS.AI.Models | 统一只读工具契约、查询、协议适配、审计、Gateway、MCP/Responses 入口和模型供应商适配 |
@@ -86,7 +86,8 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 
 - Domain 不引用 Application、Infrastructure、WPF、Worker、AI 或数据库实现。
 - Application 依赖领域和抽象端口，不引用 UI、MCP SDK、OpenAI SDK 或具体存储。
-- Common 仅为兼容历史二进制引用纯 BCL 的 CRS.Maintenance.Contracts 与 CRS.FinancialData.Contracts。同花顺网络实现已迁入 Worker，金融管理消息位于 Worker IPC，官方汇率已独立到 CRS.ExchangeRates。旧维护与金融数据类型使用 CLR 转发，见[整体架构复核](ARCHITECTURE_REVIEW_20261226.md)。
+- Common 仅为兼容历史二进制引用纯 BCL 的 CRS.Maintenance.Contracts、CRS.FinancialData.Contracts 和 CRS.Storage.Files。同花顺网络实现已迁入 Worker，金融管理消息位于 Worker IPC，官方汇率已独立到 CRS.ExchangeRates。旧文件存储、维护与金融数据类型使用 CLR 转发，见[整体架构复核](ARCHITECTURE_REVIEW_20261226.md)。
+- Worker 通过 [IWorkerStorageProvider](../../src/Worker/CRS.Worker.Service/Persistence/IWorkerStorageProvider.cs) 打开调度仓储与来源预算存储。汇率、调度、金融配置和 Linux 通知读取分别依赖用途明确的接口。提供方在宿主装配时确定，当前仍使用 SQLCipher。[更换存储的范围和验收](../implementation/ARCHITECTURE_IMPLEMENTATION.md#worker-storage-provider)。
 - Documents 只提供通用文档处理；券商/税务解析规则归各自领域。
 - Worker 插件通过版本化契约与窄端口工作；桌面 UI 不共享 Worker DI 容器或数据库连接。
 - AI 适配器只调用固定白名单工具，不接收任意 SQL、路径、插件 operation 或用户自报身份。
@@ -106,7 +107,8 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Infrastructure | CRS.ExchangeRates, CRS.Domain, CRS.Application, CRS.Security, CRS.Documents | 券商解析、持久化、汇率、导出、装配 |
 | CRS.Desktop.Wpf | CRS.Application, CRS.Infrastructure, CRS.Installer.Core, CRS.PluginHost, CRS.Worker.Ipc, CRS.AI.Models | 桌面进程，具体基础设施仅由 Composition 装配 |
 | CRS.Plugin.Abstractions | CRS.Common | 桌面插件的 BCL 契约 |
-| CRS.Common | CRS.FinancialData.Contracts, CRS.Maintenance.Contracts | 通用基础能力与兼容日期入口。两个契约引用仅用于旧类型转发 |
+| CRS.Common | CRS.FinancialData.Contracts, CRS.Maintenance.Contracts, CRS.Storage.Files | 通用机制与旧类型转发 |
+| CRS.Storage.Files | 无 | 物理路径、已核验原件、认证文件与暂存文档。纯 BCL，无数据库依赖 |
 | CRS.FinancialData.Contracts | 无 | 金融数据读取网关、设置和请求响应类型。纯 BCL，无供应商实现 |
 | CRS.Maintenance.Contracts | 无 | 清理任务、日志设置和原件保留标记。纯 BCL，无宿主依赖 |
 | CRS.ExchangeRates | 无 | 官方汇率读取、报价快照校验和历史年度汇率格式。只引用 BCL |
@@ -134,8 +136,8 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.AI.Client | CRS.AI.Contracts, CRS.AI.Adapters, CRS.AI.Transport, CRS.AI.Models | 本机 MCP Streamable HTTP 与 OpenAI Responses 命令行入口；MCP 当前仅监听 loopback，不等于远程 ChatGPT 已接通 |
 | CRS.AI.Models | CRS.AI.Adapters, CRS.AI.Contracts, CRS.AI.Transport, CRS.Common | OpenAI Responses、Anthropic/MiMo/DeepSeek 等模型适配、用户凭证、工具调用及统一附件解析/内存会话 |
 | CRS.Notifications | CRS.Common | 公共多渠道通知契约、渠道注册表与邮件适配器；不依赖业务插件或Worker |
-| CRS.Worker.Service | CRS.ExchangeRates, CRS.Worker.PluginHost, CRS.Worker.Ipc, CRS.Update.Core, CRS.Notifications | Windows Service、唯一 Quartz 调度和加密任务库；仅装配和授权调用公共通知组件 |
-| CRS.Worker.Service.Linux | CRS.ExchangeRates, CRS.Worker.Ipc.Linux, CRS.Worker.PluginHost, CRS.Update.Core | Linux 试运行宿主，以 cgroup v2 监督独立 Runner，复用 Quartz、加密仓储与持久管理命令。首装核对全包指纹，systemd 提供主机绑定凭据。空库首装默认离线。业务调度和恢复首装初始暂停计划。联网、SMTP 和 Webhook 可在首装时选择或在原机事务中调整，包升级保留已登记的配置。面向本机 root 提供失败通知只读查询和调度模式下的雪球登录设置。与 Windows 冷备导出共享认证传输、清单格式、数据库检查和原件对账。 |
+| CRS.Worker.Service | CRS.ExchangeRates, CRS.Storage.Files, CRS.Worker.PluginHost, CRS.Worker.Ipc, CRS.Update.Core, CRS.Notifications | Windows Service、唯一 Quartz 调度和加密任务库；仅装配和授权调用公共通知组件 |
+| CRS.Worker.Service.Linux | CRS.ExchangeRates, CRS.Storage.Files, CRS.Worker.Ipc.Linux, CRS.Worker.PluginHost, CRS.Update.Core | Linux 试运行宿主，以 cgroup v2 监督独立 Runner，复用 Quartz、加密仓储与持久管理命令。首装核对全包指纹，systemd 提供主机绑定凭据。空库首装默认离线。业务调度和恢复首装初始暂停计划。联网、SMTP 和 Webhook 可在首装时选择或在原机事务中调整，包升级保留已登记的配置。面向本机 root 提供失败通知只读查询和调度模式下的雪球登录设置。与 Windows 冷备导出共享认证传输、清单格式、数据库检查和原件对账。 |
 | CRS.Plugins.Demo | CRS.Plugin.Wpf | 桌面页面验证插件 |
 | CRS.Plugins.Heartbeat | CRS.Worker.Abstractions | 后台心跳插件 |
 | CRS.Plugins.NationalTeam.Core | CRS.Common | ETF 领域与只读契约文件实体归属 Core；无跨项目源码链接 |

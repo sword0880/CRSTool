@@ -1,0 +1,38 @@
+GetForegroundWindow != 0: False
+LogonUI in current session: True
+
+[plugin-menu-focus]
+priority=Normal
+Exit=2
+FocusVerification=Unavailable：当前执行桌面没有取得真实前台窗口，不将逻辑调用当作键盘焦点验收。
+Unavailable：当前执行桌面没有交互前台，焦点验收未完成。
+
+[focus2]
+priority=Normal
+Exit=2 ms=4553
+FocusVerification=Unavailable：当前执行桌面没有取得真实前台窗口，不将逻辑调用当作键盘焦点验收。
+Unavailable：当前执行桌面没有交互前台，焦点验收未完成。
+
+[focus3]
+priority=Normal
+Exit=2
+FocusVerification=Unavailable：当前执行桌面没有取得真实前台窗口，不将逻辑调用当作键盘焦点验收。
+Unavailable：当前执行桌面没有交互前台，焦点验收未完成。
+
+[native]
+priority=Normal
+Exit=-532462766 ms=6963
+FocusVerification=Unavailable：当前执行桌面没有取得真实前台窗口，不将逻辑调用当作键盘焦点验收。
+WM_NCHITTEST width=1040 result=1
+PASS 顶栏菜单：1040DIP菜单属于客户区，点击不被窗口拖动截走
+Unhandled exception. System.InvalidOperationException: 顶栏菜单验证失败。
+ ---> System.Exception: 第一菜单完整展开，键盘焦点待交互桌面验收
+
+[oldnative]
+priority=Normal
+Exit=-532462766 ms=8783
+FocusVerification=Unavailable：当前执行桌面没有取得真实前台窗口，不将逻辑调用当作键盘焦点验收。
+WM_NCHITTEST width=1040 result=1
+PASS 顶栏菜单：1040DIP菜单属于客户区，点击不被窗口拖动截走
+Unhandled exception. System.InvalidOperationException: 顶栏菜单验证失败。
+ ---> System.Exception: 第一菜单完整展开，键盘焦点待交互桌面验收

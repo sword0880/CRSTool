@@ -404,7 +404,8 @@
         "type": "Project",
         "dependencies": {
           "CRS.FinancialData.Contracts": "[1.0.0, )",
-          "CRS.Maintenance.Contracts": "[1.0.0, )"
+          "CRS.Maintenance.Contracts": "[1.0.0, )",
+          "CRS.Storage.Files": "[1.0.0, )"
         }
       },
       "crs.exchangerates": {
@@ -423,6 +424,9 @@
           "MailKit": "[4.17.0, )",
           "System.Security.Cryptography.ProtectedData": "[10.0.12, )"
         }
+      },
+      "crs.storage.files": {
+        "type": "Project"
       },
       "crs.update.core": {
         "type": "Project"

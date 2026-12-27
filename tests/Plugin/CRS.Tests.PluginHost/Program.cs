@@ -108,6 +108,28 @@ internal static class Program
   finally {if(File.Exists(changedAssembly))File.Delete(changedAssembly);}
   var root=Path.Combine(Path.GetTempPath(),"CRS-host-tests",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
   await using(var empty=new PluginRuntime(root,Path.Combine(root,"storage"))) {await empty.StartAsync();Check(empty.Pages.Count==0,"Tax-only no-plugin startup");}
+  // 跨批次混合通过校验的禁用包和损坏包，验证并行预检不会错配结果或因单包失败中断。
+  var multi=Directory.CreateDirectory(Path.Combine(root,"preflight")).FullName;
+  var fixtures=new List<TrustedPackage>();
+  var disabledIds=new HashSet<string>();
+  foreach(var id in new[]{"test.alpha","test.bad1","test.beta","test.gamma","test.bad2"})
+  {
+   var relative=id+"/1.0.0";
+   var folder=Directory.CreateDirectory(Path.Combine(multi,relative)).FullName;
+   var bytes=JsonSerializer.SerializeToUtf8Bytes(currentManifest with {Id=id,EntryAssembly="plugin.json",Files=["plugin.json"]});
+   File.WriteAllBytes(Path.Combine(folder,"plugin.json"),bytes);
+   var valid=!id.StartsWith("test.bad",StringComparison.Ordinal);
+   if(valid)disabledIds.Add(id);
+   fixtures.Add(new(relative,new() {["plugin.json"]=valid?Convert.ToHexString(SHA256.HashData(bytes)):new string('0',64)}));
+  }
+  File.WriteAllText(Path.Combine(multi,"trusted-plugins.json"),JsonSerializer.Serialize(fixtures));
+  await using(var mixed=new PluginRuntime(multi,Path.Combine(root,"multi-storage"),disabledIds))
+  {
+   await mixed.StartAsync();
+   Check(mixed.Statuses.Where(x=>x.State==PluginState.Disabled).Select(x=>x.Id).SequenceEqual(new[]{"test.alpha","test.beta","test.gamma"})
+       && mixed.Statuses.Where(x=>x.State==PluginState.Failed).Select(x=>x.Id).SequenceEqual(new[]{"test.bad1/1.0.0","test.bad2/1.0.0"})
+       && mixed.Pages.Count==0,"多批预检保持顺序，单包损坏不影响其他插件，禁用包不加载");
+  }
   // 用同名目录阻止临时配置文件创建，保存失败必须保留原来的内存设置。
   var blockedStorage=Path.Combine(root,"blocked-settings");Directory.CreateDirectory(Path.Combine(blockedStorage,"disabled.json.tmp"));
   await using(var blocked=new PluginRuntime(root,blockedStorage))

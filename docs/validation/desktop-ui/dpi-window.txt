@@ -1,0 +1,75 @@
+priority=Normal
+Exit=0 ms=49812
+performance target=120 actual=120 scale=1.25 size=1040x700
+performance-dpi-120.png 1040x700 DPI=120
+performance target=144 actual=144 scale=1.5 size=1040x700
+performance-dpi-144.png 1040x700 DPI=144
+performance target=96 actual=96 scale=1 size=1040x700
+performance-dpi-96.png 1040x700 DPI=96
+UIA performance 展开侧边栏
+UIA performance 收起侧边栏
+performance-system-brushes.png 1040x700 DPI=96
+trades target=120 actual=120 scale=1.25 size=1040x700
+trades-dpi-120.png 1040x700 DPI=120
+trades target=144 actual=144 scale=1.5 size=1040x700
+trades-dpi-144.png 1040x700 DPI=144
+trades target=96 actual=96 scale=1 size=1040x700
+trades-dpi-96.png 1040x700 DPI=96
+UIA trades 展开侧边栏
+UIA trades 收起侧边栏
+UIA 交易记录 32x12
+trades-system-brushes.png 1040x700 DPI=96
+dashboard target=120 actual=120 scale=1.25 size=1040x700
+dashboard-dpi-120.png 1040x700 DPI=120
+dashboard target=144 actual=144 scale=1.5 size=1040x700
+dashboard-dpi-144.png 1040x700 DPI=144
+dashboard target=96 actual=96 scale=1 size=1040x700
+dashboard-dpi-96.png 1040x700 DPI=96
+history target=120 actual=120 scale=1.25 size=1040x700
+history-dpi-120.png 1040x700 DPI=120
+history target=144 actual=144 scale=1.5 size=1040x700
+history-dpi-144.png 1040x700 DPI=144
+history target=96 actual=96 scale=1 size=1040x700
+history-dpi-96.png 1040x700 DPI=96
+import target=120 actual=120 scale=1.25 size=1040x700
+import-dpi-120.png 1040x700 DPI=120
+import target=144 actual=144 scale=1.5 size=1040x700
+import-dpi-144.png 1040x700 DPI=144
+import target=96 actual=96 scale=1 size=1040x700
+import-dpi-96.png 1040x700 DPI=96
+tax target=120 actual=120 scale=1.25 size=1040x700
+tax-dpi-120.png 1040x700 DPI=120
+tax target=144 actual=144 scale=1.5 size=1040x700
+tax-dpi-144.png 1040x700 DPI=144
+tax target=96 actual=96 scale=1 size=1040x700
+tax-dpi-96.png 1040x700 DPI=96
+review target=120 actual=120 scale=1.25 size=1040x700
+review-dpi-120.png 1040x700 DPI=120
+review target=144 actual=144 scale=1.5 size=1040x700
+review-dpi-144.png 1040x700 DPI=144
+review target=96 actual=96 scale=1 size=1040x700
+review-dpi-96.png 1040x700 DPI=96
+reports target=120 actual=120 scale=1.25 size=1040x700
+reports-dpi-120.png 1040x700 DPI=120
+reports target=144 actual=144 scale=1.5 size=1040x700
+reports-dpi-144.png 1040x700 DPI=144
+reports target=96 actual=96 scale=1 size=1040x700
+reports-dpi-96.png 1040x700 DPI=96
+fifo target=120 actual=120 scale=1.25 size=1040x700
+fifo-dpi-120.png 1040x700 DPI=120
+fifo target=144 actual=144 scale=1.5 size=1040x700
+fifo-dpi-144.png 1040x700 DPI=144
+fifo target=96 actual=96 scale=1 size=1040x700
+fifo-dpi-96.png 1040x700 DPI=96
+rates target=120 actual=120 scale=1.25 size=1040x700
+rates-dpi-120.png 1040x700 DPI=120
+rates target=144 actual=144 scale=1.5 size=1040x700
+rates-dpi-144.png 1040x700 DPI=144
+rates target=96 actual=96 scale=1 size=1040x700
+rates-dpi-96.png 1040x700 DPI=96
+ai-history target=120 actual=120 scale=1.25 size=1040x700
+ai-history-dpi-120.png 1040x700 DPI=120
+ai-history target=144 actual=144 scale=1.5 size=1040x700
+ai-history-dpi-144.png 1040x700 DPI=144
+ai-history target=96 actual=96 scale=1 size=1040x700
+ai-history-dpi-96.png 1040x700 DPI=96

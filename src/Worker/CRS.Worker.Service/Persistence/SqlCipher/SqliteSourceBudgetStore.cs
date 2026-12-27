@@ -32,13 +32,19 @@ public sealed class SqliteSourceBudgetStore : ISourceBudgetStore
                 command.CommandText="SELECT count(*) FROM sqlite_master WHERE type='table' AND name='source_budget'";
                 if(Convert.ToInt32(command.ExecuteScalar())!=1)throw new InvalidDataException("已初始化的来源预算库缺少状态表。");
             }
-            command.CommandText = """
-                PRAGMA busy_timeout=5000;
-                PRAGMA synchronous=FULL;
-                CREATE TABLE IF NOT EXISTS source_budget(source TEXT PRIMARY KEY,next_utc TEXT NOT NULL,blocked_utc TEXT NOT NULL,failures INTEGER NOT NULL);
-                PRAGMA user_version=1;
-                """;
+            command.CommandText = "PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;";
             command.ExecuteNonQuery();
+            if (version == 0)
+            {
+                using var migration = db.BeginTransaction();
+                command.Transaction = migration;
+                command.CommandText = """
+                    CREATE TABLE IF NOT EXISTS source_budget(source TEXT PRIMARY KEY,next_utc TEXT NOT NULL,blocked_utc TEXT NOT NULL,failures INTEGER NOT NULL);
+                    PRAGMA user_version=1;
+                    """;
+                command.ExecuteNonQuery();
+                migration.Commit();
+            }
         }
         catch { db.Dispose(); throw; }
     }

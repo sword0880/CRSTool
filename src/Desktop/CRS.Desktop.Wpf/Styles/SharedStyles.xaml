@@ -305,7 +305,10 @@
   <Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
   <Setter Property="Padding" Value="6,0"/>
   <Style.Triggers>
-   <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource BrandPressedSurfaceBrush}"/></Trigger>
+   <Trigger Property="IsSelected" Value="True">
+    <Setter Property="Background" Value="{DynamicResource BrandPressedSurfaceBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource BrandSelectionTextBrush}"/>
+   </Trigger>
    <Trigger Property="IsKeyboardFocusWithin" Value="True">
     <Setter Property="BorderBrush" Value="{DynamicResource BrandAccentDarkBrush}"/>
    </Trigger>
@@ -314,9 +317,17 @@
      <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
      <Condition Binding="{Binding IsSelected,RelativeSource={RelativeSource Self}}" Value="True"/>
     </MultiDataTrigger.Conditions>
-    <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/>
    </MultiDataTrigger>
+  </Style.Triggers>
+ </Style>
+ <Style x:Key="UiGridSecondaryText" TargetType="TextBlock">
+  <Setter Property="Foreground" Value="{DynamicResource BrandTextHintBrush}"/>
+  <Setter Property="VerticalAlignment" Value="Center"/>
+  <Style.Triggers>
+   <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridCell}}" Value="True">
+    <Setter Property="Foreground" Value="{DynamicResource BrandSelectionTextBrush}"/>
+   </DataTrigger>
   </Style.Triggers>
  </Style>
  <Style x:Key="UiPluginAction" TargetType="Button" BasedOn="{StaticResource BrandButton}">

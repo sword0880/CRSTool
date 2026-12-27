@@ -87,7 +87,8 @@
         "type": "Project",
         "dependencies": {
           "CRS.FinancialData.Contracts": "[1.0.0, )",
-          "CRS.Maintenance.Contracts": "[1.0.0, )"
+          "CRS.Maintenance.Contracts": "[1.0.0, )",
+          "CRS.Storage.Files": "[1.0.0, )"
         }
       },
       "crs.documents": {
@@ -129,6 +130,9 @@
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "SQLitePCLRaw.bundle_e_sqlcipher": "[2.1.11, )"
         }
+      },
+      "crs.storage.files": {
+        "type": "Project"
       },
       "crs.worker.abstractions": {
         "type": "Project",

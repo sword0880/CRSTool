@@ -4,7 +4,7 @@ using CRS.Worker.Ipc;
 
 namespace CRS.Worker.Service.Linux;
 
-internal sealed class LinuxFailureNoticeControl(IBackgroundControl control, EncryptedTaskRepository repository) : IBackgroundControl
+internal sealed class LinuxFailureNoticeControl(IBackgroundControl control, ILinuxFailureNoticeReader repository) : IBackgroundControl
 {
     public Task<BackgroundResponse> HandleAsync(BackgroundRequest request, BackgroundCaller caller, CancellationToken token)
     {

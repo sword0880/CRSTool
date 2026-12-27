@@ -8,12 +8,14 @@ using Microsoft.Data.Sqlite;
 namespace CRS.Worker.Service;
 
 /// <summary>SQLCipher 是计划唯一权威；运行态只保存 RAMJobStore，可由此库重建。</summary>
-public sealed partial class EncryptedTaskRepository : ITaskRepository, IDisposable
+public sealed partial class EncryptedTaskRepository : IWorkerRepository
 {
     private readonly SqliteConnection db;
     private readonly object gate = new();
     private readonly byte[] key;
-    public EncryptedTaskRepository(string path, byte[] encryptionKey)
+    public EncryptedTaskRepository(string path, byte[] encryptionKey) : this(path, encryptionKey, null) { }
+
+    internal EncryptedTaskRepository(string path, byte[] encryptionKey, Action<string>? stage)
     {
         var existed = File.Exists(path);
         key = encryptionKey.ToArray();
@@ -21,11 +23,13 @@ public sealed partial class EncryptedTaskRepository : ITaskRepository, IDisposab
         try
         {
             db = Open(path, key);
+            stage?.Invoke("SchedulerOpened");
             if (existed && Convert.ToInt32(Scalar("PRAGMA application_id")) != 1129468738)
                 throw new InvalidDataException("数据库不属于此后台服务，拒绝改写。");
             var version = Convert.ToInt32(Scalar("PRAGMA user_version"));
             if (version > 3) throw new InvalidDataException("调度库版本过新。");
             if (!string.Equals(Scalar("PRAGMA quick_check")?.ToString(), "ok", StringComparison.Ordinal)) throw new InvalidDataException("调度库完整性核验失败。");
+            stage?.Invoke("IntegrityChecked");
             if (existed && version is > 0 and < 3)
             {
                 // 在 Schema 迁移前取得含 WAL 的加密快照；旧程序见新版本会拒绝打开，禁止隐式降级。
@@ -100,14 +104,16 @@ public sealed partial class EncryptedTaskRepository : ITaskRepository, IDisposab
                     source_hash TEXT NOT NULL,
                     imported_utc TEXT NOT NULL,
                     imported_rows INTEGER NOT NULL CHECK(imported_rows>=0));
-                PRAGMA application_id=1129468738; PRAGMA user_version=3;
                 """);
+            // 重写相同的页头也会产生 WAL 和持久化开销。仅在创建或实际迁移时写版本。
+            if (!existed) Execute("PRAGMA application_id=1129468738");
+            if (version != 3) Execute("PRAGMA user_version=3");
+            stage?.Invoke("SchemaReady");
             NormalizeStoredTimes();
-            Execute("""
-                INSERT OR IGNORE INTO task_latest
-                SELECT e.plugin,e.job,e.id,e.started,e.result FROM execution e
-                WHERE e.rowid=(SELECT x.rowid FROM execution x WHERE x.plugin=e.plugin AND x.job=e.job ORDER BY x.started DESC,x.rowid DESC LIMIT 1);
-                """);
+            stage?.Invoke("TimesChecked");
+            // 只为缺失摘要的任务排序。已有摘要可能指向已裁剪的历史，不能被旧记录覆盖。
+            Execute(BackfillLatest);
+            stage?.Invoke("LatestChecked");
             Execute("UPDATE task SET zone=$zone,revision=revision+1,reconcile=1 WHERE zone<>$zone", ("$zone", CRS.Timing.BeijingClock.ZoneId));
             Execute("UPDATE execution SET ended=$now,result='Interrupted' WHERE result='Running'", ("$now", Now));
             // 已请求取消但尚未确认业务结果的运行，重启后保留中断事实，禁止自动重放。
@@ -117,6 +123,16 @@ public sealed partial class EncryptedTaskRepository : ITaskRepository, IDisposab
         }
         catch { db?.Dispose(); CryptographicOperations.ZeroMemory(key); throw; }
     }
+    internal const string BackfillLatest = """
+        INSERT INTO task_latest(plugin,job,id,started,result)
+        SELECT plugin,job,id,started,result FROM (
+            SELECT e.plugin,e.job,e.id,e.started,e.result,
+                ROW_NUMBER() OVER (PARTITION BY e.plugin,e.job ORDER BY e.started DESC,e.rowid DESC) AS position
+            FROM execution e
+            WHERE NOT EXISTS (SELECT 1 FROM task_latest t WHERE t.plugin=e.plugin AND t.job=e.job)
+        ) WHERE position=1;
+        """;
+
     private static SqliteConnection Open(string path, byte[] key)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder

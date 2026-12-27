@@ -306,7 +306,8 @@
         "type": "Project",
         "dependencies": {
           "CRS.FinancialData.Contracts": "[1.0.0, )",
-          "CRS.Maintenance.Contracts": "[1.0.0, )"
+          "CRS.Maintenance.Contracts": "[1.0.0, )",
+          "CRS.Storage.Files": "[1.0.0, )"
         }
       },
       "crs.financialdata.contracts": {
@@ -342,6 +343,9 @@
           "CRS.Update.Core": "[1.0.0, )",
           "Quartz": "[4.1.0, )"
         }
+      },
+      "crs.storage.files": {
+        "type": "Project"
       },
       "crs.update.core": {
         "type": "Project"

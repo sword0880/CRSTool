@@ -33,6 +33,10 @@
 
 ## 主窗口与插件页面
 
+Desktop 和 WPF 验收程序共用 app.manifest 中的 PerMonitorV2 声明，维持 asInvoker 权限。窗口布局仍以 DIP 为准，应用不会修改显示器缩放或系统主题。
+
+开发同步保留原生运行库，将 win-x64 原生 PDB 留在原编译目录。桌面宿主每批最多并行预检三个包，按可信索引顺序合并，加载前再次校验。插件的程序集加载和会话创建保持串行。导航自检用 Stopwatch 输出菜单等待毫秒数。详见[启动复盘及窗口验收](../validation/DESKTOP_UI_ACCEPTANCE.md)。
+
 内置页面、插件页、任务中心及服务状态互斥显示；侧栏折叠后内容偏移实时跟随，返回普通页释放扩展页引用。先完成导航再异步刷新，迟到结果不能覆盖后来选择的页面。
 
 宿主页面与内置导航共用侧栏。WPF UI 在布局中会恢复上次内置选择，宿主在布局后再次核对当前项和内容可见性，展开时显示所属分类，收起时只高亮当前分类。用户已离开或锁定时跳过恢复。
@@ -68,6 +72,8 @@
 ## 验证和限制
 
 静态门禁`tests/Verify-WpfDesignSystem.ps1`检查XAML、资源键、颜色基线和日期格式。实际窗口入口包括WPF的`--settings-ui`、`--database-backup-ui`、`--data-cleanup-progress-ui`、`--compact-navigation`、`--plugin-header-native`及`--plugin-management-preview`，以及SectorUi的`--navigation`。
+
+插件菜单的选中状态由 PluginSectionNavigation.Select 在页面成功打开后更新。PluginNavigation.xaml 通过 IsChecked 表示当前页，IsHighlighted 显示临时高亮，IsKeyboardFocused 和 IsMouseOver 区分焦点框与指针悬停。IsPressed 的前景和背景覆盖其他状态，勾选图形继承当前前景色。菜单项不在悬停时切换业务页面。见[状态规范](BRAND_VISUAL_SYSTEM.md#插件顶栏与目的地菜单)及[实操截图](../validation/DESKTOP_UI_ACCEPTANCE.md#插件菜单状态实测)。
 
 标题栏命中、鼠标/键盘焦点及辅助功能需要对应的原生窗口验证。普通Window中调用事件、合成截图或虚拟Invoke不能证明标题栏真实可点击；缺少交互前台时应保留未完成状态。桌面开发包同步不代表当前已运行窗口已经加载新代码，也不代表已安装Worker已更新。
 

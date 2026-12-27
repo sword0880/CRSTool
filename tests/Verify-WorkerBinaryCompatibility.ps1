@@ -10,9 +10,17 @@ if(Test-Path -LiteralPath $contractFile){
     $bridge=[Runtime.Loader.AssemblyLoadContext]::new(('CRS.LegacyCleanup.'+[Guid]::NewGuid().ToString('N')),$true)
     try {
         $contracts=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($contractFile))
+        $filePath=Join-Path $CandidateDirectory 'CRS.Storage.Files.dll'
+        if(Test-Path -LiteralPath $filePath){$storage=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($filePath))}
         $financialPath=Join-Path $CandidateDirectory 'CRS.FinancialData.Contracts.dll'
         if(Test-Path -LiteralPath $financialPath){$financial=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($financialPath))}
         $commonBridge=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath((Join-Path $CandidateDirectory 'CRS.Common.dll')))
+        if(Test-Path -LiteralPath $filePath){
+            foreach($type in $storage.GetExportedTypes()){
+                if($commonBridge.GetType($type.FullName,$true) -ne $type){throw "文件存储类型转发不一致：$($type.FullName)"}
+            }
+            Write-Output "PASS 文件存储 $($storage.GetExportedTypes().Count) 个历史类型转发。"
+        }
         $legacy=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath((Join-Path $PreviousDirectory 'CRS.Worker.Abstractions.dll')))
         if(Test-Path -LiteralPath $financialPath){
             foreach($name in 'FinancialDataSettings','FinancialDataRequest','FinancialDataReply','IFinancialDataGateway'){
@@ -53,6 +61,8 @@ try{
         $context=[Runtime.Loader.AssemblyLoadContext]::new(('CRS.ApiAudit.'+[Guid]::NewGuid().ToString('N')),$true)
         $contexts+=,$context;$types=@{}
         # 公开接口引用Common的共享并发类型；在各自隔离上下文加载同代依赖，不能混用候选与旧发行。
+        $storagePath=Join-Path $root 'CRS.Storage.Files.dll'
+        if(Test-Path -LiteralPath $storagePath){$null=$context.LoadFromAssemblyPath([IO.Path]::GetFullPath($storagePath))}
         $finance=Join-Path $root 'CRS.FinancialData.Contracts.dll'
         if(Test-Path -LiteralPath $finance){$null=$context.LoadFromAssemblyPath([IO.Path]::GetFullPath($finance))}
         $maintenance=Join-Path $root 'CRS.Maintenance.Contracts.dll'

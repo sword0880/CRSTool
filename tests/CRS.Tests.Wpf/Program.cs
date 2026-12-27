@@ -36,6 +36,11 @@ if(args is ["--data-cleanup-progress-ui",var progressDirectory]){CleanupTaskView
 if(args is ["--cleanup-task-model"]){await CleanupTaskModelChecks.RunAsync();return;}
 if(args is ["--cleanup-task-status-probe"]){await CleanupTaskModelChecks.ProbeAsync();return;}
 if(args is ["--cleanup-task-ui",var taskDirectory]){CleanupTaskViewChecks.Run(taskDirectory);return;}
+if(args is ["--workspace-display",var displayDir])
+{
+    Environment.ExitCode=RunHotSwapOnSta(()=>WorkspaceWindowChecks.RunAsync(displayDir,checkDisplay:true));
+    return;
+}
 if(args is ["--workspace-ui",var workspaceDir]){Environment.ExitCode=RunHotSwapOnSta(()=>WorkspaceWindowChecks.RunAsync(workspaceDir));return;}
 if(args is ["--shell-brand-preview",var brandDirectory]){ShellBrandPreview.Run(brandDirectory);return;}
 if(args is ["--compact-navigation",var navigationDirectory]){CompactNavigationChecks.Run(navigationDirectory);return;}

@@ -63,10 +63,17 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
         var packages=File.Exists(index)
             ? JsonSerializer.Deserialize<TrustedPackage[]>(await File.ReadAllTextAsync(index,token),PackageVerifier.Json)??[] : [];
         var verified=new List<(TrustedPackage Package,PluginManifest Manifest)>();
-        foreach(var package in packages)
+        // 只并行预检独立安装包。按可信索引顺序合并结果，加载前仍逐包复核并串行启动。
+        foreach(var batch in packages.Chunk(3))
         {
-            try {verified.Add((package,await Task.Run(()=>PackageVerifier.Verify(releaseRoot,package,currentHostVersion),token)));}
-            catch(Exception error) {Statuses.Add(new(package.Directory,package.Directory){State=PluginState.Failed,Error=error.GetType().Name,Failure=error});}
+            if(token.IsCancellationRequested)return;
+            var checks=batch.Select(package=>Task.Run(()=>PackageVerifier.Verify(releaseRoot,package,currentHostVersion),token)).ToArray();
+            for(var i=0;i<batch.Length;i++)
+            {
+                var package=batch[i];
+                try {verified.Add((package,await checks[i]));}
+                catch(Exception error) {Statuses.Add(new(package.Directory,package.Directory){State=PluginState.Failed,Error=error.GetType().Name,Failure=error});}
+            }
         }
         foreach(var group in verified.GroupBy(x=>x.Manifest.Id))
         {if(token.IsCancellationRequested)return;await StartPluginAsync(group.Key,group.First().Manifest.DisplayName,group.ToList(),token);}

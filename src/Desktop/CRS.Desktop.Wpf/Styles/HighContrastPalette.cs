@@ -32,6 +32,7 @@ public sealed class HighContrastPalette : ResourceDictionary
             "Benchmark", "Border", "BorderStrong", "BorderSubtle", "ScrollThumb" })
             this[$"Brand{role}Brush"] = SystemColors.WindowTextBrush;
         this["BrandAccentBrush"] = SystemColors.HighlightBrush;
+        this["BrandSelectionTextBrush"] = SystemColors.HighlightTextBrush;
         this["BrandOnAccentBrush"] = SystemColors.HighlightTextBrush;
         this["BrandPressedSurfaceBrush"] = SystemColors.HighlightBrush;
         this["StockPostHighlightBrush"] = SystemColors.WindowBrush;

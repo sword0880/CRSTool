@@ -9,7 +9,22 @@
 - 工作区标签沿用 UiWorkspaceTab。工具区常规按钮最小高度 32，当前动作可使用 UiPrimaryButton，次要动作使用 UiSecondaryButton。禁用遵循命令和权限，确认或取消在原流程内完成。键盘焦点、悬停、按下和禁用样式由共享模板控制。
 - 只读、可筛选、紧凑和编辑表格分别使用 UiReadOnlyDataGrid、UiFilterableDataGrid、UiDenseDataGrid、UiEditableDataGrid。数据行通常 36，密集行 30，交易与 ETF 行 32。保留排序、过滤、复制和虚拟化。UiGridText 垂直居中，UiNumericCell 数值右对齐。未知金额与零严格区分，格式遵循[金额规则](AMOUNT_PRESENTATION.md)。
 - 缺少数据时把 UiEmptyHint 的 DataContext 绑定到同一表格或标签控件，按照过滤后的 HasItems 决定是否显示。状态说明和取消入口不覆盖可读数据。失败保留具体错误与恢复入口，不用零替代缺失值。业务盈亏使用 BrandGainBrush 与 BrandLossBrush 并带正负号，净划入、现金流和交易扣款保持中性。趋势组合用 BrandPortfolioBrush 实线，基准用 BrandBenchmarkBrush 虚线。
-- 应用末尾的 HighContrastPalette 在系统高对比度下覆盖共享画刷。主操作前景取 BrandOnAccentBrush，选中单元格取系统高亮文字色。退出高对比度后清空覆盖。第三方控件、图表缓存和系统模式切换要另做实机复核。
+- 应用末尾的 HighContrastPalette 在系统高对比度下覆盖共享画刷。主操作前景取 BrandOnAccentBrush，工作区根容器直接绑定 BrandCanvasBrush，避免窗口初始化写入固定背景。选中行使用 BrandPressedSurfaceBrush 与 BrandSelectionTextBrush，系统对比度下配对映射到 HighlightBrush 和 HighlightTextBrush。次要信息使用 UiGridSecondaryText，选中时跟随行文字。退出高对比度后清空覆盖。第三方控件、图表缓存和系统模式切换要另做实机复核。
+
+### 插件顶栏与目的地菜单
+
+分类标题保留当前分类的强调色。展开时加浅橙底和边框，按下时加深底色。菜单项的当前页面、鼠标位置和键盘焦点是三个独立状态。
+
+| 状态 | 子项反馈 |
+| --- | --- |
+| 默认 | 常规字重，避免继承所选分类的粗体 |
+| 当前页 | BrandAccentPaleBrush 底色、BrandAccentDarkBrush 半粗文字、右侧勾选。移动指针或焦点不取消勾选 |
+| 悬停 | BrandHoverSurfaceBrush 灰底，保留当前页勾选 |
+| 键盘焦点 | 指针不在该行时，使用 2 DIP 的 BrandAccentBrush 轮廓，区别于仅悬停 |
+| 按住 | BrandAccentBrush 实色底，BrandOnAccentBrush 文字，勾选标记跟随前景色。松开后由原生命令决定后续状态 |
+| 禁用 | 降低不透明度，沿用原生禁用行为 |
+
+行内预留勾选位和边框位置，状态变化不挤动文字。由 PluginNavigation.xaml 统一实现。见[前台实测](../validation/DESKTOP_UI_ACCEPTANCE.md#插件菜单状态实测)。
 
 ## 单一来源
 - 认证窗口现有暖白底与橘红色是品牌基线，强调色 #C13D24；其他功能页和插件不自行定义蓝色主色。

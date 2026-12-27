@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj" />
+    <ProjectReference Include="../../Shared/CRS.Storage.Files/CRS.Storage.Files.csproj" />
     <ProjectReference Include="../CRS.Worker.Ipc.Linux/CRS.Worker.Ipc.Linux.csproj" />
     <ProjectReference Include="../CRS.Worker.PluginHost/CRS.Worker.PluginHost.csproj" />
     <ProjectReference Include="../../Update/CRS.Update.Core/CRS.Update.Core.csproj" />
@@ -38,7 +39,7 @@
     </MSBuild>
     <PropertyGroup><_LinuxRunnerDirectory>@(_LinuxRunnerAssembly->'%(RootDir)%(Directory)')</_LinuxRunnerDirectory></PropertyGroup>
     <ItemGroup>
-      <_LinuxRunnerContent Include="$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.dll;$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.deps.json;$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.runtimeconfig.json;$(_LinuxRunnerDirectory)CRS.Worker.PluginHost.dll;$(_LinuxRunnerDirectory)CRS.Worker.Abstractions.dll;$(_LinuxRunnerDirectory)CRS.Common.dll;$(_LinuxRunnerDirectory)CRS.Maintenance.Contracts.dll;$(_LinuxRunnerDirectory)CRS.FinancialData.Contracts.dll" />
+      <_LinuxRunnerContent Include="$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.dll;$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.deps.json;$(_LinuxRunnerDirectory)CRS.Worker.PluginRunner.runtimeconfig.json;$(_LinuxRunnerDirectory)CRS.Worker.PluginHost.dll;$(_LinuxRunnerDirectory)CRS.Worker.Abstractions.dll;$(_LinuxRunnerDirectory)CRS.Common.dll;$(_LinuxRunnerDirectory)CRS.Maintenance.Contracts.dll;$(_LinuxRunnerDirectory)CRS.FinancialData.Contracts.dll;$(_LinuxRunnerDirectory)CRS.Storage.Files.dll" />
       <ContentWithTargetPath Include="@(_LinuxRunnerContent)"
                              TargetPath="Runner/%(_LinuxRunnerContent.Filename)%(_LinuxRunnerContent.Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>

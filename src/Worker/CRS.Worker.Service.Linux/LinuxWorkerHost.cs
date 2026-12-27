@@ -57,7 +57,7 @@ internal static class LinuxWorkerHost
                 await BackgroundPluginCatalog.RequireRegisteredPackagesAsync(trust, [Heartbeat, NationalTeam, Xueqiu], cancellationToken);
             }
             var schedulingState = scheduled ? PrivateChild(state, ScheduledBusinessDirectory) : state;
-            var database = GuardDatabasePath(schedulingState, Database);
+            IWorkerStorageProvider storage = new SqlCipherWorkerStorage(Database);
             using var diagnostics = new ServiceEventLog(schedulingState);
             var runner = CRS.IO.PhysicalPathGuard.RejectLinks(Path.Combine(programDirectory, "Runner", "CRS.Worker.PluginRunner.dll"));
             var dotnet = Environment.ProcessPath;
@@ -65,12 +65,12 @@ internal static class LinuxWorkerHost
                 throw new InvalidOperationException("需使用 dotnet 启动具备独立 Runner 的 Worker 发行目录。");
             var containment = LinuxRunnerCgroup.OpenDelegation(FatalStop);
             var plugins = Path.Combine(programDirectory, "Plugins");
-            using var sources = scheduled ? OpenSourceBudgets(schedulingState, key) : null;
+            using var sources = scheduled ? new SourceBudgetRegistry(storage.OpenBudgets(schedulingState, key)) : null;
             var offlineState = mode == LinuxWorkerMode.OfflineBusiness ? PrivateChild(state, BusinessTrialDirectory) : null;
             // Runner 启动会把插件已有的来源退避登记到宿主。离线业务也需要本地预算库，目录独立于调度模式。
-            using var offlineSources = offlineState is null ? null : OpenSourceBudgets(offlineState, key);
+            using var offlineSources = offlineState is null ? null : new SourceBudgetRegistry(storage.OpenBudgets(offlineState, key));
             using var notifications = scheduled ? await OpenNotificationsAsync(credentials, cancellationToken) : null;
-            using var repository = new EncryptedTaskRepository(database, key);
+            using var repository = storage.OpenRepository(schedulingState, key);
             var financialData = scheduled && sources is not null && Environment.GetEnvironmentVariable("CRS_WORKER_NETWORK")=="online"
                 ? new FinancialDataService(repository,sources) : null;
             await using var catalog = new BackgroundPluginCatalog(onUnresponsive: FatalStop,
@@ -206,19 +206,6 @@ internal static class LinuxWorkerHost
         if (Path.Exists(Path.Combine(state, "service-key.dpapi")) || Path.Exists(Path.Combine(state, "scheduler-config.db")) ||
             Path.Exists(Path.Combine(state, "maintenance", "upgrade.json")))
             throw new InvalidDataException("试运行入口拒绝打开待迁移的 Windows Worker 状态。");
-    }
-
-    private static string GuardDatabasePath(string state, string name)
-    {
-        var path = Path.Combine(state, name);
-        foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" }) StorageSecurity.RejectLinks(path + suffix);
-        return path;
-    }
-
-    private static SourceBudgetRegistry OpenSourceBudgets(string state, byte[] key)
-    {
-        GuardDatabasePath(state, "source-budgets.db");
-        return new SourceBudgetRegistry(new SqliteSourceBudgetStore(state, key));
     }
 
     private sealed class BusinessTrialHealth(BackgroundRuntime runtime, BackgroundPluginCatalog business) : IBackgroundControl

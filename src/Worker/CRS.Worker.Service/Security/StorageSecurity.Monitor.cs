@@ -87,9 +87,27 @@ public static partial class StorageSecurity
             var rest = TimeSpan.FromTicks((long)(worked.Ticks * (1 / budget.DutyCycle - 1)));
             if (rest > TimeSpan.Zero)
             {
-                var pause = Stopwatch.StartNew();
-                await Task.Delay(rest, token).ConfigureAwait(false);
-                paused += pause.Elapsed;
+                // 慢文件系统调用会按占空比放大休息时间。长休息期间仍按期验证关键权限，
+                // 不提前开始下一批目录扫描，也不把关键验证的工作时间记入休息。
+                var resumeAt = elapsed.Elapsed + rest;
+                while (elapsed.Elapsed < resumeAt)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var now = elapsed.Elapsed;
+                    if (now >= nextCriticalCheck)
+                    {
+                        scan.ValidateTopLevel(token);
+                        active += elapsed.Elapsed - now;
+                        nextCriticalCheck = elapsed.Elapsed + budget.CriticalCheckInterval;
+                        continue;
+                    }
+                    var until = resumeAt < nextCriticalCheck ? resumeAt : nextCriticalCheck;
+                    if (until <= now) break;
+                    var delay = until - now;
+                    await Task.Delay(delay < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1) : delay, token)
+                        .ConfigureAwait(false);
+                    paused += elapsed.Elapsed - now;
+                }
             }
         }
     }

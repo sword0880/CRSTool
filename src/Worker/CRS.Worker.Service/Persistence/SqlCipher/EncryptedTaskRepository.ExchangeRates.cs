@@ -6,7 +6,7 @@ namespace CRS.Worker.Service;
 
 public sealed partial class EncryptedTaskRepository
 {
-    internal CentralParitySnapshot? ReadAnnualExchangeRateSnapshot(int year, string origin = "Official", string ownerSid = "")
+    public CentralParitySnapshot? ReadAnnualExchangeRateSnapshot(int year, string origin = "Official", string ownerSid = "")
     {
         if (year is < 2000 or > 2100 || origin is not ("Official" or "DesktopLegacy") ||
             (origin == "Official" && ownerSid.Length != 0) || (origin == "DesktopLegacy" && (string.IsNullOrWhiteSpace(ownerSid) || ownerSid.Length > 256 || ownerSid.Any(char.IsControl))))
@@ -46,7 +46,7 @@ public sealed partial class EncryptedTaskRepository
     }
 
     // 首次写入的同日报价不可被后续下载或人工修订覆盖；新日期只追加。
-    internal CentralParitySnapshot SaveAnnualExchangeRateSnapshot(int year, CentralParitySnapshot snapshot, string origin = "Official", string ownerSid = "")
+    public CentralParitySnapshot SaveAnnualExchangeRateSnapshot(int year, CentralParitySnapshot snapshot, string origin = "Official", string ownerSid = "")
     {
         if (year is < 2000 or > 2100 || origin is not ("Official" or "DesktopLegacy") ||
             (origin == "Official" && ownerSid.Length != 0) || (origin == "DesktopLegacy" && (string.IsNullOrWhiteSpace(ownerSid) || ownerSid.Length > 256 || ownerSid.Any(char.IsControl))) ||
@@ -94,7 +94,7 @@ public sealed partial class EncryptedTaskRepository
         });
     }
 
-    internal void ImportLegacyAnnualRates(IReadOnlyList<LegacyAnnualExchangeRateRecord> rates, string sourceHash)
+    public void ImportLegacyAnnualRates(IReadOnlyList<LegacyAnnualExchangeRateRecord> rates, string sourceHash)
     {
         if (rates.Count is < 1 or > 100 || !(sourceHash.Length == 64 && sourceHash.All(Uri.IsHexDigit)))
             throw new InvalidDataException("旧年度汇率导入清单无效。");
@@ -175,7 +175,7 @@ public sealed partial class EncryptedTaskRepository
     private static int? NullableInt(Microsoft.Data.Sqlite.SqliteDataReader row, int index) =>
         row.IsDBNull(index) ? null : row.GetInt32(index);
 
-    internal LegacyAnnualExchangeRateRecord[] ReadLegacyAnnualRates(int year)
+    public LegacyAnnualExchangeRateRecord[] ReadLegacyAnnualRates(int year)
     {
         if (year is < 2000 or > 2100) throw new ArgumentOutOfRangeException(nameof(year));
         return Persist(() =>

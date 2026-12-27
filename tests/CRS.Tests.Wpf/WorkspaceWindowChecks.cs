@@ -14,9 +14,9 @@ using CRS.Domain;
 using CRS.Domain.Performance;
 
 /// <summary>显示真实主窗体，跳过个人保险库与后台连接，使用可复核的合成数据。</summary>
-internal static class WorkspaceWindowChecks
+internal static partial class WorkspaceWindowChecks
 {
-    internal static async Task RunAsync(string directory)
+    internal static async Task RunAsync(string directory, bool checkDisplay = false)
     {
         Directory.CreateDirectory(directory);
         Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(
@@ -34,6 +34,7 @@ internal static class WorkspaceWindowChecks
         var cases = new PerformanceInteractionChecks.Cases();
         var shell = new ShellViewModel(new WorkspaceCases(), new SilentInteraction(), performance: cases);
         var window = new MainWindow(shell, startWorkspace: false) { ShowActivated = false };
+        if (checkDisplay) { window.Width = 1040; window.Height = 700; }
         window.Show();
         window.IsNavigationExpanded = true;
         try
@@ -56,6 +57,11 @@ internal static class WorkspaceWindowChecks
                     await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                     var grid = Find<DataGrid>(window) ?? throw new InvalidOperationException("交易表格未加载");
                     grid.SelectedIndex = 2;
+                }
+                if (checkDisplay)
+                {
+                    await CheckDisplayAsync(window, palette, directory, route);
+                    continue;
                 }
                 foreach (int width in new[] { 1280, 1040 })
                 {

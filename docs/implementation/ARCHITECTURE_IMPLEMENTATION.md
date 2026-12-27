@@ -8,6 +8,16 @@
 
 本文归纳已经进入实现的机制；项目清单和依赖以[当前架构](../architecture/CURRENT_ARCHITECTURE.md)为准，未关闭风险以[架构状态](../architecture/ARCHITECTURE_STATUS.md)及[发布验收](../validation/RELEASE_ACCEPTANCE.md)为准，不另维护一份完成状态台账。
 
+<a id="worker-storage-provider"></a>
+## Worker 存储初始化与提供方替换
+
+- 入口保留目录权限、独占租约、恢复模式、升级快照、密钥与迁移回执检查。Windows、保留数据恢复探测及 Linux 试运行经 [存储提供方](../../src/Worker/CRS.Worker.Service/Persistence/IWorkerStorageProvider.cs) 创建仓储。SQLCipher 的连接、附属文件保护、数据库版本与故障转换归 [适配器](../../src/Worker/CRS.Worker.Service/Persistence/SqlCipher/SqlCipherWorkerStorage.cs)。
+- 调度库检查应用标识、模式版本与完整性。启动修复先归一历史时间，再按插件和任务对缺失摘要的历史排序，时间相同按行号选最新一条。已存在的摘要即便源历史已被保留策略裁剪也不覆盖。中断执行、取消意图和重试命令与迁移共用事务。只有建库或版本变化时才写版本页头。
+- Windows 启动诊断使用执行方法入口后的累计毫秒。权限、升级检查、密钥复验、迁移、调度库打开、完整性、模式、时间、摘要、恢复提交、通知、预算分段记录。相邻值之差才是阶段耗时。迁移事务内只记录内存时间，不输出路径、数据或密钥。
+- 新数据库后端实现 IWorkerStorageProvider、仓储会话与 ISourceBudgetStore，业务代码只接收所需接口。连接和事务不得穿透端口。需要保持任务修订与乐观并发、命令去重、状态与回执原子提交、汇率快照合并、来源预算持久化和故障分类。调度库和来源预算仍是单写者模型。
+- 后端切换还需适配部署快照、恢复副本隔离、密钥保护、数据导入与迁移回执。远端数据库应为恢复探测提供独立数据副本，不能指向生产表。插件私库、桌面保险库及备份格式另有边界，不能仅替换连接串。未实现第二种生产数据库或跨库数据迁移。
+- 最小验证集为 `--storage-startup`、`--task-storage-boundary`、`--beijing-time`、`--annual-exchange-rates`、`--financial-data`、`--source-budget-process <包>` 和恢复演练。新后端还需对照同一输入的计划、命令、历史和汇率结果，并演练故障写入和重新打开。
+
 ## 升级回退与金融数据边界
 
 [默认版本恢复](../../src/Desktop/CRS.Desktop.Wpf/Services/DesktopDefaultRollback.cs) 在新进程启动前绑定目标身份。机器级切换由已安装的 [管理器](../../src/Installer/CRS.Desktop.Installer/Installation/DesktopPackageInstaller.Rollback.cs) 在安装锁内完成。最近已确认且仍完整的目标由清理器和回退逻辑共用，回退只更换开始菜单默认入口，保留最新安装终态与载荷。

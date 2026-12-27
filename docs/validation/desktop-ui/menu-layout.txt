@@ -1,0 +1,13 @@
+Exit=0
+open=True visible=True source=True submenu=False size=250x152
+PASS 独立 HWND 弹层可见
+PASS holdings-1040 popup X=222 Y=41 250x152
+open=True visible=True source=True submenu=False size=250x106
+PASS 独立 HWND 弹层可见
+PASS industry-1040 popup X=338 Y=41 250x106
+open=True visible=True source=True submenu=False size=250x152
+PASS 独立 HWND 弹层可见
+PASS holdings-1280 popup X=222 Y=41 250x152
+open=True visible=True source=True submenu=False size=250x106
+PASS 独立 HWND 弹层可见
+PASS industry-1280 popup X=338 Y=41 250x106

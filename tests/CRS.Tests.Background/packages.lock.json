@@ -309,7 +309,8 @@
         "type": "Project",
         "dependencies": {
           "CRS.FinancialData.Contracts": "[1.0.0, )",
-          "CRS.Maintenance.Contracts": "[1.0.0, )"
+          "CRS.Maintenance.Contracts": "[1.0.0, )",
+          "CRS.Storage.Files": "[1.0.0, )"
         }
       },
       "crs.exchangerates": {
@@ -361,6 +362,9 @@
           "SQLitePCLRaw.bundle_e_sqlcipher": "[2.1.11, )"
         }
       },
+      "crs.storage.files": {
+        "type": "Project"
+      },
       "crs.update.core": {
         "type": "Project"
       },
@@ -395,6 +399,7 @@
         "dependencies": {
           "CRS.ExchangeRates": "[1.0.0, )",
           "CRS.Notifications": "[1.0.0, )",
+          "CRS.Storage.Files": "[1.0.0, )",
           "CRS.Update.Core": "[1.0.0, )",
           "CRS.Worker.Ipc": "[2.0.15, )",
           "CRS.Worker.PluginHost": "[2.0.0, )",

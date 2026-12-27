@@ -23,9 +23,17 @@ internal static class NavigationSurfaceSmokeChecks
         if (!builtIn.IsVisible || surface.IsVisible) throw new InvalidOperationException("内置页面未独占显示。");
         var extensions = (NavigationViewItem)window.FindName("ExtensionsGroup");
         var system = (NavigationViewItem)window.FindName("TasksGroup");
-        var until = CRS.Timing.BeijingClock.Now.AddSeconds(15);
+        var wait = System.Diagnostics.Stopwatch.StartNew();
         while (!system.MenuItems.OfType<NavigationViewItem>().Any(item => Equals(item.Content, "插件管理")))
-        { if (CRS.Timing.BeijingClock.Now > until) throw new TimeoutException("插件导航尚未初始化。"); await Task.Delay(100); }
+        {
+            if (wait.Elapsed >= TimeSpan.FromSeconds(15))
+            {
+                Console.Error.WriteLine($"smoke: plugin navigation timeout elapsedMs={wait.ElapsedMilliseconds}");
+                throw new TimeoutException("插件导航尚未初始化。");
+            }
+            await Task.Delay(100);
+        }
+        Console.Error.WriteLine($"smoke: plugin navigation ready elapsedMs={wait.ElapsedMilliseconds}");
         var research = navigation.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Content, "市场研究"));
         if (!Equals(research.Tag, "crs.national-team:national-team-workspace") || research.MenuItems.Count != 0)
             throw new InvalidOperationException("市场研究没有直达研究工作台。");
@@ -66,6 +74,10 @@ internal static class NavigationSurfaceSmokeChecks
         var management = system.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Content, "插件管理"));
         Console.Error.WriteLine("smoke: 两个插件折叠/展开互斥通过，打开插件管理");
         management.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, management)); await Task.Delay(350); window.UpdateLayout();
+        // 等待侧栏选中项和表格星号列完成布局，避免截取动画中间帧。
+        await window.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        if (!system.IsExpanded || !management.IsActive || !management.IsVisible)
+            throw new InvalidOperationException("插件管理未在系统管理下展开并选中。");
         var page = host.Content as PluginManagementPage ?? throw new InvalidOperationException("插件表格未打开。");
         Console.Error.WriteLine($"smoke: management rows={page.Rows.Count}, versions={string.Join(',',page.Rows.Select(item=>item.Version))}, oldPageVisible={builtIn.IsVisible}");
         if (page.Rows.Count < 2 || page.Rows.Any(row => row.Version == "未确定") || builtIn.IsVisible)
@@ -85,6 +97,8 @@ internal static class NavigationSurfaceSmokeChecks
         if (!failed.NextLabel.Contains("保存失败") || failed.ActionLabel != "下次启动禁用") throw new InvalidOperationException("保存失败伪装成待生效成功。");
         window.IsNavigationExpanded = false; await Task.Delay(350); window.UpdateLayout();
         if (builtIn.IsVisible || !surface.IsVisible) throw new InvalidOperationException("管理页折叠侧栏后出现历史页。");
+        if (!system.IsActive || ((NavigationViewItem)window.FindName("RecordsGroup")).IsActive)
+            throw new InvalidOperationException("插件管理折叠后没有保持正确的分类高亮。");
         capture("plugin-management-collapsed");
         window.IsNavigationExpanded = true; window.Navigate("history");
         Console.Error.WriteLine("smoke: 两个真实插件反复折叠/展开、内置页面互斥、管理表格版本及启停图标通过");

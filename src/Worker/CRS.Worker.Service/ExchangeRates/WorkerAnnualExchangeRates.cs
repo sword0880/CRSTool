@@ -11,10 +11,10 @@ using Quartz;
 
 namespace CRS.Worker.Service;
 
-/// <summary>年度汇率唯一持久化入口；SQLCipher 是正式事实源，旧 JSON 只在迁移时读取。</summary>
+/// <summary>年度汇率唯一持久化入口；仓储是正式事实源，旧 JSON 只在迁移时读取。</summary>
 public sealed class WorkerAnnualExchangeRates : IBackgroundPluginSession
 {
-    private readonly EncryptedTaskRepository repository;
+    private readonly IAnnualExchangeRateStore repository;
     private readonly HttpClient? client;
     private readonly string legacyDirectory;
     private readonly TimeProvider time;
@@ -25,7 +25,7 @@ public sealed class WorkerAnnualExchangeRates : IBackgroundPluginSession
     internal static readonly BackgroundJobDescriptor Descriptor = new(JobId, "年度人民币汇率中间价更新",
         "0 0 9 1 1 ?", BeijingClock.ZoneId, EnabledByDefault: true, RunOnStartup: true);
 
-    public WorkerAnnualExchangeRates(EncryptedTaskRepository repository, string dataDirectory, byte[] key,
+    public WorkerAnnualExchangeRates(IAnnualExchangeRateStore repository, string dataDirectory, byte[] key,
         HttpClient? client = null, TimeProvider? clock = null)
     {
         this.repository = repository;

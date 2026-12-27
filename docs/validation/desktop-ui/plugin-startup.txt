@@ -1,0 +1,194 @@
+[baseline]
+priority=Normal
+Exit=1 ms=41618
+smoke: isolated store
+smoke: create navigation shell
+smoke: page checks started
+smoke: window shown
+TimeoutException
+
+[timed]
+priority=Normal
+Exit=0 ms=43000
+smoke: isolated store
+smoke: create navigation shell
+smoke: page checks started
+smoke: window shown
+verify begin 1350330953 crs.national-team/2.0.6
+slow libSkiaSharp.pdb 84033536 483ms
+deadline starts 1350332093
+verify end 1350333078 crs.national-team/2.0.6 total=2122 hash=875 io=270 dll=977
+verify begin 1350333078 crs.demo/1.0.0
+slow libSkiaSharp.pdb 84033536 496ms
+verify end 1350334765 crs.demo/1.0.0 total=1687 hash=847 io=191 dll=649
+verify begin 1350334765 crs.xueqiu-watch/1.0.5
+slow libSkiaSharp.pdb 84033536 508ms
+verify end 1350336828 crs.xueqiu-watch/1.0.5 total=2065 hash=895 io=244 dll=926
+verify begin 1350336906 crs.national-team/2.0.6
+slow libSkiaSharp.pdb 84033536 663ms
+verify end 1350339031 crs.national-team/2.0.6 total=2128 hash=1068 io=316 dll=744
+loading 1350339031 crs.national-team
+session 1350339093 crs.national-team
+started 1350339234 crs.national-team
+verify begin 1350339265 crs.demo/1.0.0
+slow libSkiaSharp.pdb 84033536 584ms
+verify end 1350342031 crs.demo/1.0.0 total=2775 hash=1019 io=450 dll=1306
+loading 1350342046 crs.demo
+session 1350342062 crs.demo
+started 1350342062 crs.demo
+verify begin 1350342093 crs.xueqiu-watch/1.0.5
+slow libSkiaSharp.pdb 84033536 477ms
+verify end 1350344484 crs.xueqiu-watch/1.0.5 total=2388 hash=1004 io=521 dll=863
+loading 1350346406 crs.xueqiu-watch
+session 1350346421 crs.xueqiu-watch
+started 1350346437 crs.xueqiu-watch
+menu ready 1350346796
+smoke: 两个插件折叠/展开互斥通过，打开插件管理
+smoke: management rows=3, versions=2.0.6,1.0.0,1.0.5, oldPageVisible=False
+smoke: 两个真实插件反复折叠/展开、内置页面互斥、管理表格版本及启停图标通过
+
+[pre2]
+priority=Normal
+Exit=0 ms=27873
+smoke: isolated store
+smoke: create navigation shell
+smoke: page checks started
+smoke: window shown
+verify begin 1350370687 crs.national-team/2.0.6
+slow libSkiaSharp.pdb 84033536 480ms
+deadline starts 1350371593
+verify end 1350372156 crs.national-team/2.0.6 total=1467 hash=784 io=139 dll=544
+verify begin 1350372156 crs.demo/1.0.0
+slow libSkiaSharp.pdb 84033536 449ms
+verify end 1350373515 crs.demo/1.0.0 total=1351 hash=725 io=105 dll=521
+verify begin 1350373515 crs.xueqiu-watch/1.0.5
+slow libSkiaSharp.pdb 84033536 490ms
+verify end 1350375218 crs.xueqiu-watch/1.0.5 total=1712 hash=897 io=211 dll=604
+verify begin 1350375265 crs.national-team/2.0.6
+slow libSkiaSharp.pdb 84033536 387ms
+verify end 1350376671 crs.national-team/2.0.6 total=1408 hash=714 io=172 dll=522
+loading 1350376687 crs.national-team
+session 1350376718 crs.national-team
+started 1350376781 crs.national-team
+verify begin 1350376796 crs.demo/1.0.0
+slow libSkiaSharp.pdb 84033536 399ms
+verify end 1350378125 crs.demo/1.0.0 total=1327 hash=661 io=128 dll=538
+loading 1350378125 crs.demo
+session 1350378156 crs.demo
+started 1350378156 crs.demo
+verify begin 1350378187 crs.xueqiu-watch/1.0.5
+slow libSkiaSharp.pdb 84033536 428ms
+verify end 1350379843 crs.xueqiu-watch/1.0.5 total=1649 hash=792 io=235 dll=622
+loading 1350379843 crs.xueqiu-watch
+session 1350379875 crs.xueqiu-watch
+started 1350379875 crs.xueqiu-watch
+menu ready 1350379984
+smoke: 两个插件折叠/展开互斥通过，打开插件管理
+smoke: management rows=3, versions=2.0.6,1.0.0,1.0.5, oldPageVisible=False
+smoke: 两个真实插件反复折叠/展开、内置页面互斥、管理表格版本及启停图标通过
+
+[lean]
+priority=Normal
+Exit=0 ms=24918
+smoke: isolated store
+smoke: create navigation shell
+smoke: page checks started
+smoke: window shown
+verify begin 1350434828 crs.national-team/2.0.6
+deadline starts 1350435843
+verify end 1350435875 crs.national-team/2.0.6 total=1047 hash=300 io=122 dll=625
+verify begin 1350435890 crs.demo/1.0.0
+verify end 1350436718 crs.demo/1.0.0 total=835 hash=275 io=101 dll=459
+verify begin 1350436718 crs.xueqiu-watch/1.0.5
+verify end 1350437765 crs.xueqiu-watch/1.0.5 total=1041 hash=352 io=142 dll=547
+verify begin 1350437812 crs.national-team/2.0.6
+verify end 1350438796 crs.national-team/2.0.6 total=983 hash=302 io=123 dll=558
+loading 1350438796 crs.national-team
+session 1350438843 crs.national-team
+started 1350438921 crs.national-team
+verify begin 1350438937 crs.demo/1.0.0
+verify end 1350439859 crs.demo/1.0.0 total=923 hash=321 io=107 dll=495
+loading 1350439875 crs.demo
+session 1350439890 crs.demo
+started 1350439906 crs.demo
+verify begin 1350439921 crs.xueqiu-watch/1.0.5
+verify end 1350441078 crs.xueqiu-watch/1.0.5 total=1164 hash=382 io=170 dll=612
+loading 1350441093 crs.xueqiu-watch
+session 1350441125 crs.xueqiu-watch
+started 1350441140 crs.xueqiu-watch
+menu ready 1350441250
+smoke: 两个插件折叠/展开互斥通过，打开插件管理
+smoke: management rows=3, versions=2.0.6,1.0.0,1.0.5, oldPageVisible=False
+smoke: 两个真实插件反复折叠/展开、内置页面互斥、管理表格版本及启停图标通过
+
+[normal1]
+priority=Normal
+Exit=0 ms=20985
+smoke: isolated store
+smoke: create navigation shell
+smoke: page checks started
+smoke: window shown
+smoke: plugin navigation ready elapsedMs=4061
+smoke: 两个插件折叠/展开互斥通过，打开插件管理
+smoke: management rows=3, versions=2.0.6,1.0.0,1.0.5, oldPageVisible=False
+smoke: 两个真实插件反复折叠/展开、内置页面互斥、管理表格版本及启停图标通过
+
+[normal2]
+priority=Normal
+Exit=0 ms=17782
+smoke: isolated store
+smoke: create navigation shell
+smoke: page checks started
+smoke: window shown
+smoke: plugin navigation ready elapsedMs=2409
+smoke: 两个插件折叠/展开互斥通过，打开插件管理
+smoke: management rows=3, versions=2.0.6,1.0.0,1.0.5, oldPageVisible=False
+smoke: 两个真实插件反复折叠/展开、内置页面互斥、管理表格版本及启停图标通过
+
+[normal3]
+priority=Normal
+Exit=0 ms=14876
+smoke: isolated store
+smoke: create navigation shell
+smoke: page checks started
+smoke: window shown
+smoke: plugin navigation ready elapsedMs=2225
+smoke: 两个插件折叠/展开互斥通过，打开插件管理
+smoke: management rows=3, versions=2.0.6,1.0.0,1.0.5, oldPageVisible=False
+smoke: 两个真实插件反复折叠/展开、内置页面互斥、管理表格版本及启停图标通过
+
+[normal4]
+priority=Normal
+Exit=0 ms=13147
+smoke: isolated store
+smoke: create navigation shell
+smoke: page checks started
+smoke: window shown
+smoke: plugin navigation ready elapsedMs=1557
+smoke: 两个插件折叠/展开互斥通过，打开插件管理
+smoke: management rows=3, versions=2.0.6,1.0.0,1.0.5, oldPageVisible=False
+smoke: 两个真实插件反复折叠/展开、内置页面互斥、管理表格版本及启停图标通过
+
+[normal5]
+priority=Normal
+Exit=0 ms=15310
+smoke: isolated store
+smoke: create navigation shell
+smoke: page checks started
+smoke: window shown
+smoke: plugin navigation ready elapsedMs=2962
+smoke: 两个插件折叠/展开互斥通过，打开插件管理
+smoke: management rows=3, versions=2.0.6,1.0.0,1.0.5, oldPageVisible=False
+smoke: 两个真实插件反复折叠/展开、内置页面互斥、管理表格版本及启停图标通过
+
+[afterbuild1]
+priority=Normal
+Exit=0 ms=13468
+smoke: isolated store
+smoke: create navigation shell
+smoke: page checks started
+smoke: window shown
+smoke: plugin navigation ready elapsedMs=1629
+smoke: 两个插件折叠/展开互斥通过，打开插件管理
+smoke: management rows=3, versions=2.0.6,1.0.0,1.0.5, oldPageVisible=False
+smoke: 两个真实插件反复折叠/展开、内置页面互斥、管理表格版本及启停图标通过

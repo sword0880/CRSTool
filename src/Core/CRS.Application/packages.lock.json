@@ -6,7 +6,8 @@
         "type": "Project",
         "dependencies": {
           "CRS.FinancialData.Contracts": "[1.0.0, )",
-          "CRS.Maintenance.Contracts": "[1.0.0, )"
+          "CRS.Maintenance.Contracts": "[1.0.0, )",
+          "CRS.Storage.Files": "[1.0.0, )"
         }
       },
       "crs.domain": {
@@ -16,6 +17,9 @@
         "type": "Project"
       },
       "crs.maintenance.contracts": {
+        "type": "Project"
+      },
+      "crs.storage.files": {
         "type": "Project"
       }
     }

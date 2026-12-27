@@ -25,15 +25,15 @@
       <DataGridTemplateColumn Header="插件" Width="2*" MinWidth="240"><DataGridTemplateColumn.CellTemplate><DataTemplate>
        <StackPanel VerticalAlignment="Center" Margin="8,0,12,0">
         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
-        <TextBlock Text="{Binding Id}" Style="{DynamicResource UiHintText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Id}" Margin="0,3,0,0"/>
+        <TextBlock Text="{Binding Id}" Style="{DynamicResource UiGridSecondaryText}" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Id}" Margin="0,3,0,0"/>
        </StackPanel>
       </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-      <DataGridTextColumn Header="版本" Binding="{Binding Version}" Width="78"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Foreground" Value="{DynamicResource BrandTextSecondaryBrush}"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
+      <DataGridTextColumn Header="版本" Binding="{Binding Version}" Width="78" ElementStyle="{DynamicResource UiGridSecondaryText}"/>
       <DataGridTemplateColumn Header="当前状态" Width="100"><DataGridTemplateColumn.CellTemplate><DataTemplate>
        <Border Style="{DynamicResource UiPluginStatePill}"><TextBlock Text="{Binding StateLabel}" Style="{DynamicResource UiPluginStateText}"/></Border>
       </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
       <DataGridTemplateColumn Header="下次启动" Width="*" MinWidth="160"><DataGridTemplateColumn.CellTemplate><DataTemplate>
-       <TextBlock Text="{Binding NextLabel}" ToolTip="{Binding Detail}" Foreground="{DynamicResource BrandTextHintBrush}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="8,0"/>
+       <TextBlock Text="{Binding NextLabel}" ToolTip="{Binding Detail}" Style="{DynamicResource UiGridSecondaryText}" TextWrapping="Wrap" Margin="8,0"/>
       </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
       <DataGridTemplateColumn Header="操作" Width="64"><DataGridTemplateColumn.CellTemplate><DataTemplate>
        <!-- 图标表达下一步动作，提示和无障碍名称使用相同中文。 -->

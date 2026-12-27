@@ -1,0 +1,31 @@
+PASS PluginRuntime implements the shared host hot-swap contract
+PASS Common policy accepts a compatible side-by-side UI update
+PASS Common policy rejects a changed storage schema
+PASS Common policy rejects non-navigation capabilities
+PASS Common policy rejects active storage transactions
+PASS Common policy rejects changed native dependencies
+PASS Common policy enforces the per-process generation cap
+PASS Common policy requires the host page validator
+PASS Common policy rejects candidates without explicit hot-swap mode
+PASS Common policy rejects a candidate that is not newer
+PASS All first-party desktop plugins are registered centrally
+PASS Desktop plugin registry IDs are unique
+PASS Every registered plugin has a complete release channel
+PASS Registry resolves the Xueqiu channel
+PASS unknown plugin channel rejected
+PASS 当前已加载程序集与可信文件字节一致
+PASS 同版本不同字节的程序集启动前被拒绝
+PASS Tax-only no-plugin startup
+PASS 多批预检保持顺序，单包损坏不影响其他插件，禁用包不加载
+PASS Failed enablement write preserves next-start state
+PASS path traversal ../escape
+PASS path traversal C:/absolute
+PASS path traversal a/../../escape
+PASS Recovery from Prepared
+PASS Recovery from Snapshotted
+PASS Recovery from Migrated
+PASS Recovery from Switched
+PASS New facts forbid silent rollback
+PASS Recovery reentry retains unresolved candidates
+PASS Facts written during verification forbid rollback
+Live dual-plugin POC requires a published Plugins directory argument.

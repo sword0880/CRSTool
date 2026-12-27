@@ -15,5 +15,6 @@
     <Reference Include="$(WorkerPluginHostDirectory)/CRS.Worker.Abstractions.dll;$(WorkerPluginHostDirectory)/CRS.Common.dll" />
     <Reference Include="$(WorkerPluginHostDirectory)/CRS.Maintenance.Contracts.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.Maintenance.Contracts.dll')" />
     <Reference Include="$(WorkerPluginHostDirectory)/CRS.FinancialData.Contracts.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.FinancialData.Contracts.dll')" />
+    <Reference Include="$(WorkerPluginHostDirectory)/CRS.Storage.Files.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.Storage.Files.dll')" />
   </ItemGroup>
 </Project>

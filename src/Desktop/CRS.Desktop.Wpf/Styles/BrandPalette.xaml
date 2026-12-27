@@ -16,7 +16,9 @@
  <SolidColorBrush x:Key="BrandBorderSubtleBrush" Color="#E7EAEC"/>
  <SolidColorBrush x:Key="BrandBorderStrongBrush" Color="#CE785E"/>
  <SolidColorBrush x:Key="BrandScrollThumbBrush" Color="#B4BEC4"/>
- <SolidColorBrush x:Key="BrandTextPrimaryBrush" Color="#20272C"/>
+ <Color x:Key="BrandTextPrimaryColor">#20272C</Color>
+ <SolidColorBrush x:Key="BrandTextPrimaryBrush" Color="{StaticResource BrandTextPrimaryColor}"/>
+ <SolidColorBrush x:Key="BrandSelectionTextBrush" Color="{StaticResource BrandTextPrimaryColor}"/>
  <SolidColorBrush x:Key="BrandTextSecondaryBrush" Color="#505D66"/>
  <SolidColorBrush x:Key="BrandTextMutedBrush" Color="#5B6871"/>
  <!-- 语义状态色：不能将涨跌、审核与业务风险误认为品牌强调色。 -->

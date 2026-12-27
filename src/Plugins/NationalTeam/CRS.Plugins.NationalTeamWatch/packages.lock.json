@@ -208,7 +208,8 @@
         "type": "Project",
         "dependencies": {
           "CRS.FinancialData.Contracts": "[1.0.0, )",
-          "CRS.Maintenance.Contracts": "[1.0.0, )"
+          "CRS.Maintenance.Contracts": "[1.0.0, )",
+          "CRS.Storage.Files": "[1.0.0, )"
         }
       },
       "crs.financialdata.contracts": {
@@ -235,6 +236,9 @@
         "dependencies": {
           "CRS.Common": "[1.0.0, )"
         }
+      },
+      "crs.storage.files": {
+        "type": "Project"
       },
       "crs.worker.abstractions": {
         "type": "Project",

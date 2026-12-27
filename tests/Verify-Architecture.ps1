@@ -113,7 +113,7 @@ foreach($name in @('Abstractions','PluginHost','Ipc','Service','PluginRunner')){
         $sharedNotification=$name -eq 'Service' -and $reference.Include -eq '../../Shared/CRS.Notifications/CRS.Notifications.csproj'
         $sharedUpdateCore=$name -eq 'Service' -and $reference.Include -eq '../../Update/CRS.Update.Core/CRS.Update.Core.csproj'
         $sharedTime=$name -eq 'Abstractions' -and $reference.Include -in '../../Shared/CRS.Common/CRS.Common.csproj',$maintenanceProject,$financialProject
-        $rates=$name -eq 'Service' -and $reference.Include -eq '../../Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj'
+        $rates=$name -eq 'Service' -and $reference.Include -in '../../Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj','../../Shared/CRS.Storage.Files/CRS.Storage.Files.csproj'
         Assert-Boundary ($reference.Include -match 'CRS\.Worker\.' -or $sharedNotification -or $sharedUpdateCore -or $sharedTime -or $rates) "后台项目越过服务边界：$name"
     }
 }
@@ -139,11 +139,13 @@ $pluginCommon=Join-Path $RepositoryRoot 'src/Shared/CRS.Common'
 [xml]$rateProject=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj')
 Assert-Boundary ($rateProject.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '汇率组件只能使用 BCL。'
 [xml]$pluginCommonProject=Get-Content -Raw (Join-Path $pluginCommon 'CRS.Common.csproj')
+[xml]$storageFiles=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.Storage.Files/CRS.Storage.Files.csproj')
+Assert-Boundary ($storageFiles.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '文件存储机制不依赖具体数据库、业务或宿主。'
 [xml]$financial=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.FinancialData.Contracts/CRS.FinancialData.Contracts.csproj')
 Assert-Boundary ($financial.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '金融数据契约必须独立且只使用 BCL。'
 [xml]$maintenance=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj')
 Assert-Boundary ($maintenance.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '维护契约必须独立且只使用 BCL。'
-Assert-Boundary ($pluginCommonProject.SelectNodes("//ProjectReference[not(@Include='../CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj' or @Include='../CRS.FinancialData.Contracts/CRS.FinancialData.Contracts.csproj')] | //PackageReference | //UseWPF | //UseWindowsForms").Count -eq 0) '公共基础组件仅允许维护与金融数据契约转发依赖。'
+Assert-Boundary ($pluginCommonProject.SelectNodes("//ProjectReference[not(@Include='../CRS.Storage.Files/CRS.Storage.Files.csproj' or @Include='../CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj' or @Include='../CRS.FinancialData.Contracts/CRS.FinancialData.Contracts.csproj')] | //PackageReference | //UseWPF | //UseWindowsForms").Count -eq 0) '公共基础组件仅允许文件存储、维护与金融数据契约转发依赖。'
 foreach($file in Get-ChildItem $pluginCommon -Filter '*.cs' -Recurse | Where-Object FullName -NotMatch '[\\/](bin|obj)[\\/]'){
     $source=Get-Content -Raw -LiteralPath $file.FullName
     if ($file.Name -ne 'TypeForwards.cs') {
@@ -205,6 +207,14 @@ foreach($file in Get-ChildItem (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker
 }
 $taskPort=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Service/Persistence/ITaskRepository.cs')
 Assert-Boundary ($taskPort -notmatch 'Microsoft\.Data|System\.Data|DbConnection|DbTransaction|IQueryable') '任务仓储端口暴露数据库实现类型。'
+$storagePort=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Service/Persistence/IWorkerStorageProvider.cs')
+Assert-Boundary ($storagePort -notmatch 'Microsoft\.Data|System\.Data|Sqlite|SqlCipher|DbConnection|DbTransaction|IQueryable') '后台存储工厂暴露具体数据库。'
+foreach ($file in 'CRS.Worker.Service/Program.cs','CRS.Worker.Service/ExchangeRates/WorkerAnnualExchangeRates.cs',
+        'CRS.Worker.Service/Deployment/RetainedDataRecoveryProbe.cs','CRS.Worker.Service.Linux/LinuxWorkerHost.cs',
+        'CRS.Worker.Service.Linux/LinuxFailureNoticeControl.cs') {
+    $code=Get-Content -Raw (Join-Path $RepositoryRoot "src/Worker/$file")
+    Assert-Boundary ($code -notmatch 'EncryptedTaskRepository|SqliteSourceBudgetStore|Microsoft\.Data\.Sqlite|PRAGMA') "存储调用绕过提供方：$file"
+}
 Write-Output '后台运行规则与任务仓储提供方边界检查通过。'
 
 $vaultFacade=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Core/CRS.Infrastructure/Security/VaultManager.cs')

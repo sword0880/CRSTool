@@ -1,0 +1,130 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using CRS.Worker.Service;
+using CRS.ExchangeRates;
+using CRS.Worker.Ipc;
+using Microsoft.Data.Sqlite;
+
+internal static class StorageStartupChecks
+{
+    public static void Run()
+    {
+        using var temporary = new TestDirectory();
+        var root = temporary.Path;
+        var key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            // 用非数据库实现走相同的迁移和查询路径，避免业务入口暗中创建 SQLCipher 连接。
+            var memory = new MemoryRates();
+            var rates = new WorkerAnnualExchangeRates(memory, root, key);
+            try
+            {
+                var response = rates.LegacyQuery(new(WorkerProtocol.Version, Guid.NewGuid(),
+                    WorkerProtocol.GetLegacyAnnualExchangeRates, Payload:"2025"), default);
+                Check(response.Code=="Ok" && response.Payload is { Length: > 2 } && !Directory.EnumerateFiles(root,"*.db").Any(),
+                    "内存汇率适配器可独立完成种子导入及读取");
+            }
+            finally { rates.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            var provider = SqlCipherWorkerStorage.Windows;
+            var phases = new List<string>();
+            using (provider.OpenRepository(root, key, phases.Add)) { }
+            Check(phases.SequenceEqual(new[] { "SchedulerOpened", "IntegrityChecked", "SchemaReady", "TimesChecked", "LatestChecked" }),
+                "新库依次验证身份、完整性、模式及历史");
+            using (provider.OpenBudgets(root, key)) { }
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource=System.IO.Path.Combine(root,"scheduler-config.db"),Password=Convert.ToHexString(key),Pooling=false }.ToString());
+            db.Open();
+            string Read(string sql)
+            {
+                using var query = db.CreateCommand();
+                query.CommandText = sql;
+                return query.ExecuteScalar()?.ToString() ?? throw new InvalidOperationException("缺少验证行");
+            }
+            void Execute(string sql)
+            {
+                using var command = db.CreateCommand();
+                command.CommandText = sql;
+                command.ExecuteNonQuery();
+            }
+            Check(Read("PRAGMA user_version")=="3" && Read("PRAGMA application_id")=="1129468738","初始模式及数据库标识");
+            Execute("""
+                WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<600)
+                INSERT INTO execution SELECT printf('id-%d',i),'test',printf('job-%d',i%10),
+                    '2026-01-01T00:00:00+08:00','2026-01-01T00:00:00+08:00',NULL,'Succeeded',NULL,1 FROM seq;
+                UPDATE task_latest SET id='retained' WHERE job='job-1';
+                DELETE FROM task_latest WHERE job IN ('job-2','job-3');
+                UPDATE execution SET started='2026-01-02T00:00:00+00:00' WHERE id='id-3';
+                UPDATE execution SET result='Running' WHERE id='id-592';
+                """);
+            using (provider.OpenRepository(root,key)) { }
+            Check(Read("SELECT id FROM task_latest WHERE job='job-1'")=="retained","已有摘要不被裁剪后的历史替换");
+            Check(Read("SELECT id||result FROM task_latest WHERE job='job-2'")=="id-592Interrupted",
+                "并列时间按行号选择且中断恢复更新摘要");
+            Check(Read("SELECT id FROM task_latest WHERE job='job-3'")=="id-3","先归一历史时区再回填");
+            var before=Read("PRAGMA data_version");
+            using (provider.OpenRepository(root,key)) { }
+            Check(before==Read("PRAGMA data_version"),"无待恢复状态的重复打开不提交数据库写入");
+
+            // 同一连接、同一热缓存比较。输出耗时供评审，不使用绝对耗时作为断言。
+            const string previous = """
+                INSERT OR IGNORE INTO task_latest
+                SELECT e.plugin,e.job,e.id,e.started,e.result FROM execution e
+                WHERE e.rowid=(SELECT x.rowid FROM execution x WHERE x.plugin=e.plugin AND x.job=e.job ORDER BY x.started DESC,x.rowid DESC LIMIT 1);
+                """;
+            static double Median(double[] values) => values.Order().ElementAt(values.Length/2);
+            double Measure(string sql)
+            {
+                var watch=Stopwatch.StartNew();
+                Execute(sql);
+                return watch.Elapsed.TotalMilliseconds;
+            }
+            double[] old=new double[5], current=new double[5];
+            for(int i=0;i<old.Length;i++)
+            {
+                if (i%2==0) old[i]=Measure(previous);
+                current[i]=Measure(EncryptedTaskRepository.BackfillLatest);
+                if (i%2==1) old[i]=Measure(previous);
+            }
+            Console.WriteLine(FormattableString.Invariant($"600 条历史摘要检查中位耗时，原查询 {Median(old):F2} ms，新查询 {Median(current):F2} ms"));
+            Check(Read("SELECT count(*) FROM task_latest")=="10","重复回填幂等");
+            foreach(var scheduler in new[]{true,false})
+            {
+                try
+                {
+                    using IDisposable unexpected = scheduler ? provider.OpenRepository(root,new byte[32]) : provider.OpenBudgets(root,new byte[32]);
+                    throw new Exception("错误密钥未拒绝");
+                }
+                catch(IOException error) when(error.InnerException is SqliteException) { }
+            }
+            Check(Read("SELECT count(*) FROM execution")=="600","错误密钥拒绝且未重建调度库");
+            Execute("PRAGMA user_version=4");
+            try { using var invalid=provider.OpenRepository(root,key); throw new Exception("接受了未来数据库"); }
+            catch(InvalidDataException) { }
+            Check(Read("PRAGMA user_version")=="4","过新模式保持原样");
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    private static void Check(bool result,string name)
+    {
+        if(!result) throw new Exception(name);
+        Console.WriteLine("PASS 存储启动："+name);
+    }
+
+    private sealed class MemoryRates : IAnnualExchangeRateStore
+    {
+        private LegacyAnnualExchangeRateRecord[] rows = [];
+        public void ImportLegacyAnnualRates(IReadOnlyList<LegacyAnnualExchangeRateRecord> rates, string sourceHash) => rows = rates.ToArray();
+        public LegacyAnnualExchangeRateRecord[] ReadLegacyAnnualRates(int year) => rows.Where(row => row.Year==year).ToArray();
+        public CentralParitySnapshot? ReadAnnualExchangeRateSnapshot(int year, string origin, string ownerSid) => null;
+        public CentralParitySnapshot SaveAnnualExchangeRateSnapshot(int year, CentralParitySnapshot snapshot, string origin, string ownerSid) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class TestDirectory : IDisposable
+    {
+        private readonly DirectoryInfo folder = Directory.CreateTempSubdirectory("CRS.StorageStartup-");
+        public string Path => folder.FullName;
+        public void Dispose() => folder.Delete(true);
+    }
+}

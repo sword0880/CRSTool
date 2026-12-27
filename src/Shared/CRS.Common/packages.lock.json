@@ -7,6 +7,9 @@
       },
       "crs.maintenance.contracts": {
         "type": "Project"
+      },
+      "crs.storage.files": {
+        "type": "Project"
       }
     }
   }

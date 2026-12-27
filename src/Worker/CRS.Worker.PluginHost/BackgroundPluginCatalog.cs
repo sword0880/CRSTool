@@ -343,17 +343,21 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
             return LoadUnmanagedDllFromPath(Contained(directory, relative));
         }
 
+        private static readonly Assembly[] SharedAssemblies =
+        [
+            typeof(CRS.Maintenance.DataCleanupTask).Assembly,
+            typeof(CRS.Common.Concurrency.WorkAdmissionException).Assembly,
+            typeof(CRS.Common.Net.FinancialDataRequest).Assembly,
+            typeof(CRS.IO.PhysicalPathGuard).Assembly
+        ];
+
         protected override Assembly? Load(AssemblyName name)
         {
             if (name.Name == typeof(IBackgroundPluginEntry).Assembly.GetName().Name) return typeof(IBackgroundPluginEntry).Assembly;
-            var maintenance = typeof(CRS.Maintenance.DataCleanupTask).Assembly;
-            var common = typeof(CRS.Common.Concurrency.WorkAdmissionException).Assembly;
-            var financial = typeof(CRS.Common.Net.FinancialDataRequest).Assembly;
-            if(name.Name==common.GetName().Name || name.Name==maintenance.GetName().Name || name.Name==financial.GetName().Name)
+            var shared = SharedAssemblies.FirstOrDefault(a => a.GetName().Name == name.Name);
+            if (shared is not null)
             {
-                // 公共异常/执行上下文也是后台契约的一部分，不能在两个加载上下文形成不相等的类型。
-                // 包若携带公共库，仍逐字节核验与宿主相同；不能静默替换成另一版本。
-                var shared = name.Name == common.GetName().Name ? common : name.Name == financial.GetName().Name ? financial : maintenance;
+                // 若包内携带契约或公共组件，其指纹也必须与运行中的宿主一致。
                 var fileName = shared.GetName().Name + ".dll";
                 if(files.TryGetValue(fileName,out var commonHash))
                 {

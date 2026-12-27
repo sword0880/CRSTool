@@ -14,5 +14,6 @@
  </ItemGroup>
  <ItemGroup Condition="'$(DesktopPluginHostDirectory)' != ''">
   <Reference Include="$(DesktopPluginHostDirectory)/CRS.Plugin.Wpf.dll;$(DesktopPluginHostDirectory)/CRS.Plugin.Abstractions.dll;$(DesktopPluginHostDirectory)/CRS.Worker.Ipc.dll;$(DesktopPluginHostDirectory)/CRS.Worker.Abstractions.dll;$(DesktopPluginHostDirectory)/CRS.Common.dll" />
+    <Reference Include="$(DesktopPluginHostDirectory)/CRS.Storage.Files.dll" Condition="Exists('$(DesktopPluginHostDirectory)/CRS.Storage.Files.dll')" />
  </ItemGroup>
 </Project>

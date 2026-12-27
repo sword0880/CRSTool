@@ -71,6 +71,7 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings {
 builder.Services.AddWindowsService(options => options.ServiceName = "CRSBackgroundService");
 builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton(new ServiceLocations(data, plugins, pipe, trust, console));
+builder.Services.AddSingleton(SqlCipherWorkerStorage.Windows);
 builder.Services.AddHostedService<ServiceWorker>();
 try { await builder.Build().RunAsync(); }
 catch (Exception error)
@@ -83,7 +84,7 @@ namespace CRS.Worker.Service
 {
     public sealed record ServiceLocations(string Data, string Plugins, string Pipe, string Trust, bool Console);
     /// <summary>托管服务只组合无界面组件；数据库和插件在 Quartz 停止后释放。</summary>
-    public sealed class ServiceWorker(ServiceLocations locations, ILogger<ServiceWorker> logger, IHostApplicationLifetime lifetime) : BackgroundService
+    internal sealed class ServiceWorker(IWorkerStorageProvider storage, ServiceLocations locations, ILogger<ServiceWorker> logger, IHostApplicationLifetime lifetime) : BackgroundService
     {
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
@@ -94,8 +95,9 @@ namespace CRS.Worker.Service
                 // 先由Generic Host接入SCM，再扫描完整权限树；大备份不能耗尽SCM的30秒接入期限。
                 // 权限检查仍先于租约、密钥和数据库打开，独占租约持续覆盖整个服务会话。
                 StorageSecurity.Prepare(locations.Data,locations.Console,stoppingToken);
+                var permissionsMs = startup.ElapsedMilliseconds;
                 using var ownership=new FileStream(Path.Combine(locations.Data,"owner.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
-                if (!locations.Console && await RetainedDataRecoveryProbe.TryRunAsync(locations.Data, AppContext.BaseDirectory,
+                if (!locations.Console && await RetainedDataRecoveryProbe.TryRunAsync(storage, locations.Data, AppContext.BaseDirectory,
                     locations.Plugins, locations.Trust, stoppingToken)) return;
                 if (WindowsRecoveryMode.Read(locations.Data, AppContext.BaseDirectory) is { } recovery)
                 {
@@ -111,18 +113,35 @@ namespace CRS.Worker.Service
                 // 未解决状态非零停止；候选先持久标记风险，不能凭未观察到写入自动回退。
                 var upgrade=new WorkerUpgradeJournal(locations.Data);
                 upgrade.BeforeStorageOpen(AppContext.BaseDirectory);
+                var upgradeMs = startup.ElapsedMilliseconds;
                 key = upgrade.Read() is{Stage:"Starting"}?ServiceKey.OpenExisting(locations.Data):ServiceKey.Open(locations.Data);
                 StorageSecurity.Validate(locations.Data, locations.Console,stoppingToken); // 新建密钥也须满足数据树权限策略。
+                // 只在内存中记录固定阶段的累计毫秒，避免持有迁移事务时同步写日志。
+                var storageTimes = new List<(string Phase, long Elapsed)>
+                {
+                    ("PermissionsChecked", permissionsMs),
+                    ("UpgradeChecked", upgradeMs)
+                };
+                void Measure(string phase) => storageTimes.Add((phase, startup.ElapsedMilliseconds));
+                Measure("KeyAndAclReady");
                 await WorkerStorageMigrations.RunAsync(AppContext.BaseDirectory,locations.Data,locations.Plugins,locations.Trust,upgrade,key,stoppingToken);
-                using var repository = new EncryptedTaskRepository(Path.Combine(locations.Data, "scheduler-config.db"), key);
+                Measure("MigrationsReady");
+                using var repository = storage.OpenRepository(locations.Data, key, Measure);
+                Measure("SchedulerReady");
                 // 公共通知组件在组合根装配，宿主不包含SMTP实现或业务风险规则。
                 var email=new CRS.Notifications.EmailNotificationService(locations.Data);
                 var webhooks=new CRS.Notifications.WebhookSettingsStore(locations.Data);
                 var dispatcher=new CRS.Notifications.NotificationDispatcher([new CRS.Notifications.EmailNotificationChannel(email),
                     new CRS.Notifications.DingTalkNotificationChannel(webhooks),new CRS.Notifications.PushPlusNotificationChannel(webhooks)]);
                 var notifications=new WorkerNotificationGateway(email,dispatcher,webhooks);
+                Measure("NotificationsReady");
+                using var sources = new SourceBudgetRegistry(storage.OpenBudgets(locations.Data,key));
+                Measure("BudgetsReady");
                 using var diagnostics = new ServiceEventLog(locations.Data);
-                using var sources = new SourceBudgetRegistry(new SqliteSourceBudgetStore(locations.Data,key));
+                void Record(string phase, long elapsed) => diagnostics.Write("Startup", "service",
+                    FormattableString.Invariant($"{phase}.ElapsedMs={elapsed}"));
+                void StartupPhase(string phase) => Record(phase, startup.ElapsedMilliseconds);
+                foreach (var item in storageTimes) Record(item.Phase, item.Elapsed);
                 var financialData = new FinancialDataService(repository,sources);
                 await using var catalog = new BackgroundPluginCatalog(onUnresponsive: () =>
                     {try{diagnostics.Write("PluginUnresponsive","service","CancellationGraceExceeded");}finally{Environment.Exit(2);}},
@@ -132,8 +151,6 @@ namespace CRS.Worker.Service
                         Path.Combine(AppContext.BaseDirectory,"Runner","CRS.Worker.PluginRunner.exe"),locations.Plugins,locations.Trust,package,
                         new WorkerPluginContext(package.Id,locations.Data,key,notifications,sources,financialData),
                         (plugin,phase,code)=>diagnostics.Write("PluginLifecycle",plugin,phase+"."+code)));
-                void StartupPhase(string phase) => diagnostics.Write("Startup", "service",
-                    FormattableString.Invariant($"{phase}.ElapsedMs={startup.ElapsedMilliseconds}"));
                 StartupPhase("StorageReady");
                 await catalog.LoadSupervisedAsync(locations.Plugins, locations.Trust, stoppingToken);
                 StartupPhase("PluginsReady");
