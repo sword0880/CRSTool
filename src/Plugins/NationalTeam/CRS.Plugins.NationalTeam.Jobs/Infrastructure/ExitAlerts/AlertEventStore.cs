@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using CRS.Plugins.NationalTeamWatch.Application;
 using CRS.Plugins.NationalTeamWatch.Domain;
 
 namespace CRS.Plugins.NationalTeamWatch.Infrastructure;
@@ -21,9 +22,9 @@ internal sealed class AlertEventStore(IMarketRepositorySession session)
         using var command=_session.Command("""
             SELECT payload FROM nt_risk_event WHERE ($lane IS NULL OR lane=$lane) AND ($state IS NULL OR state=$state)
             AND ($from IS NULL OR last_date>=$from) AND ($to IS NULL OR first_date<=$to)
-            AND ($search IS NULL OR instr(scope_id,$search)>0 OR instr(payload,$search)>0) ORDER BY julianday(updated_at) DESC LIMIT 1001
+            AND ($search IS NULL OR instr(scope_id,$search)>0 OR instr(payload,$search)>0) ORDER BY julianday(updated_at) DESC,id LIMIT 10001
             """,("$lane",filter.Lane),("$state",filter.State),("$from",filter.From?.ToString("yyyy-MM-dd")),("$to",filter.To?.ToString("yyyy-MM-dd")),("$search",string.IsNullOrWhiteSpace(filter.Search)?null:filter.Search));
-        var result=ReadJson<ExitAlertEvent>(command);if(result.Count>1000)throw new InvalidDataException("事件过多，请缩小日期或状态范围。");return result;
+        var result=ReadJson<ExitAlertEvent>(command);if(result.Count>10000)throw new ResearchResultLimitException();return result;
     }
     public List<ExitAlertChange> AlertChanges(string id)
     {
@@ -54,11 +55,15 @@ internal sealed class AlertEventStore(IMarketRepositorySession session)
         _session.Execute("INSERT INTO nt_risk_event_change VALUES($id,$n,$kind,$at,$p)",("$id",row.Id),("$n",row.ChangeNo),("$kind",kind),("$at",row.UpdatedAt),("$p",JsonSerializer.Serialize(row)));
     }
 
-    private static List<T> ReadJson<T>(SqliteCommand command)
+    private List<T> ReadJson<T>(SqliteCommand command)
     {
         using var reader=command.ExecuteReader();
         var result=new List<T>();
-        while(reader.Read())result.Add(JsonSerializer.Deserialize<T>(reader.GetString(0))??throw new InvalidDataException("预警记录损坏。"));
+        while(reader.Read())
+        {
+            _session.OperationCancellation.ThrowIfCancellationRequested();
+            result.Add(JsonSerializer.Deserialize<T>(reader.GetString(0))??throw new InvalidDataException("预警记录损坏。"));
+        }
         return result;
     }
 }

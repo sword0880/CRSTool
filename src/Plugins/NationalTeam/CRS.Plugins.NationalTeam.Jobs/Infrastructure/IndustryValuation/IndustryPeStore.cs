@@ -1,4 +1,5 @@
 using System.Globalization;
+using CRS.Common.Integrity;
 using System.Text.Json;
 using CRS.Plugins.NationalTeamWatch.Application;
 using CRS.Plugins.NationalTeamWatch.Domain;
@@ -80,7 +81,7 @@ internal sealed class IndustryPeStore
         }
         // 同一只读快照批量取得所需来源身份，并在本次操作内去重核验原件；不逐日启动并行任务，也不跨查询缓存健康结果。
         var wanted=rows.Select(x=>x.CaptureId).ToHashSet(StringComparer.Ordinal);
-        var captures=new Dictionary<string,(string Hash,string Original,bool Valid)>(StringComparer.Ordinal);
+        var captures=new Dictionary<string,(string Hash,string Original,string Day,bool Valid)>(StringComparer.Ordinal);
         using(var command=_session.Command("""
             SELECT c.id,f.sha256,f.original_sha256,f.source_url,c.trade_date,
             f.status='Accepted' AND f.provider='OfficialCnindexIndustryPe' AND f.parser_version=$parser AND f.retrieved_utc<=c.registered_at
@@ -92,10 +93,17 @@ internal sealed class IndustryPeStore
             _session.OperationCancellation.ThrowIfCancellationRequested();
             var id=reader.GetString(0);if(!wanted.Contains(id))continue;_session.CheckReadLimit(captures.Count+1);
             var expected=OfficialIndustryPeSource.Source(DateOnly.ParseExact(reader.GetString(4),"yyyy-MM-dd",CultureInfo.InvariantCulture)).AbsoluteUri;
-            captures.Add(id,(reader.GetString(1),reader.GetString(2),reader.GetInt32(5)==1&&reader.GetString(3)==expected));
+            captures.Add(id,(reader.GetString(1),reader.GetString(2),reader.GetString(4),reader.GetInt32(5)==1&&reader.GetString(3)==expected));
         }
-        var health=_session.RawEvidence.VerifyMany(captures.Values.SelectMany(x=>new[]{x.Hash,x.Original}),_session.OperationCancellation);
-        return rows.Select(x=>x with{EvidenceHealthy=captures.TryGetValue(x.CaptureId,out var evidence)&&evidence.Valid&&health[evidence.Hash]&&health[evidence.Original]}).ToArray();
+        // 禁用留存并非原件通过验证。仍检查官方来源、日期、解析版本、时间、质量问题与登记摘要。
+        var structuredOnly=_session.RawEvidence.DiscardsPayloads;
+        var health=structuredOnly?null:_session.RawEvidence.VerifyMany(captures.Values.SelectMany(x=>new[]{x.Hash,x.Original}),_session.OperationCancellation);
+        return rows.Select(x=>
+        {
+            if(!captures.TryGetValue(x.CaptureId,out var evidence)||!evidence.Valid||evidence.Day!=Day(x.Date)||
+                !ContentFingerprint.IsSha256Hex(evidence.Hash)||evidence.Hash!=evidence.Original)return x;
+            return x with{EvidenceHealthy=!structuredOnly&&health![evidence.Hash],StructuredOnly=structuredOnly};
+        }).ToArray();
     }
     /// <summary>同一事务内替换旧接受版本并追加新状态；知识截止前仍能读到当时版本，不能重写历史事件。</summary>
     public void ReviewIndustryPe(string revision,bool accept,string reviewer,Guid? commandId=null)

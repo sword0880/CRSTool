@@ -10,7 +10,7 @@ public sealed partial class WorkerEtfWorkspace
     private BackgroundRequest? industryRequest;
     public async Task<IndustryPeReport> IndustryPeReportAsync(DateOnly from,DateOnly through,CancellationToken token)
     {
-        var page=await ReadPagesAsync<IndustryPeSeries>(new("industry-pe-report",From:from,To:through),token);
+        var page=await ReadRangeAsync<IndustryPeSeries>(new("industry-pe-report",From:from,To:through),token);
         var header=page.Metadata is {} metadata?EtfBusinessProtocol.ReadResponse<IndustryPeReport>(metadata):throw new InvalidDataException("行业报告缺少证据与日期元数据。");
         if(header.From!=from||header.Through!=through||page.Rows.Count!=11||page.Rows.Select(x=>x.Code).Distinct().Count()!=11
             ||page.Rows.Any(x=>!IndustryPeResearch.Sectors.TryGetValue(x.Code,out var name)||name!=x.Name))throw new InvalidDataException("行业报告身份或完整性不符，请更新后台服务。");

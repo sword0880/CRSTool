@@ -14,12 +14,9 @@ public sealed partial class NationalTeamBackgroundSession
     private async Task<NationalTeamQueryResult> QueryIndustryPeReport(EtfRequest request,CancellationToken token)
     {
         var serialization=new NationalTeamQuerySerialization(token);
-        string SerializeRow<T>(T value)=>serialization.Row(value);
-        string[] rows;string? metadata=null;
         if(request.From is not {} industryFrom||request.To is not {} industryThrough)throw new InvalidDataException("行业研究需要完整日期区间。");
         var industry=await workspace!.Industry.IndustryPeReportAsync(industryFrom,industryThrough,token);
-        metadata=JsonSerializer.Serialize(industry with{Rows=[]});rows=industry.Rows.Select(x=>SerializeRow(x)).ToArray();
-        return new(rows,metadata);
+        return new(serialization.Rows(industry.Rows,request.UseRowBlocks),JsonSerializer.Serialize(industry with{Rows=[]}));
     }
 
     [NationalTeamQuery("industry-pe-revisions",NationalTeamQueryKind.ResearchRead)]

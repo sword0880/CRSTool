@@ -62,6 +62,8 @@ public sealed partial class WorkerEtfWorkspace(BackgroundPipeClient? connection=
                 throw new InvalidDataException("后台未接受本次查询（InvalidRequest），请核对筛选条件或缩短日期区间后重试。");
             if(reply.Code!="Ok" || reply.Payload is null)throw new InvalidDataException("后台查询失败："+reply.Code+"；请确认服务和ETF后台插件已安装。");
             try{return EtfBusinessProtocol.ReadResponse<T>(reply.Payload);}
+            catch(EtfContractException error) when(error.Code=="ResultLimit")
+            {throw new InvalidDataException("查询结果超过安全限额，请缩小日期区间或增加筛选条件。",error);}
             catch(EtfContractException error){throw new InvalidDataException("ETF业务契约校验失败："+error.Code+"；请核对桌面与后台插件版本。",error);}
         }
     }
@@ -89,6 +91,18 @@ public sealed partial class WorkerEtfWorkspace(BackgroundPipeClient? connection=
         catch(WorkAdmissionException error){throw new InvalidDataException("当前查询繁忙，等待预算已用完，请稍后重试。",error);}
     }
     private sealed class UnsupportedQueryCapabilitiesException:Exception;
+    // 旧后台保持逐行协议。协商后先完整校验同一快照的所有块，再交给业务层。
+    private async Task<(List<T> Rows,string? Metadata)> ReadRangeAsync<T>(EtfRequest query,CancellationToken token)
+    {
+        var caps=await EnsureCapabilitiesAsync(token);
+        if(caps?.Capabilities.Contains(ResearchRowBlock.Capability,StringComparer.Ordinal)!=true)
+            return await ReadPagesAsync<T>(query,token);
+        var packed=await ReadPagesAsync<ResearchRowBlock>(query with{UseRowBlocks=true},token);
+        try{return(ResearchRowBlock.Unpack<T>(packed.Rows,token),packed.Metadata);}
+        catch(Exception e) when(e is FormatException or JsonException)
+        {throw new InvalidDataException("后台研究数据块格式无效。",e);}
+    }
+
     /// <summary>同一次读取沿用快照，任何分页失败都不把半份结果交给页面。</summary>
     private async Task<(List<T> Rows,string? Metadata)> ReadPagesAsync<T>(EtfRequest query,CancellationToken token)
     {
@@ -176,7 +190,7 @@ public sealed partial class WorkerEtfWorkspace(BackgroundPipeClient? connection=
         return metadata with{Days=result.Rows};
     }
     public async Task<List<CollectionAttempt>> CollectionAttemptsAsync(EtfKey key,DateOnly from,DateOnly to,CancellationToken token)
-        =>(await ReadPagesAsync<CollectionAttempt>(new("collection-attempts",key.Market,key.Ticker,from,to),token)).Rows;
+        =>(await ReadRangeAsync<CollectionAttempt>(new("collection-attempts",key.Market,key.Ticker,from,to),token)).Rows;
     public async Task<List<EtfAcceptance>> AcceptanceAsync(DateOnly through,CancellationToken token)
     {
         var capabilities=await EnsureCapabilitiesAsync(token);

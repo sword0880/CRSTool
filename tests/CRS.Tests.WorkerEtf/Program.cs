@@ -60,6 +60,8 @@ if(args is ["--industry-read-live",var industryReadFrom,var industryReadThrough,
 if(args is ["--startup-ui"]){EtfStartupChecks.Run();return;}
 if(args is ["--concurrency"]){await NationalTeamConcurrencyChecks.RunAsync();return;}
 if(args is ["--query-cancellation"]){await EtfQueryCancellationChecks.RunAsync();return;}
+if(args is ["--long-range-queries"]){await LongRangeQueryChecks.Run();return;}
+if(args is ["--long-range-live"]){await LongRangeQueryChecks.Live();return;}
 if(args is ["--adaptive-query-pages"]){await AdaptiveQueryPageChecks.RunAsync();return;}
 if(args is ["--market-query-reliability"]){await MarketQueryReliabilityChecks.RunAsync();return;}
 if(args is ["--cooling-progress"]){await CoolingProgressChecks.RunAsync();return;}

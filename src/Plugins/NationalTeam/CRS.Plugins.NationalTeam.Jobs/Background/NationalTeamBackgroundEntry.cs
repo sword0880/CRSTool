@@ -152,6 +152,7 @@ public sealed partial class NationalTeamBackgroundSession(IBackgroundHostContext
         EtfRequest request;
         try{request=Parse(payload);}
         catch(EtfContractException error){return JsonSerializer.Serialize(new EtfContractFailure(error.Code));}
+        if(request.UseRowBlocks&&!ResearchRowBlock.Supports(request.Operation))return JsonSerializer.Serialize(new EtfContractFailure("UnsupportedBlocks"));
         // 参数错误在建立/存入快照前拒绝，不能用无效页大小耗尽八份快照额度。
         if(request.Offset<0||request.Count is <1 or >256)throw new ArgumentException("分页参数不正确。");
         if(request.Snapshot is not null&&request.Operation is ("status" or "export" or "export-breadth"))throw new ArgumentException("此操作不接受分页快照。");
@@ -179,8 +180,15 @@ public sealed partial class NationalTeamBackgroundSession(IBackgroundHostContext
                     return Page(existing,cached.Rows,cached.Metadata,request);
                 }
             }
-            var result=await BuildSnapshotAsync(request,token);
-            return Page(result.Id,result.Rows,result.Metadata,request);
+            try
+            {
+                var result=await BuildSnapshotAsync(request,token);
+                return Page(result.Id,result.Rows,result.Metadata,request);
+            }
+            catch(ResearchResultLimitException)
+            {
+                return JsonSerializer.Serialize(new EtfContractFailure("ResultLimit"));
+            }
         }
     }
     private static string Canonical(EtfRequest request)=>JsonSerializer.Serialize(request with{Offset=0,Snapshot=null,Count=10});

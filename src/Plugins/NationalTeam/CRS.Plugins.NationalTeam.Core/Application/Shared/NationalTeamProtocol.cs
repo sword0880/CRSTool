@@ -11,6 +11,8 @@ public sealed record EtfRequest(string Operation,string? Market=null,string? Tic
     EquityDirectionReview? EquityDirectionReview=null,DateTimeOffset? KnowledgeCutoff=null,
     MarketBreadthSubmission? BreadthSubmission=null,MarketBreadthReview? BreadthReview=null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UseRowBlocks {get;init;}
     public EtfRequest? ResearchRequest {get;init;}
 }
 /// <summary>分页使用服务端短期快照，避免采集同时写入导致桌面分页重复或遗漏。</summary>

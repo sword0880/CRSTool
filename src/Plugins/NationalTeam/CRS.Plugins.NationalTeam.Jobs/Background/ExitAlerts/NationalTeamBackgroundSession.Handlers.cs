@@ -41,10 +41,9 @@ public sealed partial class NationalTeamBackgroundSession
     private async Task<NationalTeamQueryResult> QueryAlertEvents(EtfRequest request,CancellationToken token)
     {
         var serialization=new NationalTeamQuerySerialization(token);
-        string SerializeRow<T>(T value)=>serialization.Row(value);
-        string[] rows;string? metadata=null;
-        rows=(await workspace!.Alerts.AlertEventsAsync(request.AlertFilter??new(),token)).Select(x=>SerializeRow(x with{RevisionIds=[],HistoricalRevisionIds=null})).ToArray();
-        return new(rows,metadata);
+        var events=await workspace!.Alerts.AlertEventsAsync(request.AlertFilter??new(),token);
+        var list=events.Select(x=>x with{RevisionIds=[],HistoricalRevisionIds=null}).ToArray();
+        return new(serialization.Rows(list,request.UseRowBlocks));
     }
 
     [NationalTeamQuery("alert-event",NationalTeamQueryKind.ShortRead)]

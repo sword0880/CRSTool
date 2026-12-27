@@ -63,6 +63,12 @@ internal sealed class NationalTeamOperationRegistry
 internal sealed class NationalTeamQuerySerialization(CancellationToken token)
 {
     private int rows,bytes;
+    public string[] Rows<T>(IReadOnlyList<T> source,bool useBlocks)
+    {
+        if(!useBlocks)return source.Select(Row).ToArray();
+        // 时间先按普通分页口径归一，再压缩；快照层不会修改压缩内容。
+        return ResearchRowBlock.Pack(source,item=>BeijingQueryTimes.Normalize(JsonSerializer.Serialize(item)),token);
+    }
     public string Row<T>(T value)
     {
         token.ThrowIfCancellationRequested();var result=JsonSerializer.Serialize(value);bytes+=Encoding.UTF8.GetByteCount(result);

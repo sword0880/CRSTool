@@ -70,7 +70,7 @@ public partial class IndustryResearchViewModel(IIndustryValuationWorkspace works
             report=next;Rows.Clear();foreach(var row in next.Rows)Rows.Add(new(row,Rebuild));Rebuild();
             Caption=$"所选区间 {next.From:yyyy-MM-dd} 至 {next.Through:yyyy-MM-dd} · 知识截止 {next.Cutoff.ToOffset(TimeSpan.FromHours(8)):yyyy-MM-dd HH:mm:ss}";
             HasReport=true;
-            Status=next.CalendarVerified?"已核验交易日对照；缺日断线。分位仅比较本行业所选区间的公布序列，至少252个前置样本；不代表低估机会。":"交易日历尚未核验；展示已取得公布值，历史分位不可计算。";
+            Status=(next.StructuredOnly?"仅有结构化资料，未留存原件。":"")+(next.CalendarVerified?"已核验交易日对照；缺日断线。分位仅比较本行业所选区间的公布序列，至少252个前置样本；不代表低估机会。":"交易日历尚未核验；展示已取得公布值，历史分位不可计算。");
         }
         catch(OperationCanceledException){Clear();Status="查询已取消或超时；后台采集继续运行，请稍后主动查询。";}
         catch(Exception error) when(error is IOException or UnauthorizedAccessException or TimeoutException or InvalidDataException or InvalidOperationException or NotSupportedException)

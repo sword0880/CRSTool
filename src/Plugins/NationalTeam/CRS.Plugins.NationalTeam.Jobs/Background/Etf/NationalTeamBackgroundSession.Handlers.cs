@@ -99,11 +99,9 @@ public sealed partial class NationalTeamBackgroundSession
     private async Task<NationalTeamQueryResult> QueryCollectionAttempts(EtfRequest request,CancellationToken token)
     {
         var serialization=new NationalTeamQuerySerialization(token);
-        string SerializeRow<T>(T value)=>serialization.Row(value);
-        string[] rows;string? metadata=null;
         if(request.From is null||request.To is null||request.To<request.From||request.To.Value.DayNumber-request.From.Value.DayNumber>400)throw new InvalidDataException("采集查询区间必须不超过400个自然日。");
-        rows=(await workspace!.Etf.CollectionAttemptsAsync(Key(request),request.From.Value,request.To.Value,token)).Select(x=>SerializeRow(x)).ToArray();
-        return new(rows,metadata);
+        var attempts=await workspace!.Etf.CollectionAttemptsAsync(Key(request),request.From.Value,request.To.Value,token);
+        return new(serialization.Rows(attempts,request.UseRowBlocks));
     }
 
     [NationalTeamQuery("acceptance-profile",NationalTeamQueryKind.ResearchRead)]

@@ -9,7 +9,8 @@ public sealed partial class WorkerEtfWorkspace
     public async Task<ExitAlertOverview> AlertOverviewAsync(CancellationToken token)=>(await ReadResearchPagesAsync<ExitAlertOverview>(new("alert-overview"),token)).Rows.Single();
     public async Task<ExitAlertConfiguration> AlertConfigurationAsync(CancellationToken token)=>(await AlertRows<ExitAlertConfiguration>(new("alert-configuration"),token)).Single();
     public Task SaveAlertConfigurationAsync(ExitAlertConfiguration value,CancellationToken token)=>RunAsync("alert-manage",new("alert-settings",AlertConfiguration:value),token);
-    public Task<List<ExitAlertEvent>> AlertEventsAsync(ExitAlertFilter filter,CancellationToken token)=>AlertRows<ExitAlertEvent>(new("alert-events",AlertFilter:filter),token);
+    public async Task<List<ExitAlertEvent>> AlertEventsAsync(ExitAlertFilter filter,CancellationToken token)
+        =>(await ReadRangeAsync<ExitAlertEvent>(new("alert-events",AlertFilter:filter),token)).Rows;
     public async Task<ExitAlertEvent> AlertEventAsync(string id,CancellationToken token)=>(await AlertRows<ExitAlertEvent>(new("alert-event",Revision:id),token)).Single();
     public async Task<ExitAlertEvent> AlertEventVersionAsync(string id,int sequence,CancellationToken token)=>(await AlertRows<ExitAlertEvent>(new("alert-event-version",Revision:id,Name:sequence.ToString(System.Globalization.CultureInfo.InvariantCulture)),token)).Single();
     public Task<List<EvidenceRow>> AlertInputsAsync(string id,int? sequence,CancellationToken token)=>AlertRows<EvidenceRow>(new("alert-inputs",Revision:id,Name:sequence?.ToString(System.Globalization.CultureInfo.InvariantCulture)),token);

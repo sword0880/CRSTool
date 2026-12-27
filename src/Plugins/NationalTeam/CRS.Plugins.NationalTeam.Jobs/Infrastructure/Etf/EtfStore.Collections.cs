@@ -38,8 +38,13 @@ internal sealed partial class EtfStore
             ORDER BY t.sequence DESC
             """,("$m",key.Market),("$code",key.Ticker),("$from",from.ToString("yyyy-MM-dd")),("$to",to.ToString("yyyy-MM-dd")));
         using var reader=command.ExecuteReader();var result=new List<CollectionAttempt>();
-        while(reader.Read())result.Add(new(reader.GetString(0),key.Market,key.Ticker,DateOnly.ParseExact(reader.GetString(1),"yyyy-MM-dd",CultureInfo.InvariantCulture),reader.GetString(2),reader.GetString(3),
+        while(reader.Read())
+        {
+            operationCancellation.ThrowIfCancellationRequested();
+            if(result.Count>=ResearchRowBlock.MaximumRows)throw new ResearchResultLimitException();
+            result.Add(new(reader.GetString(0),key.Market,key.Ticker,DateOnly.ParseExact(reader.GetString(1),"yyyy-MM-dd",CultureInfo.InvariantCulture),reader.GetString(2),reader.GetString(3),
             reader.IsDBNull(4)?null:reader.GetString(4),reader.GetString(5),reader.IsDBNull(6)?null:reader.GetString(6),reader.IsDBNull(7)?null:reader.GetString(7),reader.IsDBNull(8)?null:reader.GetString(8)));
+        }
         return result;
     }
 }

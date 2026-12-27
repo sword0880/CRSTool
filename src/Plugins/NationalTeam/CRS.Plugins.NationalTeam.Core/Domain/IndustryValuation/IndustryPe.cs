@@ -3,7 +3,12 @@ namespace CRS.Plugins.NationalTeamWatch.Domain;
 /// <summary>官网公布的行业统计值；滚动/静态、加权/中位数分开，不当作含亏损公司的整体估值。</summary>
 public sealed record IndustryPeValues(string Code,string Name,int CompanyCount,decimal? RollingWeighted,decimal? RollingMedian,decimal? StaticWeighted,decimal? StaticMedian);
 public sealed record IndustryPeRevision(string Id,DateOnly Date,IndustryPeValues Values,int Revision,string State,
-    DateTimeOffset FirstSeenAt,DateTimeOffset StateRecordedAt,string CaptureId,bool EvidenceHealthy);
+    DateTimeOffset FirstSeenAt,DateTimeOffset StateRecordedAt,string CaptureId,bool EvidenceHealthy)
+{
+    // 仅当留存策略明确关闭且结构化来源链完整时允许研究，不授予原件核验或审核资格。
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StructuredOnly {get;init;}
+}
 public sealed record IndustryPeChartPoint(DateOnly Date,decimal? RollingWeighted,decimal? RollingMedian,string State);
 public sealed record IndustryPeSyncReceipt(Guid RequestId,string State,string Code,string? ExecutionId);
 public sealed record IndustryPeSeries(string Code,string Name,IReadOnlyList<IndustryPeChartPoint> Curve,decimal? LatestRollingWeighted,decimal? LatestRollingMedian,
@@ -37,6 +42,8 @@ public static class IndustryPePosition
 /// <summary>这是公布的剔亏样本序列研究，不填造PB、市值覆盖率、价格指数或盈利证据。</summary>
 public sealed record IndustryPeReport(DateOnly From,DateOnly Through,DateTimeOffset Cutoff,string Fingerprint,bool CalendarVerified,IReadOnlyList<IndustryPeSeries> Rows)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StructuredOnly {get;init;}
     public string Method=>"cnindex-pe-2021-04/cninfo-008200/mainland/level1";
     public string OpportunityState=>"NotEvaluatedMissingCoveragePbFundamentals";
     public string TimingProof=>"NotProven";
@@ -59,7 +66,7 @@ public static class IndustryPeResearch
         var mapped=days.ToDictionary(x=>x.Key,x=>x.Value);var verified=calendarFingerprint.Length==64&&calendarFingerprint.All(Uri.IsHexDigit)&&natural.All(d=>mapped.TryGetValue(d,out var value)&&value.HasValue);
         if(rows.Any(x=>x.Date<from||x.Date>through||!Sectors.TryGetValue(x.Values.Code,out var name)||name!=x.Values.Name
             ||x.FirstSeenAt>x.StateRecordedAt||x.StateRecordedAt>cutoff))throw new InvalidDataException("行业PE事实与查询范围、分类或知识时点不一致。");
-        if(rows.Any(x=>(x.State is "Accepted" or "NeedsReview")&&!x.EvidenceHealthy))throw new InvalidDataException("行业PE原件不健康，拒绝计算。");
+        if(rows.Any(x=>(x.State is "Accepted" or "NeedsReview")&&!x.EvidenceHealthy&&!x.StructuredOnly))throw new InvalidDataException("行业PE原件不健康，拒绝计算。");
         // 日历未核验仍展示已取得的公布值，但不能补出交易日分母或计算历史分位。
         var axis=verified?natural.Where(d=>mapped[d]==true).ToArray():rows.Select(x=>x.Date).Distinct().Order().ToArray();
         var series=new List<IndustryPeSeries>();
@@ -91,10 +98,11 @@ public static class IndustryPeResearch
             });
         }
         // 业务管道可用北京时间展示同一时刻，指纹仍统一UTC，避免仅改变时区表示就失去复算身份。
-        var frozen=new{Version="industry-pe-report-v3",from,through,Cutoff=cutoff.ToUniversalTime(),calendarFingerprint,
+        var structuredOnly=rows.Any(x=>x.StructuredOnly);
+        var frozen=new{Version=structuredOnly?"industry-pe-structured-v1":"industry-pe-report-v3",from,through,Cutoff=cutoff.ToUniversalTime(),calendarFingerprint,
             Revisions=rows.OrderBy(x=>x.Date).ThenBy(x=>x.Values.Code,StringComparer.Ordinal).ThenBy(x=>x.Id,StringComparer.Ordinal)
                 .Select(x=>x with{FirstSeenAt=x.FirstSeenAt.ToUniversalTime(),StateRecordedAt=x.StateRecordedAt.ToUniversalTime()}).ToArray(),Calendar=days};
         var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(frozen)));
-        return new(from,through,cutoff,hash,verified,series.AsReadOnly());
+        return new(from,through,cutoff,hash,verified,series.AsReadOnly()){StructuredOnly=structuredOnly};
     }
 }
