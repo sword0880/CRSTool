@@ -8,6 +8,11 @@ using CRS.Worker.PluginHost;
 using CRS.Worker.Service;
 using Microsoft.Data.Sqlite;
 using CRS.Tests.Background.Gateway;
+if (args is ["--external-storage-host", var executablePath, var fixtureId, var bindingId])
+{
+    await ExternalStorageHostChecks.RunAsync(executablePath, Guid.ParseExact(fixtureId, "N"), Guid.Parse(bindingId));
+    return;
+}
 if (args is ["--ai-read-admission"])
 {
     await AiReadAdmissionChecks.RunAsync();

@@ -134,8 +134,10 @@ namespace CRS.Worker.Service
                 Measure("MigrationsReady");
                 await warmup;
                 Measure("StorageDriverReady");
-                var stores = await storage.OpenAsync(locations.Data, key, Measure, stoppingToken);
-                using var repository = stores.Repository;
+                var stores = await WorkerStorageSelection.OpenAsync(storage, locations.Data, key,
+                    StorageSecurity.RejectLinks, Measure, stoppingToken);
+                using var repository = stores.Local;
+                using var remoteTasks = stores.Remote;
                 using var sources = new SourceBudgetRegistry(stores.Budgets);
                 Measure("BudgetsReady");
                 // 公共通知组件在组合根装配，宿主不包含SMTP实现或业务风险规则。
@@ -171,7 +173,7 @@ namespace CRS.Worker.Service
                 var pluginUpdates = locations.Console ? null : new WorkerPluginUpdateMonitor();
                 var pluginActivation = pluginUpdates is null ? null : new WorkerAutomaticPluginActivation(
                     locations.Data, AppContext.BaseDirectory, pluginUpdates, diagnostics.Write);
-                var runtime = new BackgroundRuntime(repository, catalog, diagnostics.Write, lifetime.StopApplication,
+                var runtime = new BackgroundRuntime(remoteTasks ?? repository, catalog, diagnostics.Write, lifetime.StopApplication,
                     executionSettings: WorkerExecutionSettings.Read(locations.Data),notifications:notifications,sources:sources,cleanup:cleanup,
                     documentInbox:new WorkerDocumentInbox(locations.Data),annualRates:annualRates,financialData:financialData) { Vpn = vpn, PluginUpdateMonitor = pluginUpdates, PluginActivation = pluginActivation };
                 Task? pipeTask = null;

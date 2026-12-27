@@ -145,7 +145,7 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Worker.Storage.Relational | CRS.Worker.Storage.Contracts | 两种关系型数据库共用的任务事务、回执、恢复、进度与分页 |
 | CRS.Worker.Storage.PostgreSql | CRS.Worker.Storage.Relational | PostgreSQL 任务仓储与来源预算，默认发行不装配 |
 | CRS.Worker.Storage.SqlCipher | CRS.Worker.Storage.Relational | SQLCipher 连接、迁移、事务、故障转换和联合打开策略 |
-| CRS.Worker.Service | CRS.Worker.Storage.Contracts, CRS.Worker.Storage.SqlCipher, CRS.ExchangeRates, CRS.Storage.Files, CRS.Worker.PluginHost, CRS.Worker.Ipc, CRS.Update.Core, CRS.Notifications | Windows Service、唯一 Quartz 调度和加密任务库；仅装配和授权调用公共通知组件 |
+| CRS.Worker.Service | CRS.Worker.Storage.PostgreSql, CRS.Worker.Storage.Contracts, CRS.Worker.Storage.SqlCipher, CRS.ExchangeRates, CRS.Storage.Files, CRS.Worker.PluginHost, CRS.Worker.Ipc, CRS.Update.Core, CRS.Notifications | Windows Service 与 Quartz 调度。仅 EnablePostgreSql=true 构建可启用外部任务和预算库 |
 | CRS.Worker.Service.Linux | CRS.Worker.Storage.Contracts, CRS.Worker.Storage.SqlCipher, CRS.ExchangeRates, CRS.Storage.Files, CRS.Worker.Ipc.Linux, CRS.Worker.PluginHost, CRS.Update.Core | Linux 试运行宿主，以 cgroup v2 监督独立 Runner，复用 Quartz、加密仓储与持久管理命令。首装核对全包指纹，systemd 提供主机绑定凭据。空库首装默认离线。业务调度和恢复首装初始暂停计划。联网、SMTP 和 Webhook 可在首装时选择或在原机事务中调整，包升级保留已登记的配置。面向本机 root 提供失败通知只读查询和调度模式下的雪球登录设置。与 Windows 冷备导出共享认证传输、清单格式、数据库检查和原件对账。 |
 | CRS.Plugins.Demo | CRS.Plugin.Wpf | 桌面页面验证插件 |
 | CRS.Plugins.Heartbeat | CRS.Worker.Abstractions | 后台心跳插件 |

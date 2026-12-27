@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <PropertyGroup><DefineConstants>$(DefineConstants);CRS_POSTGRESQL</DefineConstants></PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Worker/CRS.Worker.Service/WorkerStorageSelection.cs" Link="WorkerStorageSelection.cs" />
     <ProjectReference Include="../../tools/background/CRS.Storage.Transfer/CRS.Storage.Transfer.csproj" />
     <ProjectReference Include="../../src/Worker/CRS.Worker.Storage.PostgreSql/CRS.Worker.Storage.PostgreSql.csproj" />
     <ProjectReference Include="../../src/Worker/CRS.Worker.Storage.SqlCipher/CRS.Worker.Storage.SqlCipher.csproj" />

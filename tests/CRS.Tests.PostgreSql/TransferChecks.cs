@@ -109,6 +109,61 @@ internal static class TransferChecks
         Check(Import(true).Committed, "显式提交");
         Reject<InvalidDataException>(() => Import(true), "禁止重复覆盖");
         Check(before == Fingerprint(), "源文件内容及文件集合未改变");
+        var binding = Guid.NewGuid();
+        TransferResult Compare(Guid? id = null) => OfflineTransfer.Reconcile(dir, key, connection, scope, id);
+        var report = Compare();
+        Check(!report.Committed && report.Rows.SequenceEqual(dry.Rows), "独立重连对账九表且默认不绑定");
+        Sql("UPDATE crs_tasks.task SET name='变动'");
+        Reject<InvalidDataException>(() => Compare(binding), "行数相同但字段变化时拒绝绑定");
+        Sql("UPDATE crs_tasks.task SET name='计划'; ALTER TABLE crs_tasks.execution ALTER COLUMN rowid RESTART WITH 99");
+        Reject<InvalidDataException>(() => Compare(binding), "标识序列漂移时拒绝绑定");
+        Sql("ALTER TABLE crs_tasks.execution ALTER COLUMN rowid RESTART WITH 2");
+        Reject<InvalidDataException>(() => OfflineTransfer.Reconcile(dir, key, connection, "other", binding), "预算作用域不匹配");
+        var cfg = new NpgsqlConnectionStringBuilder(connection);
+        var endpoint = new PostgreSqlEndpoint("127.0.0.1", cfg.Port, cfg.Database!, cfg.Username!, scope, binding);
+        var password = Environment.GetEnvironmentVariable("PGPASSWORD");
+        try
+        {
+            Environment.SetEnvironmentVariable("PGPASSWORD", cfg.Password);
+            Reject<InvalidDataException>(() => endpoint.Open(() => throw new Exception("提前启用"), null, default),
+                "未绑定库不得恢复任务");
+            Check(Compare(binding).Committed && Compare(binding).Committed, "显式绑定成功且同一标识幂等");
+            Reject<InvalidDataException>(() => Compare(Guid.NewGuid()), "拒绝覆盖已有绑定");
+            Check(before == Fingerprint(), "重连对账不更改快照");
+            var config = Path.Combine(dir, "storage-provider.json");
+            var marker = Path.Combine(dir, "storage-provider.active");
+            void Configure(PostgreSqlEndpoint e) => File.WriteAllText(config, System.Text.Json.JsonSerializer.Serialize(e));
+            (IWorkerRepository Local, ITaskRepositorySession? Remote, ISourceBudgetStore Budgets) OpenSelected() =>
+                WorkerStorageSelection.OpenAsync(local, dir, key, _ => { }, null, default).GetAwaiter().GetResult();
+
+            Configure(endpoint with { Binding = Guid.NewGuid() });
+            Reject<InvalidDataException>(() => OpenSelected(), "错误迁移身份拒绝启动");
+            Check(!File.Exists(marker), "未授权连接不留下激活标记");
+            Configure(endpoint);
+            var budgetPath = Path.Combine(dir, "source-budgets.db");
+            using (File.Open(budgetPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var session = OpenSelected();
+                using var aux = session.Local;
+                using var db = session.Remote!;
+                using var activeBudgets = session.Budgets;
+                Check(db.History().Single().Checkpoint == "已迁移" && activeBudgets.Read("测试") == state &&
+                    aux.ReadAnnualExchangeRateSnapshot(2026) == null, "按配置装配任务、预算和本地汇率，不打开本地预算");
+                Reject<IOException>(() => OpenSelected(), "外部写会话独占");
+            }
+            File.Delete(config);
+            Reject<InvalidDataException>(() => OpenSelected(), "丢失配置时禁止自动切回本地");
+            Configure(endpoint with { Scope = "other" });
+            Reject<InvalidDataException>(() => OpenSelected(), "配置漂移时拒绝改绑");
+            Configure(endpoint);
+            var again = OpenSelected();
+            using var reopenedLocal = again.Local;
+            using var reopenedTasks = again.Remote!;
+            using var reopenedBudgets = again.Budgets;
+            Check(reopenedTasks.Plans().Single().Name == "计划" && reopenedBudgets.Read("测试") == state,
+                "释放后按同一绑定重新取得双会话");
+        }
+        finally { Environment.SetEnvironmentVariable("PGPASSWORD", password); }
         VerifyResult();
         using var original = local.OpenTasks(dir, key);
         using var source = local.OpenBudgets(dir, key);

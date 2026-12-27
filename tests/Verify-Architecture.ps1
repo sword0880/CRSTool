@@ -229,7 +229,11 @@ foreach ($adapterName in $drivers.Keys) {
     Assert-Boundary ($optional.SelectNodes('//ProjectReference').Count -eq 1 -and $optional.SelectSingleNode('//ProjectReference').Include -eq '../CRS.Worker.Storage.Relational/CRS.Worker.Storage.Relational.csproj' -and $optional.SelectNodes('//PackageReference').Count -eq 1 -and $optional.SelectSingleNode('//PackageReference').Include -eq $drivers[$adapterName]) "$adapterName 适配器只能依赖共享关系仓储及自身驱动。"
 }
 foreach ($storageConsumer in Get-ChildItem (Join-Path $RepositoryRoot 'src') -Filter '*.csproj' -Recurse) {
-    if ($storageConsumer.Name -ne 'CRS.Worker.Storage.PostgreSql.csproj') {
+    if ($storageConsumer.Name -eq 'CRS.Worker.Service.csproj') {
+        [xml]$hostProject=Get-Content -Raw $storageConsumer.FullName
+        $optionalRefs=@($hostProject.SelectNodes('//ProjectReference') | Where-Object Include -Match 'Storage.PostgreSql')
+        Assert-Boundary ($optionalRefs.Count -eq 1 -and $optionalRefs[0].Condition -ceq "'`$(EnablePostgreSql)' == 'true'" -and (Get-Content -Raw $storageConsumer.FullName) -notmatch 'Npgsql') '仅显式启用的 Worker 构建可引用外部适配器。'
+    } elseif ($storageConsumer.Name -ne 'CRS.Worker.Storage.PostgreSql.csproj') {
         Assert-Boundary ((Get-Content -Raw $storageConsumer.FullName) -notmatch 'Npgsql|CRS\.Worker\.Storage\.PostgreSql') "默认发行项目不得引入外部适配器或驱动：$storageConsumer"
     }
 }

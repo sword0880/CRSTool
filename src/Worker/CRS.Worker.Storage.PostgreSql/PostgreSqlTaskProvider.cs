@@ -20,7 +20,7 @@ internal sealed class PostgreSqlTaskRepository : RelationalTaskRepository
     protected override DbConnection TaskConnection =>
         !failed ? connection : throw new IOException("任务写入会话已失效。");
 
-    internal PostgreSqlTaskRepository(string connectionString, Action<string>? stage)
+    internal PostgreSqlTaskRepository(string connectionString, Action<string>? stage, Action<NpgsqlConnection>? beforeRecovery = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         connection = PostgreSqlSession.Create(connectionString);
@@ -42,6 +42,7 @@ internal sealed class PostgreSqlTaskRepository : RelationalTaskRepository
                 LIMIT 0
                 """, connection);
             settings.ExecuteNonQuery();
+            beforeRecovery?.Invoke(connection);
             using var tx = connection.BeginTransaction();
             RecoverTasks(tx);
             tx.Commit();

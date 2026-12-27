@@ -53,10 +53,9 @@ internal sealed record Table(string Name, string Columns, string Order, string? 
         }
     }
 
-    internal long Copy(SqliteConnection source, NpgsqlConnection target, string scope, CancellationToken token)
+    internal void Copy(SqliteConnection source, NpgsqlConnection target, string scope, CancellationToken token)
     {
         using var writer = target.BeginBinaryImport($"COPY {Target} ({Columns}) FROM STDIN (FORMAT BINARY)");
-        long count = 0;
         foreach (var row in Read(source, scope))
         {
             token.ThrowIfCancellationRequested();
@@ -71,13 +70,11 @@ internal sealed record Table(string Name, string Columns, string Order, string? 
                     case string text: writer.Write(text); break;
                     default: throw new InvalidDataException("不支持的快照字段类型。");
                 }
-            count++;
         }
         writer.Complete();
-        return count;
     }
 
-    internal void Verify(SqliteConnection source, NpgsqlConnection target, string scope, CancellationToken token)
+    internal long Verify(SqliteConnection source, NpgsqlConnection target, string scope, CancellationToken token)
     {
         // SQLite 默认按 UTF-8 字节排序。目标文本键显式用 C 排序，避免受本地语言影响。
         var order = string.Join(",", Order.Split(',').Select(f => f == Identity || f == "sequence" ? f : f + " COLLATE \"C\""));
@@ -85,13 +82,16 @@ internal sealed record Table(string Name, string Columns, string Order, string? 
             (this == Budget ? " WHERE scope=$1" : "") + $" ORDER BY {order}", target);
         if (this == Budget) cmd.Parameters.AddWithValue(scope);
         using var rows = cmd.ExecuteReader();
+        long count = 0;
         var actual = new object[rows.FieldCount];
         foreach (var expected in Read(source, scope))
         {
             token.ThrowIfCancellationRequested();
+            count++;
             if (!rows.Read() || rows.GetValues(actual) != actual.Length || !actual.SequenceEqual(expected))
                 throw new InvalidDataException($"迁移回读不一致：{Name}");
         }
         if (rows.Read()) throw new InvalidDataException($"迁移后记录多于快照：{Name}");
+        return count;
     }
 }

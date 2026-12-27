@@ -1,6 +1,6 @@
 # PostgreSQL 任务仓储与来源预算
 
-`PostgreSqlBudgetProvider` 实现 `IWorkerStorageProvider`。构造参数依次为调度仓储提供方、受信配置中的连接串、稳定且非空的 Worker 作用域。只委托 `OpenRepository`，预算不访问本机密钥或文件。联合打开仍由契约负责失败清理。默认宿主不引用此项目。
+`PostgreSqlBudgetProvider` 实现 `IWorkerStorageProvider`。构造参数依次为调度仓储提供方、受信配置中的连接串、稳定且非空的 Worker 作用域。只委托 `OpenRepository`，预算不访问本机密钥或文件。联合打开仍由契约负责失败清理。默认宿主不引用此项目。Windows 可选构建可同时接管任务和来源预算。
 
 ## 使用边界
 
@@ -13,7 +13,7 @@
 
 PostgreSqlTaskProvider 实现 ITaskRepositoryProvider。由管理员为一个 Worker 创建专用数据库并执行 [tasks-v1.sql](tasks-v1.sql)。版本号、模式、触发器、序列与表均由部署侧管理，运行角色需要 crs_tasks 的 USAGE、业务表增删改查、版本表只读和序列使用权，不能授予非受信角色建表权。运行时使用受信连接串、会话级写锁及同步提交。第二个写入者必须在中断恢复前被拒绝。不要使用事务池代理。
 
-共享任务契约使用按北京时间归一的时间文本、稳定自增游标和持久的最近执行摘要。失败后销毁会话并重新打开，不自动切换到另一份库。适配器支持单独装配并经真实数据库验证。Windows 和 Linux 正式宿主尚未接入远程配置、数据迁移、快照与回退，默认数据库保持不变。
+共享任务契约使用按北京时间归一的时间文本、稳定自增游标和持久的最近执行摘要。失败后销毁会话并重新打开，不自动切换到另一份库。适配器支持单独装配并经真实数据库验证。默认数据库保持不变。Windows 可选构建的配置和维护边界见下文。
 
 ## 本地集成验证
 
@@ -27,3 +27,37 @@ dotnet run -c Release --project tests/CRS.Tests.PostgreSql -- reopen $id
 ```
 
 init 在两个新库运行。crs_test_<UUID> 用于双适配器契约和断线测试，crs_move_<UUID> 用于[离线迁移与回滚](../../../tools/background/CRS.Storage.Transfer/README.md)测试。已有同名库会中止。reopen 重新打开任务会话并核对已提交的任务及预算记录，同时在迁移库写入一条新的执行记录，验证自增序列。完成后停止临时实例并按本地策略回收临时数据。
+
+## Windows 可选运行时
+
+默认发行不带 Npgsql。Windows 外部存储版本需在独立构建目录运行下列命令，选用单独的依赖锁文件。切换构建选项时重新还原，不能跨选项复用 obj 中的资产文件。
+
+```powershell
+dotnet build src/Worker/CRS.Worker.Service -c Release -p:EnablePostgreSql=true -p:RestoreLockedMode=true
+```
+
+外部版本仍依赖本机 ACL、服务密钥和已有的 v3 SQLCipher 配置库。金融凭据与汇率继续使用原库，只检查本地模式、表和完整性，不做本地任务恢复。任务会话和来源预算统一使用同一个 PostgreSQL 数据库，由 Worker 持有两个独占会话。没有配置和激活记录时沿用本地联合打开。
+
+### 切换步骤
+
+1. 在停写窗口备份两端，按[离线迁移说明](../../../tools/background/CRS.Storage.Transfer/README.md)导入并独立对账。新建任务模式包含 storage_binding。早期 v1 库需要管理员补建 [tasks-v1.sql](tasks-v1.sql) 中的 storage_binding 表，禁止在现有库重跑整份建表脚本。维护角色负责绑定，Worker 仅需读取该表。
+2. 使用为本次迁移单独生成的 UUID 和固定作用域完成绑定。数据库端保持其他写入者停用。使用服务账户可访问的 PostgreSQL 密码文件或相应的数据库身份验证机制。不要在 JSON、命令行、日志或插件环境中传递数据库密码。非回环地址强制 VerifyFull，仅 127.0.0.1 和 ::1 允许本机无 TLS 连接。
+3. 管理员将以下结构的 UTF-8 JSON 写入 Worker 数据目录的 `storage-provider.json`，限 4096 字节。示例仅示意字段，地址、账户、作用域和绑定标识按本次部署替换。
+
+```json
+{
+  "Host": "db.example.invalid",
+  "Port": 5432,
+  "Database": "crs_worker",
+  "Username": "crs_runtime",
+  "Scope": "worker-a",
+  "Binding": "60c1e304-0b13-4ca1-b7fe-8d6827d790cb"
+}
+```
+
+4. 仅启动含外部适配器的 Worker。取得预算锁和任务锁、核对版本及绑定后，首次恢复任务前持久化 `storage-provider.active`。之后逐字节匹配两份文件，配置缺失、格式变化、连接失败或默认发行遇到外部配置时拒绝启动。禁止在运行中编辑或删除两份文件。变更配置需要单独停机核验。
+5. 核对 IPC 计划、历史和来源预算。此版本未将远程数据库纳入 Windows 安装器快照，冷恢复或升级必须另行协调远程备份与恢复。旧版宿主不识别激活记录，禁止在外部写入后直接降级或删除配置切回本地。Linux 仍使用原存储。
+
+### 隔离宿主验证
+
+联合契约测试通过后，重启临时 PostgreSQL，读取 crs_move_<UUID> 的 crs_tasks.storage_binding.binding。用默认测试构建运行 `CRS.Tests.Background.exe --external-storage-host <可选宿主完整路径> <测试UUID的N格式> <绑定UUID>`。测试在独立目录生成 DPAPI 密钥、空本地库、空插件索引和专用管道，仅连接本机 56339 端口。断言健康 PID、已迁移历史和本地预算文件未创建，随后终止该测试子进程。测试密码通过 CRS_TEST_PG_PASSWORD 传入，禁止用于现用服务。

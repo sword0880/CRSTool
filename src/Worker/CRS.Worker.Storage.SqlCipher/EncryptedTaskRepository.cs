@@ -18,14 +18,15 @@ public sealed partial class EncryptedTaskRepository : RelationalTaskRepository, 
     private readonly byte[] key;
     public EncryptedTaskRepository(string path, byte[] encryptionKey) : this(path, encryptionKey, null) { }
 
-    internal EncryptedTaskRepository(string path, byte[] encryptionKey, Action<string>? stage)
+    internal EncryptedTaskRepository(string path, byte[] encryptionKey, Action<string>? stage, bool auxiliary = false, CancellationToken token = default)
     {
         var existed = File.Exists(path);
         key = encryptionKey.ToArray();
         try
         {
             SqlCipherRuntime.Initialize();
-            db = Open(path, key, stage);
+            db = Open(path, key, stage, existingOnly: existed || auxiliary);
+            token.ThrowIfCancellationRequested();
             stage?.Invoke("SchedulerOpened");
             if (existed && Convert.ToInt32(Scalar("PRAGMA application_id")) != 1129468738)
                 throw new InvalidDataException("数据库不属于此后台服务，拒绝改写。");
@@ -33,6 +34,18 @@ public sealed partial class EncryptedTaskRepository : RelationalTaskRepository, 
             if (version > 3) throw new InvalidDataException("调度库版本过新。");
             if (!string.Equals(Scalar("PRAGMA quick_check")?.ToString(), "ok", StringComparison.Ordinal)) throw new InvalidDataException("调度库完整性核验失败。");
             stage?.Invoke("IntegrityChecked");
+            token.ThrowIfCancellationRequested();
+            if (auxiliary)
+            {
+                // 外部任务库启用后，只校验本地配置表，不回填、迁移或恢复旧调度事实。
+                if (!existed || version != 3 || Convert.ToInt32(Scalar("""
+                    SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN
+                    ('futu_settings','financial_data_settings','exchange_rate_snapshot','exchange_rate_quote',
+                     'legacy_annual_exchange_rate','exchange_rate_migration')
+                    """)) != 6) throw new InvalidDataException("缺少完整的本地配置和汇率库。");
+                Execute("PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
+                return;
+            }
             if (existed && version is > 0 and < 3)
             {
                 // 在 Schema 迁移前取得含 WAL 的加密快照；旧程序见新版本会拒绝打开，禁止隐式降级。
@@ -132,10 +145,13 @@ public sealed partial class EncryptedTaskRepository : RelationalTaskRepository, 
         ) WHERE position=1;
         """;
 
-    private static SqliteConnection Open(string path, byte[] key, Action<string>? stage = null)
+    private static SqliteConnection Open(string path, byte[] key, Action<string>? stage = null, bool existingOnly = false)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-            { DataSource = path, Password = Convert.ToHexString(key), Pooling = false }.ToString());
+            {
+                DataSource = path, Password = Convert.ToHexString(key), Pooling = false,
+                Mode = existingOnly ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate
+            }.ToString());
         try
         {
             connection.Open();
@@ -190,5 +206,12 @@ public sealed partial class EncryptedTaskRepository : RelationalTaskRepository, 
             }
         });
     }
-    public override void Dispose() { lock (gate) { db.Dispose(); CryptographicOperations.ZeroMemory(key); } }
+    public override void Dispose()
+    {
+        lock (gate)
+        {
+            try { db.Dispose(); }
+            finally { CryptographicOperations.ZeroMemory(key); }
+        }
+    }
 }

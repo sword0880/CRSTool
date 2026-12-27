@@ -1,6 +1,6 @@
 # SQLCipher 任务和预算离线迁移
 
-`CRS.Storage.Transfer` 是独立的 .NET 10 类库，仅供可信维护进程调用。Worker、安装器和 Desktop 不引用它。它没有命令行密码参数，也不会自动寻找、停用或改写现用服务。本阶段只验证迁移能力，未提供生产切换开关。
+`CRS.Storage.Transfer` 是独立的 .NET 10 类库，仅供可信维护进程调用。Worker、安装器和 Desktop 不引用它。它没有命令行密码参数，也不会自动寻找、停用或改写现用服务。完成对账后由管理员显式配置可选 Windows 宿主。
 
 ## 输入与演练
 
@@ -13,7 +13,7 @@ var report = OfflineTransfer.Import(snapshotDirectory, masterKey, connectionStri
 ```
 
 4. 核对来源清单、行数和作用域。仍在停写窗口且已完成目标备份时，才对相同输入显式传入 `commit: true`。只允许导入空任务库和空预算作用域。迁移会短时锁整张预算表，需与其他作用域协调。来源库的金融配置、供应商密钥、汇率等不在迁移范围内，仍需原存储。
-5. 在启用写入前核对任务状态、最近结果、待处理命令、历史、告警、预算和新库备份恢复能力。禁止双写。现用 Worker 不自动消费迁移后的库。
+5. 在启用写入前核对任务状态、最近结果、待处理命令、历史、告警、预算和新库备份恢复能力。禁止双写。默认 Worker 不自动消费迁移后的库。
 
 ## 失败边界
 
@@ -24,3 +24,17 @@ var report = OfflineTransfer.Import(snapshotDirectory, masterKey, connectionStri
 ## 回归
 
 按[适配器说明](../../../src/Worker/CRS.Worker.Storage.PostgreSql/README.md)运行临时实例的 init 和 reopen。另可运行 `dotnet run -c Release --project tests/CRS.Tests.PostgreSql -- cold`。冷启动检查使用临时密钥与新建的小型加密调度库，交替运行 12 个新进程，不访问 PostgreSQL、不清理系统文件缓存。输出为驱动准备、连接构造、打开、加密驱动确认、首次读模式和总计毫秒，不包含进程加载与后续迁移。
+
+## 提交后对账与启用
+
+导入事务内的校验只能证明当时的内容。继续保持停写，重新打开相同的两个源快照，并对已提交的目标执行独立对账。
+
+```csharp
+var compared = OfflineTransfer.Reconcile(snapshotDirectory, masterKey, connectionString, scope);
+// 确认 compared.Rows 及来源清单后，另行分配、保存本次绑定标识。
+var sealedResult = OfflineTransfer.Reconcile(snapshotDirectory, masterKey, connectionString, scope, bindingId);
+```
+
+- 第一次调用默认不写数据，成功返回每张表核实的行数。对账要求两套会话锁和目标表锁，不适用于在线流量。核验三组标识列时直接读取序列状态，不消耗序号。需要额外的序列 SELECT 权限。
+- 第二次调用在同一事务内重新执行九表逐行逐字段比较，按源序号核验下一值，再写入单行绑定。空标识、错作用域、不同绑定、数量相同但字段不同、缺行、多行或序列漂移都会失败。以同一标识重试要再次通过全部校验。绑定是本次部署身份，不能证明后续数据始终不变。
+- 已有 v1 模式须先由管理员按任务建表脚本补建 storage_binding，配置见[运行时说明](../../../src/Worker/CRS.Worker.Storage.PostgreSql/README.md)。运行角色不应持有迁移或改绑权限。

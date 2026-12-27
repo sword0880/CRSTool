@@ -28,6 +28,18 @@ internal static class StorageStartupChecks
             IWorkerStorageProvider provider = new SqlCipherWorkerStorage("scheduler-config.db", StorageSecurity.RejectLinks);
             provider.PrepareDriverAsync(default).GetAwaiter().GetResult();
             Check(!Directory.EnumerateFiles(root,"*.db").Any(),"预热不打开业务库");
+            var cached = provider.PrepareDriverAsync(default);
+            Check(cached.IsCompletedSuccessfully && ReferenceEquals(cached,
+                new SqlCipherWorkerStorage("other.db", _ => { }).PrepareDriverAsync(default)), "进程内复用已完成的无密钥预热");
+            var config = Path.Combine(root, "storage-provider.json");
+            File.WriteAllText(config, "{}");
+            try
+            {
+                WorkerStorageSelection.OpenAsync(provider,root,key,StorageSecurity.RejectLinks,null,default).GetAwaiter().GetResult();
+                throw new Exception("默认发行不能静默忽略外部配置");
+            }
+            catch (InvalidDataException) { Check(!Directory.EnumerateFiles(root,"*.db").Any(),"缺少外部驱动时不创建本地空库"); }
+            finally { File.Delete(config); }
             try
             {
                 provider.PrepareDriverAsync(new CancellationToken(true)).GetAwaiter().GetResult();
@@ -175,6 +187,17 @@ internal static class StorageStartupChecks
             }
             catch(IOException e) when(e.Message==fault) { }
             CheckReleased(fault+" 故障时两库均释放");
+        }
+        foreach (var phase in new[]{"ParallelOpen","SchedulerConnected","IntegrityChecked","BudgetConnected"})
+        {
+            using var stop = new CancellationTokenSource();
+            try
+            {
+                await provider.OpenAsync(root,key,p=>{ if (p==phase) stop.Cancel(); },stop.Token);
+                throw new Exception("取消后仍返回存储会话");
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            CheckReleased(phase+" 取消后独占重开");
         }
         using var cancel=new CancellationTokenSource();
         try

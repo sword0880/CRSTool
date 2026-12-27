@@ -318,3 +318,27 @@
 隔离工作树验证 77 项目依赖图与架构门禁，主目录复核依赖图。迁移项目锁定还原和相关 Release 项目构建通过。PostgreSQL 临时实例初始化 44 项、重启 4 项，行情并发 11 项、ETF 持有人 1 项、二进制兼容 10 项通过。临时 PostgreSQL 已停止。未重建整套解决方案，未部署、重启或切换正式 Worker。
 
 本机证据目录为 `artifacts/round11/`。迁移测试见 `PostgreSql-init.log` 和 `PostgreSql-reopen.log`，连接样本见 `cold-first.csv`、`cold.csv`，构建与边界见 `build2.log`、`fast.log`、`arch.log`、`main-graph.log`、`binary.log` 和 `binary.json`。
+
+## 第十二轮（2026-12-28）可选外部存储、独立对账与连接生命周期
+
+### 运行时和切换边界
+
+Windows 默认构建仍使用 SQLCipher，不带 PostgreSQL 驱动。增加显式启用外部存储的构建选项和单独的 NuGet 依赖锁。受保护目录中的结构化配置指定地址、账户、作用域和绑定标识。Windows 外部版按配置组合任务、来源预算与本地金融配置和汇率。只打开一个已有的本地配置连接，不恢复旧任务，不打开本地预算。远程会话分别持有任务锁和预算锁，配置缺失、绑定漂移或外部连接故障时不自动切回。见[运行时配置](../../src/Worker/CRS.Worker.Storage.PostgreSql/README.md)。
+
+[离线迁移工具](../../tools/background/CRS.Storage.Transfer/README.md)新增独立重连对账。对照同一停写窗口的两个快照，逐行逐列复核九表和三个标识序列。默认只对账，显式授权绑定后才允许外部宿主恢复任务。同一绑定可重复核验，禁止覆写已有绑定。早期 PostgreSQL v1 模式需管理员补建 storage_binding。现有安装器不包含远程快照，远端已产生新事实时不能直接恢复旧库。未实施在线双写、反向同步或自动切库。
+
+### 连接与验证
+
+SQLCipher 无密钥驱动预热在进程内复用，调用者取消不会中断其他等待者，失败允许重试。持久连接保持禁用池化，检查取消后排空并释放。对已存在的主库使用可读写且禁止新建的打开模式。隔离测试在四个新增取消点使用独占句柄证明两库均已释放。该次既有双库各三次中位数为顺序 2758.99 ms、联合 1539.06 ms。联合打开在前一版已经存在，本次样本仅验证路径，不能据此认定版本提速。
+
+- 77 项目依赖图和隔离架构检查通过。可选 PostgreSQL 版、默认版相关项目和迁移检查均构建成功。本轮没有完整重建全部解决方案。
+- 临时 PostgreSQL 初始化 59 项、真实重启后 4 项通过。另以独立 Windows 控制台 Worker、空插件索引和独立 DPAPI 密钥，通过真实 IPC 读取迁移历史，核对 PID、激活记录与本地预算文件未创建。临时实例已停止。
+- 默认版 12 组回归通过，包括存储启动 47 项、权限 9 项、来源进程恢复 19 项和雪球私有数据验证。另有行业估值回归 76 项，二进制兼容覆盖 80 个公开类型。
+
+### 本机验收
+
+本机 Windows 默认 Worker 从 2.0.36 升级到 2.0.37，安装器退出码 0，事务 `205cff019f284f7d84aa95bda00bb684` 为 Committed。发行清单 SHA-256 为 `59AC7F236AF093135FF1381F3A86B6A5010D3F07C2FB31B35ED2F22CE3F069F4`。安装目录 547 个文件与 27 个快照文件逐一核验，DPAPI 密钥指纹和 10 条计划未变，IPC 历史读取正常。Worker 和更新代理运行，心跳、国家队、雪球均 Started。安装后的单次启动中双库连接阶段为 1191 ms，存储就绪为 4056 ms，管道开始监听为 10970 ms。默认发行未包含 PostgreSQL 驱动。正式数据保持在原 SQLCipher 库，未更改 Desktop 安装或发布到远端。
+
+启动后国家队 equity-auto-sync 记录 `54d09109e3904fa984a9b0edbe1ce2e2` 因原件留存关闭返回 Rejected，升级前同一任务也有拒绝记录。未更改留存策略或重新下发。插件在线更新发现本次记录 Unavailable，不影响本地插件已启动的结论。
+
+本机测试日志见 `artifacts/round12/` 中的 `arch.log`、`main-graph.log`、`opt.log`、`bgquick.log`、`PostgreSql-init.log`、`PostgreSql-reopen.log`、`smoke.log`、`storage-startup.log`、`final-checks.log`、`industry.log`、`repack.log` 和 `release37/`。候选包和完整部署记录位于本机临时目录 `CRS-Worker-acceptance-round12/release37/`。

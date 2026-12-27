@@ -47,5 +47,9 @@ CREATE UNIQUE INDEX one_pending_manual ON command_request(plugin,job)
 CREATE TABLE task_failure_notice(
     id text PRIMARY KEY, plugin text NOT NULL, job text NOT NULL, result text NOT NULL,
     utc text NOT NULL, attempted text NOT NULL DEFAULT '[]', rowid bigint GENERATED ALWAYS AS IDENTITY UNIQUE);
+-- 对账完成后由维护角色写入，运行角色只有 SELECT 权限。
+CREATE TABLE storage_binding(
+    singleton boolean PRIMARY KEY CHECK(singleton), binding uuid NOT NULL,
+    scope text COLLATE "C" NOT NULL CHECK(scope <> ''));
 INSERT INTO schema_version VALUES(true,1);
 COMMIT;

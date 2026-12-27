@@ -4,7 +4,22 @@ namespace CRS.Worker.Service;
 public sealed class SqlCipherWorkerStorage(string schedulerFile, Action<string> rejectLinks) : IWorkerStorageProvider, ITaskRepositoryProvider
 {
     // 在宿主核验升级快照和 ACL 时预热驱动。只打开私有内存库，绝不提前打开持久库。
-    public Task PrepareDriverAsync(CancellationToken token) => Task.Run(() =>
+    private static readonly object PreparationGate = new();
+    private static Task? preparation;
+
+    public Task PrepareDriverAsync(CancellationToken token)
+    {
+        if (token.IsCancellationRequested) return Task.FromCanceled(token);
+        // 同一进程共享一次无密钥预热。取消只影响当前等待者，失败后允许重新准备。
+        lock (PreparationGate)
+        {
+            if (preparation is null || preparation.IsFaulted || preparation.IsCanceled)
+                preparation = Task.Run(PrepareDriver);
+            return preparation.WaitAsync(token);
+        }
+    }
+
+    private static void PrepareDriver()
     {
         SqlCipherRuntime.Initialize();
         using var warmup = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:;Pooling=False");
@@ -12,7 +27,10 @@ public sealed class SqlCipherWorkerStorage(string schedulerFile, Action<string> 
         using var check = warmup.CreateCommand();
         check.CommandText = "PRAGMA cipher_version";
         if (check.ExecuteScalar() is not string { Length: > 0 }) throw new InvalidDataException("缺少加密存储驱动。");
-    }, token);
+    }
+
+    public IWorkerRepository OpenAuxiliary(string directory, byte[] key, Action<string>? stage = null) =>
+        Open(() => new EncryptedTaskRepository(Guard(directory, schedulerFile), key, stage, auxiliary: true));
 
     public ITaskRepositorySession OpenTasks(string directory, byte[] key, Action<string>? stage = null) =>
         OpenRepository(directory, key, stage);
@@ -49,6 +67,7 @@ public sealed class SqlCipherWorkerStorage(string schedulerFile, Action<string> 
                 // 仅两个既有文件允许并发。连接各自独占，等待两路完成后才交出所有权。
                 // 调度库被拒绝时不新建预算库、不执行其模式迁移。
                 stage?.Invoke("ParallelOpen");
+                token.ThrowIfCancellationRequested();
                 var pending = Task.Run(() =>
                 {
                     var connection = Open(() => SqliteSourceBudgetStore.Connect(directory, key, existingOnly: true));
@@ -57,7 +76,7 @@ public sealed class SqlCipherWorkerStorage(string schedulerFile, Action<string> 
                 }, token);
                 try
                 {
-                    repository = Open(() => new EncryptedTaskRepository(scheduler, key, stage));
+                    repository = Open(() => new EncryptedTaskRepository(scheduler, key, stage, token: token));
                     stage?.Invoke("SchedulerReady");
                 }
                 catch
@@ -68,11 +87,16 @@ public sealed class SqlCipherWorkerStorage(string schedulerFile, Action<string> 
                     throw;
                 }
                 var connection = await pending.ConfigureAwait(false);
+                if (token.IsCancellationRequested)
+                {
+                    connection.Dispose();
+                    token.ThrowIfCancellationRequested();
+                }
                 store = Open(() => new SqliteSourceBudgetStore(connection));
             }
             else
             {
-                repository = Open(() => new EncryptedTaskRepository(scheduler, key, stage));
+                repository = Open(() => new EncryptedTaskRepository(scheduler, key, stage, token: token));
                 stage?.Invoke("SchedulerReady");
                 token.ThrowIfCancellationRequested();
                 store = OpenBudgets(directory, key);
