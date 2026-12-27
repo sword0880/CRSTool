@@ -90,6 +90,14 @@ internal static class ScheduleEditViewChecks
                     CapturePicker(picker, "picker-wait");
                 }
                 finally { picker.Close(); }
+                var existingOnly = new PluginPlanPickerWindow([new PluginPlanOption(existing)], CancellationToken.None);
+                try
+                {
+                    existingOnly.Show();
+                    if(existingOnly.SelectedPlan!=existing || ((Button)existingOnly.FindName("ContinueButton")).Content?.ToString()!="编辑计划")
+                        throw new Exception("已有计划清单未选中可编辑项");
+                }
+                finally { existingOnly.Close(); }
                 var empty = new PluginPlanPickerWindow([], CancellationToken.None);
                 try { empty.Show(); CapturePicker(empty, "picker-empty"); }
                 finally { empty.Close(); }

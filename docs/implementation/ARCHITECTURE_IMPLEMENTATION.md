@@ -204,3 +204,9 @@ Windows 本机 `--desktop-release-checks` 使用独立的 WPF 测试子进程，
 ## 进程监督启动与插件诊断
 
 独立进程首次加载保留两个并行槽，按已读取的受信清单文件数从多到少提交，条目数相同时保留原序。文件数仅用于估计核验工作量。包验证、进程隔离、生命周期截止时间、取消排空和按清单顺序移交结果不变。Runner 经有界队列发送 PackageCheck、CreateSession、PluginStart 分段耗时，分别覆盖包验证、建立会话及启动回调。父进程 Load 已包含上述过程，统计时不能重复相加。诊断拥塞时可丢弃记录。雪球股票目录的现名映射与正文识别索引分别构建，见[模块说明](../../src/Plugins/XueqiuWatch/README.md)。
+
+## 来源预算替换和雪球启动
+
+PostgreSqlBudgetProvider 仅替换 ISourceBudgetStore，任务库委托给 IWorkerStorageProvider。共享存储契约测试覆盖两种数据库的联合重开，额外验证单写者、故障关闭和 PostgreSQL 重启。默认 Worker 保持 SQLCipher。切换前的运维边界见[适配器说明](../../src/Worker/CRS.Worker.Storage.PostgreSql/README.md)。
+
+雪球现有库跳过重复建表，通过 Runner 原有异步诊断队列记录分段时间，仍在 Started 前完成目录解码和代码映射。HtmlText 移至独立 CRS.Text，通过类型转发兼容现有插件。

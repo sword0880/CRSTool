@@ -31,10 +31,14 @@ public partial class IndustryResearchViewModel(IIndustryValuationWorkspace works
     [ObservableProperty] private string comparisonSummary="尚未生成行业历史位置比较。";
     [ObservableProperty] private string status="公布PE较低不能单独证明低估；PB、市值覆盖率、价格及基本面仍需独立核对。";
     [ObservableProperty] private string taskStatus="尚未在此页提交行业采集；既有后台计划照常运行。";
+    [ObservableProperty] private bool hasChartValues;
+    [ObservableProperty] private bool queryFailed;
+    [ObservableProperty] private bool hasReport;
+    [ObservableProperty] private string chartHint="正在读取行业资料…";
     [ObservableProperty] private ISeries[] series=[];
     [ObservableProperty] private Axis[] xAxes=[];
     [ObservableProperty] private Axis[] yAxes=[];
-    [ObservableProperty,NotifyPropertyChangedFor(nameof(CanQuery)),NotifyPropertyChangedFor(nameof(CanManage)),NotifyCanExecuteChangedFor(nameof(QueryCommand)),NotifyCanExecuteChangedFor(nameof(QueueCommand)),NotifyCanExecuteChangedFor(nameof(RefreshTaskCommand))]
+    [ObservableProperty,NotifyPropertyChangedFor(nameof(CanQuery)),NotifyPropertyChangedFor(nameof(CanManage)),NotifyCanExecuteChangedFor(nameof(QueryCommand)),NotifyCanExecuteChangedFor(nameof(RecentCommand)),NotifyCanExecuteChangedFor(nameof(QueueCommand)),NotifyCanExecuteChangedFor(nameof(RefreshTaskCommand))]
     private bool busy;
     partial void OnMetricChanged(string value)=>Rebuild();
     partial void OnOnlyDualLowChanged(bool value)=>Rebuild();
@@ -46,15 +50,26 @@ public partial class IndustryResearchViewModel(IIndustryValuationWorkspace works
         if(fromDay>throughDay||throughDay.DayNumber-fromDay.DayNumber>400||throughDay>DateOnly.FromDateTime(CRS.Timing.BeijingClock.Now.Date))throw new InvalidDataException("日期区间最多400个自然日，不能包含未来日期。");
         return(fromDay,throughDay);
     }
+    // 只有用户明确选择时才改变研究区间，失败时不以短区间静默替代。
+    [RelayCommand(CanExecute=nameof(CanQuery))]
+    private async Task RecentAsync()
+    {
+        Through=CRS.Timing.BeijingClock.Now.Date;
+        From=Through.Value.AddDays(-29);
+        await QueryAsync();
+    }
+
     [RelayCommand(CanExecute=nameof(CanQuery))]
     private async Task QueryAsync()
     {
+        HasReport=false;QueryFailed=false;Status="正在读取行业资料…";
         Busy=true;using var current=CancellationTokenSource.CreateLinkedTokenSource(lifetime);operation=current;current.CancelAfter(TimeSpan.FromSeconds(30));
         try
         {
             var range=Range();var next=await workspace.IndustryPeReportAsync(range.From,range.Through,current.Token);
             report=next;Rows.Clear();foreach(var row in next.Rows)Rows.Add(new(row,Rebuild));Rebuild();
             Caption=$"所选区间 {next.From:yyyy-MM-dd} 至 {next.Through:yyyy-MM-dd} · 知识截止 {next.Cutoff.ToOffset(TimeSpan.FromHours(8)):yyyy-MM-dd HH:mm:ss}";
+            HasReport=true;
             Status=next.CalendarVerified?"已核验交易日对照；缺日断线。分位仅比较本行业所选区间的公布序列，至少252个前置样本；不代表低估机会。":"交易日历尚未核验；展示已取得公布值，历史分位不可计算。";
         }
         catch(OperationCanceledException){Clear();Status="查询已取消或超时；后台采集继续运行，请稍后主动查询。";}
@@ -94,8 +109,9 @@ public partial class IndustryResearchViewModel(IIndustryValuationWorkspace works
     [RelayCommand]private void Cancel()=>operation?.Cancel();
     private void Clear()
     {
+        HasReport=false;QueryFailed=true;HasChartValues=false;ChartHint="";
         report=null;Rows.Clear();ComparisonRows.Clear();Series=[];XAxes=[];YAxes=[];
-        Caption="本次未取得可用行业报告。";ComparisonSummary="本次未取得可用行业比较结果。";
+        Caption="";ComparisonSummary="";
     }
     private void Rebuild()
     {
@@ -115,7 +131,10 @@ public partial class IndustryResearchViewModel(IIndustryValuationWorkspace works
         var unknown=Rows.Count(x=>x.Observation==IndustryPeObservation.EvidenceIncomplete);
         ComparisonSummary=$"共{Rows.Count}个行业；双口径历史低位{dual}个、明显分歧{disagreement}个、证据不足{unknown}个；当前显示{ComparisonRows.Count}个。排序只用于研究，不是低估或买入排名。";
         var dates=report.Rows.FirstOrDefault()?.Curve.Select(x=>x.Date).ToArray()??[];
-        Series=Rows.Where(x=>x.IsVisible&&(!OnlyDualLow||x.Observation==IndustryPeObservation.DualHistoricalLow)).Select(x=>(ISeries)new LineSeries<ObservablePoint>
+        var selected=Rows.Where(x=>x.IsVisible&&(!OnlyDualLow||x.Observation==IndustryPeObservation.DualHistoricalLow)).ToArray();
+        HasChartValues=selected.Any(x=>x.Row.Curve.Any(p=>(Metric==Metrics[0]?p.RollingWeighted:p.RollingMedian).HasValue));
+        ChartHint=selected.Length==0?"当前选择没有可显示的行业，请调整勾选或筛选条件。":"所选行业在此区间没有可绘制的公布值。";
+        Series=selected.Select(x=>(ISeries)new LineSeries<ObservablePoint>
         {
             Name=x.Row.Name,Fill=null,GeometrySize=2,LineSmoothness=0,EnableNullSplitting=true,
             Values=x.Row.Curve.Select((point,index)=>new ObservablePoint(index,(Metric==Metrics[0]?point.RollingWeighted:point.RollingMedian) is {} value?(double)value:null)).ToArray()

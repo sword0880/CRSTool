@@ -19,7 +19,8 @@ public partial class PluginPlanPickerWindow : FluentWindow
                 ? "已添加的任务可打开编辑。选中暂不可添加的任务可查看原因。"
                 : "当前插件任务均已添加，可选择一项查看或修改计划。";
         PluginTasks.SelectedItem = options.FirstOrDefault(option => option.Plan is { Revision: 0 })
-            ?? options.FirstOrDefault(option => option.Detail is not null);
+            ?? options.FirstOrDefault(option => option.Detail is not null)
+            ?? options.FirstOrDefault(option => option.Plan is not null);
         var registration = lifetime.Register(() => Dispatcher.BeginInvoke(new Action(() => { if (IsLoaded) Close(); })));
         Closed += (_, _) => registration.Dispose();
     }

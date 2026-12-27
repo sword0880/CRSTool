@@ -110,7 +110,7 @@ public partial class ShellStatusBarViewModel : ObservableObject
     }
 
     public static ShellStatusSnapshot Unavailable() => new(
-        "服务不可用","Error","无法确认 Windows Service 实时状态；可能是未启动、权限或管道连接问题。",
+        "服务状态未确认","Error","未取得最新服务状态，可能是响应超时、服务未启动或管道无法连接。将自动重试。",
         "运行 -- · 等待 --","无实时 Worker 调度快照。",
         "运行异常：未确认","未读取到新健康采样；旧正常状态已撤回。");
 

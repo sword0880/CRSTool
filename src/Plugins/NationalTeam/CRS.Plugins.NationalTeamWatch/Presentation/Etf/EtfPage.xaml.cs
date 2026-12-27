@@ -28,3 +28,26 @@ public partial class EtfPage : UserControl
         if(e.OriginalSource is DependencyObject origin && ItemsControl.ContainerFromElement(ConfigurationGrid,origin) is DataGridRow)ConfigurationEditor.BringIntoView();
     }
 }
+
+/// <summary>只改变单元格显示，保留原始字符串用于排序、核对和导出。</summary>
+public sealed class EtfCellConverter : System.Windows.Data.IValueConverter
+{
+    public object Convert(object value,Type targetType,object parameter,System.Globalization.CultureInfo culture)
+    {
+        if(value is not string text)return value;
+        if(parameter is "Shares")
+        {
+            // 协议使用不随地区变化的小数点，原样保留精度，避免大份额截位。
+            var integer=text.Split('.')[0];
+            if(integer.Length<4||!integer.All(char.IsAsciiDigit))return text;
+            for(var index=integer.Length-3;index>0;index-=3)text=text.Insert(index,",");
+            return text;
+        }
+        return text switch
+        {
+            "Accepted"=>"已采纳", "Unreviewed"=>"待审核", "Rejected"=>"已拒绝",
+            "Pending"=>"待处理", "Superseded"=>"已替代", _=>text
+        };
+    }
+    public object ConvertBack(object value,Type targetType,object parameter,System.Globalization.CultureInfo culture)=>throw new NotSupportedException();
+}

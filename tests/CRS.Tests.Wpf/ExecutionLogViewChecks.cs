@@ -105,6 +105,9 @@ internal static class ExecutionLogViewChecks
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                     parent.UpdateLayout();
                     if(grid.Columns.Take(4).Any(column=>column.ActualWidth<100))throw new Exception("执行记录关键列宽度不足。");
+                    if(grid.Columns[0].GetCellContent(control.Record) is not TextBlock task || task.Text!=control.Plan.Name
+                        ||grid.Columns[1].GetCellContent(control.Record) is not TextBlock result || result.Text!="进行中")
+                        throw new Exception("执行记录未展示计划名称或中文结果。");
                     var historyImage=new RenderTargetBitmap((int)parent.ActualWidth,(int)parent.ActualHeight,96,96,PixelFormats.Pbgra32);
                     historyImage.Render(parent);
                     var historyEncoder=new PngBitmapEncoder();historyEncoder.Frames.Add(BitmapFrame.Create(historyImage));

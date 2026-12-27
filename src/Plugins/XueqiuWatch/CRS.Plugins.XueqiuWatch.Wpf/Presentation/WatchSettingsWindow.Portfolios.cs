@@ -164,6 +164,12 @@ internal partial class WatchSettingsWindow
         Feedback.Text = $"已添加 {added} 个预览，跳过 {rows.Length - added} 个已有组合。后台分批核对，请稍后刷新。";
     });
 
+    private void OnManagedSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        MoveSelected.IsEnabled = ManageList.SelectedItems.Count != 0;
+        ConfirmSelected.IsEnabled = ManageList.SelectedItems.OfType<PortfolioHeader>().Any(row => row.State == "预览");
+    }
+
     private async void MoveManagedPortfolios(object sender, RoutedEventArgs e) => await RunSettingsAsync(async () =>
     {
         var rows = ManageList.SelectedItems.Cast<PortfolioHeader>().ToArray();

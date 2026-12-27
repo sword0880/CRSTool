@@ -72,8 +72,12 @@ internal static class XueqiuStockDirectoryChecks
                 "当天重复执行沿用已更新的目录");
         }
 
-        using (var stored = new WatchStore(root, context.OpenDataKey()))
+        var phases = new StartupProbe();
+        using (var stored = new WatchStore(root, context.OpenDataKey(), phases))
         {
+            Check(phases.Values.SequenceEqual([BackgroundStartupPhase.StorageDriver, BackgroundStartupPhase.StorageOpen,
+                BackgroundStartupPhase.StorageIdentity, BackgroundStartupPhase.StorageReady, BackgroundStartupPhase.DirectoryRead,
+                BackgroundStartupPhase.DirectoryDecode, BackgroundStartupPhase.DirectoryMap]), "完整库直接读取目录并上报分段耗时");
             Check(!stored.NameIndexReady,"重开目录只构建代码映射");
             Check(Mentions(stored, Huayu).Total == 1 && Mentions(stored, Shipping).Total == 1 &&
                 Mentions(stored, MainlandPingAn).Total == 0 && Mentions(stored, HongKongPingAn).Total == 0,
@@ -129,6 +133,33 @@ internal static class XueqiuStockDirectoryChecks
             var reply = WatchProtocol.Decode<WatchReply>(await ((IBackgroundPrivateDataSession)session).AccessPrivateDataAsync(
                 WatchProtocol.Encode(new WatchRequest("mentions", filter)), token));
             Check(reply.Mentions?.Total == 2, "来源故障继续使用上一版目录和索引");
+        }
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(root, "opinions.db"), Password = Convert.ToHexString(context.OpenDataKey()),
+            Pooling = false, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite
+        }.ToString()))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "DROP INDEX portfolio_time; DROP TABLE collection_frequency;";
+            command.ExecuteNonQuery();
+        }
+        phases.Values.Clear();
+        using (var repaired = new WatchStore(root, context.OpenDataKey(), phases))
+            Check(phases.Values.Contains(BackgroundStartupPhase.StorageMigration), "同版本缺表和索引触发修复");
+        phases.Values.Clear();
+        using (var reopened = new WatchStore(root, context.OpenDataKey(), phases))
+            Check(phases.Values.Contains(BackgroundStartupPhase.StorageReady), "修复持久化后跳过建表");
+    }
+
+    private sealed class StartupProbe : IBackgroundStartupDiagnostics
+    {
+        public List<BackgroundStartupPhase> Values { get; } = [];
+        public void ReportStartup(BackgroundStartupPhase phase, long elapsedMilliseconds)
+        {
+            if (elapsedMilliseconds < 0) throw new InvalidOperationException();
+            Values.Add(phase);
         }
     }
 

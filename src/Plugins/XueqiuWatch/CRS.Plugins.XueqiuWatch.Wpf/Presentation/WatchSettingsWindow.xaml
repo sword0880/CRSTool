@@ -86,7 +86,7 @@
                        AutomationProperties.Name="搜索组合管理列表" TextChanged="SearchManagedPortfolios"/>
            <TextBlock x:Name="ManageCount" Style="{DynamicResource UiSectionTitle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" VerticalAlignment="Center"/>
           </DockPanel>
-          <DataGrid Style="{DynamicResource UiDenseDataGrid}" x:Name="ManageList" MaxHeight="207" MinHeight="84" CanUserAddRows="False" CanUserDeleteRows="False"
+          <DataGrid Style="{DynamicResource UiDenseDataGrid}" x:Name="ManageList" SelectionChanged="OnManagedSelectionChanged" MaxHeight="207" MinHeight="84" CanUserAddRows="False" CanUserDeleteRows="False"
                     AutoGenerateColumns="False" HeadersVisibility="Column" RowHeight="34" IsReadOnly="True"
                     SelectionMode="Extended" SelectionUnit="FullRow" AutomationProperties.Name="组合管理列表">
            <DataGrid.Columns>
@@ -117,10 +117,10 @@
           </DataGrid>
           <DockPanel Margin="0,10,0,0">
            <WrapPanel DockPanel.Dock="Right">
-            <Button Content="调整分组" Style="{DynamicResource UiSecondaryButton}" Click="MoveManagedPortfolios" Margin="8,0"/>
-            <Button Content="确认跟踪" Style="{DynamicResource UiSecondaryButton}" Click="ConfirmManagedPortfolios"/>
+            <Button x:Name="MoveSelected" IsEnabled="False" Content="调整分组" Style="{DynamicResource UiSecondaryButton}" Click="MoveManagedPortfolios" Margin="8,0"/>
+            <Button x:Name="ConfirmSelected" IsEnabled="False" Content="确认跟踪" Style="{DynamicResource UiSecondaryButton}" Click="ConfirmManagedPortfolios"/>
            </WrapPanel>
-           <TextBlock Text="按 Ctrl 或 Shift 多选。调整分组时使用上方分组框。"
+           <TextBlock Text="按 Ctrl 或 Shift 多选。仅预览中的组合可确认跟踪。"
                       Style="{DynamicResource UiHintText}" TextWrapping="Wrap" VerticalAlignment="Center"/>
           </DockPanel>
          </StackPanel>

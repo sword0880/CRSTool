@@ -50,6 +50,21 @@ internal static class BackgroundServiceViewChecks
                         ((FrameworkElement)page.FindName("ConfirmRequestButton")).IsVisible)
                         throw new InvalidOperationException("分页或重新确认按钮显示条件错误。");
                     page.ShowRecentExecutions(); window.UpdateLayout();
+                    // 先生成可见行，再等目录异步返回，核对旧行是否仍错误地显示编号。
+                    var until=DateTime.UtcNow.AddSeconds(16);
+                    while((model.LoadingHistoryOptions || model.Busy) && DateTime.UtcNow<until)await Task.Delay(50);
+                    if(model.LoadingHistoryOptions || model.Busy)throw new TimeoutException("任务目录或后台状态未完成加载。");
+                    await window.Dispatcher.InvokeAsync(window.UpdateLayout,System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    var grid=(DataGrid)page.FindName("HistoryGrid");
+                    var visible=0;
+                    foreach(var record in model.History.Take(20))
+                    {
+                        if(grid.Columns[0].GetCellContent(record) is not TextBlock cell)continue;
+                        var name=model.HistoryTaskNames.GetValueOrDefault((record.PluginId,record.JobId))??record.JobId;
+                        if(cell.Text!=name)throw new InvalidOperationException("任务名称未随目录刷新。");
+                        visible++;
+                    }
+                    if(visible==0)throw new InvalidOperationException("未找到可见的历史任务名称。");
                     if(Descendants(page).OfType<ComboBox>().Count(x=>x.IsVisible && x.IsEditable)!=2) throw new InvalidOperationException("插件及任务筛选输入不可见。");
                     var image = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32);
                     image.Render(window); var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image));

@@ -3,7 +3,13 @@
  <!-- 三条车道独立显示；主操作在顶部，数据表保持有限高度并支持滚动。 -->
  <Grid Margin="{DynamicResource UiPageInset}"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
   <WrapPanel Grid.Row="0" Style="{DynamicResource UiToolbar}"><ui:Button Content="刷新预警中心" Command="{Binding RefreshCommand}"/><ui:Button Content="后台评价并提交通知" Command="{Binding EvaluateCommand}" IsEnabled="{Binding CanEdit}" Margin="8,0" ToolTip="正式数据门槛未通过时，金融预警不会外发；已启用渠道的数据质量提醒可提交。"/></WrapPanel>
-  <StackPanel Grid.Row="1"><TextBlock Text="{Binding OverviewText}" Style="{DynamicResource UiBodyText}" Margin="0,0,0,8"/><TextBlock Text="{Binding Status}" AutomationProperties.LiveSetting="Polite" Style="{DynamicResource UiStatusWarningText}" Margin="0,0,0,8"/></StackPanel>
+  <StackPanel Grid.Row="1"><TextBlock Text="{Binding OverviewText}" Style="{DynamicResource UiBodyText}" Margin="0,0,0,8"/><TextBlock Text="{Binding Status}" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,8">
+   <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource UiStatusText}">
+    <Style.Triggers><DataTrigger Binding="{Binding OperationFailed}" Value="True">
+     <Setter Property="Foreground" Value="{DynamicResource BrandStatusErrorBrush}"/>
+    </DataTrigger></Style.Triggers>
+   </Style></TextBlock.Style>
+  </TextBlock></StackPanel>
   <TabControl Grid.Row="2">
    <TabItem Header="事件与证据"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="8">
     <WrapPanel Margin="0,0,0,6"><ComboBox ItemsSource="{Binding Lanes}" SelectedItem="{Binding Lane}" Width="180" AutomationProperties.Name="预警车道"/><ComboBox ItemsSource="{Binding States}" SelectedItem="{Binding State}" Width="140" Margin="8,0" AutomationProperties.Name="事件状态"/><DatePicker SelectedDateFormat="Short" SelectedDate="{Binding From}" Width="130" AutomationProperties.Name="事件开始日期"/><TextBlock Text="至" Margin="6" VerticalAlignment="Center"/><DatePicker SelectedDateFormat="Short" SelectedDate="{Binding To}" Width="130" AutomationProperties.Name="事件结束日期"/></WrapPanel>

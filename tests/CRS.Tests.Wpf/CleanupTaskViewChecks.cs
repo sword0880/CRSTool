@@ -126,6 +126,9 @@ internal static class CleanupTaskViewChecks
         if(content.Children.OfType<Button>().Count()!=1||content.Children.OfType<ProgressBar>().Any()||content.Children.OfType<ItemsControl>().Any())throw new Exception("设置窗体仍显示清理进度或结果控件。");
         if(content.Children.OfType<TextBlock>().Any(x=>x.Text.Contains("17 个文件")))throw new Exception("后台完成结果出现在设置窗体。");
         Capture(host,Path.Combine(directory,"settings-submit-only-640.png"));host.Close();
+        var surface=(FrameworkElement)window.FindName("PluginSurface");
+        if(Grid.GetRow(notice)<=Grid.GetRow(surface)||Grid.GetRow(notice)>=Grid.GetRow((FrameworkElement)window.FindName("ShellFooter")))
+            throw new Exception("清理完成提醒必须独占工作区与底栏之间的一行。");
         await model.DismissTaskNotificationCommand.ExecuteAsync(null);await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         if(notice.Visibility!=Visibility.Collapsed)throw new Exception("已读提醒没有收起。");
         Capture(window,Path.Combine(directory,"main-notification-read-1040.png"));

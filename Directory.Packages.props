@@ -1,5 +1,6 @@
 <Project>
   <ItemGroup>
+    <PackageVersion Include="Npgsql" Version="10.0.4" />
     <!-- 服务宿主使用当前离线缓存中可复现的扩展版本；与 .NET 10 联合构建验证。 -->
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="8.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.0" />

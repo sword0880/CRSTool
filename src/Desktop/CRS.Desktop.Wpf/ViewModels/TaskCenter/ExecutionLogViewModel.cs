@@ -18,7 +18,9 @@ public partial class ExecutionLogViewModel : ObservableObject, IDisposable
     private bool disposed;
     public CancellationToken Lifetime=>token;
     public string ExecutionId=>record.ExecutionId;
-    public string TaskLabel=>record.PluginId+" / "+record.JobId;
+    public string? TaskName {get;init;}
+    public string TaskIdentity=>record.PluginId+" / "+record.JobId;
+    public string TaskLabel=>TaskName??TaskIdentity;
     private bool IsCleanup=>record.PluginId==DataCleanupTask.ServiceId&&record.JobId==DataCleanupTask.JobId;
     public bool IsRunning=>record.Result=="Running";
     public string StateLabel=>ResultLabel(record.Result);

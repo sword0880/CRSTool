@@ -38,13 +38,22 @@ internal static class VpnSettingsViewChecks
                 {
                     await fixture.RefreshStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
                     var list = (ItemsControl)view.FindName("NodeList");
-                    var address = (TextBox)view.FindName("SubscriptionInput");
+                    var address = (PasswordBox)view.FindName("SubscriptionInput");
                     var refresh = (Wpf.Ui.Controls.Button)view.FindName("RefreshButton");
                     var status = (TextBlock)view.FindName("Status");
                     var details = (ItemsControl)view.FindName("SubscriptionDetails");
                     var regions = (ListBox)view.FindName("Regions");
                     var count = (TextBlock)view.FindName("NodeCount");
-                    if (address.Text != VpnFixture.Address || list.Items.Count != 1 ||
+                    var reveal = (CheckBox)view.FindName("RevealAddress");
+                    var visible = (TextBox)view.FindName("VisibleAddress");
+                    if (visible.IsVisible || visible.Text.Length != 0 || address.Password != VpnFixture.Address)
+                        throw new Exception("订阅地址默认应遮蔽。");
+                    reveal.IsChecked = true;
+                    if (!visible.IsVisible || visible.Text != VpnFixture.Address) throw new Exception("无法主动查看订阅地址。");
+                    view.Visibility = Visibility.Collapsed;
+                    view.Visibility = Visibility.Visible;
+                    if (reveal.IsChecked != false || visible.IsVisible) throw new Exception("返回 VPN 页时未恢复遮蔽。");
+                    if (visible.Text.Length != 0 || address.Password != VpnFixture.Address || list.Items.Count != 1 ||
                         details.Items.Count != 1 || refresh.IsEnabled || !status.Text.Contains("测速"))
                         throw new InvalidOperationException("进入 VPN 设置后应先展示已有节点，并自动加载测速。");
 

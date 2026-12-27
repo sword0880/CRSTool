@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Windows.Data;
 using System.Windows.Controls;
 using System.Windows;
 using System.Windows.Input;
@@ -99,4 +101,23 @@ public partial class BackgroundServicePage : UserControl
         if(model.Lifetime.IsCancellationRequested){model.Dispose();return;}
         new ExecutionLogWindow(model){Owner=Window.GetWindow(this)}.ShowDialog();
     }
+}
+
+/// <summary>目录异步返回或历史任务已经下线时保留原编号。</summary>
+public sealed class HistoryTaskNameConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type type, object parameter, CultureInfo culture)
+    {
+        if(values[0] is not ExecutionRecord record)return "";
+        return values[1] is IReadOnlyDictionary<(string,string),string> names
+            && names.TryGetValue((record.PluginId,record.JobId),out var name) ? name : record.JobId;
+    }
+    public object[] ConvertBack(object value, Type[] types, object parameter, CultureInfo culture)=>throw new NotSupportedException();
+}
+
+public sealed class HistoryResultConverter : IValueConverter
+{
+    public object Convert(object value, Type type, object parameter, CultureInfo culture)=>
+        value is string result ? ExecutionLogViewModel.ResultLabel(result) : "";
+    public object ConvertBack(object value, Type type, object parameter, CultureInfo culture)=>throw new NotSupportedException();
 }

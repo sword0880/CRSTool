@@ -28,6 +28,7 @@ public partial class ExitAlertViewModel(IExitAlertWorkspace workspace,IEtfResear
     [ObservableProperty] private DateTime? to=Today;
     [ObservableProperty] private bool busy;
     [ObservableProperty] private string status="由后台评价公开日终数据；尚未通过正式数据门槛时只作研究预览。";
+    [ObservableProperty] private bool operationFailed;
     [ObservableProperty] private string overviewText="尚未读取服务状态";
     [ObservableProperty] private string detail="选择事件查看输入证据、时间与变更记录。";
     [ObservableProperty] private ExitAlertEvent? selectedEvent;
@@ -63,9 +64,10 @@ public partial class ExitAlertViewModel(IExitAlertWorkspace workspace,IEtfResear
     private async Task Run(Func<Task> action)
     {
         if(Busy||lifetime.IsCancellationRequested)return;Busy=true;
+        OperationFailed=false;
         try{await action();}
         catch(OperationCanceledException){Status="已停止等待；已受理的后台任务可在任务管理查看。";}
-        catch(Exception error){Status=error is InvalidDataException?error.Message:"预警操作未完成，请检查后台服务状态后刷新重试（"+error.GetType().Name+"）。";}
+        catch(Exception error){OperationFailed=true;Status=error is InvalidDataException?error.Message:"预警操作未完成，请检查后台服务状态后刷新重试（"+error.GetType().Name+"）。";}
         finally{Busy=false;}
     }
     private ExitAlertFilter Filter()=>new(Lane switch{"数据核查"=>"DataQuality","ETF份额异常"=>"EtfOutflow","机构最低净减少证据"=>"InstitutionEvidence",_=>null},
@@ -80,10 +82,23 @@ public partial class ExitAlertViewModel(IExitAlertWorkspace workspace,IEtfResear
     private async Task LoadEventsAsync()
     {
         var filter=Filter();SelectedEvent=null;Events.Clear();
-        var rows=await workspace.AlertEventsAsync(filter,lifetime);var overview=await workspace.AlertOverviewAsync(lifetime);
+        OverviewText="正在读取服务状态…";Status="正在查询预警事件…";
+        ExitAlertOverview overview;
+        List<ExitAlertEvent> rows;
+        try
+        {
+            rows=await workspace.AlertEventsAsync(filter,lifetime);
+            overview=await workspace.AlertOverviewAsync(lifetime);
+        }
+        catch
+        {
+            OverviewText="本次未取得服务状态。";
+            throw;
+        }
         // 编辑筛选期间返回的旧快照不能显示为新条件的结果。
-        if(filter!=Filter()){Status="筛选已改变，请重新查询。";return;}
+        if(filter!=Filter()){OverviewText="筛选条件已改变。";Status="筛选已改变，请重新查询。";return;}
         foreach(var row in rows)Events.Add(row);
+        Status=$"当前筛选共 {Events.Count} 条事件。";
         OverviewText=$"监控{overview.MonitoredFunds}只 · 已核验可比口径{overview.ComparableFunds}只 · 待核事实{overview.PendingFacts}条 · 活跃事件{overview.ActiveEvents}条\n"
             +(overview.DataAcceptancePassed?"真实数据门槛通过":"研究预览：真实250日或连续20交易日等门槛尚未全部通过，金融预警禁止外发。")+"\n"+overview.MarketRiskState;
     }

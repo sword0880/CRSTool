@@ -20,17 +20,36 @@ public partial class VpnSettingsView : UserControl
         InitializeComponent();
         IsVisibleChanged += async (_, _) =>
         {
+            if (!IsVisible) RevealAddress.IsChecked = false;
             if (IsVisible && !addressLoaded)
                 await RunAsync(LoadAsync);
         };
         Unloaded += (_, _) => ClearInputs();
     }
 
+    // 仅在用户主动查看时保留明文编辑框，隐藏或切页时清空其内容及撤销历史。
+    private void OnRevealAddress(object sender, RoutedEventArgs e)
+    {
+        var reveal = RevealAddress.IsChecked == true;
+        if (reveal)
+        {
+            VisibleAddress.Text = SubscriptionInput.Password;
+            SubscriptionInput.Clear();
+        }
+        else
+        {
+            SubscriptionInput.Password = VisibleAddress.Text;
+            VisibleAddress.Clear();
+        }
+        SubscriptionInput.Visibility = reveal ? Visibility.Collapsed : Visibility.Visible;
+        VisibleAddress.Visibility = reveal ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private async Task LoadAsync(CancellationToken token)
     {
         var result = await WorkerVpnClient.ReadWithAddressAsync(client, token);
         token.ThrowIfCancellationRequested();
-        SubscriptionInput.Text = result.SubscriptionAddress ?? "";
+        SubscriptionInput.Password = result.SubscriptionAddress ?? "";
         addressLoaded = true;
         await LoadNodesAsync(result, token);
     }
@@ -45,13 +64,16 @@ public partial class VpnSettingsView : UserControl
     internal void ClearInputs()
     {
         operation?.Cancel();
+        RevealAddress.IsChecked = false;
+        VisibleAddress.Clear();
         SubscriptionInput.Clear();
         addressLoaded = false;
     }
 
     private async void OnSave(object sender, RoutedEventArgs e)
     {
-        var address = SubscriptionInput.Text.Trim();
+        RevealAddress.IsChecked = false;
+        var address = SubscriptionInput.Password.Trim();
         if (address.Length == 0)
         {
             Status.Text = "请填写 HTTPS 订阅地址。";
@@ -62,7 +84,7 @@ public partial class VpnSettingsView : UserControl
         {
             var saved = await WorkerVpnClient.SaveAsync(client, address, token);
             token.ThrowIfCancellationRequested();
-            SubscriptionInput.Text = address;
+            SubscriptionInput.Password = address;
             addressLoaded = true;
             await LoadNodesAsync(saved, token);
         });
@@ -87,6 +109,7 @@ public partial class VpnSettingsView : UserControl
         {
             var result = await WorkerVpnClient.SaveAsync(client, "", token);
             token.ThrowIfCancellationRequested();
+            RevealAddress.IsChecked = false;
             SubscriptionInput.Clear();
             addressLoaded = true;
             ShowResult(result);
@@ -119,7 +142,7 @@ public partial class VpnSettingsView : UserControl
 
     private void SetBusy(bool busy)
     {
-        SubscriptionInput.IsEnabled = !busy;
+        SubscriptionInput.IsEnabled = VisibleAddress.IsEnabled = RevealAddress.IsEnabled = !busy;
         SubscriptionActions.IsEnabled = !busy;
         RefreshButton.IsEnabled = !busy;
         BusyIndicator.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;

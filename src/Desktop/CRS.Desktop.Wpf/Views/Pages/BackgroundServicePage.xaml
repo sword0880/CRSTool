@@ -3,6 +3,21 @@
  xmlns:time="clr-namespace:CRS.Plugin.Wpf;assembly=CRS.Plugin.Wpf"
  xmlns:pages="clr-namespace:CRS.DesktopClient.Views.Pages">
  <UserControl.Resources>
+  <Style x:Key="PlanCheck" TargetType="CheckBox" BasedOn="{x:Static DataGridCheckBoxColumn.DefaultElementStyle}">
+   <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <pages:HistoryTaskNameConverter x:Key="TaskName"/>
+  <pages:HistoryResultConverter x:Key="ResultLabel"/>
+  <Style x:Key="HistoryResult" TargetType="TextBlock" BasedOn="{StaticResource UiEllipsisCell}">
+   <Setter Property="ToolTip" Value="{Binding Result}"/>
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding Result}" Value="Failed"><Setter Property="Foreground" Value="{DynamicResource BrandStatusErrorBrush}"/></DataTrigger>
+    <DataTrigger Binding="{Binding Result}" Value="Rejected"><Setter Property="Foreground" Value="{DynamicResource BrandStatusErrorBrush}"/></DataTrigger>
+    <DataTrigger Binding="{Binding Result}" Value="RetryDeferred"><Setter Property="Foreground" Value="{DynamicResource BrandStatusWarningBrush}"/></DataTrigger>
+    <DataTrigger Binding="{Binding Result}" Value="AccessBlocked"><Setter Property="Foreground" Value="{DynamicResource BrandStatusWarningBrush}"/></DataTrigger>
+    <DataTrigger Binding="{Binding Result}" Value="Running"><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger>
+   </Style.Triggers>
+  </Style>
   <time:BeijingTimestampConverter x:Key="BeijingTimestamp"/>
   <BooleanToVisibilityConverter x:Key="TaskButtonVisibility"/>
   <Style x:Key="ActivityReason" TargetType="TextBlock">
@@ -51,7 +66,7 @@
       <DataGrid.Columns>
        <DataGridTextColumn Header="任务" Binding="{Binding Row.Name}" Width="156" ElementStyle="{DynamicResource UiEllipsisCell}"/>
        <DataGridTextColumn Header="当前进展" Binding="{Binding ReasonText}" Width="370" ElementStyle="{StaticResource ActivityReason}"/>
-       <DataGridTextColumn Header="开始／清理提交时间（北京时间）" Binding="{Binding ActivityTime,Converter={StaticResource BeijingTimestamp}}" Width="222" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+       <DataGridTextColumn Header="开始／清理提交时间（北京时间）" Binding="{Binding ActivityTime,Converter={StaticResource BeijingTimestamp}}" Width="248" ElementStyle="{DynamicResource UiEllipsisCell}"/>
        <DataGridTextColumn Header="插件" Binding="{Binding Row.PluginId}" Width="150" ElementStyle="{DynamicResource UiEllipsisCell}"/>
        <DataGridTextColumn Header="任务编号（英文）" Binding="{Binding Row.JobId}" Width="160" ElementStyle="{DynamicResource UiEllipsisCell}"/>
        <DataGridTextColumn Header="来源等待至（北京时间）" Binding="{Binding Row.NotBefore,Converter={StaticResource BeijingTimestamp}}" Width="194" ElementStyle="{DynamicResource UiEllipsisCell}"/>
@@ -110,16 +125,16 @@
     <pages:TaskPlanDataGrid x:Name="PlansGrid" FrozenColumnCount="1" AutomationProperties.Name="服务计划" Style="{DynamicResource {x:Type DataGrid}}" Grid.Row="1" MouseDoubleClick="OnPlanDoubleClick" PreviewKeyDown="OnPlanKeyDown" SelectionMode="Single" ItemsSource="{Binding PlanRows}" SelectedItem="{Binding SelectedPlan}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
      <pages:TaskPlanDataGrid.Columns>
       <DataGridTextColumn Header="任务" Binding="{Binding Name}" Width="188" ElementStyle="{DynamicResource UiEllipsisCell}"/>
-      <DataGridTextColumn Header="执行周期" Binding="{Binding Cron}" Width="120" ElementStyle="{DynamicResource UiEllipsisCell}"/>
-      <DataGridCheckBoxColumn Header="启用" Binding="{Binding Enabled,Mode=OneWay}" IsThreeState="True"/>
+      <DataGridCheckBoxColumn Header="启用" Width="68" Binding="{Binding Enabled,Mode=OneWay}" IsThreeState="True" ElementStyle="{StaticResource PlanCheck}"/>
       <DataGridTextColumn Header="当前状态" Binding="{Binding StateText}" Width="110" ElementStyle="{DynamicResource UiEllipsisCell}"/>
       <DataGridTextColumn Header="下次执行时间（北京时间）" Binding="{Binding NextDueText}" SortMemberPath="NextDueAt" Width="196" ElementStyle="{DynamicResource UiEllipsisCell}">
        <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource UiPluginTableHeader}"><Setter Property="ToolTip" Value="显示计划时间或重试时间。旧版后台未提供计划时间时，按 Cron 和任务时区推算。"/></Style></DataGridTextColumn.HeaderStyle>
       </DataGridTextColumn>
       <DataGridTextColumn Header="上次执行时间（北京时间）" Binding="{Binding LastStartedText}" SortMemberPath="LastStartedAt" Width="186" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="执行周期" Binding="{Binding Cron}" Width="120" ElementStyle="{DynamicResource UiEllipsisCell}"/>
       <DataGridTextColumn Header="任务编号（英文）" Binding="{Binding JobId}" Width="156" ElementStyle="{DynamicResource UiEllipsisCell}"/><DataGridTextColumn Header="插件" Binding="{Binding PluginId}" Width="164" ElementStyle="{DynamicResource UiEllipsisCell}"/>
       <DataGridTextColumn Header="修订" Binding="{Binding Revision}" ElementStyle="{DynamicResource UiNumericCell}"/>
-      <DataGridCheckBoxColumn Header="计划待生效" Binding="{Binding NeedsReconcile,Mode=OneWay}" IsThreeState="True">
+      <DataGridCheckBoxColumn Header="计划待生效" Binding="{Binding NeedsReconcile,Mode=OneWay}" IsThreeState="True" ElementStyle="{StaticResource PlanCheck}">
        <DataGridCheckBoxColumn.HeaderStyle><Style TargetType="DataGridColumnHeader"><Setter Property="ToolTip" Value="勾选表示计划已保存，后台正在应用；该标记不表示任务运行或排队。"/></Style></DataGridCheckBoxColumn.HeaderStyle>
       </DataGridCheckBoxColumn>
      </pages:TaskPlanDataGrid.Columns>
@@ -141,30 +156,48 @@
       <TextBlock Text="任务" VerticalAlignment="Center" Margin="0,0,8,0"/>
       <ComboBox x:Name="HistoryJobFilter" AutomationProperties.Name="筛选任务" Width="190" IsEditable="True" IsTextSearchEnabled="False" ItemsSource="{Binding HistoryJobs}" Text="{Binding HistoryJob,UpdateSourceTrigger=PropertyChanged}" ToolTip="仅列出所选插件的任务。留空查询该范围内的全部任务，也可输入任务编号" Margin="0,0,12,8"/>
       <CheckBox x:Name="OnlyIssuesCheckBox" Content="仅异常" IsChecked="{Binding OnlyIssues}" VerticalAlignment="Center" Margin="0,0,12,8" ToolTip="服务端筛选非成功、非运行、非主动取消的异常执行；来源冷却或插件启动异常不一定有执行记录。"/>
-      <Button Content="查询记录" Command="{Binding FilterHistoryCommand}" Margin="0,0,12,8"/>
+      <Button Content="查询记录" ToolTip="仅查询后台保留的记录，修改条件后点击此处刷新。" Command="{Binding FilterHistoryCommand}" Margin="0,0,12,8"/>
       <Button x:Name="ViewLogButton" Content="查看日志" Click="OnViewLog" ToolTip="请先选择一条执行记录，也可双击或按 Enter 查看日志" ToolTipService.ShowOnDisabled="True" Margin="0,0,0,8">
        <Button.Style><Style TargetType="Button" BasedOn="{StaticResource UiSecondaryButton}">
         <Style.Triggers><DataTrigger Binding="{Binding SelectedItem, ElementName=HistoryGrid}" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers>
        </Style></Button.Style>
       </Button>
      </WrapPanel>
-     <TextBlock Text="日期含首尾两天。插件或任务留空时，查询相应范围内的全部记录。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextSecondaryBrush}"/>
+     <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource BrandTextSecondaryBrush}" AutomationProperties.LiveSetting="Polite">
+      <TextBlock.Style>
+       <Style TargetType="TextBlock">
+        <Setter Property="Text" Value="日期含首尾两天，留空表示全部插件或任务。双击记录或按 Enter 查看日志。"/>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding LoadingHistoryOptions}" Value="True">
+          <Setter Property="Text" Value="正在加载任务目录，名称返回前暂时显示任务编号。"/>
+         </DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </TextBlock.Style>
+     </TextBlock>
      <TextBlock Text="{Binding PendingStatus}" Style="{StaticResource PlanFeedback}"/>
      <DataGrid x:Name="PendingRequestsGrid" ItemsSource="{Binding PendingRequests}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" MaxHeight="120">
       <DataGrid.Style><Style TargetType="DataGrid"><Style.Triggers><Trigger Property="HasItems" Value="False"><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers></Style></DataGrid.Style>
       <DataGrid.Columns><DataGridTextColumn Header="等待开始的请求" Binding="{Binding RequestId}"/><DataGridTextColumn Header="插件" Binding="{Binding PluginId}"/><DataGridTextColumn Header="任务" Binding="{Binding JobId}"/><DataGridTextColumn Header="最早执行时间（北京时间）" Binding="{Binding NotBefore,Converter={StaticResource BeijingTimestamp},TargetNullValue=等待调度}"/></DataGrid.Columns>
      </DataGrid>
      <TextBlock Text="{Binding HistorySummary}" Style="{StaticResource PlanFeedback}" AutomationProperties.LiveSetting="Polite"/>
-     <TextBlock Text="仅显示后台保留的记录。点击“查询记录”刷新，双击行或按 Enter 查看日志。" Foreground="{DynamicResource BrandTextSecondaryBrush}" Margin="0,4" TextWrapping="Wrap"/>
     </StackPanel>
-    <DataGrid x:Name="HistoryGrid" AutomationProperties.Name="执行记录" FrozenColumnCount="1" Grid.Row="1" ItemsSource="{Binding History}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" MouseDoubleClick="OnHistoryDoubleClick" PreviewKeyDown="OnHistoryKeyDown" SelectionMode="Single">
+    <DataGrid x:Name="HistoryGrid" AutomationProperties.Name="执行记录" FrozenColumnCount="1" Grid.Row="1" Style="{DynamicResource UiDenseDataGrid}" ItemsSource="{Binding History}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" MouseDoubleClick="OnHistoryDoubleClick" PreviewKeyDown="OnHistoryKeyDown" SelectionMode="Single">
     <DataGrid.Columns>
-     <DataGridTextColumn Header="任务" Binding="{Binding JobId}" Width="170" ElementStyle="{DynamicResource UiEllipsisCell}"/>
-     <DataGridTextColumn Header="结果" Binding="{Binding Result}" Width="110" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+     <DataGridTextColumn Header="任务" Width="192" SortMemberPath="JobId" ElementStyle="{StaticResource UiEllipsisCell}">
+      <DataGridTextColumn.Binding>
+       <MultiBinding Converter="{StaticResource TaskName}" Mode="OneWay">
+        <Binding/>
+        <Binding RelativeSource="{RelativeSource AncestorType=DataGrid}" Path="DataContext.HistoryTaskNames"/>
+       </MultiBinding>
+      </DataGridTextColumn.Binding>
+     </DataGridTextColumn>
+     <DataGridTextColumn Header="结果" Binding="{Binding Result,Converter={StaticResource ResultLabel}}" Width="106" ElementStyle="{StaticResource HistoryResult}"/>
      <DataGridTextColumn Header="开始时间（北京时间）" Binding="{Binding StartedUtc,Converter={StaticResource BeijingTimestamp}}" Width="176" ElementStyle="{DynamicResource UiEllipsisCell}"/>
      <DataGridTextColumn Header="结束时间（北京时间）" Binding="{Binding EndedUtc,Converter={StaticResource BeijingTimestamp}}" Width="176" ElementStyle="{DynamicResource UiEllipsisCell}"/>
      <DataGridTextColumn Header="尝试" Binding="{Binding Attempt}" Width="64" ElementStyle="{DynamicResource UiNumericCell}"/>
-     <DataGridTextColumn Header="插件" Binding="{Binding PluginId}" Width="166" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+     <DataGridTextColumn Header="插件" Binding="{Binding PluginId}" Width="148" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+     <DataGridTextColumn Header="任务编号（英文）" Binding="{Binding JobId}" Width="186" ElementStyle="{DynamicResource UiEllipsisCell}"/>
     </DataGrid.Columns>
    </DataGrid></Grid></TabItem>
    <TabItem x:Name="ServiceStatusTab" Header="服务状态"><pages:WorkerStatusPage/></TabItem>

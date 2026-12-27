@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using CRS.Worker.Abstractions;
 using System.Security.Cryptography;
 using System.Text;
 using CRS.Plugins.XueqiuWatch.Core;
@@ -10,8 +12,15 @@ internal sealed partial class WatchStore : IDisposable
     private const int ApplicationId = 1481723735;
     private readonly SqliteConnection db;
 
-    public WatchStore(string directory, byte[] key)
+    public WatchStore(string directory, byte[] key, IBackgroundStartupDiagnostics? diagnostics = null)
     {
+        var started = Stopwatch.GetTimestamp();
+        void Mark(BackgroundStartupPhase phase)
+        {
+            var elapsed = Stopwatch.GetElapsedTime(started);
+            diagnostics?.ReportStartup(phase, (long)elapsed.TotalMilliseconds);
+            started = Stopwatch.GetTimestamp();
+        }
         if (key.Length != 32) throw new ArgumentException("插件存储密钥无效。", nameof(key));
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "opinions.db");
@@ -26,7 +35,9 @@ internal sealed partial class WatchStore : IDisposable
         }.ToString());
         try
         {
+            Mark(BackgroundStartupPhase.StorageDriver);
             db.Open();
+            Mark(BackgroundStartupPhase.StorageOpen);
             if (string.IsNullOrEmpty(Scalar("PRAGMA cipher_version")?.ToString()))
                 throw new InvalidDataException("未能启用观点库加密。");
             Execute("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;");
@@ -40,40 +51,57 @@ internal sealed partial class WatchStore : IDisposable
             }
             else if (application != ApplicationId || version is < 1 or > 26)
                 throw new InvalidDataException("观点库存储格式不兼容。");
-            if (version == 1) InitializeLeads();
-            if (version < 3) InitializeLeadScope();
-            if (version < 4) InitializeAuthorFeeds();
-            if (version < 5) InitializeLeadArticleMetadata();
-            if (version < 6) InitializeTrackedAuthors();
-            if (version < 7) InitializeGoogleAlerts();
-            if (version < 8) InitializeRssProxy();
-            if (version < 9) InitializePostBodies();
-            if (version < 10) InitializeFullTextFeeds();
-            if (version < 11) InitializeGoogleConnection();
-            if (version < 12) InitializeOriginalPages();
-            if (version < 13) InitializeOriginalPageDetails();
-            if (version < 14) InitializeTimelines();
-            if (version < 15) InitializeBackfill();
-            if (version < 16) InitializeStockMentions();
-            if (version < 17) InitializeHiddenStocks();
-            if (version < 18) InitializeRemoveLegacyFeeds();
-            if (version < 19) InitializeStockDirectory();
-            if (version < 20) InitializeLoginSession();
-            if (version < 21) InitializeEndpointPauses();
-            if (version < 22) InitializeTimelineBatch();
-            if (version < 23) InitializeDefaultAuthors();
-            if (version < 24) InitializeTimelineContinuation();
-            if (version < 25) InitializeTimelineSuccessTime();
-            if (version < 26) InitializeApiLoginStatusScope();
-            InitializeCollectionFrequency();
-            InitializePortfolios();
-            LoadStockDirectory();
+            Mark(BackgroundStartupPhase.StorageIdentity);
+            if (version < 26) Migrate(version);
+            // v26 后新增的表没有提升版本号。只在对象不齐时走原有幂等建表事务。
+            var complete = Convert.ToInt32(Scalar("""
+                SELECT count(*) FROM sqlite_schema
+                WHERE (type='table' AND name IN ('collection_frequency','portfolio','portfolio_event',
+                    'portfolio_history','portfolio_draft','portfolio_nav','portfolio_snapshot'))
+                    OR (type='index' AND name='portfolio_time' AND tbl_name='portfolio_event')
+                """)) == 8;
+            if (!complete)
+            {
+                InitializeCollectionFrequency();
+                InitializePortfolios();
+            }
+            Mark(complete && version == 26 ? BackgroundStartupPhase.StorageReady : BackgroundStartupPhase.StorageMigration);
+            LoadStockDirectory(Mark);
         }
         catch
         {
             db.Dispose();
             throw;
         }
+    }
+
+    private void Migrate(int version)
+    {
+        if (version == 1) InitializeLeads();
+        if (version < 3) InitializeLeadScope();
+        if (version < 4) InitializeAuthorFeeds();
+        if (version < 5) InitializeLeadArticleMetadata();
+        if (version < 6) InitializeTrackedAuthors();
+        if (version < 7) InitializeGoogleAlerts();
+        if (version < 8) InitializeRssProxy();
+        if (version < 9) InitializePostBodies();
+        if (version < 10) InitializeFullTextFeeds();
+        if (version < 11) InitializeGoogleConnection();
+        if (version < 12) InitializeOriginalPages();
+        if (version < 13) InitializeOriginalPageDetails();
+        if (version < 14) InitializeTimelines();
+        if (version < 15) InitializeBackfill();
+        if (version < 16) InitializeStockMentions();
+        if (version < 17) InitializeHiddenStocks();
+        if (version < 18) InitializeRemoveLegacyFeeds();
+        if (version < 19) InitializeStockDirectory();
+        if (version < 20) InitializeLoginSession();
+        if (version < 21) InitializeEndpointPauses();
+        if (version < 22) InitializeTimelineBatch();
+        if (version < 23) InitializeDefaultAuthors();
+        if (version < 24) InitializeTimelineContinuation();
+        if (version < 25) InitializeTimelineSuccessTime();
+        if (version < 26) InitializeApiLoginStatusScope();
     }
 
     private void Initialize()

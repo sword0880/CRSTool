@@ -74,3 +74,5 @@ dotnet run --project tests/Plugin/CRS.Tests.NationalTeamWatch -c Release -- --co
 ## HTTP 读取
 
 [CRS.Net.Http](../CRS.Net.Http) 负责有限长度的响应正文读取和 Retry-After 解析，只依赖 BCL。保留原命名空间及两个类型转发。来源配额、超时和策略由调用方管理。历史日期兼容入口仍留在 Common。
+
+[CRS.Text](../CRS.Text) 承载 HtmlText 的纯 BCL 实现，保留 CRS.Common.Text 命名空间。历史二进制引用经 Common 转发。宿主、Runner 和独立插件共享同一实现。

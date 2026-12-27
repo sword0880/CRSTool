@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using CRS.Worker.Abstractions;
 using CRS.Plugins.XueqiuWatch.Core;
 
 namespace CRS.Plugins.XueqiuWatch.Jobs;
@@ -5,6 +8,16 @@ namespace CRS.Plugins.XueqiuWatch.Jobs;
 internal sealed partial class WatchStore
 {
     private sealed record DirectorySnapshot(Security[] Current, Security[] PreviousNames);
+
+    // 读取沿用 Web 命名和大小写规则。写入仍走 WatchProtocol，保留旧快照的字节比较语义。
+    [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, IgnoreReadOnlyProperties = true,
+        GenerationMode = JsonSourceGenerationMode.Metadata)]
+    [JsonSerializable(typeof(DirectorySnapshot))]
+    private partial class DirectoryJson : JsonSerializerContext { }
+
+    private static DirectorySnapshot DecodeDirectory(string content) =>
+        JsonSerializer.Deserialize(content, DirectoryJson.Default.DirectorySnapshot)
+            ?? throw new InvalidDataException("股票目录为空。");
     private StockNameMatcher stockNames = StockNameMatcher.Empty;
 
     private void InitializeStockDirectory()
@@ -19,13 +32,16 @@ internal sealed partial class WatchStore
 
     internal bool NameIndexReady => stockNames.IndexReady;
 
-    private void LoadStockDirectory()
+    private void LoadStockDirectory(Action<BackgroundStartupPhase> mark)
     {
-        if (Scalar("SELECT stocks FROM stock_directory WHERE id=1") is string content)
-        {
-            var snapshot = WatchProtocol.Decode<DirectorySnapshot>(content);
-            stockNames = new(snapshot.Current, snapshot.PreviousNames);
-        }
+        var content = Scalar("SELECT stocks FROM stock_directory WHERE id=1");
+        mark(BackgroundStartupPhase.DirectoryRead);
+        if (content is null) return;
+        if (content is not string json) throw new InvalidDataException("股票目录格式错误。");
+        var snapshot = DecodeDirectory(json);
+        mark(BackgroundStartupPhase.DirectoryDecode);
+        stockNames = new(snapshot.Current, snapshot.PreviousNames);
+        mark(BackgroundStartupPhase.DirectoryMap);
     }
 
     internal bool HasStockDirectory(DateTimeOffset day) =>
@@ -35,7 +51,7 @@ internal sealed partial class WatchStore
     {
         using var transaction = db.BeginTransaction();
         var prior = Scalar("SELECT stocks FROM stock_directory WHERE id=1", transaction) as string;
-        var previous = prior is null ? new DirectorySnapshot([], []) : WatchProtocol.Decode<DirectorySnapshot>(prior);
+        var previous = prior is null ? new DirectorySnapshot([], []) : DecodeDirectory(prior);
         var current = stocks.ToDictionary(stock => stock.Key, StringComparer.Ordinal);
         var previousNames = previous.PreviousNames.Concat(previous.Current)
             .Where(stock => current.TryGetValue(stock.Key, out var listed) && listed.Name != stock.Name)

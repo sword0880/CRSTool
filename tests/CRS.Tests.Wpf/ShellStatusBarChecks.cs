@@ -65,7 +65,7 @@ internal static class ShellStatusBarChecks
         var bad=ShellStatusBarViewModel.Describe(normal with{Health=normal.Health! with{State="StorageFault"}});
         Check(bad.HealthTone=="Error" && bad.AttentionLabel=="服务故障 · 查看","数据库故障保持故障语义");
         var disconnected=ShellStatusBarViewModel.Describe(normal with{Code="ServiceUnavailable"});
-        Check(disconnected.HealthTone=="Error" && disconnected.TaskLabel.Contains("--") &&
+        Check(disconnected.HealthLabel=="服务状态未确认" && disconnected.HealthTone=="Error" && disconnected.TaskLabel.Contains("--") &&
               disconnected.AttentionLabel.EndsWith("未确认"),
             "断线后撤回旧任务数和旧零异常");
         var missingActivity=ShellStatusBarViewModel.Describe(normal);

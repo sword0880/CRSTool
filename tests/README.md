@@ -581,3 +581,7 @@ ETF超时性能专项：`CRS.Tests.WorkerEtf --adaptive-query-pages`验证V1新�
 - `--xueqiu-stock-directory` 检查延迟索引、同名消歧、改名、取消及目录更新，输出合成目录映射与两次名称识别耗时。
 - `--xueqiu-startup <发行包目录>` 在新的隔离数据目录建立合成密钥和 8000 条证券，再拉起配套宿主与 Runner。验证雪球、国家队启动及国家队概览。对照不同发行包时使用同一构建的测试程序，交错运行。分别记录插件加载与整机就绪时间。
 - `--storage-startup` 同时运行提供方契约测试。完整 SQLCipher 与内存预算组合使用相同输入、相同断言，详见[提供方接入说明](../src/Worker/CRS.Worker.Storage.Contracts/README.md)。
+
+## 来源预算与雪球启动
+
+独立 [PostgreSQL 联合验证](../src/Worker/CRS.Worker.Storage.PostgreSql/README.md) 使用临时实例。默认 Worker 测试无需 PostgreSQL。CRS.Tests.Background 的 --xueqiu-stock-directory 校验完整库路径、缺表与索引修复和阶段计时，--xueqiu-timeline 覆盖历史迁移，--xueqiu-startup <候选包> 验证 8000 条目录下的独立 Runner。

@@ -76,7 +76,7 @@ public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginE
         {
             cancellationToken.ThrowIfCancellationRequested();
             var key = context.OpenDataKey();
-            try { store = new WatchStore(context.DataDirectory, key); }
+            try { store = new WatchStore(context.DataDirectory, key, context as IBackgroundStartupDiagnostics); }
             finally { CryptographicOperations.ZeroMemory(key); }
             return ValueTask.CompletedTask;
         }

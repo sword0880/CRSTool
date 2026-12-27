@@ -407,7 +407,8 @@
           "CRS.FinancialData.Contracts": "[1.0.0, )",
           "CRS.Maintenance.Contracts": "[1.0.0, )",
           "CRS.Net.Http": "[1.0.0, )",
-          "CRS.Storage.Files": "[1.0.0, )"
+          "CRS.Storage.Files": "[1.0.0, )",
+          "CRS.Text": "[1.0.0, )"
         }
       },
       "crs.concurrency": {
@@ -434,6 +435,9 @@
         }
       },
       "crs.storage.files": {
+        "type": "Project"
+      },
+      "crs.text": {
         "type": "Project"
       },
       "crs.update.core": {

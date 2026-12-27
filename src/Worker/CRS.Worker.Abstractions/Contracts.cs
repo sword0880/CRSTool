@@ -1,5 +1,16 @@
 namespace CRS.Worker.Abstractions;
 
+/// <summary>只报告预定义阶段的耗时，不传路径、标识、密钥或异常正文。旧宿主可不提供。</summary>
+public interface IBackgroundStartupDiagnostics
+{
+    void ReportStartup(BackgroundStartupPhase phase, long elapsedMilliseconds);
+}
+
+public enum BackgroundStartupPhase
+{
+    StorageDriver, StorageOpen, StorageIdentity, StorageReady, StorageMigration, DirectoryRead, DirectoryDecode, DirectoryMap
+}
+
 /// <summary>后台插件只声明任务和处理器；调度器与持久计划由服务唯一持有。</summary>
 public interface IBackgroundPluginEntry
 {

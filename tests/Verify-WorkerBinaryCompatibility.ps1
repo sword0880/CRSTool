@@ -10,6 +10,8 @@ if(Test-Path -LiteralPath $contractFile){
     $bridge=[Runtime.Loader.AssemblyLoadContext]::new(('CRS.LegacyCleanup.'+[Guid]::NewGuid().ToString('N')),$true)
     try {
         $contracts=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($contractFile))
+        $textHelpersPath=Join-Path $CandidateDirectory 'CRS.Text.dll'
+        if(Test-Path -LiteralPath $textHelpersPath){$textHelpers=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($textHelpersPath))}
         $httpHelpersPath=Join-Path $CandidateDirectory 'CRS.Net.Http.dll'
         if(Test-Path -LiteralPath $httpHelpersPath){$httpHelpers=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($httpHelpersPath))}
         $concurrencyPath=Join-Path $CandidateDirectory 'CRS.Concurrency.dll'
@@ -19,6 +21,12 @@ if(Test-Path -LiteralPath $contractFile){
         $financialPath=Join-Path $CandidateDirectory 'CRS.FinancialData.Contracts.dll'
         if(Test-Path -LiteralPath $financialPath){$financial=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($financialPath))}
         $commonBridge=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath((Join-Path $CandidateDirectory 'CRS.Common.dll')))
+        if(Test-Path -LiteralPath $textHelpersPath){
+            foreach($type in $textHelpers.GetExportedTypes()){
+                if($commonBridge.GetType($type.FullName,$true) -ne $type){throw "文本类型转发不一致：$($type.FullName)"}
+            }
+            Write-Output "PASS 文本处理 $($textHelpers.GetExportedTypes().Count) 个历史类型转发。"
+        }
         if(Test-Path -LiteralPath $httpHelpersPath){
             foreach($type in $httpHelpers.GetExportedTypes()){
                 if($commonBridge.GetType($type.FullName,$true) -ne $type){throw "HTTP 类型转发不一致：$($type.FullName)"}
@@ -77,6 +85,8 @@ try{
         $context=[Runtime.Loader.AssemblyLoadContext]::new(('CRS.ApiAudit.'+[Guid]::NewGuid().ToString('N')),$true)
         $contexts+=,$context;$types=@{}
         # 公开接口引用Common的共享并发类型；在各自隔离上下文加载同代依赖，不能混用候选与旧发行。
+        $textHelpersPath=Join-Path $root 'CRS.Text.dll'
+        if(Test-Path -LiteralPath $textHelpersPath){$null=$context.LoadFromAssemblyPath([IO.Path]::GetFullPath($textHelpersPath))}
         $httpHelpersPath=Join-Path $root 'CRS.Net.Http.dll'
         if(Test-Path -LiteralPath $httpHelpersPath){$null=$context.LoadFromAssemblyPath([IO.Path]::GetFullPath($httpHelpersPath))}
         $concurrencyPath=Join-Path $root 'CRS.Concurrency.dll'

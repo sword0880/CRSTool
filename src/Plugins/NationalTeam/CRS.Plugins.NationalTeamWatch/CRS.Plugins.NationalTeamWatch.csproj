@@ -17,5 +17,6 @@
     <Reference Include="$(DesktopPluginHostDirectory)/CRS.Storage.Files.dll" Condition="Exists('$(DesktopPluginHostDirectory)/CRS.Storage.Files.dll')" />
     <Reference Include="$(DesktopPluginHostDirectory)/CRS.Concurrency.dll" Condition="Exists('$(DesktopPluginHostDirectory)/CRS.Concurrency.dll')" />
     <Reference Include="$(DesktopPluginHostDirectory)/CRS.Net.Http.dll" Condition="Exists('$(DesktopPluginHostDirectory)/CRS.Net.Http.dll')" />
+    <Reference Include="$(DesktopPluginHostDirectory)/CRS.Text.dll" Condition="Exists('$(DesktopPluginHostDirectory)/CRS.Text.dll')" />
  </ItemGroup>
 </Project>

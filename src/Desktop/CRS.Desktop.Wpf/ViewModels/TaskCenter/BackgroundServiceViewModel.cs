@@ -39,7 +39,8 @@ public partial class BackgroundServiceViewModel : ObservableObject
     public ObservableCollection<BackgroundPendingRequest> PendingRequests { get; } = [];
     [ObservableProperty] private string pendingStatus="尚未查询等待开始的请求。";
     /// <summary>日志始终绑定某次执行，查询管道与主页面共用同一服务和会话取消令牌。</summary>
-    public ExecutionLogViewModel CreateExecutionLog(ExecutionRecord record)=>new(record,client,lifetime);
+    public ExecutionLogViewModel CreateExecutionLog(ExecutionRecord record)=>
+        new(record,client,lifetime){TaskName=taskNames.GetValueOrDefault((record.PluginId,record.JobId))};
     public CancellationToken Lifetime=>lifetime;
     private bool scheduleSaved;
     public async Task<(bool Saved,string Message)> SaveScheduleAsync(TaskDefinition plan,string expression,string zone)

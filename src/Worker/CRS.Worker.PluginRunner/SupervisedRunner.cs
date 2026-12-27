@@ -33,7 +33,7 @@ internal static class SupervisedRunner
                         {
                             var directory=Path.GetFullPath(start.DataDirectory);
                             ownership=await AcquireOwnershipAsync(directory,token).ConfigureAwait(false);
-                            context=new(id,directory,start.DataKey,channel!);
+                            context=new(id,directory,start.DataKey,channel!,(phase,code)=>diagnostics?.Report(phase,code));
                         }
                         diagnostics=new BufferedRunnerDiagnostics(async(value,cancellation)=>{_=await channel!.CallAsync<bool>("Lifecycle",value,cancellation).ConfigureAwait(false);});diagnostics.Start();
                         catalog=new BackgroundPluginCatalog(onUnresponsive:()=>Environment.Exit(2),hostContext:_=>context??throw new InvalidDataException(),
@@ -105,10 +105,15 @@ internal static class SupervisedRunner
         }
     }
 
-    private sealed class RunnerContext(string id,string directory,byte[] sourceKey,RunnerChannel channel)
-        : IBackgroundHostContext,IBackgroundSourceContext,IBackgroundNotificationContext,IBackgroundFinancialDataContext,IDisposable
+    private sealed class RunnerContext(string id,string directory,byte[] sourceKey,RunnerChannel channel,Action<string,string> report)
+        : IBackgroundHostContext,IBackgroundSourceContext,IBackgroundNotificationContext,IBackgroundFinancialDataContext,IBackgroundStartupDiagnostics,IDisposable
     {
         private readonly byte[] key=sourceKey.ToArray();
+        public void ReportStartup(BackgroundStartupPhase phase,long elapsedMilliseconds)
+        {
+            if(Enum.IsDefined(phase) && elapsedMilliseconds>=0)
+                report("Startup."+phase,FormattableString.Invariant($"ElapsedMs={elapsedMilliseconds}"));
+        }
         public Task<CRS.Common.Net.FinancialDataReply> FetchFinancialDataAsync(CRS.Common.Net.FinancialDataRequest request,CancellationToken token)
             =>channel.CallAsync<CRS.Common.Net.FinancialDataReply>("FinancialData",request,token);
         public string PluginId=>id;

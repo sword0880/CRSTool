@@ -23,6 +23,7 @@
     <Reference Include="$(WorkerPluginHostDirectory)/CRS.Storage.Files.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.Storage.Files.dll')" />
     <Reference Include="$(WorkerPluginHostDirectory)/CRS.Concurrency.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.Concurrency.dll')" />
     <Reference Include="$(WorkerPluginHostDirectory)/CRS.Net.Http.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.Net.Http.dll')" />
+    <Reference Include="$(WorkerPluginHostDirectory)/CRS.Text.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.Text.dll')" />
     <Reference Include="$(WorkerPluginHostDirectory)/CRS.Worker.Abstractions.dll;$(WorkerPluginHostDirectory)/CRS.Common.dll;$(WorkerPluginBaselineDirectory)/CRS.Plugin.Abstractions.dll;$(WorkerPluginBaselineDirectory)/CRS.Documents.dll" />
   </ItemGroup>
 </Project>

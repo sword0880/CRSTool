@@ -21,4 +21,4 @@
 
 `OpenAsync` 默认顺序打开两项资源，取消或任一侧失败时释放已取得的资源。只有实现能保证两个连接独立、并行时不提前执行预算迁移，才覆盖默认实现。SQLCipher 对已有双库保留并行路径。
 
-[StorageProviderContractChecks.VerifyAsync](../../../tests/CRS.Tests.Background/StorageProviderContractChecks.cs) 只经提供方接口操作。为每种提供方传入全新隔离目录和临时密钥，验证修订冲突、命令去重及身份、来源冷却、回执与执行、重开时的中断恢复、历史游标。当前覆盖完整 SQLCipher 与 SQLCipher 任务库加内存预算两种装配。内存预算只用于同进程重开测试，不能替代数据库的强杀恢复测试。
+[StorageProviderContractChecks.VerifyAsync](../../../tests/CRS.Tests.Background/StorageProviderContractChecks.cs) 只经提供方接口操作。为每种提供方传入全新隔离目录和临时密钥，验证修订冲突、命令去重及身份、来源冷却、回执与执行、重开时的中断恢复、历史游标。当前覆盖完整 SQLCipher、SQLCipher 任务库加内存预算、SQLCipher 任务库加 [PostgreSQL 预算](../CRS.Worker.Storage.PostgreSql/README.md) 三种装配。内存预算只用于同进程重开测试，不能替代数据库的强杀恢复测试。

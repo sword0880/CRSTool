@@ -29,13 +29,16 @@
      <TextBlock Text="{Binding StateLabel}" Foreground="{Binding StateForeground}" FontWeight="SemiBold"/>
     </Border>
     <TextBlock Text="{Binding TaskLabel}" FontSize="16" FontWeight="SemiBold" Margin="0,0,12,0"
-               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding TaskLabel}"/>
+               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding TaskIdentity}"/>
    </DockPanel>
    <StackPanel Grid.Row="1" Margin="0,6,0,0">
     <TextBlock Text="{Binding ProgressLabel}" ToolTip="{Binding ProgressLabel}" Style="{DynamicResource UiHintText}"
                MaxHeight="38" LineHeight="19" TextTrimming="CharacterEllipsis"/>
     <Expander x:Name="LogDetails" Header="执行详情" Margin="0,6,0,0">
-     <TextBlock Text="{Binding ExecutionId,StringFormat=执行 ID：{0}}" Style="{StaticResource UiHintText}" TextWrapping="Wrap"/>
+     <StackPanel>
+      <TextBlock Text="{Binding TaskIdentity}" TextTrimming="CharacterEllipsis" ToolTip="{Binding TaskIdentity}" Style="{StaticResource UiHintText}"/>
+      <TextBlock Text="{Binding ExecutionId,StringFormat=执行 ID：{0}}" Style="{StaticResource UiHintText}" TextWrapping="Wrap"/>
+     </StackPanel>
     </Expander>
    </StackPanel>
   </Grid>

@@ -14,7 +14,26 @@ public partial class BackgroundServiceViewModel
     private DateOnly appliedHistoryStartDate;
     private DateOnly appliedHistoryEndDate;
     private readonly HashSet<(string PluginId,string JobId)> knownHistoryTasks = [(DataCleanupTask.ServiceId,DataCleanupTask.JobId)];
-    private bool loadingHistoryOptions;
+    [ObservableProperty] private bool loadingHistoryOptions;
+    // 仅用于显示，历史筛选和打开日志始终沿用后台的复合标识。
+    private Dictionary<(string PluginId,string JobId),string> taskNames = new()
+        { [(DataCleanupTask.ServiceId,DataCleanupTask.JobId)]="后台资料清理" };
+    public IReadOnlyDictionary<(string PluginId,string JobId),string> HistoryTaskNames => taskNames;
+
+    private void RememberTaskNames(IEnumerable<TaskDefinition> jobs)
+    {
+        // 每页仅在名称变化时发布新字典，保证已显示的行也能接收异步目录更新。
+        Dictionary<(string PluginId,string JobId),string>? next=null;
+        foreach(var job in jobs)
+        {
+            var key=(job.PluginId,job.JobId);
+            if(string.IsNullOrWhiteSpace(job.Name)||taskNames.GetValueOrDefault(key)==job.Name)continue;
+            (next??=new(taskNames))[key]=job.Name;
+        }
+        if(next is null)return;
+        taskNames=next;
+        OnPropertyChanged(nameof(HistoryTaskNames));
+    }
 
     partial void OnHistoryPluginChanged(string value)
     {
@@ -23,8 +42,12 @@ public partial class BackgroundServiceViewModel
             HistoryJob = "";
     }
 
-    private void UpdateHistorySuggestions() => RememberHistoryTasks(Jobs.Select(x => (x.PluginId,x.JobId))
-        .Concat(History.Select(x => (x.PluginId,x.JobId))).Concat(PendingRequests.Select(x => (x.PluginId,x.JobId))));
+    private void UpdateHistorySuggestions()
+    {
+        RememberTaskNames(Jobs);
+        RememberHistoryTasks(Jobs.Select(x => (x.PluginId,x.JobId))
+            .Concat(History.Select(x => (x.PluginId,x.JobId))).Concat(PendingRequests.Select(x => (x.PluginId,x.JobId))));
+    }
 
     private void RememberHistoryTasks(IEnumerable<(string PluginId,string JobId)> tasks)
     {
@@ -50,8 +73,8 @@ public partial class BackgroundServiceViewModel
 
     internal async Task LoadHistoryOptionsAsync()
     {
-        if (loadingHistoryOptions || lifetime.IsCancellationRequested) return;
-        loadingHistoryOptions = true;
+        if (LoadingHistoryOptions || lifetime.IsCancellationRequested) return;
+        LoadingHistoryOptions = true;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         deadline.CancelAfter(TimeSpan.FromSeconds(12));
         try
@@ -64,7 +87,7 @@ public partial class BackgroundServiceViewModel
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
         catch (BackgroundServiceException) { } // 保留已经知道的任务，仍可手工输入任务编号。
-        finally { loadingHistoryOptions = false; }
+        finally { LoadingHistoryOptions = false; }
     }
 
     private async Task<string> ReadHistoryOptionsAsync(string command, CancellationToken token)
@@ -77,6 +100,7 @@ public partial class BackgroundServiceViewModel
             token.ThrowIfCancellationRequested();
             if (page.Code == "RateLimited") { await Task.Delay(500, token); continue; }
             if (page.Code != "Ok") return page.Code;
+            RememberTaskNames(page.Jobs ?? []);
             RememberHistoryTasks((page.Jobs ?? []).Select(x => (x.PluginId,x.JobId)));
             cursor = page.NextCursor;
             if (cursor is null || !cursors.Add(cursor)) return "Ok";

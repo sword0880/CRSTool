@@ -99,7 +99,7 @@ public sealed class ServicePlanItem:ObservableObject
         _=>!job.Enabled?"已暂停":job.NeedsReconcile?"等待计划生效":job.NotBefore is not null?"等待再次执行":"等待执行"
     }) : (Cleanup?.TaskStatusKnown==true ? Cleanup.AutomaticCleanupPlan?.State switch
     {
-        "Running"=>"执行中", "Paused"=>"已暂停", "Unavailable"=>"任务不可用", "Due"=>"已到期", "NotStarted"=>"等待计划生效",
+        "Running"=>"执行中", "Paused"=>"维护暂停中", "Unavailable"=>"任务不可用", "Due"=>"已到期", "NotStarted"=>"等待计划生效",
         "Waiting" when Cleanup.AutomaticCleanupPlan.Failures>0=>"等待重试",
         "Waiting" when Cleanup.LatestTaskResult?.State is "Unavailable" or "Interrupted"=>"上次未完成",
         "Waiting"=>"等待执行", _=>"状态未确认"

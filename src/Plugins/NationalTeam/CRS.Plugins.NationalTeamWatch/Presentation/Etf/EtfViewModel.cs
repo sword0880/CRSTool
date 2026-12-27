@@ -49,6 +49,7 @@ public partial class EtfViewModel : ObservableObject
     public ObservableCollection<CollectionAttempt> CollectionAttempts { get; }=[];
     [ObservableProperty] private DateTime? coverageFrom=MarketToday.AddYears(-1);
     [ObservableProperty] private DateTime? coverageTo=MarketToday;
+    [ObservableProperty] private bool coverageFailed;
     [ObservableProperty] private string coverageStatus="选择ETF和日期区间，查询已登记交易日历口径的覆盖率。";
     [ObservableProperty] private EtfSummary? selected;
     [ObservableProperty] private EvidenceRow? selectedEvidence;
@@ -123,7 +124,7 @@ public partial class EtfViewModel : ObservableObject
     private void InvalidateCoverage()
     {
         // 输入在后台查询期间也可能改变，用版本号拒绝旧请求回写到新选择。
-        selectionVersion++;CoverageDays.Clear();CollectionAttempts.Clear();CoverageStatus="选择ETF和日期区间后查询；刷新数据后需要重新查询。";
+        selectionVersion++;CoverageFailed=false;CoverageDays.Clear();CollectionAttempts.Clear();CoverageStatus="选择ETF和日期区间后查询；刷新数据后需要重新查询。";
     }
     private async Task ExecuteAsync(Func<CancellationToken,Task> work,CancellationToken cancellationToken=default)
     {
@@ -258,12 +259,37 @@ public partial class EtfViewModel : ObservableObject
         if(Selected is null || CoverageFrom is null || CoverageTo is null)throw new InvalidDataException("请先选择ETF和完整日期区间。");
         var requestedVersion=selectionVersion;
         var key=new EtfKey(Selected.Market,Selected.Ticker);var from=DateOnly.FromDateTime(CoverageFrom.Value);var to=DateOnly.FromDateTime(CoverageTo.Value);
-        var report=await workspace.CoverageAsync(key,from,to,token);
+        // 覆盖率和采集尝试必须同时读取成功。局部错误仅显示在本页，不污染其他页签。
+        CoverageFailed=false;
+        CoverageDays.Clear();
+        CollectionAttempts.Clear();
+        var phase="交易日覆盖";
+        CoverageStatus=$"正在查询 {key.Ticker} 的覆盖率…";
+        CoverageReport report;
+        List<CollectionAttempt> attempts;
+        try
+        {
+            report=await workspace.CoverageAsync(key,from,to,token);
+            token.ThrowIfCancellationRequested();if(requestedVersion!=selectionVersion)return;
+            phase="采集尝试";
+            attempts=await workspace.CollectionAttemptsAsync(key,from,to,token);
+        }
+        catch(OperationCanceledException)
+        {
+            if(requestedVersion==selectionVersion)CoverageStatus="覆盖率查询已取消。";
+            return;
+        }
+        catch(Exception error)
+        {
+            if(requestedVersion!=selectionVersion)return;
+            var reason=error is InvalidDataException or CRS.Worker.Ipc.BackgroundServiceException ? error.Message : error.GetType().Name;
+            CoverageFailed=true;
+            CoverageStatus=$"{key.Ticker} 的{phase}读取失败，未显示不完整报告。{reason}";
+            return;
+        }
         token.ThrowIfCancellationRequested();if(requestedVersion!=selectionVersion)return;
-        var attempts=await workspace.CollectionAttemptsAsync(key,from,to,token);
-        token.ThrowIfCancellationRequested();if(requestedVersion!=selectionVersion)return;
-        CoverageDays.Clear();foreach(var day in report.Days)CoverageDays.Add(day);
-        CollectionAttempts.Clear();foreach(var attempt in attempts)CollectionAttempts.Add(attempt);
+        foreach(var day in report.Days)CoverageDays.Add(day);
+        foreach(var attempt in attempts)CollectionAttempts.Add(attempt);
         CoverageStatus=$"{report.Market}:{report.Ticker} · 已登记交易日 {report.RegisteredTradingDays} · 有效 {report.AcceptedDays} · 缺失 {report.MissingDays} · 待审核 {report.PendingDays} · 证据异常 {report.CriticalDays} · 拒绝 {report.RejectedDays} · 覆盖率 {(report.CoveragePercent is null?"不可判定":report.CoveragePercent.Value+"%")} · {report.StatusText}。一期目标250个有效交易日；本比例只针对所选区间内已登记的日历。";
     });
     [RelayCommand] private Task ExportOriginal()=>ExportEvidence(true);

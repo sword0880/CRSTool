@@ -90,6 +90,8 @@ internal sealed class LeadPanel : UserControl
         groupFilter.SelectionChanged += async (_, _) => await BrowseAsync(0, resetAuthor: true);
         filter.ItemsSource = new[] { AllAuthors };
         filter.SelectedIndex = 0;
+        filter.SetResourceReference(StyleProperty, "UiSecondaryButton");
+        filter.MinHeight = 0;
         AutomationProperties.SetName(filter, "筛选作者");
         filter.SelectionChanged += async (_, _) => await BrowseAsync(0);
         dateFilter.ItemsSource = DateRanges;
