@@ -1,0 +1,132 @@
+[MenuProbe]
+priority=Normal
+Exit=0
+PASS 正式目录 2 个分类 5 个目的地
+foreground=True visible=True enabled=True tree=True
+PASS 首分类焦点
+PASS F4 展开资金与持仓
+PASS 键盘第二行与当前页分离
+PASS keyboard-1040 窗口前台
+PASS 独立弹层 250x152 完整位于窗口内
+PASS 子项 Esc 返回分类
+PASS escape-1040 窗口前台
+PASS 切换行业与估值
+PASS industry-1040 窗口前台
+PASS 独立弹层 250x106 完整位于窗口内
+PASS 悬停前台
+hover=True highlight=True checked=True active=True
+PASS 真实悬停第三行，当前路由未变
+PASS hover-1040 窗口前台
+PASS 独立弹层 250x152 完整位于窗口内
+PASS 按下只针对本进程当前 ETF 项
+PASS 实际左键按下
+PASS pressed-1040 窗口前台
+PASS 独立弹层 250x152 完整位于窗口内
+PASS 释放恢复，无重复导航
+foreground=True visible=True enabled=True tree=True
+PASS 首分类焦点
+PASS F4 展开资金与持仓
+PASS 键盘第二行与当前页分离
+PASS keyboard-1280 窗口前台
+PASS 独立弹层 250x152 完整位于窗口内
+PASS 子项 Esc 返回分类
+PASS escape-1280 窗口前台
+PASS 切换行业与估值
+PASS industry-1280 窗口前台
+PASS 独立弹层 250x106 完整位于窗口内
+PASS 悬停前台
+hover=True highlight=True checked=True active=True
+PASS 真实悬停第三行，当前路由未变
+PASS hover-1280 窗口前台
+PASS 独立弹层 250x152 完整位于窗口内
+PASS 按下只针对本进程当前 ETF 项
+PASS 实际左键按下
+PASS pressed-1280 窗口前台
+PASS 独立弹层 250x152 完整位于窗口内
+PASS 释放恢复，无重复导航
+
+[--plugin-menu-focus]
+priority=Normal
+Exit=0
+WM_NCHITTEST width=1040 result=1
+PASS 顶栏菜单：1040DIP菜单属于客户区，点击不被窗口拖动截走
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：首次展开焦点保留在第一菜单
+PASS 顶栏菜单：向下键进入第一菜单的目的地
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:行业与估值菜单 role=TopLevelHeader
+PASS 顶栏菜单：切换第二菜单后只保留当前弹层
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：切回第一菜单不打开相邻分类
+PASS 顶栏菜单：选择目的地同步到插件正文
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：Esc关闭后焦点回到本次打开分类
+PASS 顶栏菜单：快速连续切换只保留最后菜单
+WM_NCHITTEST width=1280 result=1
+PASS 顶栏菜单：1280DIP菜单属于客户区，点击不被窗口拖动截走
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：首次展开焦点保留在第一菜单
+PASS 顶栏菜单：向下键进入第一菜单的目的地
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:行业与估值菜单 role=TopLevelHeader
+PASS 顶栏菜单：切换第二菜单后只保留当前弹层
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：切回第一菜单不打开相邻分类
+PASS 顶栏菜单：选择目的地同步到插件正文
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：Esc关闭后焦点回到本次打开分类
+PASS 顶栏菜单：快速连续切换只保留最后菜单
+PASS 顶栏菜单：剩余标题栏支持拖动窗口
+PASS 顶栏菜单：离开插件后清理菜单及焦点引用
+顶栏命中及菜单操作18项通过；FocusVerification=Verified，不连接正式后台。
+
+[--plugin-header-native]
+priority=Normal
+Exit=0
+WM_NCHITTEST width=1040 result=1
+PASS 顶栏菜单：1040DIP菜单属于客户区，点击不被窗口拖动截走
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：首次展开焦点保留在第一菜单
+PASS 顶栏菜单：向下键进入第一菜单的目的地
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:行业与估值菜单 role=TopLevelHeader
+PASS 顶栏菜单：切换第二菜单后只保留当前弹层
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：切回第一菜单不打开相邻分类
+PASS 顶栏菜单：选择目的地同步到插件正文
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：Esc关闭后焦点回到本次打开分类
+PASS 顶栏菜单：快速连续切换只保留最后菜单
+WM_NCHITTEST width=1280 result=1
+PASS 顶栏菜单：1280DIP菜单属于客户区，点击不被窗口拖动截走
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：首次展开焦点保留在第一菜单
+PASS 顶栏菜单：向下键进入第一菜单的目的地
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:行业与估值菜单 role=TopLevelHeader
+PASS 顶栏菜单：切换第二菜单后只保留当前弹层
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：切回第一菜单不打开相邻分类
+PASS 顶栏菜单：选择目的地同步到插件正文
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：Esc关闭后焦点回到本次打开分类
+PASS 顶栏菜单：快速连续切换只保留最后菜单
+PASS 顶栏菜单：剩余标题栏支持拖动窗口
+PASS 顶栏菜单：离开插件后清理菜单及焦点引用
+顶栏命中及菜单操作18项通过；FocusVerification=Verified，不连接正式后台。
+
+[Release]
+已成功生成。
+    0 个警告
+    0 个错误
+
+已用时间 00:03:30.25
+PASS WPF 视觉规范：69 个 XAML XML、共享资源键、硬编码颜色基线、日期控件规范与插件依赖边界。
+
+[--navigation-plugins-only]
+priority=Normal
+Exit=0 ms=34145
+smoke: isolated store
+smoke: create navigation shell
+smoke: page checks started
+smoke: window shown
+smoke: plugin navigation ready elapsedMs=5255
+smoke: 两个插件折叠/展开互斥通过，打开插件管理
+smoke: management rows=3, versions=2.0.6,1.0.0,1.0.5, oldPageVisible=False
+smoke: 两个真实插件反复折叠/展开、内置页面互斥、管理表格版本及启停图标通过

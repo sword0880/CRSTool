@@ -8,36 +8,60 @@
   <Setter Property="BorderThickness" Value="1"/><Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
   <Setter Property="Cursor" Value="Hand"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem"><Grid>
-   <Border x:Name="Surface" CornerRadius="7" Background="{TemplateBinding Background}"
+   <Border x:Name="Surface" CornerRadius="4" Background="{TemplateBinding Background}"
     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
     <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
    </Border>
    <Popup x:Name="PART_Popup" IsOpen="{Binding IsSubmenuOpen,RelativeSource={RelativeSource TemplatedParent}}" Placement="Bottom" VerticalOffset="5" AllowsTransparency="True" Focusable="False">
-    <Border MinWidth="250" MaxWidth="380" Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="6">
+    <Border MinWidth="250" MaxWidth="380" Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="6">
      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/></ScrollViewer>
     </Border>
    </Popup>
    </Grid>
    <ControlTemplate.Triggers>
-    <Trigger Property="Tag" Value="Selected"><Setter Property="Background" Value="{DynamicResource BrandCanvasBrush}"/><Setter Property="Foreground" Value="{DynamicResource BrandAccentBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
-    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandCanvasBrush}"/></Trigger>
+    <Trigger Property="Tag" Value="Selected"><Setter Property="Foreground" Value="{DynamicResource BrandAccentBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/></Trigger>
+    <Trigger Property="IsSubmenuOpen" Value="True"><Setter Property="Background" Value="{DynamicResource BrandAccentPaleBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandBorderStrongBrush}"/></Trigger>
     <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/></Trigger>
-    <Trigger Property="IsSubmenuOpen" Value="True"><Setter Property="Background" Value="{DynamicResource BrandCanvasBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/></Trigger>
+    <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{DynamicResource BrandPressedSurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
    </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style x:Key="PluginDestinationItem" TargetType="MenuItem">
-  <Setter Property="Padding" Value="12,11"/><Setter Property="FontSize" Value="14"/>
+  <Setter Property="Padding" Value="10,9"/><Setter Property="FontSize" Value="14"/>
+  <Setter Property="FontWeight" Value="Normal"/>
   <Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
   <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
-   <Border x:Name="Row" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}" Margin="1,2">
-    <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
+   <!-- 预留焦点边框和勾选位，切换输入方式不改变行高或标题位置。 -->
+   <Border x:Name="Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="2" CornerRadius="4" Padding="{TemplateBinding Padding}" Margin="1,2">
+    <DockPanel>
+     <Path x:Name="Check" DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Hidden"
+           Data="M 1,6 L 5,10 L 13,2" Stroke="{TemplateBinding Foreground}" StrokeThickness="2" StrokeLineJoin="Round"/>
+     <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
+    </DockPanel>
    </Border>
    <ControlTemplate.Triggers>
-    <Trigger Property="IsChecked" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandCanvasBrush}"/><Setter Property="Foreground" Value="{DynamicResource BrandAccentBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
-    <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandCanvasBrush}"/></Trigger>
-    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandCanvasBrush}"/></Trigger>
+    <Trigger Property="IsChecked" Value="True">
+     <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+     <Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandAccentPaleBrush}"/>
+     <Setter Property="Foreground" Value="{DynamicResource BrandAccentDarkBrush}"/>
+     <Setter Property="FontWeight" Value="SemiBold"/>
+    </Trigger>
+    <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/></Trigger>
+    <MultiTrigger>
+     <MultiTrigger.Conditions>
+      <Condition Property="IsKeyboardFocused" Value="True"/>
+      <Condition Property="IsMouseOver" Value="False"/>
+     </MultiTrigger.Conditions>
+     <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/>
+    </MultiTrigger>
+    <Trigger Property="IsPressed" Value="True">
+     <Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandAccentBrush}"/>
+     <Setter Property="Foreground" Value="{DynamicResource BrandOnAccentBrush}"/>
+    </Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
    </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
  </Style>
