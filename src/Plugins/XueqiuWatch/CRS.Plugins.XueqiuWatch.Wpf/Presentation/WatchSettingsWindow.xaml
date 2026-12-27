@@ -8,44 +8,36 @@
   <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <ui:TitleBar Title="雪球设置" ShowClose="True" ShowMaximize="True" ShowMinimize="False" ForceShutdown="False"/>
   <Grid x:Name="SettingsBody" Grid.Row="1">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="232"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="204"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <Border Background="{DynamicResource BrandSurfaceAltBrush}" BorderBrush="{DynamicResource BrandBorderBrush}"
-           BorderThickness="0,0,1,0" Padding="16,20,16,16">
+           BorderThickness="0,0,1,0" Padding="12,14,12,12">
     <DockPanel>
      <StackPanel DockPanel.Dock="Top">
-      <TextBlock Text="设置" Style="{DynamicResource UiPageTitle}" Margin="8,0,0,16"/>
+      <TextBlock Text="设置" Style="{DynamicResource UiPageTitle}" Margin="6,0,0,10"/>
       <ui:TextBox x:Name="SectionSearchBox" PlaceholderText="搜索设置分类" TextChanged="FilterSections"
-                  AutomationProperties.Name="搜索雪球设置分类" Margin="0,0,0,16"/>
+                  AutomationProperties.Name="搜索雪球设置分类" Margin="0,0,0,10"/>
      </StackPanel>
-     <TextBlock DockPanel.Dock="Bottom" Text="切换分类会保留未保存的输入。" TextWrapping="Wrap" FontSize="12"
-                Foreground="{DynamicResource BrandTextHintBrush}" Margin="8,16,8,0"/>
+     <TextBlock DockPanel.Dock="Bottom" Text="切换分类时保留草稿。" TextWrapping="Wrap" FontSize="12"
+                Foreground="{DynamicResource BrandTextHintBrush}" Margin="6,10,0,0"/>
      <TreeView x:Name="SectionNavigation" SelectedItemChanged="SectionSelected" BorderThickness="0" Background="Transparent"
                ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="雪球设置分类目录">
-      <TreeView.Resources>
-       <Style TargetType="TreeViewItem">
-        <Setter Property="IsExpanded" Value="True"/>
-        <Setter Property="Padding" Value="6,9"/>
-        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-        <Setter Property="FontSize" Value="14"/>
-       </Style>
-      </TreeView.Resources>
      </TreeView>
     </DockPanel>
    </Border>
-   <Grid Grid.Column="1" Margin="28,20,24,16">
-    <TextBlock x:Name="NoMatches" Text="没有匹配的设置分类" FontSize="20" FontWeight="SemiBold"
+   <Grid Grid.Column="1" Margin="20,14,16,12">
+    <TextBlock x:Name="NoMatches" Text="没有匹配的设置分类" AutomationProperties.LiveSetting="Polite" FontSize="18" FontWeight="SemiBold"
                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
     <Grid x:Name="SectionContent">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <StackPanel Margin="0,0,0,20">
-      <TextBlock x:Name="Breadcrumb" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" Margin="0,0,0,12"/>
-      <TextBlock x:Name="Heading" FontSize="26" FontWeight="SemiBold"/>
-      <TextBlock x:Name="Description" Foreground="{DynamicResource BrandTextHintBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+     <StackPanel Margin="0,0,0,10">
+      <TextBlock x:Name="Breadcrumb" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" Margin="0,0,0,6"/>
+      <TextBlock x:Name="Heading" Style="{DynamicResource UiPageTitle}" Margin="0"/>
+      <TextBlock x:Name="Description" Foreground="{DynamicResource BrandTextHintBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
      </StackPanel>
-     <ScrollViewer x:Name="SectionScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,8,0">
-      <Grid VerticalAlignment="Top">
-       <Border x:Name="Card" Padding="24" Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}"
-               BorderThickness="1" CornerRadius="8">
+     <ScrollViewer x:Name="SectionScroll" Grid.Row="1" Margin="0,0,4,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,8,0">
+      <Grid VerticalAlignment="Top" Margin="0,0,8,0">
+       <Border x:Name="Card" Padding="0,12,0,0" BorderBrush="{DynamicResource BrandBorderBrush}"
+               BorderThickness="0,1,0,0">
         <Grid>
          <ContentControl x:Name="FormHost" HorizontalContentAlignment="Stretch"/>
          <StackPanel x:Name="PortfolioManager" Visibility="Collapsed">
@@ -54,7 +46,7 @@
             <Button Content="下载模板" Style="{DynamicResource UiGhostButton}" Click="SavePortfolioTemplate"/>
             <Button Content="Excel 导入" x:Name="ImportPortfolioFile" Style="{DynamicResource UiSecondaryButton}" Click="ImportPortfolio"/>
            </StackPanel>
-           <TextBlock Text="添加组合" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+           <TextBlock Text="添加组合" Style="{DynamicResource UiSectionTitle}" VerticalAlignment="Center"/>
           </DockPanel>
           <Grid>
            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/><ColumnDefinition Width="148"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -77,7 +69,7 @@
               </DataTemplate></DataGridTemplateColumn.CellTemplate>
              </DataGridTemplateColumn>
              <DataGridTextColumn Header="行" Binding="{Binding Number}" Width="48"/>
-             <DataGridTextColumn Header="代码" Binding="{Binding Symbol}" Width="94"/>
+             <DataGridTextColumn Header="代码" ElementStyle="{DynamicResource UiEllipsisCell}" Binding="{Binding Symbol}" Width="94"/>
              <DataGridTextColumn Header="分组" Binding="{Binding Group}" Width="105"/>
              <DataGridTextColumn Header="核对结果" Binding="{Binding Result}" Width="SizeToCells"/>
             </DataGrid.Columns>
@@ -92,15 +84,15 @@
            <Button DockPanel.Dock="Right" Content="刷新" Style="{DynamicResource UiGhostButton}" Click="RefreshManagedPortfolios"/>
            <ui:TextBox DockPanel.Dock="Right" x:Name="ManageSearch" Width="200" PlaceholderText="搜索组合、分组或主理人"
                        AutomationProperties.Name="搜索组合管理列表" TextChanged="SearchManagedPortfolios"/>
-           <TextBlock x:Name="ManageCount" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+           <TextBlock x:Name="ManageCount" Style="{DynamicResource UiSectionTitle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" VerticalAlignment="Center"/>
           </DockPanel>
-          <DataGrid Style="{DynamicResource UiDenseDataGrid}" x:Name="ManageList" Height="207" CanUserAddRows="False" CanUserDeleteRows="False"
+          <DataGrid Style="{DynamicResource UiDenseDataGrid}" x:Name="ManageList" MaxHeight="207" MinHeight="84" CanUserAddRows="False" CanUserDeleteRows="False"
                     AutoGenerateColumns="False" HeadersVisibility="Column" RowHeight="34" IsReadOnly="True"
                     SelectionMode="Extended" SelectionUnit="FullRow" AutomationProperties.Name="组合管理列表">
            <DataGrid.Columns>
-            <DataGridTextColumn Header="组合" Binding="{Binding Name}" Width="1.4*"/>
+            <DataGridTextColumn Header="组合" ElementStyle="{DynamicResource UiEllipsisCell}" Binding="{Binding Name}" Width="1.4*"/>
             <DataGridTextColumn Header="代码" Binding="{Binding Symbol}" Width="94"/>
-            <DataGridTextColumn Header="主理人" Binding="{Binding Manager}" Width="*"/>
+            <DataGridTextColumn Header="主理人" ElementStyle="{DynamicResource UiEllipsisCell}" Binding="{Binding Manager}" Width="*"/>
             <DataGridTemplateColumn Header="分组" Width="*">
              <DataGridTemplateColumn.CellTemplate>
               <DataTemplate>
@@ -120,7 +112,7 @@
               </DataTemplate>
              </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
-            <DataGridTextColumn Header="状态" Binding="{Binding State}" Width="80"/>
+            <DataGridTextColumn Header="状态" ElementStyle="{DynamicResource UiEllipsisCell}" Binding="{Binding State}" Width="80"/>
            </DataGrid.Columns>
           </DataGrid>
           <DockPanel Margin="0,10,0,0">
@@ -209,7 +201,7 @@
     </Grid>
    </Grid>
   </Grid>
-  <Border Grid.Row="2" Padding="24,14" Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="0,1,0,0">
+  <Border Grid.Row="2" Padding="20,10" Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="0,1,0,0">
    <DockPanel>
     <StackPanel x:Name="FooterActions" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
      <ui:Button x:Name="SecondaryAction" Click="OnSecondary" Margin="0,0,10,0" Visibility="Collapsed"/>

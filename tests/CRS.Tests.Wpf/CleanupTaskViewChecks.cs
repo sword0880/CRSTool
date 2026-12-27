@@ -69,7 +69,16 @@ internal static class CleanupTaskViewChecks
                 taskWindow.Show();await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 var grid=(DataGrid)tasks.FindName("RunningTasksGrid");
                 if(grid.Items.Count!=1||activity.RunningTasks[0].ReasonText.Contains("859")!=true)throw new Exception("实际任务中心没有列出清理核验进展。");
+                if(!grid.IsVisible||grid.FrozenColumnCount!=1||grid.Columns[1].GetCellContent(grid.Items[0]) is not TextBlock progress
+                    ||progress.TextWrapping!=TextWrapping.Wrap||progress.ActualHeight<30)
+                    throw new Exception("窄窗口未固定任务列或清理进度无法换行。");
+                if(((DataGrid)tasks.FindName("WaitingTasksGrid")).IsVisible||!((TextBlock)tasks.FindName("EmptyWaiting")).IsVisible)
+                    throw new Exception("空队列应收起表头并显示提示。");
                 Capture(taskWindow,Path.Combine(directory,"task-center-cleanup-verifying-1040.png"));
+                grid.Items.Filter=_=>false;
+                taskWindow.UpdateLayout();
+                if(!grid.IsVisible||grid.HasItems)throw new Exception("列筛选无匹配时必须保留用于重置筛选的表头。");
+                grid.Items.Filter=null;
                 tasks.ShowServicePlans();
                 var lastStarted=new DateTimeOffset(2026,11,9,23,15,0,TimeSpan.FromHours(8));
                 activity.Jobs.Add(new("crs.national-team","official-share-sync","官方ETF份额同步（合成）","0 15 23 * * ?","China Standard Time",true,3,false)

@@ -65,6 +65,12 @@ internal static class SettingsViewChecks
                     var tree=(TreeView)window.FindName("SectionNavigation");tree.UpdateLayout();
                     var group=(TreeViewItem)tree.ItemContainerGenerator.ContainerFromIndex(1);group.UpdateLayout();
                     var leaf=(TreeViewItem)group.ItemContainerGenerator.ContainerFromIndex(1);leaf.IsSelected=true;
+                    window.UpdateLayout();
+                    var row = (Border)leaf.Template.FindName("NodeRow", leaf);
+                    var marker = (Border)leaf.Template.FindName("Mark", leaf);
+                    if (!Equals(row.Background, window.FindResource("BrandAccentPaleBrush")) ||
+                        !Equals(marker.Background, window.FindResource("BrandAccentBrush")))
+                        throw new Exception("设置目录的当前项缺少底色或侧标");
                     if(model.SelectedSection?.Key!="documents")throw new Exception("树目录选择没有切换到对应设置页。");
                     model.DatabaseDirectory="D:\\draft-data";
                     var documents=(DocumentSettingsView)window.FindName("DocumentsSection");
@@ -364,6 +370,15 @@ internal static class SettingsViewChecks
             if (!await shell.AiHistory.DeleteAsync(older.Id) || history.Older.Any(item => item.Id == older.Id) ||
                 shell.AiHistory.Selected?.Id != history.Current?.Id || shell.AiHistory.Conversation?.Id != history.Current?.Id)
                 throw new Exception("删除其他会话时丢失当前选中的聊天。");
+            search.SetCurrentValue(TextBox.TextProperty, "合成无匹配条件-000");
+            var emptyDeadline = Environment.TickCount64 + 5000;
+            while ((historyList.Items.Count != 0 || shell.AiHistory.IsLoading) && Environment.TickCount64 < emptyDeadline)
+                await Task.Delay(25);
+            window.UpdateLayout();
+            var prompt = (TextBlock)historyPage.FindName("HistoryPrompt");
+            if (!prompt.IsVisible || !prompt.Text.Contains("未找到匹配") || !search.IsEnabled)
+                throw new Exception("聊天搜索无结果时缺少可恢复的提示。");
+            Capture(window, Path.Combine(directory, "ai-history-empty.png"));
             search.SetCurrentValue(TextBox.TextProperty, "合成 ETF 研究结果");
             var searchDeadline = Environment.TickCount64 + 5000;
             while (historyList.Items.Count != 1 && Environment.TickCount64 < searchDeadline) await Task.Delay(25);

@@ -3,21 +3,6 @@ using CRS.Common.Net;
 
 namespace CRS.Worker.Service;
 
-public sealed record FinancialDataCredential(FinancialDataSettings Settings, string Key)
-{
-    public override string ToString() => Settings.ToString();
-}
-
-public interface IFinancialDataSettingsStore
-{
-    FutuCredential ReadFutu();
-    FutuSettings SaveFutu(FutuEdit edit);
-    void RecordFutu(long revision, string status, DateTimeOffset? success);
-    FinancialDataCredential ReadFinancialData();
-    FinancialDataSettings SaveFinancialData(FinancialDataEdit edit);
-    void RecordFinancialData(long revision, string status, DateTimeOffset? success);
-}
-
 /// <summary>Worker owns the provider key and shares its request budget across callers.</summary>
 public sealed partial class FinancialDataService(IFinancialDataSettingsStore store, SourceBudgetRegistry sources, HithinkHttpClient? client = null, FutuQuoteClient? futu = null)
 {

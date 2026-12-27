@@ -3,13 +3,34 @@
   <StackPanel><TextBlock Text="汇率管理" Style="{StaticResource PageTitle}"/><TextBlock Text="年度核算自动读取人民币汇率中间价。这里可查看报价日期、官方来源和临时测算标记。" Style="{StaticResource Subtitle}" TextWrapping="Wrap"/></StackPanel>
   <WrapPanel Grid.Row="1" IsEnabled="{Binding State.IsIdle}" Margin="0,0,0,12">
    <!-- 数值变化立即同步年度；读取按钮负责提交尚未解析的手动输入文本。 -->
-   <ui:NumberBox x:Name="YearInput" Value="{Binding Year, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Minimum="2000" Maximum="2100" MaxDecimalPlaces="0" AcceptsExpression="False" Width="140" Margin="0,0,12,8"/>
+   <ui:NumberBox x:Name="YearInput" AutomationProperties.Name="汇率年度" Value="{Binding Year, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Minimum="2000" Maximum="2100" MaxDecimalPlaces="0" AcceptsExpression="False" Width="140" Margin="0,0,12,8"/>
    <ui:Button x:Name="ReadRatesButton" Content="更新官方汇率" Click="OnReadRates" Style="{StaticResource ActionButton}"/>
   </WrapPanel>
   <Grid Grid.Row="2"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-   <TextBlock Text="{Binding RateStatus}" Foreground="{DynamicResource BrandTextHintBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
-   <DataGrid x:Name="RateRows" Grid.Row="1" ItemsSource="{Binding Rates}" AutoGenerateColumns="True"/>
-   <TextBlock Grid.Row="1" DataContext="{Binding ElementName=RateRows}" Style="{StaticResource UiEmptyHint}" Text="该年度暂无可显示的汇率"/>
+   <DataGrid x:Name="RateRows" AutomationProperties.Name="年度汇率" Grid.Row="1" ItemsSource="{Binding Rates}" AutoGenerateColumns="True"/>
+   <!-- 年度无记录时沿用读取结果或错误，仅筛选为空时提示清除筛选。 -->
+   <TextBlock x:Name="RateMessage" AutomationProperties.LiveSetting="Polite" IsHitTestVisible="False">
+    <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource UiHintText}">
+     <Setter Property="Text" Value="{Binding RateStatus}"/>
+     <Setter Property="Margin" Value="0,0,0,8"/>
+     <Style.Triggers>
+      <DataTrigger Binding="{Binding HasItems, ElementName=RateRows}" Value="False">
+       <Setter Property="Grid.Row" Value="1"/>
+       <Setter Property="Text" Value="没有匹配的汇率，请调整筛选条件"/>
+       <Setter Property="HorizontalAlignment" Value="Center"/>
+       <Setter Property="VerticalAlignment" Value="Center"/>
+       <Setter Property="Margin" Value="12,36,12,0"/>
+      </DataTrigger>
+      <MultiDataTrigger>
+       <MultiDataTrigger.Conditions>
+        <Condition Binding="{Binding HasItems, ElementName=RateRows}" Value="False"/>
+        <Condition Binding="{Binding Rates.Count}" Value="0"/>
+       </MultiDataTrigger.Conditions>
+       <Setter Property="Text" Value="{Binding RateStatus}"/>
+      </MultiDataTrigger>
+     </Style.Triggers>
+    </Style></TextBlock.Style>
+   </TextBlock>
   </Grid>
  </Grid>
 </Page>

@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using CRS.DesktopClient.Styles;
 using CRS.DesktopClient.Views;
 using CRS.DesktopClient.Views.Pages;
+using CRS.Plugin.Wpf;
 using LiveChartsCore.SkiaSharpView.WPF;
 
 internal static partial class WorkspaceWindowChecks
@@ -27,8 +28,44 @@ internal static partial class WorkspaceWindowChecks
         await window.Dispatcher.InvokeAsync(() => window.UpdateLayout(), DispatcherPriority.ApplicationIdle);
     }
 
+    private static void CheckMenuAccessibility()
+    {
+        var navigation = new PluginSectionNavigation(
+            [new("funds", "资金"), new("industry", "行业")],
+            [new("etf", "funds", "ETF份额", "份额说明"), new("flows", "funds", "南向资金", "流向说明"),
+             new("pe", "industry", "行业估值", "估值说明")]);
+        var groups = ((Menu)navigation.Content).Items.Cast<MenuItem>().ToArray();
+        var pages = groups.SelectMany(group => group.Items.Cast<MenuItem>()).ToArray();
+        static AutomationPeer Peer(MenuItem item) =>
+            UIElementAutomationPeer.CreatePeerForElement(item) ?? throw new InvalidOperationException("菜单缺少自动化对象");
+
+        foreach (var (route, group, page) in new[] { ("etf", 0, 0), ("flows", 0, 1), ("pe", 1, 2), ("etf", 0, 0) })
+        {
+            navigation.Select(route);
+            foreach (var item in groups)
+            {
+                var peer = Peer(item);
+                if (peer.GetItemStatus() != (item == groups[group] ? "当前分类" : string.Empty) ||
+                    peer.GetPattern(PatternInterface.ExpandCollapse) is not IExpandCollapseProvider)
+                    throw new InvalidOperationException("当前分类状态或展开操作不正确");
+            }
+            foreach (var item in pages)
+            {
+                var peer = Peer(item);
+                if (item.IsChecked != (item == pages[page]) ||
+                    peer.GetItemStatus() != (item.IsChecked ? "当前页面" : string.Empty) ||
+                    peer.GetName() != (string)item.Header || peer.GetHelpText() != (string)item.ToolTip ||
+                    peer.GetPattern(PatternInterface.Invoke) is not IInvokeProvider ||
+                    peer.GetPattern(PatternInterface.Toggle) != null)
+                    throw new InvalidOperationException("页面位置、说明或导航操作不正确");
+            }
+            Console.WriteLine($"UIA {Peer(groups[group]).GetName()} 当前分类 / {Peer(pages[page]).GetName()} 当前页面");
+        }
+    }
+
     private static async Task CheckDisplayAsync(MainWindow window, HighContrastPalette palette, string directory, string route)
     {
+        if (route == "performance") CheckMenuAccessibility();
         var source = (HwndSource)PresentationSource.FromVisual(window);
         var initial = (int)Math.Round(VisualTreeHelper.GetDpi(window).PixelsPerInchX);
         foreach (int dpi in new[] { 120, 144, initial })
@@ -81,6 +118,10 @@ internal static partial class WorkspaceWindowChecks
             palette.Apply(true);
             await Settle(window);
             if (!Equals(surface.Background, SystemColors.WindowBrush)) throw new InvalidOperationException("系统背景画刷未生效");
+            if (!Equals(window.FindResource("BrandMenuHoverBorderBrush"), SystemColors.WindowTextBrush) ||
+                !Equals(window.FindResource("BrandPressedSurfaceBrush"), SystemColors.HighlightBrush) ||
+                !Equals(window.FindResource("BrandSelectionTextBrush"), SystemColors.HighlightTextBrush))
+                throw new InvalidOperationException("菜单的悬停轮廓或按压配色未采用系统画刷");
             if (route == "trades")
             {
                 var table = Find<DataGrid>(window)!;

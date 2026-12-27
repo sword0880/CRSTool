@@ -3,65 +3,96 @@
   <converters:UtcTimestampConverter x:Key="TaskTime"/>
   <BooleanToVisibilityConverter x:Key="HistoryHintVisibility"/>
  </Page.Resources>
- <Grid Margin="{DynamicResource UiPageInset}"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <StackPanel><TextBlock Text="{Binding Title}" Style="{StaticResource PageTitle}"/><TextBlock Text="同一重复组至少保留一条任务。归档后可随时恢复，复算及汇总仍可引用原任务。" Style="{StaticResource Subtitle}"/></StackPanel>
-  <!-- 校验和复算均保留原任务；后台不满足历史口径门槛时明确拒绝。 -->
-  <StackPanel Grid.Row="1">
-   <WrapPanel><ui:Button Content="刷新任务" Command="{Binding RefreshCommand}" Style="{StaticResource ActionButton}"/><ui:Button x:Name="OpenSelectedResultButton" Appearance="Primary" Content="打开所选结果" Command="{Binding OpenCommand}" Style="{StaticResource ActionButton}"/><ui:Button Content="校验报告原件" Command="{Binding VerifyOriginalsCommand}" Style="{StaticResource ActionButton}"/><ui:Button Content="复算并另存" Command="{Binding ReplayCommand}" Style="{StaticResource ActionButton}"/><!-- 抵免复核另存结果，国家限额与凭证关系展示在税务页。 --><ui:Button Content="导入抵免明细" Command="{Binding ReviewForeignCreditCommand}" Style="{StaticResource ActionButton}"/><ui:Button Content="取消本页操作" Command="{Binding CancelOperationCommand}" Style="{StaticResource ActionButton}"/></WrapPanel>
-   <WrapPanel Margin="0,0,0,6">
+ <Grid Margin="{DynamicResource UiPageInset}"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <DockPanel Margin="0,0,0,10">
+   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+    <ui:Button Content="取消本页操作" Command="{Binding CancelOperationCommand}" Margin="0,0,8,0"
+               Style="{StaticResource UiCancelAction}"/>
     <ui:Button Content="{Binding ArchiveViewLabel}" Command="{Binding ToggleArchiveViewCommand}" Margin="0,0,8,0"/>
-    <ui:Button Content="归档所选重复任务" Command="{Binding ArchiveCommand}" Margin="0,0,8,0"/>
-    <ui:Button Content="恢复所选任务" Command="{Binding RestoreCommand}"/>
-    <ui:Button Content="查看同批差异" Command="{Binding CompareGroupCommand}" Margin="8,0,0,0"/>
-    <ui:Button Content="按当前规则重新计算并另存" Command="{Binding RecalculateCurrentCommand}" Margin="8,0,0,0"/>
+    <ui:Button Content="刷新任务" Command="{Binding RefreshCommand}"/>
+   </StackPanel>
+   <TextBlock Text="{Binding Title}" Style="{StaticResource PageTitle}" VerticalAlignment="Center"/>
+  </DockPanel>
+  <!-- 行操作随任务列表显示，刷新与归档视图入口始终可用。 -->
+  <StackPanel Grid.Row="1" x:Name="HistoryActions" Visibility="{Binding HasItems, ElementName=HistoryGrid, Converter={StaticResource HistoryHintVisibility}}">
+   <WrapPanel>
+    <ui:Button x:Name="OpenSelectedResultButton" Appearance="Primary" Content="打开所选结果" Command="{Binding OpenCommand}" Style="{StaticResource ActionButton}"/>
+    <ui:Button Content="校验报告原件" Command="{Binding VerifyOriginalsCommand}" Style="{StaticResource ActionButton}"/>
+    <ui:Button Content="复算并另存" Command="{Binding ReplayCommand}" Style="{StaticResource ActionButton}"/>
+    <ui:Button Content="按当前规则重新计算并另存" Command="{Binding RecalculateCurrentCommand}" Style="{StaticResource ActionButton}"/>
+    <ui:Button Content="导入抵免明细" Command="{Binding ReviewForeignCreditCommand}" Style="{StaticResource ActionButton}"/>
    </WrapPanel>
-   <TextBlock Text="{Binding ArchiveHint}" Foreground="{DynamicResource BrandTextHintBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-   <StackPanel Visibility="{Binding NeedsOriginalImport, Converter={StaticResource HistoryHintVisibility}}" Margin="0,0,0,8">
-    <TextBlock Text="{Binding ReplayHint}" Foreground="{DynamicResource BrandTextHintBrush}" TextWrapping="Wrap"/>
-    <ui:Button Content="前往数据导入" Command="{Binding OpenImportCommand}" Margin="0,4,0,0"/>
-   </StackPanel>
+   <DockPanel Margin="0,0,0,8">
+    <ui:Button Content="查看同批差异" Command="{Binding CompareGroupCommand}" Margin="0,0,8,0"/>
+    <ui:Button Content="归档所选重复任务" Command="{Binding ArchiveCommand}" Margin="0,0,8,0"
+               ToolTipService.ShowOnDisabled="True" ToolTip="每组至少保留一条任务。归档后可恢复，复算与汇总仍可引用。">
+     <ui:Button.Style><Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+      <Style.Triggers><DataTrigger Binding="{Binding ShowingArchived}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+     </Style></ui:Button.Style>
+    </ui:Button>
+    <ui:Button Content="恢复所选任务" Command="{Binding RestoreCommand}" Margin="0,0,8,0"
+               Visibility="{Binding ShowingArchived, Converter={StaticResource HistoryHintVisibility}}"/>
+    <TextBlock Text="{Binding ArchiveHint}" VerticalAlignment="Center" Style="{StaticResource UiHintText}"/>
+   </DockPanel>
   </StackPanel>
-  <!-- 汇总勾选跨页保留；确认归属后才允许提交，所有金额由后台计算。 -->
-  <Border Grid.Row="2" Style="{StaticResource UiDivider}" Margin="0,0,0,8">
-   <StackPanel>
-    <TextBlock Text="年度汇总" Style="{StaticResource UiSectionTitle}"/>
-    <TextBlock Text="{Binding AggregationHint}" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,4,0,8" TextWrapping="Wrap"/>
-    <ScrollViewer MaxHeight="72" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-     <ItemsControl ItemsSource="{Binding AggregationSelection}">
-      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-      <ItemsControl.ItemTemplate><DataTemplate>
-       <Border Background="{DynamicResource BrandSurfaceBrush}" CornerRadius="6" Padding="8,4" Margin="0,0,8,6" ToolTip="{Binding Id}"><StackPanel Orientation="Horizontal">
-        <TextBlock VerticalAlignment="Center"><Run Text="{Binding Broker, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Year, Mode=OneWay}"/></TextBlock>
-        <TextBlock Text="{Binding AccountScope}" MaxWidth="120" TextTrimming="CharacterEllipsis" Margin="8,0,0,0" VerticalAlignment="Center"/>
-        <TextBlock Text="{Binding Id}" MaxWidth="80" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource BrandTextHintBrush}" Margin="8,0" VerticalAlignment="Center"/>
-        <ui:Button Content="×" Appearance="Transparent" Padding="3,0" ToolTip="移除本任务" Command="{Binding DataContext.RemoveAggregationTaskCommand, RelativeSource={RelativeSource AncestorType=Page}}" CommandParameter="{Binding}"/>
-       </StackPanel></Border>
-      </DataTemplate></ItemsControl.ItemTemplate>
-     </ItemsControl>
-    </ScrollViewer>
-    <WrapPanel>
-     <CheckBox Content="确认所选账户均属于同一纳税人" IsChecked="{Binding OwnershipConfirmed}" IsEnabled="{Binding State.IsIdle}" VerticalAlignment="Center" Margin="0,0,16,0"/>
-     <ui:Button Content="汇总并另存" Appearance="Primary" Command="{Binding AggregateAnnualCommand}" Margin="0,0,8,0"/>
-     <ui:Button Content="清空选择" Appearance="Transparent" Command="{Binding ClearAggregationSelectionCommand}"/>
-    </WrapPanel>
-   </StackPanel>
-  </Border>
-  <DataGrid x:Name="HistoryGrid" Grid.Row="3" ItemsSource="{Binding SelectableRows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}" SelectionMode="Single" SelectionUnit="FullRow" AutoGenerateColumns="False" IsReadOnly="False" IsEnabled="{Binding State.IsIdle}">
+  <DataGrid x:Name="HistoryGrid" Grid.Row="2" AutomationProperties.Name="导入任务" FrozenColumnCount="2" ItemsSource="{Binding SelectableRows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}" SelectionMode="Single" SelectionUnit="FullRow" AutoGenerateColumns="False" IsReadOnly="False" IsEnabled="{Binding State.IsIdle}">
    <DataGrid.Columns>
     <DataGridTemplateColumn Header="纳入汇总" Width="76"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding IsIncluded, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanInclude}" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="勾选同年度的来源账户任务"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
     <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="任务类型" Binding="{Binding TaskKind}" IsReadOnly="True" Width="84"/>
     <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="年度" Binding="{Binding Task.Year}" IsReadOnly="True" Width="56"/>
     <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="券商" Binding="{Binding BrokerLabel}" IsReadOnly="True" Width="64"/>
-    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="账户范围" Binding="{Binding Task.AccountScope}" IsReadOnly="True" Width="140"/>
+    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="账户范围" Binding="{Binding Task.AccountScope}" IsReadOnly="True" Width="126"/>
+    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="保存时间（北京时间）" Binding="{Binding Task.CreatedUtc, Converter={StaticResource TaskTime}}" IsReadOnly="True" Width="154"/>
+    <DataGridTextColumn ElementStyle="{DynamicResource UiNumericCell}" Header="问题数" Binding="{Binding Task.Issues}" IsReadOnly="True" Width="62"/>
     <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="重复组" Binding="{Binding Task.DuplicateGroup}" IsReadOnly="True" Width="86"/>
     <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="任务编号" Binding="{Binding Task.Id}" IsReadOnly="True" Width="200"/>
-    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="保存时间（北京时间）" Binding="{Binding Task.CreatedUtc, Converter={StaticResource TaskTime}}" IsReadOnly="True" Width="176"/>
     <DataGridCheckBoxColumn Header="完整结果" Binding="{Binding Task.Complete, Mode=OneWay}" IsReadOnly="True"/>
-    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="问题数" Binding="{Binding Task.Issues}" IsReadOnly="True"/>
     <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="来源任务" Binding="{Binding SourceTaskId}" IsReadOnly="True"/>
    </DataGrid.Columns>
   </DataGrid>
-  <TextBlock Grid.Row="3" DataContext="{Binding ElementName=HistoryGrid}" Style="{StaticResource UiEmptyHint}" Text="当前没有可显示的导入记录"/>
+  <TextBlock Grid.Row="2" DataContext="{Binding ElementName=HistoryGrid}" Style="{StaticResource UiEmptyHint}" Text="当前没有可显示的导入记录"/>
+  <!-- 汇总区紧邻分页，跨页勾选时保留确认和移除操作。 -->
+  <Border Grid.Row="3" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
+   <Border.Style><Style TargetType="Border"><Style.Triggers>
+    <MultiDataTrigger><MultiDataTrigger.Conditions>
+     <Condition Binding="{Binding HasItems, ElementName=HistoryGrid}" Value="False"/>
+     <Condition Binding="{Binding AggregationSelection.Count}" Value="0"/>
+    </MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Collapsed"/></MultiDataTrigger>
+   </Style.Triggers></Style></Border.Style>
+   <StackPanel>
+    <DockPanel Visibility="{Binding NeedsOriginalImport, Converter={StaticResource HistoryHintVisibility}}" Margin="0,0,0,8">
+     <ui:Button DockPanel.Dock="Right" Content="前往数据导入" Command="{Binding OpenImportCommand}" Margin="12,0,0,0"/>
+     <TextBlock Text="{Binding ReplayHint}" Style="{StaticResource UiHintText}" VerticalAlignment="Center"/>
+    </DockPanel>
+    <DockPanel>
+     <TextBlock Text="年度汇总" Style="{StaticResource UiSectionTitle}" Margin="0,0,12,0"/>
+     <TextBlock Text="{Binding AggregationHint}" Style="{StaticResource UiHintText}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+    </DockPanel>
+    <StackPanel x:Name="AggregationDetails" Margin="0,6,0,0">
+     <StackPanel.Style><Style TargetType="StackPanel"><Style.Triggers>
+      <DataTrigger Binding="{Binding AggregationSelection.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+     </Style.Triggers></Style></StackPanel.Style>
+     <ScrollViewer MaxHeight="72" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <ItemsControl ItemsSource="{Binding AggregationSelection}">
+       <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+       <ItemsControl.ItemTemplate><DataTemplate>
+        <Border Background="{DynamicResource BrandSurfaceBrush}" CornerRadius="6" Padding="8,4" Margin="0,0,8,6" ToolTip="{Binding Id}"><StackPanel Orientation="Horizontal">
+         <TextBlock VerticalAlignment="Center"><Run Text="{Binding Broker, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Year, Mode=OneWay}"/></TextBlock>
+         <TextBlock Text="{Binding AccountScope}" MaxWidth="120" TextTrimming="CharacterEllipsis" Margin="8,0,0,0" VerticalAlignment="Center"/>
+         <TextBlock Text="{Binding Id}" MaxWidth="80" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource BrandTextHintBrush}" Margin="8,0" VerticalAlignment="Center"/>
+         <ui:Button Content="×" Appearance="Transparent" Padding="3,0" ToolTip="移除本任务" Command="{Binding DataContext.RemoveAggregationTaskCommand, RelativeSource={RelativeSource AncestorType=Page}}" CommandParameter="{Binding}"/>
+        </StackPanel></Border>
+       </DataTemplate></ItemsControl.ItemTemplate>
+      </ItemsControl>
+     </ScrollViewer>
+     <WrapPanel>
+      <CheckBox Content="确认所选账户均属于同一纳税人" IsChecked="{Binding OwnershipConfirmed}" IsEnabled="{Binding State.IsIdle}" VerticalAlignment="Center" Margin="0,0,16,0"/>
+      <ui:Button Content="汇总并另存" Appearance="Primary" Command="{Binding AggregateAnnualCommand}" Margin="0,0,8,0"/>
+      <ui:Button Content="清空选择" Appearance="Transparent" Command="{Binding ClearAggregationSelectionCommand}"/>
+     </WrapPanel>
+    </StackPanel>
+   </StackPanel>
+  </Border>
   <!-- 页高随导航内容区域变化，分页始终位于表格滚动区域之外。 -->
   <DockPanel x:Name="PagingBar" Grid.Row="4" Margin="0,8,0,0"><StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><ui:Button Content="上一页" Command="{Binding PreviousPageCommand}" Margin="0,0,8,0"/><ui:Button Content="下一页" Command="{Binding NextPageCommand}"/></StackPanel><TextBlock Text="{Binding PageLabel}" Foreground="{DynamicResource BrandTextHintBrush}" VerticalAlignment="Center"/></DockPanel>
  </Grid>

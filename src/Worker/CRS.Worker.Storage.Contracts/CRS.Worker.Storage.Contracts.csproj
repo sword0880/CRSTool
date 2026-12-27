@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 两个平台的 IPC 消息类型分别由对应程序集定义，仓储源码共享。 -->
+  <PropertyGroup>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj" />
+    <ProjectReference Include="../CRS.Worker.Ipc/CRS.Worker.Ipc.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
+    <ProjectReference Include="../CRS.Worker.Ipc.Linux/CRS.Worker.Ipc.Linux.csproj" Condition="'$(TargetFramework)' == 'net10.0'" />
+  </ItemGroup>
+</Project>

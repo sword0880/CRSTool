@@ -3,29 +3,29 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <TabControl x:Name="Providers" Background="Transparent" BorderThickness="0" Padding="0">
       <TabItem Header="同花顺" Padding="18,8">
-       <StackPanel x:Name="HithinkPane" Margin="0,18,0,0">
-        <TextBlock Text="同花顺 Financial API" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
-        <TextBlock Text="国家队 ETF 持有人核对与 A 股绩效基准共用 Worker 的加密配置。" TextWrapping="Wrap" Margin="0,0,0,16"/>
-        <CheckBox x:Name="EnabledBox" Content="启用同花顺数据源" Margin="0,0,0,12"/>
+       <StackPanel x:Name="HithinkPane" Margin="0,10,0,0">
+        <TextBlock Text="同花顺 Financial API" Style="{DynamicResource UiSectionTitle}" Margin="0,0,0,6"/>
+        <TextBlock Text="国家队 ETF 持有人核对与 A 股绩效基准共用 Worker 的加密配置。" TextWrapping="Wrap" Margin="0,0,0,8"/>
+        <CheckBox x:Name="EnabledBox" Content="启用同花顺数据源" Margin="0,0,0,6"/>
         <TextBlock Text="API Key"/>
-        <PasswordBox x:Name="KeyBox" MaxLength="512" Margin="0,6,0,4" Height="32"/>
-        <TextBlock x:Name="KeyStatus" Margin="0,0,0,10" TextWrapping="Wrap"/>
-        <CheckBox x:Name="ClearBox" Content="清除已保存的密钥（同时取消启用）" Margin="0,0,0,12"/>
-        <TextBlock x:Name="StatusText" TextWrapping="Wrap" Margin="0,0,0,12"/>
+        <PasswordBox x:Name="KeyBox" AutomationProperties.Name="同花顺 API Key" MaxLength="512" Margin="0,6,0,4" Height="32"/>
+        <TextBlock x:Name="KeyStatus" Style="{DynamicResource UiHintText}" Margin="0,0,0,6"/>
+        <CheckBox x:Name="ClearBox" Content="清除已保存的密钥（同时取消启用）" Margin="0,0,0,6"/>
+        <TextBlock x:Name="StatusText" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Margin="0,0,0,6"/>
         <WrapPanel x:Name="Buttons">
-            <Button Content="保存" Click="SaveClick" Padding="18,6" Margin="0,0,8,0"/>
+            <Button Content="保存数据源" Style="{DynamicResource UiPrimaryButton}" Click="SaveClick" Padding="18,6" Margin="0,0,8,0"/>
             <Button Content="测试连接" Click="TestClick" Padding="18,6" Margin="0,0,8,0"/>
             <Button Content="刷新" Click="RefreshClick" Padding="18,6"/>
         </WrapPanel>
-        <TextBlock Text="保存和测试需要以管理员身份运行 CRS。留空表示保留现有密钥。" TextWrapping="Wrap" Margin="0,12,0,0"/>
+        <TextBlock Text="在此页单独保存数据源。保存和测试需要管理员权限，密钥留空时保留已有配置。" Style="{DynamicResource UiHintText}" Margin="0,8,0,0"/>
     </StackPanel>
       </TabItem>
       <TabItem Header="富途 Futu" Padding="18,8">
-       <StackPanel x:Name="FutuPane" Margin="0,18,0,0">
+       <StackPanel x:Name="FutuPane" Margin="0,10,0,0">
         <DockPanel>
             <Button x:Name="FutuRefresh" DockPanel.Dock="Right" Content="刷新" Padding="14,5" Click="RefreshFutu"/>
             <StackPanel>
-                <TextBlock Text="港美股行情" FontSize="18" FontWeight="SemiBold"/>
+                <TextBlock Text="港美股行情" Style="{DynamicResource UiSectionTitle}"/>
                 <TextBlock Text="只读行情  ·  不访问交易或账户" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,4,0,0"/>
             </StackPanel>
         </DockPanel>
@@ -45,9 +45,9 @@
             <CheckBox x:Name="FutuEnabled" DockPanel.Dock="Right" Content="启用富途" VerticalAlignment="Center"/>
             <TextBlock x:Name="FutuKeyLabel" Text="AppKey ID" VerticalAlignment="Center"/>
         </DockPanel>
-        <PasswordBox x:Name="FutuAppKey" Height="32" Margin="0,6,0,12" MaxLength="256"/>
+        <PasswordBox x:Name="FutuAppKey" AutomationProperties.Name="富途 AppKey ID" Height="32" Margin="0,6,0,12" MaxLength="256"/>
         <WrapPanel>
-            <Button x:Name="FutuSave" Content="保存" Padding="18,6" Margin="0,0,8,0" Click="SaveFutu"/>
+            <Button x:Name="FutuSave" Content="保存数据源" Style="{DynamicResource UiPrimaryButton}" Padding="18,6" Margin="0,0,8,0" Click="SaveFutu"/>
             <Button x:Name="FutuTest" Content="测试连接与权限" Padding="14,6" Margin="0,0,8,0" Click="TestFutu"/>
             <Button x:Name="FutuClear" Content="清除配置" Padding="14,6" Click="ClearFutu"/>
         </WrapPanel>
@@ -55,7 +55,7 @@
         <TextBlock Text="行情快照" FontWeight="SemiBold"/>
         <DockPanel Margin="0,8,0,6">
             <Button DockPanel.Dock="Right" x:Name="FutuQuote" Content="查询快照" Padding="14,6" Margin="8,0,0,0" Click="QueryFutu"/>
-            <TextBox x:Name="FutuCode" MaxLength="18" Text="HK.00700" VerticalContentAlignment="Center"/>
+            <TextBox x:Name="FutuCode" AutomationProperties.Name="行情快照代码" MaxLength="18" Text="HK.00700" VerticalContentAlignment="Center"/>
         </DockPanel>
         <TextBlock Text="示例  HK.00700、US.AAPL。使用已保存的配置，操作需管理员权限。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}"/>
         <TextBlock x:Name="FutuMessage" TextWrapping="Wrap" Margin="0,8,0,0" FontWeight="SemiBold"/>

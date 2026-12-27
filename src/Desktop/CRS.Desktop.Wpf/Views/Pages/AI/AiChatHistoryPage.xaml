@@ -15,7 +15,7 @@
      <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
      </Grid.RowDefinitions>
-     <ui:TextBox x:Name="HistorySearch" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
+     <ui:TextBox x:Name="HistorySearch" IsEnabled="{Binding HasHistorySource}" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
                  Icon="{ui:SymbolIcon Search16}" AutomationProperties.Name="搜索聊天记录" PlaceholderText="搜索聊天记录"
                  ToolTip="按问题或回答搜索" Margin="2,2,2,14"/>
      <TextBlock Grid.Row="1" Text="最近聊天" FontSize="12" FontWeight="SemiBold"
@@ -23,7 +23,11 @@
      <TextBlock Grid.Row="2" Text="{Binding Status}" Foreground="{DynamicResource BrandTextHintBrush}"
                 TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="10,4,8,8">
       <TextBlock.Style><Style TargetType="TextBlock">
-       <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+       <Style.Triggers>
+        <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+        <DataTrigger Binding="{Binding Items.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+        <DataTrigger Binding="{Binding IsLoading}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+       </Style.Triggers>
       </Style></TextBlock.Style>
      </TextBlock>
      <ListBox x:Name="HistoryList" Grid.Row="3" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}"
@@ -43,13 +47,13 @@
           </Border>
           <ControlTemplate.Triggers>
            <Trigger Property="IsMouseOver" Value="True">
-            <Setter TargetName="RowSurface" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+            <Setter TargetName="RowSurface" Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/>
            </Trigger>
            <Trigger Property="IsSelected" Value="True">
             <Setter TargetName="RowSurface" Property="Background" Value="{DynamicResource ControlAltFillColorTertiaryBrush}"/>
            </Trigger>
            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-            <Setter TargetName="RowSurface" Property="BorderBrush" Value="{DynamicResource ControlStrongStrokeColorDefaultBrush}"/>
+            <Setter TargetName="RowSurface" Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/>
            </Trigger>
           </ControlTemplate.Triggers>
          </ControlTemplate>
@@ -115,11 +119,26 @@
      </Grid>
     </Border>
     <ai:AiChatTranscript Grid.Row="1" Entries="{Binding Conversation.Entries}"/>
-    <TextBlock Grid.Row="1" Text="选择一条聊天查看对话" HorizontalAlignment="Center" VerticalAlignment="Center"
-               Foreground="{DynamicResource BrandTextHintBrush}" IsHitTestVisible="False">
-     <TextBlock.Style><Style TargetType="TextBlock">
+    <TextBlock x:Name="HistoryPrompt" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+               TextWrapping="Wrap" Margin="16" IsHitTestVisible="False" AutomationProperties.LiveSetting="Polite">
+     <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource UiHintText}">
       <Setter Property="Visibility" Value="Collapsed"/>
-      <Style.Triggers><DataTrigger Binding="{Binding Selected}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+      <Setter Property="Text" Value="选择一条聊天查看对话"/>
+      <Style.Triggers>
+       <DataTrigger Binding="{Binding Selected}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+       <DataTrigger Binding="{Binding Items.Count}" Value="0">
+        <Setter Property="Visibility" Value="Visible"/>
+        <Setter Property="Text" Value="{Binding Status}"/>
+       </DataTrigger>
+       <MultiDataTrigger>
+        <MultiDataTrigger.Conditions>
+         <Condition Binding="{Binding IsLoading}" Value="True"/>
+         <Condition Binding="{Binding Conversation}" Value="{x:Null}"/>
+        </MultiDataTrigger.Conditions>
+        <Setter Property="Text" Value="正在读取聊天记录…"/>
+        <Setter Property="Visibility" Value="Visible"/>
+       </MultiDataTrigger>
+      </Style.Triggers>
      </Style></TextBlock.Style>
     </TextBlock>
    </Grid>

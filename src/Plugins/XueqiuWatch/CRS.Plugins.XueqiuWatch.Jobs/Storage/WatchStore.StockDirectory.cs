@@ -17,6 +17,8 @@ internal sealed partial class WatchStore
         transaction.Commit();
     }
 
+    internal bool NameIndexReady => stockNames.IndexReady;
+
     private void LoadStockDirectory()
     {
         if (Scalar("SELECT stocks FROM stock_directory WHERE id=1") is string content)

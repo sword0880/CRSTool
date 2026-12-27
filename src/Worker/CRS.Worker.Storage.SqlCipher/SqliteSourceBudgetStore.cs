@@ -12,17 +12,48 @@ public sealed class SqliteSourceBudgetStore : ISourceBudgetStore
     private readonly SqliteConnection db;
     private bool failed;
     public SqliteSourceBudgetStore(string directory, byte[] masterKey)
+        : this(Connect(directory, masterKey, existingOnly: false)) { }
+
+    // 预打开只验证现有库能解密。模式迁移和表写入必须等调度库检查成功。
+    internal static SqliteConnection Connect(string directory, byte[] masterKey, bool existingOnly)
     {
         if (masterKey.Length != 32) throw new ArgumentException("服务密钥长度不合法。");
-        Directory.CreateDirectory(directory);
-        SQLitePCL.Batteries_V2.Init();
+        if (!existingOnly) Directory.CreateDirectory(directory);
+        SqlCipherRuntime.Initialize();
+        SqliteConnection db;
         var key = HKDF.DeriveKey(HashAlgorithmName.SHA256, masterKey, 32,
             info: Encoding.UTF8.GetBytes("CRS.Worker.SourceBudget/v1"));
-        try { db = new(new SqliteConnectionStringBuilder { DataSource = Path.Combine(directory, "source-budgets.db"), Password = Convert.ToHexString(key), Pooling = false }.ToString()); }
+        try
+        {
+            db = new(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(directory, "source-budgets.db"),
+                Mode = existingOnly ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate,
+                Password = Convert.ToHexString(key), Pooling = false
+            }.ToString());
+        }
         finally { CryptographicOperations.ZeroMemory(key); }
         try
         {
             db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "PRAGMA cipher_version";
+            if (command.ExecuteScalar() is not string { Length: > 0 }) throw new InvalidDataException("缺少 SQLCipher。");
+            if (existingOnly)
+            {
+                command.CommandText = "SELECT count(*) FROM sqlite_master";
+                command.ExecuteScalar();
+            }
+            return db;
+        }
+        catch { db.Dispose(); throw; }
+    }
+
+    internal SqliteSourceBudgetStore(SqliteConnection connection)
+    {
+        db = connection;
+        try
+        {
             using var command = db.CreateCommand();
             command.CommandText = "PRAGMA user_version";
             var version=Convert.ToInt32(command.ExecuteScalar());

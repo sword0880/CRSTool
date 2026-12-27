@@ -3,25 +3,27 @@
   <ui:TitleBar Title="系统设置" ShowClose="True" ShowMaximize="True" ShowMinimize="False" ForceShutdown="False"/>
   <Grid Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition Width="216"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <!-- 分类目录固定在左侧，新增设置不再增加整页的纵向查找成本。 -->
-   <Border Background="{DynamicResource BrandSurfaceAltBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="0,0,1,0" Padding="16,20,16,16">
+   <Border Background="{DynamicResource BrandSurfaceAltBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="0,0,1,0" Padding="12,14,12,12">
     <DockPanel LastChildFill="True">
-     <StackPanel DockPanel.Dock="Top"><TextBlock Text="设置" Style="{DynamicResource UiPageTitle}" Margin="8,0,0,16"/>
-      <ui:TextBox x:Name="SectionSearchBox" Text="{Binding SectionSearch,UpdateSourceTrigger=PropertyChanged}" PlaceholderText="搜索设置分类" AutomationProperties.Name="搜索设置分类" ToolTip="按分类名称或关键词查找，例如 SMTP、备份、密码" Margin="0,0,0,16"/>
+     <StackPanel DockPanel.Dock="Top"><TextBlock Text="设置" Style="{DynamicResource UiPageTitle}" Margin="6,0,0,10"/>
+      <ui:TextBox x:Name="SectionSearchBox" Text="{Binding SectionSearch,UpdateSourceTrigger=PropertyChanged}" PlaceholderText="搜索设置分类" AutomationProperties.Name="搜索设置分类" ToolTip="按分类名称或关键词查找，例如 SMTP、备份、密码" Margin="0,0,0,10"/>
      </StackPanel>
-     <TextBlock DockPanel.Dock="Bottom" Text="切换分类会保留未保存的输入。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource BrandTextHintBrush}" Margin="8,16,8,0"/>
+     <TextBlock DockPanel.Dock="Bottom" Text="切换分类时保留草稿。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource BrandTextHintBrush}" Margin="6,10,0,0"/>
      <TreeView x:Name="SectionNavigation" ItemsSource="{Binding NavigationGroups}" SelectedItemChanged="OnSectionSelected" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="设置分类目录">
       <TreeView.Resources>
+       <Style TargetType="TreeViewItem" BasedOn="{StaticResource UiSettingsNode}">
+        <Setter Property="IsSelected" Value="{Binding IsSelected,Mode=TwoWay}"/>
+       </Style>
        <HierarchicalDataTemplate DataType="{x:Type vm:SettingsGroup}" ItemsSource="{Binding Children}"><TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14"/></HierarchicalDataTemplate>
-       <DataTemplate DataType="{x:Type vm:SettingsSection}"><TextBlock Text="{Binding Title}" FontSize="14" TextWrapping="Wrap"/></DataTemplate>
+       <DataTemplate DataType="{x:Type vm:SettingsSection}"><TextBlock Text="{Binding Title}" FontSize="13" TextWrapping="Wrap"/></DataTemplate>
       </TreeView.Resources>
-      <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="True"/><Setter Property="IsSelected" Value="{Binding IsSelected,Mode=TwoWay}"/><Setter Property="Padding" Value="6,9"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></TreeView.ItemContainerStyle>
      </TreeView>
     </DockPanel>
    </Border>
-   <Grid Grid.Column="1" Margin="28,20,24,16">
+   <Grid Grid.Column="1" Margin="20,14,16,12">
     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoSectionMatches,Converter={StaticResource BooleanVisibility}}"><TextBlock Text="没有匹配的设置分类" FontSize="20" FontWeight="SemiBold"/><TextBlock Text="试试“邮件”“备份”或“日志”，也可以清空搜索。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,12,0,0"/></StackPanel>
     <Grid Visibility="{Binding HasSelectedSection,Converter={StaticResource BooleanVisibility}}"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <StackPanel Margin="0,0,0,20"><TextBlock Text="{Binding SelectedSection.Breadcrumb}" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" Margin="0,0,0,12"/><TextBlock Text="{Binding SelectedSection.Title}" Style="{DynamicResource UiPageTitle}"/><TextBlock Text="{Binding SelectedSection.Description}" Foreground="{DynamicResource BrandTextHintBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/></StackPanel>
+     <StackPanel Margin="0,0,0,10"><TextBlock Text="{Binding SelectedSection.Breadcrumb}" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" Margin="0,0,0,6"/><TextBlock Text="{Binding SelectedSection.Title}" Style="{DynamicResource UiPageTitle}" Margin="0"/><TextBlock Text="{Binding SelectedSection.Description}" Foreground="{DynamicResource BrandTextHintBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel>
      <ScrollViewer x:Name="SectionContentScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,8,0">
       <Border Style="{DynamicResource UiDivider}" BorderThickness="0,1,0,0" Padding="0,12,0,0" VerticalAlignment="Top"><Grid IsEnabled="{Binding State.IsIdle}">
 <settings:SettingsSectionHost SectionKey="storage" SelectedKey="{Binding SelectedSection.Key}">
@@ -83,8 +85,8 @@
    </Grid>
   </Grid>
   <!-- 底部保存区常驻；保存继续处理跨分类改动，测试通知必须单独点击。 -->
-  <Border Grid.Row="2" Padding="24,14" Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="0,1,0,0"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-   <StackPanel VerticalAlignment="Center" Margin="0,0,20,0"><TextBlock Text="{Binding Message}" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12"/><TextBlock Text="AI 模型、资料清理和测试通知在各自页面操作。" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel>
+  <Border Grid.Row="2" Padding="20,10" Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="0,1,0,0"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <StackPanel VerticalAlignment="Center" Margin="0,0,20,0"><TextBlock Text="{Binding Message}" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12"/><TextBlock Text="金融数据源、AI 模型、资料清理和测试通知在各自页面操作。" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel>
    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><ui:Button x:Name="SaveSettingsButton" Content="保存设置" Appearance="Primary" Command="{Binding SaveCommand}" Margin="0,0,10,0"/><ui:Button Content="关闭" Click="OnClose"/></StackPanel>
   </Grid></Border>
  </Grid>

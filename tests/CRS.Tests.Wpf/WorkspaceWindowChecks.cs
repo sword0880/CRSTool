@@ -1,4 +1,6 @@
 using System.IO;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -87,6 +89,77 @@ internal static partial class WorkspaceWindowChecks
                             throw new InvalidOperationException("绩效曲线或摘要未完整加载");
                     }
                     Capture(window, Path.Combine(directory, $"{route}-{width}.png"));
+                }
+                if (route == "history")
+                {
+                    var history = Find<HistoryPage>(window)!;
+                    var actions = (StackPanel)history.FindName("HistoryActions");
+                    var details = (StackPanel)history.FindName("AggregationDetails");
+                    var grid = (DataGrid)history.FindName("HistoryGrid");
+                    if (!grid.HasItems && actions.IsVisible) throw new InvalidOperationException("空任务列表仍显示行操作");
+                    await shell.History.RefreshCommand.ExecuteAsync(null);
+                    await Settle(window);
+                    if (!actions.IsVisible || details.IsVisible || grid.Items.Count != 8)
+                        throw new InvalidOperationException("导入历史操作未随任务加载更新");
+                    Capture(window, Path.Combine(directory, "history-list-1040.png"));
+                    var tableTop = grid.TranslatePoint(new Point(), window).Y;
+                    grid.SelectedIndex = 1;
+                    shell.History.SelectableRows[0].IsIncluded = true;
+                    shell.History.SelectableRows[1].IsIncluded = true;
+                    await Settle(window);
+                    if (!details.IsVisible || shell.History.AggregationSelection.Count != 2 ||
+                        Math.Abs(grid.TranslatePoint(new Point(), window).Y - tableTop) > 1 || grid.ActualHeight < 200 || !((FrameworkElement)history.FindName("PagingBar")).IsVisible)
+                        throw new InvalidOperationException("年度汇总挤压任务表或分页不可见");
+                    Capture(window, Path.Combine(directory, "history-group-1040.png"));
+                    shell.History.ClearAggregationSelectionCommand.Execute(null);
+                    await Settle(window);
+                    if (details.IsVisible) throw new InvalidOperationException("清空选择后仍显示年度汇总操作");
+                }
+                if (route == "reports")
+                {
+                    var reports = Find<ReportsPage>(window)!;
+                    var export = (Button)reports.FindName("CarryExportButton");
+                    var cancel = (Button)reports.FindName("CancelProtectedExcel");
+                    if (cancel.IsVisible || export.TranslatePoint(new Point(0, export.ActualHeight), window).Y > window.ActualHeight - 28)
+                        throw new InvalidOperationException("空闲时显示取消或结转操作超出工作区");
+                    var sample = await PasswordReportsInteractionChecks.CreatePendingExportShellAsync();
+                    var original = reports.DataContext;
+                    reports.DataContext = sample.Reports;
+                    try
+                    {
+                        var exportTask = sample.Reports.ExportProtectedExcelCommand.ExecuteAsync(null);
+                        await Settle(window);
+                        if (!cancel.IsVisible || !cancel.IsEnabled)
+                            throw new InvalidOperationException("加密导出期间无法取消");
+                        Capture(window, Path.Combine(directory, "reports-busy-1040.png"));
+                        var peer = UIElementAutomationPeer.CreatePeerForElement(cancel);
+                        var invoke = (IInvokeProvider)peer.GetPattern(PatternInterface.Invoke);
+                        invoke.Invoke();
+                        await exportTask.WaitAsync(TimeSpan.FromSeconds(10));
+                        await Settle(window);
+                        if (cancel.IsVisible || sample.State.IsBusy)
+                            throw new InvalidOperationException("取消导出后没有恢复空闲状态");
+                    }
+                    finally
+                    {
+                        sample.Reports.ExportProtectedExcelCommand.Cancel();
+                        reports.DataContext = original;
+                    }
+                }
+                if (route == "rates")
+                {
+                    var rates = Find<ExchangeRatesPage>(window)!;
+                    var message = (TextBlock)rates.FindName("RateMessage");
+                    if (!message.IsVisible || Grid.GetRow(message) != 1 || string.IsNullOrWhiteSpace(message.Text))
+                        throw new InvalidOperationException("汇率表缺少读取状态");
+                }
+                if (route == "ai-history")
+                {
+                    var page = Find<CRS.DesktopClient.Views.Pages.AI.AiChatHistoryPage>(window)!;
+                    var prompt = (TextBlock)page.FindName("HistoryPrompt");
+                    if (!prompt.IsVisible || prompt.Text != shell.AiHistory.Status || string.IsNullOrWhiteSpace(prompt.Text)
+                        || ((Control)page.FindName("HistorySearch")).IsEnabled)
+                        throw new InvalidOperationException("聊天历史不可用时仍提示搜索或选择对话");
                 }
                 if (route == "performance")
                 {

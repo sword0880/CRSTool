@@ -14,7 +14,10 @@ public sealed partial class BackgroundPluginCatalog
             hostContext, lifecycleDiagnostic, processSessions)).ToArray();
         try
         {
-            await Parallel.ForEachAsync(Enumerable.Range(0, packages.Length),
+            // 清单条目多的包通常需要核验更多依赖。先给它们分配现有的两个槽位，同权保持原顺序。
+            // 仅使用已经读入的清单，不因调度额外访问未经验证的文件。
+            var order = Enumerable.Range(0, packages.Length).OrderByDescending(i => packages[i].Files?.Count ?? 0);
+            await Parallel.ForEachAsync(order,
                 new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = token },
                 async (index, cancellation) =>
                     await slots[index].LoadPackagesAsync(root, [packages[index]], cancellation));

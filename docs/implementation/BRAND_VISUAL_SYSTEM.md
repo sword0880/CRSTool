@@ -11,6 +11,19 @@
 - 缺少数据时把 UiEmptyHint 的 DataContext 绑定到同一表格或标签控件，按照过滤后的 HasItems 决定是否显示。状态说明和取消入口不覆盖可读数据。失败保留具体错误与恢复入口，不用零替代缺失值。业务盈亏使用 BrandGainBrush 与 BrandLossBrush 并带正负号，净划入、现金流和交易扣款保持中性。趋势组合用 BrandPortfolioBrush 实线，基准用 BrandBenchmarkBrush 虚线。
 - 应用末尾的 HighContrastPalette 在系统高对比度下覆盖共享画刷。主操作前景取 BrandOnAccentBrush，工作区根容器直接绑定 BrandCanvasBrush，避免窗口初始化写入固定背景。选中行使用 BrandPressedSurfaceBrush 与 BrandSelectionTextBrush，系统对比度下配对映射到 HighlightBrush 和 HighlightTextBrush。次要信息使用 UiGridSecondaryText，选中时跟随行文字。退出高对比度后清空覆盖。第三方控件、图表缓存和系统模式切换要另做实机复核。
 
+### 二级导航与独立窗口
+
+- 桌面设置和插件设置复用 `UiSettingsNode`。标题行最小高度 32 DIP。当前分类用浅橙底和左侧 3 DIP 标记，悬停只作用于指针所在行，键盘焦点使用单独的轮廓。保留树形展开箭头与键盘操作。
+- 固定目录搜索、紧凑页头和底部操作，表单独立滚动。保存范围写在操作附近，切换分类保留未提交的草稿。
+- 长标识与链接使用 `UiEllipsisCell` 省略显示，悬停可读全文。任务进度和等待原因允许换行，横向滚动时保留任务名称。主次操作优先使用 `UiPrimaryButton` 和 `UiSecondaryButton`，避免在窗口内重写按钮模板。
+
+### 表格与操作反馈
+
+- 把刷新和视图切换留在列表外，选择行后出现的长提示与确认区放在表格下方。横向滚动时保留识别和勾选列。频繁核对的时间、数量优先于长编号。
+- 对仅在进行中有意义的取消操作，使用 UiCancelAction，命令无法取消时收起。长期可用的操作仍显示禁用状态，保持位置稳定。
+- 同一区域只显示一条无数据原因。优先说明正在处理或操作失败，有来源行时再区分筛选无匹配。表内提示不遮挡数据和筛选入口，正文使用 UiHintText，异常使用 BrandStatusErrorBrush。
+- 窄栏优先保证搜索宽度。排序与计数同排，搜索和清单等宽。日期列使用 yyyy-MM-dd，时间列标明原有时区。见[工作区复核](../validation/DESKTOP_UI_ACCEPTANCE.md#桌面与插件整体复核)。
+
 ### 插件顶栏与目的地菜单
 
 分类标题保留当前分类的强调色。展开时加浅橙底和边框，按下时加深底色。菜单项的当前页面、鼠标位置和键盘焦点是三个独立状态。
@@ -23,6 +36,10 @@
 | 键盘焦点 | 指针不在该行时，使用 2 DIP 的 BrandAccentBrush 轮廓，区别于仅悬停 |
 | 按住 | BrandAccentBrush 实色底，BrandOnAccentBrush 文字，勾选标记跟随前景色。松开后由原生命令决定后续状态 |
 | 禁用 | 降低不透明度，沿用原生禁用行为 |
+
+分类标题与箭头使用同一前景色，当前分类使用 BrandAccentDarkBrush。按住分类时配对使用 BrandPressedSurfaceBrush 和 BrandSelectionTextBrush。系统配色下悬停底色可能和面板相同，因此分类和子项都使用 BrandMenuHoverBorderBrush，默认透明，系统对比度映射为 WindowTextBrush。子项键盘焦点仍优先使用强调色轮廓。
+
+读屏接口通过 ItemStatus 分别标记“当前分类”和“当前页面”。悬停、聚焦、展开其他分类不改变当前位置。名称只含功能标题，操作提示和数据说明保留在 HelpText。
 
 行内预留勾选位和边框位置，状态变化不挤动文字。由 PluginNavigation.xaml 统一实现。见[前台实测](../validation/DESKTOP_UI_ACCEPTANCE.md#插件菜单状态实测)。
 

@@ -10,6 +10,8 @@
     <Compile Include="../../Update/CRS.Update.Contracts/PluginActivationRequest.cs" Link="Contracts/PluginActivationRequest.cs" />
     <EmbeddedResource Include="Resources/legacy-annual-exchange-rates.json" LogicalName="CRS.Worker.Service.Resources.legacy-annual-exchange-rates.json" />
     <ProjectReference Include="../../Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj" />
+    <ProjectReference Include="../CRS.Worker.Storage.Contracts/CRS.Worker.Storage.Contracts.csproj" />
+    <ProjectReference Include="../CRS.Worker.Storage.SqlCipher/CRS.Worker.Storage.SqlCipher.csproj" />
     <ProjectReference Include="../../Shared/CRS.Storage.Files/CRS.Storage.Files.csproj" />
     <ProjectReference Include="../CRS.Worker.PluginHost/CRS.Worker.PluginHost.csproj" />
     <ProjectReference Include="../CRS.Worker.Ipc/CRS.Worker.Ipc.csproj" />
@@ -34,7 +36,7 @@
     </MSBuild>
     <PropertyGroup><_SupervisedRunnerDirectory>@(_SupervisedRunnerAssembly->'%(RootDir)%(Directory)')</_SupervisedRunnerDirectory></PropertyGroup>
     <ItemGroup>
-      <_SupervisedRunnerContent Include="$(_SupervisedRunnerDirectory)CRS.Worker.PluginRunner.exe;$(_SupervisedRunnerDirectory)CRS.Worker.PluginRunner.dll;$(_SupervisedRunnerDirectory)CRS.Worker.PluginRunner.deps.json;$(_SupervisedRunnerDirectory)CRS.Worker.PluginRunner.runtimeconfig.json;$(_SupervisedRunnerDirectory)CRS.Worker.PluginHost.dll;$(_SupervisedRunnerDirectory)CRS.Worker.Abstractions.dll;$(_SupervisedRunnerDirectory)CRS.Common.dll;$(_SupervisedRunnerDirectory)CRS.Maintenance.Contracts.dll;$(_SupervisedRunnerDirectory)CRS.FinancialData.Contracts.dll;$(_SupervisedRunnerDirectory)CRS.Storage.Files.dll" />
+      <_SupervisedRunnerContent Include="$(_SupervisedRunnerDirectory)CRS.Worker.PluginRunner.exe;$(_SupervisedRunnerDirectory)CRS.Worker.PluginRunner.dll;$(_SupervisedRunnerDirectory)CRS.Worker.PluginRunner.deps.json;$(_SupervisedRunnerDirectory)CRS.Worker.PluginRunner.runtimeconfig.json;$(_SupervisedRunnerDirectory)CRS.Worker.PluginHost.dll;$(_SupervisedRunnerDirectory)CRS.Worker.Abstractions.dll;$(_SupervisedRunnerDirectory)CRS.Common.dll;$(_SupervisedRunnerDirectory)CRS.Maintenance.Contracts.dll;$(_SupervisedRunnerDirectory)CRS.FinancialData.Contracts.dll;$(_SupervisedRunnerDirectory)CRS.Storage.Files.dll;$(_SupervisedRunnerDirectory)CRS.Concurrency.dll;$(_SupervisedRunnerDirectory)CRS.Net.Http.dll" />
       <ContentWithTargetPath Include="@(_SupervisedRunnerContent)"
                             TargetPath="Runner/%(_SupervisedRunnerContent.Filename)%(_SupervisedRunnerContent.Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>

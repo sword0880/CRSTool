@@ -55,6 +55,22 @@ internal static class ScheduleEditViewChecks
                 var readyOption = new PluginPlanOption(template);
                 var savedOption = new PluginPlanOption(existing);
                 var waitingOption = new PluginPlanOption("同步雪球发言", "雪球观点追踪", "待接入数据源", null, "自动同步需要授权数据源。");
+                void CapturePicker(Window popup, string label)
+                {
+                    popup.Width = 530;
+                    popup.Height = 360;
+                    popup.UpdateLayout();
+                    var action = (Button)popup.FindName("ContinueButton");
+                    if (action.TranslatePoint(new Point(0, action.ActualHeight), popup).Y > popup.ActualHeight ||
+                        ((DataGrid)popup.FindName("PluginTasks")).ActualHeight < 100)
+                        throw new Exception("插件计划选择器内容或操作被裁切");
+                    var image = new RenderTargetBitmap(530, 360, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                    image.Render(popup);
+                    var png = new PngBitmapEncoder();
+                    png.Frames.Add(BitmapFrame.Create(image));
+                    using var file = File.Create(Path.Combine(directory, label + ".png"));
+                    png.Save(file);
+                }
                 var picker = new PluginPlanPickerWindow([waitingOption, readyOption, savedOption], CancellationToken.None);
                 try
                 {
@@ -63,14 +79,20 @@ internal static class ScheduleEditViewChecks
                     if (picker.SelectedPlan != template || !button.IsEnabled || !Equals(button.Content, "设置计划"))
                         throw new Exception("添加计划窗口应选中可添加的插件任务。");
                     var grid = (DataGrid)picker.FindName("PluginTasks");
+                    CapturePicker(picker, "picker-add");
                     grid.SelectedItem = savedOption;
                     if (!Equals(button.Content, "编辑计划")) throw new Exception("已有计划应进入编辑。");
+                    CapturePicker(picker, "picker-edit");
                     grid.SelectedItem = waitingOption;
                     if (button.IsEnabled || picker.SelectedPlan is not null ||
                         ((TextBlock)picker.FindName("SelectionDetail")).Text != waitingOption.Detail)
                         throw new Exception("待接入任务应显示原因，不能打开计划编辑。");
+                    CapturePicker(picker, "picker-wait");
                 }
                 finally { picker.Close(); }
+                var empty = new PluginPlanPickerWindow([], CancellationToken.None);
+                try { empty.Show(); CapturePicker(empty, "picker-empty"); }
+                finally { empty.Close(); }
                 var draft = new ScheduleEditWindow(new(new(CancellationToken.None), template with { SupportsVpn = true, VpnNode = "Node A" }));
                 try
                 {

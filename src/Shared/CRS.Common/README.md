@@ -27,6 +27,7 @@ if (!ContentFingerprint.Matches(identity, payload))
     throw new InvalidDataException("Content changed.");
 ```
 
+- [CRS.Concurrency](../CRS.Concurrency) 独立承载工作准入、读取优先级与作用域，旧客户端通过 [类型转发](Concurrency/TypeForwards.cs) 使用六个历史类型。
 - `PriorityReadAdmission`：有界异步读取租约、查询优先与后台防饥饿、取消、纯数量指标。调用方必须 Dispose 租约；实例隔离，不使用静态单例。
 - `ContentFingerprint`：标准 SHA256 内容身份生成与校验。不证明来源许可、原件可知时点或财务可靠性。
 - `CRS.Common` 不允许引用 `CRS.Plugins.*`、`CRS.Worker.*`、`CRS.Infrastructure`、WPF、Sqlite 或税务业务。
@@ -69,3 +70,7 @@ dotnet run --project tests/Plugin/CRS.Tests.NationalTeamWatch -c Release -- --co
 ```
 
 生产环境打包依旧由 `tests/Publish-NationalTeamPackage.ps1` 的 dotnet publish 收集依赖，发行索引必须对新增DLL逐字节哈希。不能将 `CRS.Common.dll` 手工放进未核验的全局插件目录或通过默认上下文覆盖已加载的不同版本。此仓库更新不代表安装的Worker已升级。
+
+## HTTP 读取
+
+[CRS.Net.Http](../CRS.Net.Http) 负责有限长度的响应正文读取和 Retry-After 解析，只依赖 BCL。保留原命名空间及两个类型转发。来源配额、超时和策略由调用方管理。历史日期兼容入口仍留在 Common。

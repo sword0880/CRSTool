@@ -11,12 +11,29 @@ internal static class XueqiuStockDirectoryChecks
     private static readonly Security HongKongPingAn = new("港股", "02318", "中國平安", "");
     private static readonly Security Shipping = new("沪市", "601919", "中远海控", "");
 
+    internal static Security[] SyntheticDirectory() => Enumerable.Range(0,8000)
+        .Select(i=>new Security("沪市",(600000+i).ToString(),"样本证券"+i,"")).ToArray();
+
     internal static async Task RunAsync()
     {
         var moutai = new Security("沪市", "600519", "贵州茅台", "白酒");
         Check(WatchInput.Candidates("$茅台(SH600519)$", [moutai]).Single() == moutai &&
             moutai.DisplayCode == "600519.SH", "按代码采用贵州茅台的目录简称和标准代码");
         CheckStockPagePayloads();
+        var synthetic = SyntheticDirectory();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var matcher = new StockNameMatcher(synthetic,[synthetic[0] with { Name="历史样本" }]);
+        var mapped = watch.Elapsed.TotalMilliseconds;
+        Check(matcher.WithCurrentName(synthetic[0] with { Name="旧称" })==synthetic[0] && !matcher.IndexReady,
+            "八千条目录映射不依赖名称索引");
+        watch.Restart();
+        Check(matcher.Find("历史样本").Single().Security==synthetic[0] && matcher.IndexReady,"首次识别命中曾用名");
+        var firstMs = watch.Elapsed.TotalMilliseconds;
+        watch.Restart();
+        Check(matcher.Find(synthetic[1].Name).Single().Security==synthetic[1],"再次识别复用名称索引");
+        Console.WriteLine(FormattableString.Invariant($"8000 条目录映射 {mapped:F2} ms，首次名称识别 {firstMs:F2} ms，再次 {watch.Elapsed.TotalMilliseconds:F2} ms"));
+        var same = new StockNameMatcher([Huayu,Huayu with {Code="600001"},Huayu with {Code="600002"}]);
+        Check(!same.Find(Huayu.Name).Any(),"三只同名证券不能恢复为唯一命中");
         var raw = "<p>持股：<a title='quote' href='/S/SH600741'><b>华域汽车</b></a>、" +
             "<a href='https://xueqiu.com/S/02318?from=post'>中国平安</a>、" +
             "<a title=\"unrelated href='/S/SZ000001'\" href='https://example.com/S/SZ000001'>外部链接</a>" +
@@ -57,11 +74,14 @@ internal static class XueqiuStockDirectoryChecks
 
         using (var stored = new WatchStore(root, context.OpenDataKey()))
         {
+            Check(!stored.NameIndexReady,"重开目录只构建代码映射");
             Check(Mentions(stored, Huayu).Total == 1 && Mentions(stored, Shipping).Total == 1 &&
                 Mentions(stored, MainlandPingAn).Total == 0 && Mentions(stored, HongKongPingAn).Total == 0,
                 "历史帖按完整名称归类，A/H 同名留在原文，长句中的子串不误入清单");
+            Check(!stored.NameIndexReady,"查看历史不创建正文索引");
             var newPost = new TimelinePost("899002", "", "", "<p>华域汽车</p><p>中远海控</p><a href='/S/02318'>平安</a>。", now);
             stored.SaveTimeline(Account, new("Read", now, [newPost], 1), token);
+            Check(stored.NameIndexReady,"首次识别正文建立名称索引");
             Check(Mentions(stored, Huayu).Total == 2 && Mentions(stored, Shipping).Total == 2 &&
                 Mentions(stored, HongKongPingAn).Total == 1 && Mentions(stored, MainlandPingAn).Total == 0,
                 "新帖复用持久目录，链接里的港股代码优先且每帖去重");

@@ -21,6 +21,21 @@
 - 绩效工作台固定期间、币种和重算入口。账户选择、组合与回退口径放入展开区。摘要、趋势、分账户结果共用现有模型，指标依据与曲线互切。IsOperating 控制进度和取消，CurveFailed 标记更新异常。网络确认、回放和两类导出沿用既有命令。切换图形只选择已生成的序列。
 - 交易页保留全部来源列和筛选，固定证券列，选中项驱动下方来源、账户及净变动。年度概览区分年度与全年度最近导入。导入、历史、税务、报表、任务、设置和助手沿用各自的提交、确认和取消机制。
 
+### 设置与二级窗口
+
+桌面设置和雪球设置共用 `UiSettingsNode`，由 TreeViewItem 负责分组折叠与键盘导航。内容区独立滚动，操作区固定。金融数据源页面通过“保存数据源”提交提供方设置，通用“保存设置”不代替它。密钥输入框的辅助功能名称只描述用途。
+
+[设置、任务及插件二级窗口复核](../validation/DESKTOP_UI_ACCEPTANCE.md#设置任务中心与插件二级页)
+
+### 列表操作与状态反馈
+
+- 导入历史保留页首刷新和归档视图切换。列表有内容时显示行命令，归档与恢复随视图互换。固定纳入汇总和任务类型两列，把保存时间、问题数排在长编号之前。原件提示、跨页汇总和分页位于表格下方。没有勾选时收起确认区，跨页仍有选择时保留移除、确认与清空入口。
+- 报表导出与历史操作共用 UiCancelAction。命令可取消时显示对应按钮，继续使用原来的取消令牌和权限检查。年度汇率只显示一条 RateStatus，有源数据但筛选无匹配时改为调整筛选提示。
+- 聊天历史没有数据源时禁用搜索，正文显示原因。区分读取中、没有记录、搜索无匹配和有历史待选择。晚到的请求不能收起后一次请求的加载提示。
+- ETF 监控通过表格 HasItems、Busy 与 OperationFailed 控制无行时的反馈。有行时继续显示现有数据。日期列统一按 yyyy-MM-dd 呈现，时间戳沿用原来的转换器。雪球股票排序与数量同排，搜索独占下一行。主导航、股票清单和右侧原帖仍可独立操作。
+
+[状态与交互验证](../validation/DESKTOP_UI_ACCEPTANCE.md#桌面与插件整体复核)
+
 ## 设置与独立窗口
 
 设置使用两级分类、关键词搜索、独立滚动内容及底部固定保存区。分类元数据集中在`SettingsViewModel.Navigation.cs`；搜索只查分类元数据，不扫描用户输入或凭证。零匹配清空当前页；切换分类保留同一控件实例及草稿。
@@ -73,7 +88,11 @@ Desktop 和 WPF 验收程序共用 app.manifest 中的 PerMonitorV2 声明，维
 
 静态门禁`tests/Verify-WpfDesignSystem.ps1`检查XAML、资源键、颜色基线和日期格式。实际窗口入口包括WPF的`--settings-ui`、`--database-backup-ui`、`--data-cleanup-progress-ui`、`--compact-navigation`、`--plugin-header-native`及`--plugin-management-preview`，以及SectorUi的`--navigation`。
 
-插件菜单的选中状态由 PluginSectionNavigation.Select 在页面成功打开后更新。PluginNavigation.xaml 通过 IsChecked 表示当前页，IsHighlighted 显示临时高亮，IsKeyboardFocused 和 IsMouseOver 区分焦点框与指针悬停。IsPressed 的前景和背景覆盖其他状态，勾选图形继承当前前景色。菜单项不在悬停时切换业务页面。见[状态规范](BRAND_VISUAL_SYSTEM.md#插件顶栏与目的地菜单)及[实操截图](../validation/DESKTOP_UI_ACCEPTANCE.md#插件菜单状态实测)。
+插件菜单的选中状态由 PluginSectionNavigation.Select 在页面成功打开后更新。PluginNavigation.xaml 通过 IsChecked 表示当前页，IsHighlighted 显示临时高亮，IsKeyboardFocused 和 IsMouseOver 区分焦点框与指针悬停。IsPressed 的前景和背景覆盖其他状态，勾选图形继承当前前景色。菜单项不在悬停时切换业务页面。
+
+Select 同步更新 UI Automation 的 ItemStatus。每次成功导航只保留一个“当前分类”和一个“当前页面”，切换时清空旧项。分类保留 ExpandCollapse，子项保留 Invoke。导航项用 IsChecked 显示勾选，未启用 IsCheckable，避免导航失败时提前切换或再次点击时取消当前页。名称和帮助文本不随焦点移动而改变。
+
+[状态规范](BRAND_VISUAL_SYSTEM.md#插件顶栏与目的地菜单) · [实操截图与可访问性复核](../validation/DESKTOP_UI_ACCEPTANCE.md#插件菜单的当前位置)
 
 标题栏命中、鼠标/键盘焦点及辅助功能需要对应的原生窗口验证。普通Window中调用事件、合成截图或虚拟Invoke不能证明标题栏真实可点击；缺少交互前台时应保留未完成状态。桌面开发包同步不代表当前已运行窗口已经加载新代码，也不代表已安装Worker已更新。
 

@@ -571,3 +571,13 @@ ETF超时性能专项：`CRS.Tests.WorkerEtf --adaptive-query-pages`验证V1新�
 任务详情启停：`--schedule-editor-checks` 使用隔离管道验证禁用状态、固定任务/修订、启停后保存频率、草稿保留、权限及冲突、响应丢失确认和会话关闭；`--schedule-editor-ui <目录>` 在620/720 DIP渲染已启用/已禁用及操作按钮，共4张合成截图，不更改正式任务。
 
 后台任务整理（2026-11-06）：`CRS.Tests.Background --diagnostic-jobs` 验证旧心跳转诊断、隐藏周期计划及按需执行；`--automatic-cleanup` 另覆盖实际循环参数和暂停对应的计划摘要。`CRS.Tests.NationalTeamWatch --automatic-collection-window` 验证ETF 23:15、成交23:30的北京时间边界及跨年回退；`--market-sync-diagnostics` 保留历史续采与取消回归。`CRS.Tests.Wpf --cleanup-task-ui <目录>` 另生成自动清理与插件任务的统一计划列表及维护详情截图；`--task-button-checks` 覆盖维护行分页去重、选择同步和清理提交路由。已安装Worker的 `--diagnostic-heartbeat` 是管理员手动执行调度自检，会创建一条诊断执行记录；普通健康探测继续使用只读 `--health-probe`。
+
+### Worker 存储提供方与连接耗时
+
+运行 `CRS.Tests.Background --storage-startup`。独立临时目录中用相同的两个加密文件交替测量顺序与联合打开各三次，包含初始化、读取和释放。每次禁用连接池，不以机器负载相关耗时判定成功。注入调度连接、预算连接故障以及取消，并独占重开文件检查泄漏。新数据库应执行等价的成功、取消、两路故障、持久化和重启恢复测试；特定数据库的文件、模式及密钥断言归适配器测试。
+
+### 雪球启动与数据库适配器
+
+- `--xueqiu-stock-directory` 检查延迟索引、同名消歧、改名、取消及目录更新，输出合成目录映射与两次名称识别耗时。
+- `--xueqiu-startup <发行包目录>` 在新的隔离数据目录建立合成密钥和 8000 条证券，再拉起配套宿主与 Runner。验证雪球、国家队启动及国家队概览。对照不同发行包时使用同一构建的测试程序，交错运行。分别记录插件加载与整机就绪时间。
+- `--storage-startup` 同时运行提供方契约测试。完整 SQLCipher 与内存预算组合使用相同输入、相同断言，详见[提供方接入说明](../src/Worker/CRS.Worker.Storage.Contracts/README.md)。

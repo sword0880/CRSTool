@@ -71,7 +71,7 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings {
 builder.Services.AddWindowsService(options => options.ServiceName = "CRSBackgroundService");
 builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton(new ServiceLocations(data, plugins, pipe, trust, console));
-builder.Services.AddSingleton(SqlCipherWorkerStorage.Windows);
+builder.Services.AddSingleton<IWorkerStorageProvider>(new SqlCipherWorkerStorage("scheduler-config.db", StorageSecurity.RejectLinks));
 builder.Services.AddHostedService<ServiceWorker>();
 try { await builder.Build().RunAsync(); }
 catch (Exception error)
@@ -122,12 +122,17 @@ namespace CRS.Worker.Service
                     ("PermissionsChecked", permissionsMs),
                     ("UpgradeChecked", upgradeMs)
                 };
-                void Measure(string phase) => storageTimes.Add((phase, startup.ElapsedMilliseconds));
+                void Measure(string phase)
+                {
+                    lock (storageTimes) storageTimes.Add((phase, startup.ElapsedMilliseconds));
+                }
                 Measure("KeyAndAclReady");
                 await WorkerStorageMigrations.RunAsync(AppContext.BaseDirectory,locations.Data,locations.Plugins,locations.Trust,upgrade,key,stoppingToken);
                 Measure("MigrationsReady");
-                using var repository = storage.OpenRepository(locations.Data, key, Measure);
-                Measure("SchedulerReady");
+                var stores = await storage.OpenAsync(locations.Data, key, Measure, stoppingToken);
+                using var repository = stores.Repository;
+                using var sources = new SourceBudgetRegistry(stores.Budgets);
+                Measure("BudgetsReady");
                 // 公共通知组件在组合根装配，宿主不包含SMTP实现或业务风险规则。
                 var email=new CRS.Notifications.EmailNotificationService(locations.Data);
                 var webhooks=new CRS.Notifications.WebhookSettingsStore(locations.Data);
@@ -135,8 +140,6 @@ namespace CRS.Worker.Service
                     new CRS.Notifications.DingTalkNotificationChannel(webhooks),new CRS.Notifications.PushPlusNotificationChannel(webhooks)]);
                 var notifications=new WorkerNotificationGateway(email,dispatcher,webhooks);
                 Measure("NotificationsReady");
-                using var sources = new SourceBudgetRegistry(storage.OpenBudgets(locations.Data,key));
-                Measure("BudgetsReady");
                 using var diagnostics = new ServiceEventLog(locations.Data);
                 void Record(string phase, long elapsed) => diagnostics.Write("Startup", "service",
                     FormattableString.Invariant($"{phase}.ElapsedMs={elapsed}"));

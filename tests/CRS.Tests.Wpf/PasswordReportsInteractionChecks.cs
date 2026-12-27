@@ -27,6 +27,15 @@ internal static class PasswordReportsInteractionChecks
         }
         Console.WriteLine("加密 Excel／PDF 交互通过：统一设置、空结果／缺密码拒绝、格式／扩展名、并发门槛和两类取消。");
     }
+    // 窗口测试复用可取消的挂起导出，不弹系统对话框、不写报表。
+    internal static async Task<ShellViewModel> CreatePendingExportShellAsync()
+    {
+        var cases = new Cases();
+        var shell = new ShellViewModel(cases, new Interaction(), documentPassword: () => "Synthetic-Document-Password");
+        await shell.State.DisplayAsync(cases.Result);
+        return shell;
+    }
+
     private sealed class Cases:FakeUseCases
     {
         public int Calls;public bool Cancelled;public TaxDocumentFormat Format;public string Password="";

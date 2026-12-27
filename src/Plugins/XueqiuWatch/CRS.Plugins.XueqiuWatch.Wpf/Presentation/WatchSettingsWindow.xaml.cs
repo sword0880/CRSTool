@@ -46,10 +46,12 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
         foreach (var group in Sections.GroupBy(x => x.Group))
         {
             var branch = new TreeViewItem { Header = group.Key, FontWeight = FontWeights.SemiBold };
+            branch.SetResourceReference(StyleProperty, "UiSettingsNode");
             SectionNavigation.Items.Add(branch);
             foreach (var section in group)
             {
                 var entry = new TreeViewItem { Header = section.Title, Tag = section, FontWeight = FontWeights.Normal };
+                entry.SetResourceReference(StyleProperty, "UiSettingsNode");
                 entries.Add(section, entry);
                 branch.Items.Add(entry);
             }

@@ -29,7 +29,7 @@ public sealed class HighContrastPalette : ResourceDictionary
             this[$"Brand{role}Brush"] = SystemColors.WindowBrush;
         foreach (var role in new[] { "TextPrimary", "TextSecondary", "TextHint", "TextMuted", "AccentDark",
             "StatusError", "StatusSuccess", "StatusWarning", "StatusInfo", "Gain", "Loss", "Portfolio",
-            "Benchmark", "Border", "BorderStrong", "BorderSubtle", "ScrollThumb" })
+            "Benchmark", "Border", "BorderStrong", "BorderSubtle", "ScrollThumb", "MenuHoverBorder" })
             this[$"Brand{role}Brush"] = SystemColors.WindowTextBrush;
         this["BrandAccentBrush"] = SystemColors.HighlightBrush;
         this["BrandSelectionTextBrush"] = SystemColors.HighlightTextBrush;

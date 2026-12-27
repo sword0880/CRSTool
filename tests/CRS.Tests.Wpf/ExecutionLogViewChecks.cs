@@ -96,7 +96,19 @@ internal static class ExecutionLogViewChecks
                     var pageImage=new RenderTargetBitmap((int)parent.ActualWidth,(int)parent.ActualHeight,96,96,PixelFormats.Pbgra32);pageImage.Render(parent);
                     var pageEncoder=new PngBitmapEncoder();pageEncoder.Frames.Add(BitmapFrame.Create(pageImage));using(var output=File.Create(Path.ChangeExtension(screenshot,"plans.png")))pageEncoder.Save(output);
                     page.ShowRecentExecutions();parent.UpdateLayout();
-                    var grid=(DataGrid)page.FindName("HistoryGrid");grid.SelectedIndex=0;grid.ScrollIntoView(control.Record);parent.UpdateLayout();
+                    var grid=(DataGrid)page.FindName("HistoryGrid");
+                    var viewLog=(Button)page.FindName("ViewLogButton");
+                    grid.SelectedIndex=-1;parent.UpdateLayout();
+                    if(viewLog.IsEnabled)throw new Exception("未选执行记录时查看日志按钮仍可用。");
+                    grid.SelectedIndex=0;grid.ScrollIntoView(control.Record);parent.UpdateLayout();
+                    if(!viewLog.IsEnabled)throw new Exception("选中执行记录后日志入口不可用。");
+                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    parent.UpdateLayout();
+                    if(grid.Columns.Take(4).Any(column=>column.ActualWidth<100))throw new Exception("执行记录关键列宽度不足。");
+                    var historyImage=new RenderTargetBitmap((int)parent.ActualWidth,(int)parent.ActualHeight,96,96,PixelFormats.Pbgra32);
+                    historyImage.Render(parent);
+                    var historyEncoder=new PngBitmapEncoder();historyEncoder.Frames.Add(BitmapFrame.Create(historyImage));
+                    using(var output=File.Create(Path.ChangeExtension(screenshot,"records.png")))historyEncoder.Save(output);
                     var row=(DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(0);
                     async Task VerifyDialog()
                     {
@@ -152,8 +164,19 @@ internal static class ExecutionLogViewChecks
                             dialog.UpdateLayout();Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(screenshot))!);
                             var image=new RenderTargetBitmap((int)dialog.ActualWidth,(int)dialog.ActualHeight,96,96,PixelFormats.Pbgra32);image.Render(dialog);
                             var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));using(var output=File.Create(screenshot))encoder.Save(output);
-                            dialog.Width=720;dialog.Height=500;dialog.UpdateLayout();
-                            if(editor.ActualHeight<50 || ((FrameworkElement)dialog.FindName("CloseButton")).TranslatePoint(new(0,38),dialog).Y>dialog.ActualHeight)throw new Exception("最小日志窗口挤掉了内容或关闭按钮。");
+                            dialog.Width=720;dialog.Height=500;
+                            ((Expander)dialog.FindName("LogDetails")).IsExpanded=true;
+                            // 等待详情展开动画结束，再测量正文并保存窗口图。
+                            await Task.Delay(500);
+                            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                            dialog.UpdateLayout();
+                            var compact=new RenderTargetBitmap(720,500,96,96,PixelFormats.Pbgra32);
+                            compact.Render(dialog);
+                            var small=new PngBitmapEncoder();small.Frames.Add(BitmapFrame.Create(compact));
+                            using(var output=File.Create(Path.ChangeExtension(screenshot,"compact.png")))small.Save(output);
+                            Console.WriteLine($"日志最小窗口展开详情后正文高度 {editor.ActualHeight} DIP");
+
+                            if(editor.ActualHeight<112 || ((FrameworkElement)dialog.FindName("CloseButton")).TranslatePoint(new(0,38),dialog).Y>dialog.ActualHeight)throw new Exception("最小日志窗口挤掉了内容或关闭按钮。");
                             control.Code="UnknownExecution";await log.RefreshCommand.ExecuteAsync(null);
                             if(!log.Status.Contains("清理") || !log.LogText.Contains("收到 25 条记录"))throw new Exception("清理后的记录未保留带提示的快照。");
                             control.Code="UnknownCommand";await log.RefreshCommand.ExecuteAsync(null);

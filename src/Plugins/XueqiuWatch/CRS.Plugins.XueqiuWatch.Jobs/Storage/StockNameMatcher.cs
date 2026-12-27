@@ -10,18 +10,38 @@ internal sealed partial class StockNameMatcher
 {
     internal static StockNameMatcher Empty { get; } = new([]);
     private readonly Dictionary<string, Security> current;
-    private readonly Dictionary<string, Security> unique;
+    private readonly Lazy<Dictionary<string, Security>> unique;
+    internal bool IndexReady => unique.IsValueCreated;
 
     internal StockNameMatcher(IEnumerable<Security> directory, IEnumerable<Security>? previousNames = null)
     {
         current = directory.ToDictionary(stock => stock.Key, StringComparer.Ordinal);
-        var aliases = (previousNames ?? []).Where(stock => current.ContainsKey(stock.Key));
-        unique = current.Values.Concat(aliases).GroupBy(stock => Normalize(stock.Name), StringComparer.Ordinal)
-            .Select(group => (group.Key, Candidates: group.Select(stock => stock.Key).Distinct(StringComparer.Ordinal).Take(2).ToArray()))
-            .Where(group => group.Key.Length >= 3 && group.Candidates.Length == 1)
-            .Select(group => (group.Key, Stock: current[group.Candidates[0]]))
-            .Where(match => match.Stock.Market is "沪市" or "深市")
-            .ToDictionary(match => match.Key, match => match.Stock, StringComparer.Ordinal);
+        // 代码到现名的映射供页面立即使用。先验证目录，只有识别正文才构建简繁和曾用名索引。
+        var aliases = (previousNames ?? []).Where(stock => current.ContainsKey(stock.Key)).ToArray();
+        foreach (var stock in current.Values.Concat(aliases))
+            if (stock.Name is null) throw new InvalidDataException("股票目录缺少名称。");
+        unique = new(() => BuildIndex(aliases));
+    }
+
+    private Dictionary<string, Security> BuildIndex(Security[] aliases)
+    {
+        var result = new Dictionary<string, Security>(current.Count, StringComparer.Ordinal);
+        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var candidate in current.Values.Concat(aliases))
+        {
+            var name = Normalize(candidate.Name);
+            if (name.Length < 3 || ambiguous.Contains(name)) continue;
+            var listed = current[candidate.Key];
+            if (!result.TryAdd(name, listed) && !ReferenceEquals(result[name], listed))
+            {
+                // 同名不同证券永久排除。港股也参与消歧，避免把 A/H 同名误识别为 A 股。
+                result.Remove(name);
+                ambiguous.Add(name);
+            }
+        }
+        foreach (var pair in result)
+            if (pair.Value.Market is not ("沪市" or "深市")) result.Remove(pair.Key);
+        return result;
     }
 
     internal Security WithCurrentName(Security stock) => current.TryGetValue(stock.Key, out var listed)
@@ -29,11 +49,12 @@ internal sealed partial class StockNameMatcher
 
     internal IEnumerable<(Security Security, int Start, int Length)> Find(string text)
     {
-        if (unique.Count == 0) yield break;
+        if (current.Count == 0 || string.IsNullOrEmpty(text)) yield break;
+        var index = unique.Value;
         foreach (Match part in NameParts().Matches(text))
         {
             var name = part.Value.Trim();
-            if (name.Length is < 3 or > 50 || !unique.TryGetValue(Normalize(name), out var stock)) continue;
+            if (name.Length is < 3 or > 50 || !index.TryGetValue(Normalize(name), out var stock)) continue;
             var start = part.Index + part.Value.Length - part.Value.TrimStart().Length;
             yield return (stock, start, name.Length);
         }

@@ -7,10 +7,10 @@
  </ui:FluentWindow.Resources>
  <Grid><Grid.RowDefinitions><RowDefinition Height="46"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <ui:TitleBar Title="{Binding WindowTitle}" ShowClose="True" ShowMaximize="False" ShowMinimize="False" ForceShutdown="False"/>
-  <StackPanel Grid.Row="1" Margin="24,10,24,14">
+  <StackPanel Grid.Row="1" Margin="18,6,18,10">
    <DockPanel>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="16,0,0,0">
-     <Button Content="取消" Click="OnCancel" IsCancel="True" Padding="16,6" Margin="0,0,8,0"/>
+     <Button Content="取消" Style="{DynamicResource UiSecondaryButton}" Click="OnCancel" IsCancel="True" Padding="16,6" Margin="0,0,8,0"/>
      <Button x:Name="SavePlanButton" Content="保存计划" Command="{Binding SaveCommand}" IsDefault="True"
              Style="{DynamicResource UiPrimaryButton}" MinHeight="36" Padding="16,6"/>
     </StackPanel>
@@ -24,9 +24,9 @@
     <Button x:Name="EnableTaskButton" Content="启用任务" Command="{Binding EnableTaskCommand}" Margin="0,0,8,0" Padding="14,6"/>
     <Button x:Name="DisableTaskButton" Content="禁用任务" Command="{Binding DisableTaskCommand}" Padding="14,6" ToolTip="停止自动调度，并取消本任务正在执行和排队的工作。"/>
    </WrapPanel>
-   <TextBlock Text="{Binding EditHint}" Foreground="#64748B" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"/>
+   <TextBlock Text="{Binding EditHint}" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"/>
   </StackPanel>
-  <ScrollViewer x:Name="PlanOptions" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="24,0,18,0" Padding="0,0,6,0">
+  <ScrollViewer x:Name="PlanOptions" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="18,0,12,0" Padding="0,0,6,0">
    <StackPanel IsEnabled="{Binding CanEdit}">
     <Border Style="{StaticResource TaskPlanCard}">
      <StackPanel>
@@ -53,17 +53,17 @@
     </StackPanel>
     <TextBlock Text="Cron 表达式" Style="{StaticResource Caption}" Margin="0,16,0,6"/>
     <TextBox x:Name="CronEditor" Text="{Binding Cron,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="任务 Cron 表达式"><TextBox.Style><Style TargetType="TextBox" BasedOn="{StaticResource TaskPlanCron}"><Style.Triggers><DataTrigger Binding="{Binding IsManual}" Value="True"><Setter Property="IsReadOnly" Value="False"/></DataTrigger></Style.Triggers></Style></TextBox.Style></TextBox>
-    <TextBlock Text="选择“手动表达式”可输入高级规则；格式为 秒 分 时 日 月 星期，可选年份。" Foreground="#64748B" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,14"/>
+    <TextBlock Text="选择“手动表达式”可输入高级规则；格式为 秒 分 时 日 月 星期，可选年份。" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,14"/>
     <TextBlock Text="时区" Style="{StaticResource Caption}"/>
     <TextBlock Text="北京时间（UTC+08:00）" AutomationProperties.Name="任务计划时区" Margin="0,6"/>
     <Border Style="{StaticResource TaskPlanTimesCard}"><StackPanel>
      <TextBlock Text="{Binding NextTimesCaption}" FontWeight="SemiBold" Foreground="{DynamicResource BrandTextSecondaryBrush}"/>
-     <TextBlock Text="{Binding Validation}" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,8"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#64748B"/><Style.Triggers><DataTrigger Binding="{Binding Valid}" Value="False"><Setter Property="Foreground" Value="#B45309"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
-     <ItemsControl ItemsSource="{Binding NextTimes}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontFamily="Consolas, Microsoft YaHei" Foreground="#334155" Margin="0,2"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+     <TextBlock Text="{Binding Validation}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,8"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource BrandTextHintBrush}"/><Style.Triggers><DataTrigger Binding="{Binding Valid}" Value="False"><Setter Property="Foreground" Value="{DynamicResource BrandStatusWarningBrush}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+     <ItemsControl ItemsSource="{Binding NextTimes}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontFamily="Consolas, Microsoft YaHei" Foreground="{DynamicResource BrandTextPrimaryBrush}" Margin="0,2"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
     </StackPanel></Border>
    </StackPanel>
   </ScrollViewer>
   <TextBlock Grid.Row="3" Text="{Binding Status}" Style="{DynamicResource UiStatusText}"
-             AutomationProperties.LiveSetting="Polite" Margin="24,12,24,16"/>
+             AutomationProperties.LiveSetting="Polite" Margin="18,8,18,12"/>
  </Grid>
 </ui:FluentWindow>

@@ -65,7 +65,7 @@ public partial class ExitAlertViewModel(IExitAlertWorkspace workspace,IEtfResear
         if(Busy||lifetime.IsCancellationRequested)return;Busy=true;
         try{await action();}
         catch(OperationCanceledException){Status="已停止等待；已受理的后台任务可在任务管理查看。";}
-        catch(Exception error){Status=error is InvalidDataException?error.Message:"预警操作未完成："+error.GetType().Name;}
+        catch(Exception error){Status=error is InvalidDataException?error.Message:"预警操作未完成，请检查后台服务状态后刷新重试（"+error.GetType().Name+"）。";}
         finally{Busy=false;}
     }
     private ExitAlertFilter Filter()=>new(Lane switch{"数据核查"=>"DataQuality","ETF份额异常"=>"EtfOutflow","机构最低净减少证据"=>"InstitutionEvidence",_=>null},

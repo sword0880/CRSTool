@@ -1,14 +1,6 @@
+#if !WINDOWS
 using CRS.Timing;
-
 namespace CRS.Worker.Service;
-
-internal sealed record LinuxFailureNotice(string ExecutionId, string PluginId, string JobId, string Result, DateTimeOffset At);
-
-internal interface ILinuxFailureNoticeReader
-{
-    (IReadOnlyList<LinuxFailureNotice> Rows, long? Next) ReadLinuxFailureNotices(long? before, int pageSize);
-}
-internal partial interface IWorkerRepository : ILinuxFailureNoticeReader { }
 
 public sealed partial class EncryptedTaskRepository
 {
@@ -35,3 +27,4 @@ public sealed partial class EncryptedTaskRepository
         }
     });
 }
+#endif

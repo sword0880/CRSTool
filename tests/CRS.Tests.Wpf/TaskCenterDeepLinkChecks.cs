@@ -56,9 +56,15 @@ internal static class TaskCenterDeepLinkChecks
         var model = (BackgroundServiceViewModel)page.DataContext;
         var tabs = (TabControl)page.FindName("TaskCenterTabs");
         string? SelectedTab() => (tabs.SelectedItem as TabItem)?.Header?.ToString();
-        if (SelectedTab() != "服务状态" || !entry.IsActive || !group.IsActive ||
+        var navigation = (Wpf.Ui.Controls.NavigationView)window.FindName("Navigation");
+        // 展开时只标记当前页面，折叠时还需标记可见的父分组。
+        if (SelectedTab() != "服务状态" || !entry.IsActive || group.IsActive == navigation.IsPaneOpen ||
             !tabs.Items.OfType<TabItem>().Select(tab => tab.Header).SequenceEqual(new[] { "当前任务", "服务计划", "执行记录", "服务状态" }))
             throw new InvalidOperationException("任务中心页签顺序、底栏直达或导航高亮不符。");
+        navigation.IsPaneOpen = false;
+        await WaitForAsync(() => entry.IsActive && group.IsActive);
+        navigation.IsPaneOpen = true;
+        await WaitForAsync(() => entry.IsActive && !group.IsActive && group.IsExpanded);
         await WaitForAsync(() => model.HealthTone == "Success");
         if (model.WorkerVersionDisplay != WorkerProtocol.PairedWorkerVersion.ToString() ||
             model.PairedWorkerVersionDisplay != model.WorkerVersionDisplay || model.DesktopVersionDisplay.Length == 0 ||

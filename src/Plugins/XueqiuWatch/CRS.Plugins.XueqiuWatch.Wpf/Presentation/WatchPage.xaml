@@ -133,9 +133,12 @@
    <Border x:Name="StockPane" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource BrandBorderBrush}" Padding="0,0,8,0">
     <Grid>
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <!-- 排序与数量共用标题行，窄侧栏也保留完整的检索宽度。 -->
      <DockPanel LastChildFill="True">
       <StackPanel x:Name="StockHeaderActions" DockPanel.Dock="Right" Orientation="Horizontal">
-       <TextBlock x:Name="StockCount" Style="{DynamicResource UiHintText}" VerticalAlignment="Center"/>
+       <TextBlock x:Name="StockCount" Style="{DynamicResource UiHintText}" VerticalAlignment="Center" MaxWidth="80" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+       <ComboBox x:Name="SortFilter" Width="122" MinHeight="30" FontSize="13" Margin="6,0,0,0"
+                 SelectionChanged="FilterChanged" AutomationProperties.Name="股票排序" Visibility="Collapsed"/>
       </StackPanel>
        <Button x:Name="ToggleStocksButton" Click="ToggleStocks" Style="{DynamicResource UiGhostButton}"
                Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0" HorizontalAlignment="Left"
@@ -145,10 +148,7 @@
      </DockPanel>
      <Grid x:Name="StockPaneContent" Grid.Row="1" Margin="0,8,0,0">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <DockPanel Margin="0,0,0,6">
-       <ComboBox x:Name="SortFilter" DockPanel.Dock="Right" MinWidth="112" MinHeight="30" FontSize="13" Margin="6,0,0,0"
-                 SelectionChanged="FilterChanged" AutomationProperties.Name="股票排序" Visibility="Collapsed"/>
-       <Grid>
+      <Grid Margin="0,0,0,6">
         <TextBox x:Name="StockSearch" MaxLength="80" MinHeight="30" FontSize="13" Padding="10,0,38,0"
                  VerticalContentAlignment="Center" KeyDown="SearchKeyDown" AutomationProperties.Name="股票名称或代码"/>
         <TextBlock Text="名称或代码" Margin="9,0,34,0" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
@@ -169,8 +169,7 @@
                 VerticalAlignment="Center" Margin="0,0,3,0" ToolTip="搜索股票" AutomationProperties.Name="搜索股票">
          <ui:SymbolIcon Symbol="Search20" FontSize="17"/>
         </Button>
-       </Grid>
-      </DockPanel>
+      </Grid>
       <ContentControl x:Name="StockListHost" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
      </Grid>
     </Grid>

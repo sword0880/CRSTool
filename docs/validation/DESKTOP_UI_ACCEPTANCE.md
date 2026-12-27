@@ -2,6 +2,42 @@
 
 [设计计划](../architecture/DESKTOP_REDESIGN_PLAN.md) · [视觉规范](../implementation/BRAND_VISUAL_SYSTEM.md) · [桌面实现](../implementation/DESKTOP_UI.md)
 
+## 设置任务中心与插件二级页
+
+2026-12-27 在 Windows 上以正常优先级运行隔离 Release 构建。下列 27 张图包含两张调整前的对照图。使用 RenderTargetBitmap 采集实际显示的 WPF 窗口，尺寸以 DIP 计。表格超出可用宽度时保留横向滚动。
+
+| 区域 | 实际窗口 | 检查结果 |
+| --- | --- | --- |
+| 桌面设置 | [860×640](desktop-ui/secondary/settings.png) · [无匹配](desktop-ui/secondary/settings-empty.png) · [恢复备份](desktop-ui/secondary/restore.png) | 分类树标记与当前页一致，搜索、切换和清空搜索保留草稿。恢复路径、凭证与关闭入口分开。 |
+| 当前任务 | [调整前](desktop-ui/secondary/queue-before.png) · [1040 宽](desktop-ui/secondary/queue.png) | 核验进度换行显示扫描量、核验量和时间。空队列收起表头，列筛选后零匹配仍可重置筛选。 |
+| 服务计划及状态 | [计划表](desktop-ui/secondary/plans.png) · [只读维护详情](desktop-ui/secondary/maintenance.png) · [存储故障](desktop-ui/secondary/storage-fault.png) | 计划固定任务名，维护详情保留只读表达式。状态页覆盖运行、故障和无法连接，分别检查 760、960、1180 宽度。 |
+| 添加计划 | [可添加](desktop-ui/secondary/pick.png) · [已添加](desktop-ui/secondary/pick-edit.png) · [待授权](desktop-ui/secondary/pick-wait.png) · [空清单](desktop-ui/secondary/pick-empty.png) | 530×360 下操作与原因可见，已添加项转到编辑。待授权和空清单禁止提交。 |
+| 计划详情与日志 | [禁用计划](desktop-ui/secondary/schedule.png) · [执行记录](desktop-ui/secondary/records.png) · [日志详情](desktop-ui/secondary/log.png) | 620×600 下计划操作固定。执行记录未选中时禁用日志入口，选中后可打开。720×500 展开执行详情后日志正文高 155 DIP。 |
+| ETF 目录和修订 | [只读](desktop-ui/secondary/etf-reader.png) · [管理](desktop-ui/secondary/etf-admin.png) · [原件审核](desktop-ui/secondary/etf-revisions.png) | 只读隐藏表单。管理态保存入口移到编辑标题右侧。修订为空时审核不可用。 |
+| ETF 证据和预警 | [调整前](desktop-ui/secondary/evidence-before.png) · [无记录](desktop-ui/secondary/evidence-empty.png) · [选中证据](desktop-ui/secondary/evidence.png) · [服务异常](desktop-ui/secondary/alert-error.png) | 保留 18 列与筛选，冻结市场和代码。选中、取消选择后导出区联动，审核仍受权限约束。预警查询可见重试说明与异常类别。 |
+| 雪球设置 | [组合管理](desktop-ui/secondary/portfolio.png) · [滚动到底](desktop-ui/secondary/portfolio-end.png) · [作者](desktop-ui/secondary/author.png) · [股票](desktop-ui/secondary/stock.png) · [无匹配](desktop-ui/secondary/watch-empty.png) | 780×540 显示添加预览，滚至底部可访问批量操作。按分类搜索、无匹配再恢复后，选中行和标题一致。 |
+
+[测试参数、运行结果和取证范围](desktop-ui/secondary/verification.txt)。任务中心使用隔离管道与合成响应。数据库窗口使用测试路径，未对实际数据库执行备份、恢复或清理。设置测试使用隔离配置，金融数据源页可能读取本机状态，未提交真实凭证。插件专项使用临时预览程序装载实际页面，以模拟权限、样例记录、取消令牌和故障响应覆盖状态，未进行真实采集、修订审核或通知投递。
+
+复测时纠正了导航断言。展开侧栏时只高亮任务中心，折叠时高亮可见的父分组。另在实际加载时发现 DataGrid.RowHeight 无法解析 Auto，改用 NaN 后复测页面打开与长进度换行。双屏、系统缩放、高对比度切换和讲述人按约定排除。
+
+## 桌面与插件整体复核
+
+2026-12-27 在 Windows 96 DPI 下运行隔离 Release 构建。11 条内置路由分别检查 1040×700、1280×880，绩效另测最大化。工作区、插件、设置专项分别生成 32、16、19 张窗口图。下表选取 17 张。截图取自已显示 WPF 窗口的视觉树，数据为隔离样例。
+
+| 区域 | 截图 | 实测结果 |
+| --- | --- | --- |
+| 导入历史 | [空列表](desktop-ui/review/history-1040.png) · [8 条任务](desktop-ui/review/history-list-1040.png) · [勾选两条](desktop-ui/review/history-group-1040.png) | 空列表保留刷新和归档入口。保存时间与问题数在首屏。勾选同年度两条任务后，表头位置变化不超过 1 DIP，仍有 7 行完整可见，分页和确认区在视口内。清空勾选后确认区收起 |
+| 报表导出 | [空闲](desktop-ui/review/reports-1040.png) · [加密导出中](desktop-ui/review/reports-busy-1040.png) | 最小窗口显示四组操作和底部状态。模拟挂起加密 Excel 导出，只出现对应的取消按钮。通过按钮的 Invoke 操作取消，任务结束且按钮收起。未写出报表 |
+| 汇率 | [年度无数据](desktop-ui/review/rates-1040.png) | 仅显示一条包含年度的状态，保留更新入口 |
+| 我的助手 | [历史不可用](desktop-ui/review/ai-history-1040.png) · [搜索无匹配](desktop-ui/review/ai-history-empty.png) · [选中对话](desktop-ui/review/ai-history-compact.png) | 无历史数据源时搜索禁用，正文显示原因。无匹配时保留搜索，改用回答中的关键词后命中一条记录，可继续对话 |
+| 市场研究 | [ETF 份额](desktop-ui/review/etf-1040.png) · [有数据时刷新](desktop-ui/review/etf-busy-1040.png) · [初始加载](desktop-ui/review/etf-loading-1040.png) · [异常](desktop-ui/review/etf-error-1040.png) · [空结果](desktop-ui/review/etf-empty-1040.png) | 日期按年、月、日排列。已有数据时刷新不遮挡表格，无行时按处理状态显示提示，失败可查看说明或重新刷新 |
+| 雪球观点追踪 | [常规](desktop-ui/review/watch-1280.png) · [窄栏](desktop-ui/review/watch-narrow-1040.png) · [主导航折叠](desktop-ui/review/watch-fold-1040.png) | 启用排序，数量和排序同排。股票栏 280、254 DIP 时搜索框实测 271、245 DIP，保留原帖阅读区和分隔条 |
+
+[构建与逐项记录](desktop-ui/review/verification.txt)包含各进程的优先级和退出结果。沿用下文的隔离目录与 Release 命令，运行 WPF 默认测试、 `--workspace-ui`、`--settings-ui`、`--xueqiu-author-list-checks`，均为 Normal，退出码 0。视觉规范检查覆盖 69 个 XAML。测试断言随 WorkspaceWindowChecks、PasswordReportsInteractionChecks、SettingsViewChecks 保存。
+
+本轮本地临时宿主 artifacts/desktop-redesign/review-windows/ 使用真实插件目录、ETF 页面和 WatchPage，注入合成行情、作者和消息。未读取正式账户、触发后台采集或发布安装包。完整截图在 artifacts/desktop-redesign/a11y/ 下的 deskR3、plugR3、settingsR4。此前各轮截图保留作对照。
+
 ## 实际桌面程序
 
 隔离构建的 Desktop 1.0.23 在 Windows 上执行完整自检，进程退出码为 0。税务、历史、汇率、绩效、任务中心与锁定流程使用原程序入口。绩效用内置合成资料经计算用例得到 14 项指标、2 项敞口，再从历史打开结果。最小窗口日志记录的绑定错误为 0，最终通过全程绑定检查。
@@ -73,6 +109,25 @@ Desktop 1.0.23 在隔离目录加载国家队持仓与 ETF 观察 2.0.6、插件
 2. 在市场研究工作台选中 ETF，按表中顺序操作。截图时保留主窗口及独立弹层，检查项之间的区别。窗口视觉树单独渲染无法记录弹层。
 3. 本轮额外使用本机隔离宿主 `artifacts/desktop-redesign/unlocked-check`，加载实际 NationalTeamWorkspaceCatalog 和 ETF 页面，禁用后台查询。F4、方向键、Esc 使用 WPF 路由键事件。鼠标悬停与按压使用 Windows 指针和左键事件，按下前确认前台窗口、目标弹层句柄和当前项。未操作真实账户。
 4. 初测在移动指针后固定等待 240 ms，两次未通过悬停断言。复测增加小幅指针移动并等待控件实际进入悬停状态，保留原断言。只有前台、命中、高亮、勾选与按下的状态检查通过才记录相应截图。最终两种宽度在同一次运行中通过。
+
+## 插件菜单的当前位置
+
+修复前，ETF 已经勾选，Windows UI Automation 读到的 ItemStatus 却为空。共享菜单现在在页面成功打开后同时更新“当前分类”和“当前页面”。分类标题与箭头同色，按下时使用配对的前景和背景。保留原生展开、执行和 Esc 行为。
+
+在实际前台用隔离样例加载市场研究工作台。以下为新构建的直接屏幕截图，各取窗口顶部 222 像素。操作沿用上文的 WPF 路由键事件和 Windows 鼠标输入，截图前检查前台和独立弹层。两档宽度下均检查标记唯一，按住后释放未重复导航。
+
+| 窗口 | 键盘下移 | 悬停第三项 | 按住当前页 | Esc 返回 | 仅展开另一分类 |
+| --- | --- | --- | --- | --- | --- |
+| 1040×700 | [独立焦点框](desktop-ui/plugin-location/keyboard-1040.png) | [灰底](desktop-ui/plugin-location/hover-1040.png) | [深橙底白勾](desktop-ui/plugin-location/pressed-1040.png) | [分类焦点](desktop-ui/plugin-location/escape-1040.png) | [保留原分类](desktop-ui/plugin-location/industry-1040.png) |
+| 1280×880 | [独立焦点框](desktop-ui/plugin-location/keyboard-1280.png) | [灰底](desktop-ui/plugin-location/hover-1280.png) | [深橙底白勾](desktop-ui/plugin-location/pressed-1280.png) | [分类焦点](desktop-ui/plugin-location/escape-1280.png) | [保留原分类](desktop-ui/plugin-location/industry-1280.png) |
+
+[前台操作、独立进程读数和回归日志](desktop-ui/plugin-location/verification.txt)
+
+另从独立进程通过 UIAutomationClient 读取主窗口及原生弹层，仅检查本次测试进程的可见菜单。下移至“机构直接持股”后，该行 HasKeyboardFocus 为真，ItemStatus 为空。“ETF份额与市场成交”的焦点为假，仍标记“当前页面”。切到“行业与估值”并聚焦“全行业公布PE”，未执行导航，“资金与持仓”仍为当前分类。分类提供 ExpandCollapse，目的地提供 Invoke。
+
+复核时运行下文的 `--workspace-display`，其菜单检查依次选择 ETF、同组的南向资金、行业估值、再返回 ETF，逐项确认旧状态已清除，名称、帮助和操作模式保持不变。前台操作可用 Windows 辅助功能检查工具读取上述属性。临时宿主位于本地 artifacts/desktop-redesign/a11y/，前台截图和跨进程读数分别对应 live1 与 external1。
+
+本轮在隔离目录覆盖本次桌面改动并构建，核对共享目录 1958c24a 的相关源文件。Release 零警告零错误，69 个 XAML 静态检查、WPF 默认回归、18 项严格焦点检查、11 页 33 次 DPI 切换均通过。宿主、测试程序、实操宿主和三个插件开发包内的 CRS.Plugin.Wpf.dll 字节一致。正常优先级下运行桌面插件导航自检，等待 4,730 ms，读取三个插件版本，退出码 0。此次单次复核不并入原五轮计时。
 
 ## 解锁后的菜单复测
 
@@ -181,4 +236,4 @@ if ($LASTEXITCODE -ne 0) { throw '插件宿主回归失败' }
 - 计划编辑与执行日志测试宿主补齐正式资源和清理历史响应，按任务标识选取业务计划。验证空表达式拒绝、授权失败、修订冲突、双击路由、自动刷新、滚动与会话清理。后台状态测试覆盖正常、无法确认、存储故障三态，分别在 760、960、1180 DIP 检查恢复入口。
 - 默认 WPF 回归、69 个 XAML 文件静态检查、设置、数据库与备份、自动锁定、折叠菜单、任务操作、后台状态栏、计划编辑、绩效组件与插件专项均使用隔离样例。设置截图的草稿目录来自测试，插件列表的模拟版本与当前安装状态无关。
 - 本轮 Release 构建零警告、零错误。完整桌面、WPF 默认回归、69 个 XAML、35 项折叠菜单、插件管理预览和 100% 工作区检查均通过。按默认构建重新同步插件后单独再测一次，进程优先级 Normal，菜单等待 1,629 ms，退出码 0，不纳入上表。
-- 已完成原生菜单、真实鼠标悬停与按压、键盘导航和子项焦点可辨性检查。读屏器播报仍待验证。当前窗口 DPI 和系统画刷测试未切换 Windows 全局设置。实际 125%／150% 系统缩放、双屏拖动、对比度主题切换及第三方图表在此主题下的显示仍需设备验证。
+- 已完成原生菜单、真实鼠标悬停与按压、键盘导航和子项焦点可辨性检查。应用内系统画刷与 UI Automation 已单独检查，未更改 Windows 全局设置。按用户要求，双屏拖动、系统缩放、系统对比度主题切换及讲述人播报不列入验收。此前应用内 DPI 和画刷记录保留为历史证据。

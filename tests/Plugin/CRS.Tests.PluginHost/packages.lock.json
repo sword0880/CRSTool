@@ -305,10 +305,15 @@
       "crs.common": {
         "type": "Project",
         "dependencies": {
+          "CRS.Concurrency": "[1.0.0, )",
           "CRS.FinancialData.Contracts": "[1.0.0, )",
           "CRS.Maintenance.Contracts": "[1.0.0, )",
+          "CRS.Net.Http": "[1.0.0, )",
           "CRS.Storage.Files": "[1.0.0, )"
         }
+      },
+      "crs.concurrency": {
+        "type": "Project"
       },
       "crs.financialdata.contracts": {
         "type": "Project"
@@ -320,6 +325,9 @@
         }
       },
       "crs.maintenance.contracts": {
+        "type": "Project"
+      },
+      "crs.net.http": {
         "type": "Project"
       },
       "crs.plugin.abstractions": {

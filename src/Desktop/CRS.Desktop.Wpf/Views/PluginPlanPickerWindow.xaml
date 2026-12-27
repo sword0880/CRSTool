@@ -15,19 +15,20 @@
             IsReadOnly="True" SelectionMode="Single"
             AutomationProperties.Name="插件任务" Style="{DynamicResource UiDenseDataGrid}">
    <DataGrid.Columns>
-    <DataGridTextColumn Header="任务" Binding="{Binding Name}" Width="*"/>
-    <DataGridTextColumn Header="插件" Binding="{Binding Plugin}" Width="165"/>
-    <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="115"/>
+    <DataGridTextColumn ElementStyle="{StaticResource UiEllipsisCell}" Header="任务" Binding="{Binding Name}" Width="1.6*" MinWidth="150"/>
+    <DataGridTextColumn ElementStyle="{StaticResource UiEllipsisCell}" Header="插件" Binding="{Binding Plugin}" Width="1.1*" MinWidth="116"/>
+    <DataGridTextColumn ElementStyle="{StaticResource UiEllipsisCell}" Header="状态" Binding="{Binding Status}" Width="115"/>
    </DataGrid.Columns>
   </DataGrid>
   <DockPanel Grid.Row="3" Margin="20,14,20,18">
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
-    <Button Content="关闭" IsCancel="True" Padding="16,7" Margin="0,0,8,0"/>
+    <Button Content="关闭" Style="{StaticResource UiSecondaryButton}" IsCancel="True" Padding="16,7" Margin="0,0,8,0"/>
     <Button x:Name="ContinueButton" Content="设置计划" IsDefault="True" Click="OnContinue" IsEnabled="False"
-            Padding="16,7" Background="{DynamicResource BrandAccentBrush}" Foreground="White"/>
+            Padding="16,7" Style="{StaticResource UiPrimaryButton}"/>
    </StackPanel>
-   <TextBlock x:Name="SelectionDetail" VerticalAlignment="Center" TextWrapping="Wrap"
-              Style="{StaticResource TaskPlanCaption}" AutomationProperties.LiveSetting="Polite"/>
+   <ScrollViewer MaxHeight="80" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Center">
+    <TextBlock x:Name="SelectionDetail" TextWrapping="Wrap" Style="{StaticResource UiHintText}" AutomationProperties.LiveSetting="Polite"/>
+   </ScrollViewer>
   </DockPanel>
  </Grid>
 </ui:FluentWindow>

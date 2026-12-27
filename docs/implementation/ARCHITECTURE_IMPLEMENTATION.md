@@ -11,10 +11,12 @@
 <a id="worker-storage-provider"></a>
 ## Worker 存储初始化与提供方替换
 
-- 入口保留目录权限、独占租约、恢复模式、升级快照、密钥与迁移回执检查。Windows、保留数据恢复探测及 Linux 试运行经 [存储提供方](../../src/Worker/CRS.Worker.Service/Persistence/IWorkerStorageProvider.cs) 创建仓储。SQLCipher 的连接、附属文件保护、数据库版本与故障转换归 [适配器](../../src/Worker/CRS.Worker.Service/Persistence/SqlCipher/SqlCipherWorkerStorage.cs)。
+- 入口保留目录权限、独占租约、恢复模式、升级快照、密钥与迁移回执检查。Windows、保留数据恢复探测及 Linux 试运行经 [存储提供方](../../src/Worker/CRS.Worker.Storage.Contracts/IWorkerStorageProvider.cs) 创建仓储。SQLCipher 的连接、附属文件保护、数据库版本与故障转换归 [适配器](../../src/Worker/CRS.Worker.Storage.SqlCipher/SqlCipherWorkerStorage.cs)。
 - 调度库检查应用标识、模式版本与完整性。启动修复先归一历史时间，再按插件和任务对缺失摘要的历史排序，时间相同按行号选最新一条。已存在的摘要即便源历史已被保留策略裁剪也不覆盖。中断执行、取消意图和重试命令与迁移共用事务。只有建库或版本变化时才写版本页头。
-- Windows 启动诊断使用执行方法入口后的累计毫秒。权限、升级检查、密钥复验、迁移、调度库打开、完整性、模式、时间、摘要、恢复提交、通知、预算分段记录。相邻值之差才是阶段耗时。迁移事务内只记录内存时间，不输出路径、数据或密钥。
-- 新数据库后端实现 IWorkerStorageProvider、仓储会话与 ISourceBudgetStore，业务代码只接收所需接口。连接和事务不得穿透端口。需要保持任务修订与乐观并发、命令去重、状态与回执原子提交、汇率快照合并、来源预算持久化和故障分类。调度库和来源预算仍是单写者模型。
+- Windows 启动诊断使用执行方法入口后的累计毫秒。权限、升级检查、密钥复验、迁移、调度库打开、完整性、模式、时间、摘要、恢复提交、通知、预算分段记录。串行阶段按相邻时间点求差。两路并行时比较各自起止点，最终以两路全部完成的时间为准。迁移事务内只记录内存时间，不输出路径、数据或密钥。
+- Windows 启动只在权限、独占租约、升级和迁移检查后调用 OpenAsync。已有两个加密库时，调度仓储和来源预算各自打开独立连接。后者预先用禁止建库的方式验证密钥，等调度库成功后才检查模式并迁移。仅当两路均成功时宿主接管资源。失败和取消必须排空两路，避免后台仍在使用即将清零的密钥。首次建库保持顺序。ParallelOpen、SchedulerConnected、SchedulerOpened 和 BudgetConnected 是累计时间点，重叠区间不能相加。
+- 契约及 SQLCipher 分别独立编译为 CRS.Worker.Storage.Contracts 和 CRS.Worker.Storage.SqlCipher。两者按目标框架匹配 IPC 类型，适配器无宿主项目依赖。宿主传入平台路径防护。Linux 试运行和保留数据验证沿用单库接口，Windows 离线快照验证、导出审计以及插件私库仍有特定数据库格式。
+- [新数据库接入步骤](../../src/Worker/CRS.Worker.Storage.Contracts/README.md)覆盖契约和恢复验收。新数据库后端实现 IWorkerStorageProvider、仓储会话与 ISourceBudgetStore，业务代码只接收所需接口。实现 OpenAsync 时可按后端要求串行打开或使用共享会话，必须保证仓储和预算可分别释放，连接和事务不得穿透端口。需要保持任务修订与乐观并发、命令去重、状态与回执原子提交、汇率快照合并、来源预算持久化和故障分类。调度库和来源预算仍是单写者模型。
 - 后端切换还需适配部署快照、恢复副本隔离、密钥保护、数据导入与迁移回执。远端数据库应为恢复探测提供独立数据副本，不能指向生产表。插件私库、桌面保险库及备份格式另有边界，不能仅替换连接串。未实现第二种生产数据库或跨库数据迁移。
 - 最小验证集为 `--storage-startup`、`--task-storage-boundary`、`--beijing-time`、`--annual-exchange-rates`、`--financial-data`、`--source-budget-process <包>` 和恢复演练。新后端还需对照同一输入的计划、命令、历史和汇率结果，并演练故障写入和重新打开。
 
@@ -198,3 +200,7 @@ Windows 本机 `--desktop-release-checks` 使用独立的 WPF 测试子进程，
 - 灾备内部状态：`--service-key-recovery`、`--recovery-export-authorization`、`--recovery-export-persistence`。
 
 上述入口的完整环境和参数见[测试说明](../../tests/README.md)。隔离成功不能代替签名、SCM维护、实际源站、跨机恢复或金融结果独立签认。
+
+## 进程监督启动与插件诊断
+
+独立进程首次加载保留两个并行槽，按已读取的受信清单文件数从多到少提交，条目数相同时保留原序。文件数仅用于估计核验工作量。包验证、进程隔离、生命周期截止时间、取消排空和按清单顺序移交结果不变。Runner 经有界队列发送 PackageCheck、CreateSession、PluginStart 分段耗时，分别覆盖包验证、建立会话及启动回调。父进程 Load 已包含上述过程，统计时不能重复相加。诊断拥塞时可丢弃记录。雪球股票目录的现名映射与正文识别索引分别构建，见[模块说明](../../src/Plugins/XueqiuWatch/README.md)。

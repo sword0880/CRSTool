@@ -1,0 +1,92 @@
+namespace CRS.Worker.Service;
+
+/// <summary>SQLCipher 文件布局和伴随文件的检查集中在适配器中。宿主仍先验证目录、租约和升级状态。</summary>
+public sealed class SqlCipherWorkerStorage(string schedulerFile, Action<string> rejectLinks) : IWorkerStorageProvider
+{
+    private string Guard(string directory, string file)
+    {
+        var path = Path.Combine(directory, file);
+        foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" })
+            rejectLinks(path + suffix);
+        return path;
+    }
+
+    public IWorkerRepository OpenRepository(string directory, byte[] key, Action<string>? stage = null) =>
+        Open(() => new EncryptedTaskRepository(Guard(directory, schedulerFile), key, stage));
+
+    public ISourceBudgetStore OpenBudgets(string directory, byte[] key) => Open(() =>
+    {
+        Guard(directory, "source-budgets.db");
+        return new SqliteSourceBudgetStore(directory, key);
+    });
+
+    public async Task<(IWorkerRepository Repository, ISourceBudgetStore Budgets)> OpenAsync(
+        string directory, byte[] key, Action<string>? stage, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var scheduler = Guard(directory, schedulerFile);
+        var budgets = Guard(directory, "source-budgets.db");
+        IWorkerRepository? repository = null;
+        ISourceBudgetStore? store = null;
+        try
+        {
+            if (File.Exists(scheduler) && File.Exists(budgets))
+            {
+                // 仅两个既有文件允许并发。连接各自独占，等待两路完成后才交出所有权。
+                // 调度库被拒绝时不新建预算库、不执行其模式迁移。
+                stage?.Invoke("ParallelOpen");
+                var pending = Task.Run(() =>
+                {
+                    var connection = Open(() => SqliteSourceBudgetStore.Connect(directory, key, existingOnly: true));
+                    try { stage?.Invoke("BudgetConnected"); return connection; }
+                    catch { connection.Dispose(); throw; }
+                }, token);
+                try
+                {
+                    repository = Open(() => new EncryptedTaskRepository(scheduler, key, stage));
+                    stage?.Invoke("SchedulerReady");
+                }
+                catch
+                {
+                    // 保留主库原始异常，同时观察次库故障并释放已打开的连接。
+                    try { (await pending.ConfigureAwait(false)).Dispose(); }
+                    catch (Exception) when (!pending.IsCompletedSuccessfully) { }
+                    throw;
+                }
+                var connection = await pending.ConfigureAwait(false);
+                store = Open(() => new SqliteSourceBudgetStore(connection));
+            }
+            else
+            {
+                repository = Open(() => new EncryptedTaskRepository(scheduler, key, stage));
+                stage?.Invoke("SchedulerReady");
+                token.ThrowIfCancellationRequested();
+                store = OpenBudgets(directory, key);
+            }
+            token.ThrowIfCancellationRequested();
+            return (repository, store);
+        }
+        catch
+        {
+            try { store?.Dispose(); }
+            finally { repository?.Dispose(); }
+            throw;
+        }
+    }
+
+    private static T Open<T>(Func<T> create)
+    {
+        try { return create(); }
+        catch (Microsoft.Data.Sqlite.SqliteException error)
+        {
+            throw new IOException("无法打开后台存储，保留已有数据。", error);
+        }
+    }
+}
+
+// CLR 类型初始化锁确保两路首次打开不会并发设置原生驱动。
+internal static class SqlCipherRuntime
+{
+    static SqlCipherRuntime() => SQLitePCL.Batteries_V2.Init();
+    internal static void Initialize() { }
+}

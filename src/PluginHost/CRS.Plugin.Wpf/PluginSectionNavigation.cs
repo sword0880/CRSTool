@@ -33,8 +33,10 @@ public sealed class PluginSectionNavigation : UserControl
             label.Children.Add(new TextBlock { Text = group.Title, VerticalAlignment = VerticalAlignment.Center });
             var chevron = new System.Windows.Shapes.Path { Data = System.Windows.Media.Geometry.Parse("M 0,0 L 4,4 L 8,0"),
                 StrokeThickness = 1.5, Width = 8, Height = 5, Margin = new Thickness(10, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            chevron.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "BrandTextSecondaryBrush"); label.Children.Add(chevron);
+            label.Children.Add(chevron);
             var category = new MenuItem { Header = label, Style = (Style)Resources["PluginSectionHeader"], Margin = new Thickness(0, 0, 4, 0) };
+            chevron.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,
+                new System.Windows.Data.Binding(nameof(Foreground)) { Source = category });
             AutomationProperties.SetName(category, group.Title + "菜单");
             AutomationProperties.SetHelpText(category, "按Enter、向下键或F4打开功能菜单。");
             foreach (var entry in members)
@@ -67,7 +69,18 @@ public sealed class PluginSectionNavigation : UserControl
     {
         if (!destinations.TryGetValue(routeKey, out var current)) throw new ArgumentException("插件导航目的地不存在。", nameof(routeKey));
         SelectedRouteKey = routeKey;
-        foreach (var entry in destinations.Values) entry.Item.IsChecked = entry.Destination.RouteKey == routeKey;
-        foreach (var entry in categories) entry.Value.Tag = entry.Key == current.Destination.CategoryKey ? "Selected" : null;
+        // 导航项保持 Invoke 语义，使用 ItemStatus 告知读屏器当前所在位置。
+        foreach (var entry in destinations.Values)
+        {
+            var selected = entry.Destination.RouteKey == routeKey;
+            entry.Item.IsChecked = selected;
+            AutomationProperties.SetItemStatus(entry.Item, selected ? "当前页面" : string.Empty);
+        }
+        foreach (var entry in categories)
+        {
+            var selected = entry.Key == current.Destination.CategoryKey;
+            entry.Value.Tag = selected ? "Selected" : null;
+            AutomationProperties.SetItemStatus(entry.Value, selected ? "当前分类" : string.Empty);
+        }
     }
 }

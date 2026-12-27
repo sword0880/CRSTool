@@ -403,10 +403,15 @@
       "crs.common": {
         "type": "Project",
         "dependencies": {
+          "CRS.Concurrency": "[1.0.0, )",
           "CRS.FinancialData.Contracts": "[1.0.0, )",
           "CRS.Maintenance.Contracts": "[1.0.0, )",
+          "CRS.Net.Http": "[1.0.0, )",
           "CRS.Storage.Files": "[1.0.0, )"
         }
+      },
+      "crs.concurrency": {
+        "type": "Project"
       },
       "crs.exchangerates": {
         "type": "Project"
@@ -415,6 +420,9 @@
         "type": "Project"
       },
       "crs.maintenance.contracts": {
+        "type": "Project"
+      },
+      "crs.net.http": {
         "type": "Project"
       },
       "crs.notifications": {
@@ -449,6 +457,21 @@
         "type": "Project",
         "dependencies": {
           "CRS.Worker.Abstractions": "[2.0.0, )"
+        }
+      },
+      "crs.worker.storage.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.ExchangeRates": "[1.0.0, )",
+          "CRS.Worker.Ipc": "[2.0.15, )"
+        }
+      },
+      "crs.worker.storage.sqlcipher": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.Worker.Storage.Contracts": "[1.0.0, )",
+          "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
+          "SQLitePCLRaw.bundle_e_sqlcipher": "[2.1.11, )"
         }
       },
       "MailKit": {

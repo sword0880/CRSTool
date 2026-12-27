@@ -145,7 +145,7 @@ Assert-Boundary ($storageFiles.SelectNodes('//ProjectReference | //PackageRefere
 Assert-Boundary ($financial.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '金融数据契约必须独立且只使用 BCL。'
 [xml]$maintenance=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj')
 Assert-Boundary ($maintenance.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '维护契约必须独立且只使用 BCL。'
-Assert-Boundary ($pluginCommonProject.SelectNodes("//ProjectReference[not(@Include='../CRS.Storage.Files/CRS.Storage.Files.csproj' or @Include='../CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj' or @Include='../CRS.FinancialData.Contracts/CRS.FinancialData.Contracts.csproj')] | //PackageReference | //UseWPF | //UseWindowsForms").Count -eq 0) '公共基础组件仅允许文件存储、维护与金融数据契约转发依赖。'
+Assert-Boundary ($pluginCommonProject.SelectNodes("//ProjectReference[not(@Include='../CRS.Net.Http/CRS.Net.Http.csproj' or @Include='../CRS.Concurrency/CRS.Concurrency.csproj' or @Include='../CRS.Storage.Files/CRS.Storage.Files.csproj' or @Include='../CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj' or @Include='../CRS.FinancialData.Contracts/CRS.FinancialData.Contracts.csproj')] | //PackageReference | //UseWPF | //UseWindowsForms").Count -eq 0) '公共基础组件仅允许 HTTP、并发控制、文件存储、维护与金融数据契约转发依赖。'
 foreach($file in Get-ChildItem $pluginCommon -Filter '*.cs' -Recurse | Where-Object FullName -NotMatch '[\\/](bin|obj)[\\/]'){
     $source=Get-Content -Raw -LiteralPath $file.FullName
     if ($file.Name -ne 'TypeForwards.cs') {
@@ -197,7 +197,19 @@ Assert-Boundary ($LASTEXITCODE -eq 0) '绩效复杂度/方法规模门禁失败�
 # 共享来源规则只能依赖存储端口；数据库装配与方言留在适配器/启动入口。
 $budgetPolicy=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Service/Sources/SourceBudgetRegistry.cs')
 Assert-Boundary ($budgetPolicy -match 'readonly ISourceBudgetStore store' -and $budgetPolicy -notmatch 'Sqlite|SqlConnection|DbConnection|Dapper|PRAGMA|new\s+\w*SourceBudgetStore') '来源预算规则重新耦合数据库实现。'
-$budgetPort=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Service/Persistence/ISourceBudgetStore.cs')
+$contractsPath=Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Storage.Contracts'
+[xml]$storageContracts=Get-Content -Raw (Join-Path $contractsPath 'CRS.Worker.Storage.Contracts.csproj')
+[xml]$storageAdapter=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Storage.SqlCipher/CRS.Worker.Storage.SqlCipher.csproj')
+[xml]$httpHelpers=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.Net.Http/CRS.Net.Http.csproj')
+Assert-Boundary ($httpHelpers.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '公共 HTTP 读取只能依赖 BCL。'
+[xml]$admission=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.Concurrency/CRS.Concurrency.csproj')
+Assert-Boundary ($admission.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '并发控制只能依赖 BCL。'
+Assert-Boundary ($storageContracts.SelectNodes('//PackageReference').Count -eq 0 -and @($storageContracts.SelectNodes('//ProjectReference') | Where-Object {$_.Include -notin '../CRS.Worker.Ipc/CRS.Worker.Ipc.csproj','../CRS.Worker.Ipc.Linux/CRS.Worker.Ipc.Linux.csproj','../../Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj'}).Count -eq 0) '存储契约只能引用消息与汇率模型。'
+Assert-Boundary ($storageAdapter.SelectNodes('//ProjectReference').Count -eq 1 -and $storageAdapter.SelectSingleNode('//ProjectReference').Include -eq '../CRS.Worker.Storage.Contracts/CRS.Worker.Storage.Contracts.csproj') '数据库适配器只能依赖存储契约项目。'
+foreach ($file in Get-ChildItem $contractsPath -Filter '*.cs') {
+    Assert-Boundary ((Get-Content -Raw $file.FullName) -notmatch 'Microsoft\.Data|System\.Data|Sqlite|SqlCipher|DbConnection|DbTransaction|IQueryable') "存储契约泄漏数据库实现：$file"
+}
+$budgetPort=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Storage.Contracts/ISourceBudgetStore.cs')
 Assert-Boundary ($budgetPort -notmatch 'Microsoft\.Data|System\.Data|DbConnection|DbTransaction|IQueryable') '来源预算端口暴露数据库实现类型。'
 Write-Output '来源预算数据库端口边界检查通过。'
 
@@ -205,9 +217,9 @@ foreach($file in Get-ChildItem (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker
     $source=Get-Content -Raw $file.FullName
     Assert-Boundary ($source -notmatch 'Microsoft\.Data\.Sqlite|SqliteException|SqliteConnection|new\s+EncryptedTaskRepository') "后台运行规则耦合SQLite提供方：$($file.Name)"
 }
-$taskPort=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Service/Persistence/ITaskRepository.cs')
+$taskPort=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Storage.Contracts/ITaskRepository.cs')
 Assert-Boundary ($taskPort -notmatch 'Microsoft\.Data|System\.Data|DbConnection|DbTransaction|IQueryable') '任务仓储端口暴露数据库实现类型。'
-$storagePort=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Service/Persistence/IWorkerStorageProvider.cs')
+$storagePort=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Storage.Contracts/IWorkerStorageProvider.cs')
 Assert-Boundary ($storagePort -notmatch 'Microsoft\.Data|System\.Data|Sqlite|SqlCipher|DbConnection|DbTransaction|IQueryable') '后台存储工厂暴露具体数据库。'
 foreach ($file in 'CRS.Worker.Service/Program.cs','CRS.Worker.Service/ExchangeRates/WorkerAnnualExchangeRates.cs',
         'CRS.Worker.Service/Deployment/RetainedDataRecoveryProbe.cs','CRS.Worker.Service.Linux/LinuxWorkerHost.cs',

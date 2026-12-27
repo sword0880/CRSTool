@@ -11,15 +11,6 @@
           "MimeKit": "4.17.0"
         }
       },
-      "Microsoft.Data.Sqlite.Core": {
-        "type": "Direct",
-        "requested": "[10.0.12, )",
-        "resolved": "10.0.12",
-        "contentHash": "2aL9eL5HQr0V4b8V909SD+jQAx6qnTTl7sT/v3D8dIvmr2UGdpZIQxqm1pj2Js3e4EYTvpw0oMH7DjapJJuPPw==",
-        "dependencies": {
-          "SQLitePCLRaw.core": "2.1.12"
-        }
-      },
       "Quartz": {
         "type": "Direct",
         "requested": "[4.1.0, )",
@@ -47,16 +38,6 @@
         "contentHash": "fKL7mXv7qaiNBUC71ssvn/dU0k9t0o45+qm2XgKAlSt19xF+ijjxyA3R6HmCgfKEKwfcfkwWjayuQtRueZFkYw==",
         "dependencies": {
           "Serilog": "4.2.0"
-        }
-      },
-      "SQLitePCLRaw.bundle_e_sqlcipher": {
-        "type": "Direct",
-        "requested": "[2.1.11, )",
-        "resolved": "2.1.11",
-        "contentHash": "NFuxa/rD3Ah88jbFOgsoUjuWcLiBkj3iqgO2gJXola9NtjtCTRI3HMQtVjQDnrhCvdBOAJ4RqbwnqoEMLht8GQ==",
-        "dependencies": {
-          "SQLitePCLRaw.lib.e_sqlcipher": "2.1.11",
-          "SQLitePCLRaw.provider.e_sqlcipher": "2.1.11"
         }
       },
       "BouncyCastle.Cryptography": {
@@ -212,10 +193,15 @@
       "crs.common": {
         "type": "Project",
         "dependencies": {
+          "CRS.Concurrency": "[1.0.0, )",
           "CRS.FinancialData.Contracts": "[1.0.0, )",
           "CRS.Maintenance.Contracts": "[1.0.0, )",
+          "CRS.Net.Http": "[1.0.0, )",
           "CRS.Storage.Files": "[1.0.0, )"
         }
+      },
+      "crs.concurrency": {
+        "type": "Project"
       },
       "crs.exchangerates": {
         "type": "Project"
@@ -224,6 +210,9 @@
         "type": "Project"
       },
       "crs.maintenance.contracts": {
+        "type": "Project"
+      },
+      "crs.net.http": {
         "type": "Project"
       },
       "crs.storage.files": {
@@ -250,6 +239,40 @@
         "type": "Project",
         "dependencies": {
           "CRS.Worker.Abstractions": "[2.0.0, )"
+        }
+      },
+      "crs.worker.storage.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.ExchangeRates": "[1.0.0, )",
+          "CRS.Worker.Ipc.Linux": "[2.0.15, )"
+        }
+      },
+      "crs.worker.storage.sqlcipher": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.Worker.Storage.Contracts": "[1.0.0, )",
+          "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
+          "SQLitePCLRaw.bundle_e_sqlcipher": "[2.1.11, )"
+        }
+      },
+      "Microsoft.Data.Sqlite.Core": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.12, )",
+        "resolved": "10.0.12",
+        "contentHash": "2aL9eL5HQr0V4b8V909SD+jQAx6qnTTl7sT/v3D8dIvmr2UGdpZIQxqm1pj2Js3e4EYTvpw0oMH7DjapJJuPPw==",
+        "dependencies": {
+          "SQLitePCLRaw.core": "2.1.12"
+        }
+      },
+      "SQLitePCLRaw.bundle_e_sqlcipher": {
+        "type": "CentralTransitive",
+        "requested": "[2.1.11, )",
+        "resolved": "2.1.11",
+        "contentHash": "NFuxa/rD3Ah88jbFOgsoUjuWcLiBkj3iqgO2gJXola9NtjtCTRI3HMQtVjQDnrhCvdBOAJ4RqbwnqoEMLht8GQ==",
+        "dependencies": {
+          "SQLitePCLRaw.lib.e_sqlcipher": "2.1.11",
+          "SQLitePCLRaw.provider.e_sqlcipher": "2.1.11"
         }
       },
       "System.Security.Cryptography.Pkcs": {

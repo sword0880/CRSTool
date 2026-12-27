@@ -1,0 +1,125 @@
+2026-12-27  WPF Release · 96 DPI · 隔离样例
+已成功生成。
+    0 个警告
+    0 个错误
+
+已用时间 00:00:23.13
+
+deskR3
+Priority=Normal
+Exit=0
+performance-1280.png 1280x880 DPI=96
+performance-1040.png 1040x700 DPI=96
+metrics.png 1040x700 DPI=96
+net-assets.png 1040x700 DPI=96
+performance-max.png 1936x1048 DPI=96
+curve-empty.png 1040x700 DPI=96
+curve-error.png 1040x700 DPI=96
+curve-loading.png 1040x700 DPI=96
+trades-1280.png 1280x880 DPI=96
+trades-1040.png 1040x700 DPI=96
+trades-empty.png 1040x700 DPI=96
+dashboard-1280.png 1280x880 DPI=96
+dashboard-1040.png 1040x700 DPI=96
+history-1280.png 1280x880 DPI=96
+history-1040.png 1040x700 DPI=96
+history-list-1040.png 1040x700 DPI=96
+history-group-1040.png 1040x700 DPI=96
+import-1280.png 1280x880 DPI=96
+import-1040.png 1040x700 DPI=96
+tax-1280.png 1280x880 DPI=96
+tax-1040.png 1040x700 DPI=96
+review-1280.png 1280x880 DPI=96
+review-1040.png 1040x700 DPI=96
+reports-1280.png 1280x880 DPI=96
+reports-1040.png 1040x700 DPI=96
+reports-busy-1040.png 1040x700 DPI=96
+fifo-1280.png 1280x880 DPI=96
+fifo-1040.png 1040x700 DPI=96
+rates-1280.png 1280x880 DPI=96
+rates-1040.png 1040x700 DPI=96
+ai-history-1280.png 1280x880 DPI=96
+ai-history-1040.png 1040x700 DPI=96
+
+plugR3
+Priority=Normal
+Exit=0
+hint=False, text=暂无可显示的 ETF，请检查筛选条件或刷新
+etf 1280 DPI=96
+hint=False, text=暂无可显示的 ETF，请检查筛选条件或刷新
+etf 1040 DPI=96
+hint=False, text=正在处理，请稍候…
+etf-busy 1280 DPI=96
+hint=False, text=正在处理，请稍候…
+etf-busy 1040 DPI=96
+hint=True, text=操作未完成，请查看上方状态与说明或刷新重试
+etf-error 1280 DPI=96
+hint=True, text=操作未完成，请查看上方状态与说明或刷新重试
+etf-error 1040 DPI=96
+hint=True, text=正在处理，请稍候…
+etf-loading 1280 DPI=96
+hint=True, text=正在处理，请稍候…
+etf-loading 1040 DPI=96
+hint=True, text=暂无可显示的 ETF，请检查筛选条件或刷新
+etf-empty 1280 DPI=96
+hint=True, text=暂无可显示的 ETF，请检查筛选条件或刷新
+etf-empty 1040 DPI=96
+stock search width=271
+watch 1280 DPI=96
+stock search width=271
+watch 1040 DPI=96
+stock search width=245
+watch-narrow 1280 DPI=96
+stock search width=245
+watch-narrow 1040 DPI=96
+stock search width=245
+watch-fold 1280 DPI=96
+stock search width=245
+watch-fold 1040 DPI=96
+
+settingsR4
+Priority=Normal
+Exit=0
+PASS 登录方式：真实单选控件32轮切换、清理页面中的刷新、组内取消选中均无递归；未保存时不修改验证方式。
+PASS 前台可读取并保存后台日志保留天数。
+PASS AI 模型设置的真实 WPF 选择、测试、保存和凭证清理。
+PASS AI 助手跨页悬浮、独立置顶、截图保留、聊天历史和锁定取消。
+PASS 设置分类搜索、零匹配、草稿保留、最小窗口布局、锁定凭证清理与真实WPF渲染（隔离配置，无邮件投递）。
+
+defaultR3
+Priority=Normal
+Exit=0
+WPF 模型验证通过：结果联动、并发门槛、输入失效和历史。
+概览模型通过：历史联动、年度恢复、汇总优先、明细范围、快速切换、空状态与重试。
+期间导入交互通过：选择／取消、请求传递、忙碌、清除及券商切换隔离。
+富途交互验证通过：独立替换、取消保持、提交与清除、忙碌与券商切换（4 项）。
+历史交互验证通过：分页与概览隔离、页边界与忙碌、取消、复算后选中（4 项）。
+历史归档交互通过：确认、归档视图、概览过滤及恢复。
+历史新算交互通过：差异展示、资料确认、取消及另存后选中。
+年度汇总交互验证通过：跨页勾选与确认、提交后导航及清理、汇总任务排除、忙碌／取消及保留选择（4 项）。
+抵免交互验证通过：取消选择不调用、忙碌门槛、另存后展示和选中（3 项）。
+保险库界面验证通过：恢复确认、凭证清理、目录绑定、日常 TOTP/Hello、首次选择与手机开关隔离。
+自动锁定通过：十分钟边界、真实输入重置、锁屏／注销／断开、休眠／恢复及非锁定事件。
+PASS 组合对比按共同观测日计算，拒绝重复日期和不足样本
+PASS 组合 .xlsx 代码、链接、默认分组、重复、冲突、异域链接及公式
+PASS 组合 .xls 代码、链接、默认分组、重复、冲突、异域链接及公式
+PASS 2101-row Excel author preview with duplicates and invalid rows.
+作者名单回归通过：800/801/2000/2101 位分页、搜索、组合筛选、归档与空列表。
+导出交互验证通过：忙碌门槛、两类取消命令、取消不误报成功、保留结果及恢复资格。
+加密报表交互通过：无结果恢复、密码确认、忙碌／取消、明文恢复确认及密码清理。
+加密 Excel／PDF 交互通过：统一设置、空结果／缺密码拒绝、格式／扩展名、并发门槛和两类取消。
+文档防替换通过：真实构建指纹、改动／缺失／未经验证预加载拒绝、固定句柄阻止会话中覆盖。
+快照展示通过：损坏明细清除旧交易、显示原因、保留冻结汇总和导出资格。
+金额界面通过：顶部和表格共用门槛，部分值不冒充预计补税、公式保留、未知收益说明与真实零值。
+绩效界面通过：账户选择、缺项展示、税务隔离、参数失效、历史冻结、跨页忙碌、导出确认/密码清理、取消与锁定清理。
+日期选择器通过：按下无前景色绑定错误，日历正常打开并提交日期。
+助手附件通过：按下无前景色绑定错误，附件可移除。
+
+authorR4
+Priority=Normal
+Exit=0
+PASS 组合对比按共同观测日计算，拒绝重复日期和不足样本
+PASS 组合 .xlsx 代码、链接、默认分组、重复、冲突、异域链接及公式
+PASS 组合 .xls 代码、链接、默认分组、重复、冲突、异域链接及公式
+PASS 2101-row Excel author preview with duplicates and invalid rows.
+作者名单回归通过：800/801/2000/2101 位分页、搜索、组合筛选、归档与空列表。

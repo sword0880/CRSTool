@@ -19,11 +19,14 @@
    </Popup>
    </Grid>
    <ControlTemplate.Triggers>
-    <Trigger Property="Tag" Value="Selected"><Setter Property="Foreground" Value="{DynamicResource BrandAccentBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
-    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/></Trigger>
+    <Trigger Property="Tag" Value="Selected"><Setter Property="Foreground" Value="{DynamicResource BrandAccentDarkBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+    <Trigger Property="IsMouseOver" Value="True">
+     <Setter Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/>
+     <Setter Property="BorderBrush" Value="{DynamicResource BrandMenuHoverBorderBrush}"/>
+    </Trigger>
     <Trigger Property="IsSubmenuOpen" Value="True"><Setter Property="Background" Value="{DynamicResource BrandAccentPaleBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandBorderStrongBrush}"/></Trigger>
     <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/></Trigger>
-    <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{DynamicResource BrandPressedSurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/></Trigger>
+    <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{DynamicResource BrandPressedSurfaceBrush}"/><Setter Property="Foreground" Value="{DynamicResource BrandSelectionTextBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/></Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
    </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
@@ -49,7 +52,10 @@
      <Setter Property="Foreground" Value="{DynamicResource BrandAccentDarkBrush}"/>
      <Setter Property="FontWeight" Value="SemiBold"/>
     </Trigger>
-    <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/></Trigger>
+    <Trigger Property="IsHighlighted" Value="True">
+     <Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/>
+     <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource BrandMenuHoverBorderBrush}"/>
+    </Trigger>
     <MultiTrigger>
      <MultiTrigger.Conditions>
       <Condition Property="IsKeyboardFocused" Value="True"/>

@@ -6,3 +6,6 @@ using CRS.Common.Net;
 [assembly: TypeForwardedTo(typeof(FinancialDataRequest))]
 [assembly: TypeForwardedTo(typeof(FinancialDataReply))]
 [assembly: TypeForwardedTo(typeof(IFinancialDataGateway))]
+
+[assembly: TypeForwardedTo(typeof(BoundedContentReader))]
+[assembly: TypeForwardedTo(typeof(HttpRetryAfter))]

@@ -15,6 +15,12 @@ internal static class BackgroundServiceViewChecks
         var thread = new Thread(() =>
         {
             var application = new System.Windows.Application();
+            // 与主窗口共用相同的主题和控件资源，避免独立测试丢失任务表头样式。
+            application.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ThemesDictionary { Theme = Wpf.Ui.Appearance.ApplicationTheme.Light });
+            application.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
+            foreach (var key in new[] { "BrandPalette", "SharedStyles" })
+                application.Resources.MergedDictionaries.Add(new ResourceDictionary
+                { Source = new Uri($"pack://application:,,,/CRS.Desktop.Wpf;component/Styles/{key}.xaml") });
             var model = new BackgroundServiceViewModel(CancellationToken.None, pipe is null ? null : new CRS.Worker.Ipc.BackgroundPipeClient(pipe)){HistoryPlugin=""};
             var page = new BackgroundServicePage(model);
             var window = new Window { Title = "CRS 独立后台服务验收", Content = page, Width = 1200, Height = 800, WindowStartupLocation = WindowStartupLocation.CenterScreen };

@@ -1,0 +1,143 @@
+2026-12-27  Windows 96 DPI  Desktop 1.0.23  Release  独立样例
+前台截图与交互，1040×700 及 1280×880，取窗口顶部 222 像素
+Priority=Normal
+Exit=0
+PASS 正式目录 2 个分类 5 个目的地
+foreground=True visible=True enabled=True tree=True
+PASS 首分类焦点
+PASS F4 展开资金与持仓
+PASS 键盘第二行与当前页分离
+PASS keyboard-1040 窗口前台
+PASS keyboard-1040 当前分类与页面唯一且不漂移
+PASS keyboard-1040 焦点行未误报为当前页面
+PASS 独立弹层 250x152 完整位于窗口内
+PASS 子项 Esc 返回分类
+PASS escape-1040 窗口前台
+PASS escape-1040 当前分类与页面唯一且不漂移
+PASS 切换行业与估值
+PASS industry-1040 窗口前台
+PASS industry-1040 当前分类与页面唯一且不漂移
+PASS 独立弹层 250x106 完整位于窗口内
+PASS 悬停前台
+hover=True highlight=True checked=True active=True
+PASS 真实悬停第三行，当前路由未变
+PASS hover-1040 窗口前台
+PASS hover-1040 当前分类与页面唯一且不漂移
+PASS 独立弹层 250x152 完整位于窗口内
+PASS 按下只针对本进程当前 ETF 项
+PASS 实际左键按下
+PASS pressed-1040 窗口前台
+PASS pressed-1040 当前分类与页面唯一且不漂移
+PASS 独立弹层 250x152 完整位于窗口内
+PASS 释放恢复，无重复导航
+foreground=True visible=True enabled=True tree=True
+PASS 首分类焦点
+PASS F4 展开资金与持仓
+PASS 键盘第二行与当前页分离
+PASS keyboard-1280 窗口前台
+PASS keyboard-1280 当前分类与页面唯一且不漂移
+PASS keyboard-1280 焦点行未误报为当前页面
+PASS 独立弹层 250x152 完整位于窗口内
+PASS 子项 Esc 返回分类
+PASS escape-1280 窗口前台
+PASS escape-1280 当前分类与页面唯一且不漂移
+PASS 切换行业与估值
+PASS industry-1280 窗口前台
+PASS industry-1280 当前分类与页面唯一且不漂移
+PASS 独立弹层 250x106 完整位于窗口内
+PASS 悬停前台
+hover=True highlight=True checked=True active=True
+PASS 真实悬停第三行，当前路由未变
+PASS hover-1280 窗口前台
+PASS hover-1280 当前分类与页面唯一且不漂移
+PASS 独立弹层 250x152 完整位于窗口内
+PASS 按下只针对本进程当前 ETF 项
+PASS 实际左键按下
+PASS pressed-1280 窗口前台
+PASS pressed-1280 当前分类与页面唯一且不漂移
+PASS 独立弹层 250x152 完整位于窗口内
+PASS 释放恢复，无重复导航
+
+WPF AutomationPeer 修改前后，资金与持仓分类及 ETF 当前项
+before name=[资金与持仓菜单] status=[] checked=False toggle=False invoke=False help=[按Enter、向下键或F4打开功能菜单。]
+before name=[ETF份额与市场成交] status=[] checked=True toggle=False invoke=True help=[ETF全市场份额不是中央汇金独立持仓。]
+after name=[资金与持仓菜单] status=[当前分类] checked=False toggle=False invoke=False help=[按Enter、向下键或F4打开功能菜单。]
+after name=[ETF份额与市场成交] status=[当前页面] checked=True toggle=False invoke=True help=[ETF全市场份额不是中央汇金独立持仓。]
+
+跨进程 UI Automation 读取，ready 取主窗体分类，hwnd 取原生弹层子项。current 为当前页，next 为下移一项，other 为展开另一分类。
+Priority=Normal
+Exit=0
+current ready name=[资金与持仓菜单] focus=False status=[当前分类] patterns=ExpandCollapsePatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern
+current ready name=[行业与估值菜单] focus=False status=[] patterns=ExpandCollapsePatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern
+current hwnd name=[ETF份额与市场成交] focus=True status=[当前页面] patterns=InvokePatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern
+current hwnd name=[机构直接持股] focus=False status=[] patterns=InvokePatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern
+current hwnd name=[南向累计净买入] focus=False status=[] patterns=InvokePatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern
+next ready name=[资金与持仓菜单] focus=False status=[当前分类] patterns=ExpandCollapsePatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern
+next ready name=[行业与估值菜单] focus=False status=[] patterns=ExpandCollapsePatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern
+next hwnd name=[ETF份额与市场成交] focus=False status=[当前页面] patterns=InvokePatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern
+next hwnd name=[机构直接持股] focus=True status=[] patterns=InvokePatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern
+next hwnd name=[南向累计净买入] focus=False status=[] patterns=InvokePatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern
+other ready name=[资金与持仓菜单] focus=False status=[当前分类] patterns=ExpandCollapsePatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern
+other ready name=[行业与估值菜单] focus=False status=[] patterns=ExpandCollapsePatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern
+other hwnd name=[全行业公布PE] focus=True status=[] patterns=InvokePatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern
+other hwnd name=[行业样本指数与PB] focus=False status=[] patterns=InvokePatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern
+
+--workspace-display 菜单回归，另检查 11 个窗口页面 × 3 档 DPI 及两张应用内系统画刷截图
+UIA 资金菜单 当前分类 / ETF份额 当前页面
+UIA 资金菜单 当前分类 / 南向资金 当前页面
+UIA 行业菜单 当前分类 / 行业估值 当前页面
+UIA 资金菜单 当前分类 / ETF份额 当前页面
+UIA performance 展开侧边栏
+UIA performance 收起侧边栏
+UIA trades 展开侧边栏
+UIA trades 收起侧边栏
+UIA 交易记录 32x12
+
+--plugin-menu-focus
+Priority=Normal
+Exit=0
+WM_NCHITTEST width=1040 result=1
+PASS 顶栏菜单：1040DIP菜单属于客户区，点击不被窗口拖动截走
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：首次展开焦点保留在第一菜单
+PASS 顶栏菜单：向下键进入第一菜单的目的地
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:行业与估值菜单 role=TopLevelHeader
+PASS 顶栏菜单：切换第二菜单后只保留当前弹层
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：切回第一菜单不打开相邻分类
+PASS 顶栏菜单：选择目的地同步到插件正文
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：Esc关闭后焦点回到本次打开分类
+PASS 顶栏菜单：快速连续切换只保留最后菜单
+WM_NCHITTEST width=1280 result=1
+PASS 顶栏菜单：1280DIP菜单属于客户区，点击不被窗口拖动截走
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：首次展开焦点保留在第一菜单
+PASS 顶栏菜单：向下键进入第一菜单的目的地
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:行业与估值菜单 role=TopLevelHeader
+PASS 顶栏菜单：切换第二菜单后只保留当前弹层
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：切回第一菜单不打开相邻分类
+PASS 顶栏菜单：选择目的地同步到插件正文
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：Esc关闭后焦点回到本次打开分类
+PASS 顶栏菜单：快速连续切换只保留最后菜单
+PASS 顶栏菜单：剩余标题栏支持拖动窗口
+PASS 顶栏菜单：离开插件后清理菜单及焦点引用
+顶栏命中及菜单操作18项通过；FocusVerification=Verified，不连接正式后台。
+
+--smoke-test --navigation-plugins-only
+Priority=Normal
+Exit=0
+smoke: isolated store
+smoke: create navigation shell
+smoke: page checks started
+smoke: window shown
+smoke: plugin navigation ready elapsedMs=4730
+smoke: 两个插件折叠/展开互斥通过，打开插件管理
+smoke: management rows=3, versions=2.0.6,1.0.0,1.0.5, oldPageVisible=False
+smoke: 两个真实插件反复折叠/展开、内置页面互斥、管理表格版本及启停图标通过
+
+WPF 默认回归
+Priority=Normal
+Exit=0

@@ -9,6 +9,7 @@
  <SolidColorBrush x:Key="BrandCanvasBrush" Color="#FFFFFF"/>
  <SolidColorBrush x:Key="BrandSurfaceBrush" Color="#FFFFFF"/>
  <SolidColorBrush x:Key="BrandSurfaceAltBrush" Color="#F5F6F7"/>
+ <SolidColorBrush x:Key="BrandMenuHoverBorderBrush" Color="Transparent"/>
  <SolidColorBrush x:Key="BrandHoverSurfaceBrush" Color="#EEF1F3"/>
  <SolidColorBrush x:Key="BrandPressedSurfaceBrush" Color="#FFE8DE"/>
  <SolidColorBrush x:Key="StockPostHighlightBrush" Color="#E6E9EB"/>

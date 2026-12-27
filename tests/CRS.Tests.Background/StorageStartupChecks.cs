@@ -25,12 +25,20 @@ internal static class StorageStartupChecks
                     "内存汇率适配器可独立完成种子导入及读取");
             }
             finally { rates.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
-            var provider = SqlCipherWorkerStorage.Windows;
+            IWorkerStorageProvider provider = new SqlCipherWorkerStorage("scheduler-config.db", StorageSecurity.RejectLinks);
+            foreach (var backend in new IWorkerStorageProvider[] { provider, new StorageProviderContractChecks.MemoryBudgets(provider) })
+            {
+                using var fixture = new TestDirectory();
+                StorageProviderContractChecks.VerifyAsync(backend,fixture.Path,key).GetAwaiter().GetResult();
+                if (backend is StorageProviderContractChecks.MemoryBudgets)
+                    Check(!File.Exists(Path.Combine(fixture.Path,"source-budgets.db")),"替换预算实现无需创建预算库");
+            }
             var phases = new List<string>();
             using (provider.OpenRepository(root, key, phases.Add)) { }
-            Check(phases.SequenceEqual(new[] { "SchedulerOpened", "IntegrityChecked", "SchemaReady", "TimesChecked", "LatestChecked" }),
+            Check(phases.SequenceEqual(new[] { "SchedulerConnected", "SchedulerOpened", "IntegrityChecked", "SchemaReady", "TimesChecked", "LatestChecked" }),
                 "新库依次验证身份、完整性、模式及历史");
             using (provider.OpenBudgets(root, key)) { }
+            VerifyPairedOpen(provider,root,key).GetAwaiter().GetResult();
             using var db = new SqliteConnection(new SqliteConnectionStringBuilder
                 { DataSource=System.IO.Path.Combine(root,"scheduler-config.db"),Password=Convert.ToHexString(key),Pooling=false }.ToString());
             db.Open();
@@ -103,6 +111,73 @@ internal static class StorageStartupChecks
             Check(Read("PRAGMA user_version")=="4","过新模式保持原样");
         }
         finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    private static async Task VerifyPairedOpen(IWorkerStorageProvider provider, string root, byte[] key)
+    {
+        var phases = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        async Task<double> Measure(bool paired)
+        {
+            var watch = Stopwatch.StartNew();
+            if (paired)
+            {
+                var opened = await provider.OpenAsync(root, key, phases.Enqueue, default);
+                using var repository = opened.Repository;
+                using var budgets = opened.Budgets;
+                Check(repository.Plans().Count == 0 && budgets.Read("SSE").Failures == 0, "联合打开可读计划及来源预算");
+            }
+            else
+            {
+                using var repository = provider.OpenRepository(root,key);
+                using var budgets = provider.OpenBudgets(root,key);
+                _ = repository.Plans();
+                _ = budgets.Read("SSE");
+            }
+            return watch.Elapsed.TotalMilliseconds;
+        }
+        // 同一对加密文件交替开关，关闭连接池，包含密钥验证、初始化、读取及释放。
+        double[] serial = new double[3], parallel = new double[3];
+        for (var i=0; i<3; i++)
+        {
+            if (i%2==0) serial[i] = await Measure(false);
+            parallel[i] = await Measure(true);
+            if (i%2==1) serial[i] = await Measure(false);
+        }
+        Console.WriteLine(FormattableString.Invariant($"双库实测中位数：顺序 {serial.Order().ElementAt(1):F2} ms，联合 {parallel.Order().ElementAt(1):F2} ms"));
+        Check(phases.Count(x=>x=="ParallelOpen")==3 && phases.Count(x=>x=="BudgetConnected")==3,"既有库均走联合打开");
+
+        // 由真实文件独占句柄检查失败分支，没有使用强制 GC 掩盖泄漏。
+        void CheckReleased(string name)
+        {
+            foreach(var file in new[]{"scheduler-config.db","source-budgets.db"})
+                using (File.Open(Path.Combine(root,file), FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+            Check(true,name);
+        }
+        foreach (var fault in new[]{"SchedulerConnected","BudgetConnected"})
+        {
+            try
+            {
+                await provider.OpenAsync(root,key,phase=>{if (phase==fault)throw new IOException(fault);},default);
+                throw new Exception("联合打开吞掉故障");
+            }
+            catch(IOException e) when(e.Message==fault) { }
+            CheckReleased(fault+" 故障时两库均释放");
+        }
+        using var cancel=new CancellationTokenSource();
+        try
+        {
+            await provider.OpenAsync(root,key,phase=>{if (phase=="SchedulerReady")cancel.Cancel();},cancel.Token);
+            throw new Exception("联合打开未响应取消");
+        }
+        catch(OperationCanceledException) when(cancel.IsCancellationRequested) { }
+        CheckReleased("启动中取消排空两路资源");
+        try
+        {
+            await provider.OpenAsync(root,new byte[32],null,default);
+            throw new Exception("联合打开接受错误密钥");
+        }
+        catch(IOException e) when(e.InnerException is SqliteException) { }
+        CheckReleased("两库同时失败保留原故障并释放");
     }
 
     private static void Check(bool result,string name)

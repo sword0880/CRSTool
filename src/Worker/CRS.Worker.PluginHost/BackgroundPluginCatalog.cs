@@ -122,6 +122,7 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
             if (manifest.BackgroundEntry is not { } entry) continue; // UI-only 发行包不进入后台会话。
             expectedPlugins.Add(package.Id);
             RejectDesktopDependencies(Contained(directory, entry.Assembly));
+            var verifiedAt = elapsed.ElapsedMilliseconds;
             if(processSessions is not null)session=processSessions(package);
             else
             {
@@ -139,7 +140,9 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
             }
             if (session is null) throw new InvalidDataException("后台入口未建立会话。");
             sessions.Add((package.Id,session));
+            var startAt = elapsed.ElapsedMilliseconds;
             await InvokeAsync(package.Id,"Start",cancellation => session.StartAsync(cancellation).AsTask(), token);
+            var startedAt = elapsed.ElapsedMilliseconds;
             IReadOnlyList<BackgroundJobDescriptor> descriptors = [];
             await InvokeAsync(package.Id,"DescribeJobs",_ => { descriptors = session.DescribeJobs(); return Task.CompletedTask; }, token);
             var maximumConcurrency = 1;
@@ -176,6 +179,13 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
                 (session is not IsolatedPluginSession isolated || isolated.SupportsPrivateData))
                 privateSessions.Add(package.Id, privateSession);
             statuses.Add(new(package.Id, "Started"));
+            // Runner 内部数据经有界诊断队列上报。父进程的 Start 包含进程创建和握手，不能重复相加。
+            if (processSessions is null)
+            {
+                ReportLifecycle(package.Id,"PackageCheck",FormattableString.Invariant($"ElapsedMs={verifiedAt}"));
+                ReportLifecycle(package.Id,"CreateSession",FormattableString.Invariant($"ElapsedMs={startAt-verifiedAt}"));
+                ReportLifecycle(package.Id,"PluginStart",FormattableString.Invariant($"ElapsedMs={startedAt-startAt}"));
+            }
             }
             catch (PluginLifecycleTimeoutException) { throw; }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -346,7 +356,9 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
         private static readonly Assembly[] SharedAssemblies =
         [
             typeof(CRS.Maintenance.DataCleanupTask).Assembly,
+            typeof(CRS.Timing.BeijingClock).Assembly,
             typeof(CRS.Common.Concurrency.WorkAdmissionException).Assembly,
+            typeof(CRS.Common.Net.BoundedContentReader).Assembly,
             typeof(CRS.Common.Net.FinancialDataRequest).Assembly,
             typeof(CRS.IO.PhysicalPathGuard).Assembly
         ];

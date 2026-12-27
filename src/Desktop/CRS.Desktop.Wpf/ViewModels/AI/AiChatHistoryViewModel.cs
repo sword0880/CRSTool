@@ -9,6 +9,8 @@ public sealed partial class AiChatHistoryViewModel(IAiChatHistory? history) : Ob
 {
     private CancellationTokenSource? pending;
     private bool locked;
+    public bool HasHistorySource => history is not null;
+    [ObservableProperty] private bool isLoading;
     [ObservableProperty] private string query = "";
     [ObservableProperty] private IReadOnlyList<AiChatSummary> items = [];
     [ObservableProperty] private AiChatSummary? selected;
@@ -30,14 +32,18 @@ public sealed partial class AiChatHistoryViewModel(IAiChatHistory? history) : Ob
         var list = await history!.SearchAsync(Query, token);
         token.ThrowIfCancellationRequested();
         Items = list;
-        Status = list.Count == 0 ? "暂无匹配的聊天记录。" : "";
+        Status = EmptyMessage(list.Count);
     });
+
+    private string EmptyMessage(int count) => count > 0 ? "" :
+        string.IsNullOrWhiteSpace(Query) ? "暂无聊天记录。" : "未找到匹配的聊天记录，请更换关键词。";
 
     private Task ReadAsync(Guid id) => RunAsync(async token =>
     {
         var result = await history!.ReadAsync(id, token);
         token.ThrowIfCancellationRequested();
         Conversation = result;
+        Status = result is null ? "此对话已不可用，请刷新聊天记录。" : "";
     });
 
     public async Task<bool> DeleteAsync(Guid id)
@@ -52,7 +58,7 @@ public sealed partial class AiChatHistoryViewModel(IAiChatHistory? history) : Ob
             var list = await history.SearchAsync(Query, token);
             token.ThrowIfCancellationRequested();
             Items = list;
-            Status = list.Count == 0 ? "暂无匹配的聊天记录。" : "";
+            Status = EmptyMessage(list.Count);
             Selected = list.FirstOrDefault(item => item.Id == selectedId);
             deleted = true;
         });
@@ -77,10 +83,19 @@ public sealed partial class AiChatHistoryViewModel(IAiChatHistory? history) : Ob
         pending?.Cancel();
         using var cancellation = new CancellationTokenSource();
         pending = cancellation;
+        IsLoading = true;
         try { await run(cancellation.Token); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error) when (AiAssistantViewModel.IsStorageError(error))
         { if (!cancellation.IsCancellationRequested) Status = "无法读取或修改聊天历史，请重试。"; }
-        finally { if (ReferenceEquals(pending, cancellation)) pending = null; }
+        finally
+        {
+            // 旧搜索结束时，保留后续请求的加载提示。
+            if (ReferenceEquals(pending, cancellation))
+            {
+                pending = null;
+                IsLoading = false;
+            }
+        }
     }
 }

@@ -7,12 +7,6 @@ using CRS.Worker.Abstractions;
 
 namespace CRS.Worker.Service;
 
-public sealed record FutuCredential(FutuSettings Settings, string AppKey, byte[] PrivateKey) : IDisposable
-{
-    public override string ToString() => Settings.Configuration.ToString();
-    public void Dispose() => CryptographicOperations.ZeroMemory(PrivateKey);
-}
-
 public sealed partial class FinancialDataService
 {
     public FutuSettings ReadFutu()

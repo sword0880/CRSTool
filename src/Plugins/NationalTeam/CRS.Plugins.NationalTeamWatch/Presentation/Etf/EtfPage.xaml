@@ -27,19 +27,28 @@
    <TabItem Header="ETF份额监控"><ScrollViewer Padding="0,0,12,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <!-- 限制概览表高度，表格滚动与当前页签滚动相互独立。 -->
     <Grid>
-    <DataGrid x:Name="OverviewGrid" MaxHeight="344" FrozenColumnCount="2" RowHeight="32" ColumnHeaderHeight="36" Style="{DynamicResource UiFilterableDataGrid}" design:ScrollBoundaryBehavior.ForwardAtEdge="True" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" SelectionMode="Single" SelectionUnit="FullRow" AutoGenerateColumns="False" IsReadOnly="True" dg:DataGridFilter.IsAutoFilterEnabled="True"><DataGrid.Columns>
-     <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="市场" Binding="{Binding Market}"/><DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="代码" Binding="{Binding Ticker}"/><DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="名称" Binding="{Binding Name}"/><DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="指数分组" Binding="{Binding IndexGroup}"/><DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="标签" Binding="{Binding Label}"/><DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="截至日" Binding="{Binding AsOf}"/>
+    <DataGrid x:Name="OverviewGrid" AutomationProperties.Name="ETF份额监控" MaxHeight="344" FrozenColumnCount="2" RowHeight="32" ColumnHeaderHeight="36" Style="{DynamicResource UiFilterableDataGrid}" design:ScrollBoundaryBehavior.ForwardAtEdge="True" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" SelectionMode="Single" SelectionUnit="FullRow" AutoGenerateColumns="False" IsReadOnly="True" dg:DataGridFilter.IsAutoFilterEnabled="True"><DataGrid.Columns>
+     <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="市场" Binding="{Binding Market}"/><DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="代码" Binding="{Binding Ticker}"/><DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="名称" Binding="{Binding Name}"/><DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="指数分组" Binding="{Binding IndexGroup}"/><DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="标签" Binding="{Binding Label}"/><DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="截至日" Binding="{Binding AsOf,StringFormat=yyyy-MM-dd}"/>
      <DataGridTextColumn Header="总份额（份）" ElementStyle="{DynamicResource UiNumericCell}" Binding="{Binding Shares,TargetNullValue=无数据,StringFormat=N0}"/><DataGridTextColumn Header="1日变化" ElementStyle="{DynamicResource UiNumericCell}" Binding="{Binding Change1,TargetNullValue=不完整,StringFormat=N0}"/><DataGridTextColumn Header="5日变化" ElementStyle="{DynamicResource UiNumericCell}" Binding="{Binding Change5,TargetNullValue=不完整,StringFormat=N0}"/><DataGridTextColumn Header="20日变化" ElementStyle="{DynamicResource UiNumericCell}" Binding="{Binding Change20,TargetNullValue=不完整,StringFormat=N0}"/><DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="状态" Binding="{Binding Status}"/><DataGridTextColumn Header="已覆盖日数" ElementStyle="{DynamicResource UiNumericCell}" Binding="{Binding CoveredDays}"/>
     </DataGrid.Columns></DataGrid>
-    <TextBlock Margin="0,48,0,12" HorizontalAlignment="Center" Text="暂无可显示的 ETF，请检查筛选条件或刷新" IsHitTestVisible="False">
-     <TextBlock.Style><Style TargetType="TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource BrandTextHintBrush}"/>
-      <Setter Property="Visibility" Value="Collapsed"/>
-      <Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions>
-       <Condition Binding="{Binding HasItems,ElementName=OverviewGrid}" Value="False"/>
-       <Condition Binding="{Binding Busy}" Value="False"/>
-       <Condition Binding="{Binding OperationFailed}" Value="False"/>
-      </MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers>
+    <!-- 无行时保留表头和筛选入口，分开反馈加载、失败和空结果。 -->
+    <TextBlock x:Name="OverviewHint" Margin="12,56,12,20" HorizontalAlignment="Center" TextWrapping="Wrap"
+               IsHitTestVisible="False" AutomationProperties.LiveSetting="Polite">
+     <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource UiHintText}">
+      <Setter Property="Text" Value="暂无可显示的 ETF，请检查筛选条件或刷新"/>
+      <Style.Triggers>
+       <DataTrigger Binding="{Binding OperationFailed}" Value="True">
+        <Setter Property="Foreground" Value="{DynamicResource BrandStatusErrorBrush}"/>
+        <Setter Property="Text" Value="操作未完成，请查看上方状态与说明或刷新重试"/>
+       </DataTrigger>
+       <DataTrigger Binding="{Binding Busy}" Value="True">
+        <Setter Property="Foreground" Value="{DynamicResource BrandTextHintBrush}"/>
+        <Setter Property="Text" Value="正在处理，请稍候…"/>
+       </DataTrigger>
+       <DataTrigger Binding="{Binding HasItems, ElementName=OverviewGrid}" Value="True">
+        <Setter Property="Visibility" Value="Collapsed"/>
+       </DataTrigger>
+      </Style.Triggers>
      </Style></TextBlock.Style>
     </TextBlock>
     </Grid>
@@ -88,14 +97,27 @@
     <TextBlock Text="内置24个观察项目默认全部监控，也可自行新增、修改和停用；停用保留历史数据。参考目录不代表已确认机构持有。采集期间保存会排队，执行情况可在任务中心查看。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,8"/>
     <WrapPanel Margin="0,8,0,12"><TextBlock Text="搜索" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBox Text="{Binding ConfigurationSearch,UpdateSourceTrigger=PropertyChanged}" Width="240" ToolTip="搜索代码、名称、市场或指数分组" AutomationProperties.Name="搜索ETF配置"/>
      <ui:Button Content="刷新目录" Command="{Binding RefreshConfigurationCommand}" Margin="12,0,8,0"/><ui:Button Content="新增ETF" Command="{Binding NewConfigurationCommand}" Click="OnEditConfiguration" IsEnabled="{Binding CanEditConfiguration}"/>
-     <ui:Button Content="编辑所选" Click="OnEditConfiguration" Margin="8,0"/><TextBlock Text="{Binding ConfigurationCount}" VerticalAlignment="Center" Margin="8,0"/>
+     <ui:Button Content="编辑所选" Click="OnEditConfiguration" Margin="8,0">
+      <ui:Button.Style><Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+       <Setter Property="IsEnabled" Value="{Binding CanEditConfiguration}"/><Style.Triggers><DataTrigger Binding="{Binding SelectedConfiguration}" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers>
+      </Style></ui:Button.Style>
+     </ui:Button><TextBlock Text="{Binding ConfigurationCount}" VerticalAlignment="Center" Margin="8,0"/>
     </WrapPanel>
     <!-- 目录与监控状态独立呈现，双击定位下方编辑区域，不直接在只读表格里写库。 -->
     <DataGrid x:Name="ConfigurationGrid" MaxHeight="480" RowHeight="32" ColumnHeaderHeight="36" Style="{DynamicResource UiDenseDataGrid}" design:ScrollBoundaryBehavior.ForwardAtEdge="True" MouseDoubleClick="OnConfigurationDoubleClick" ItemsSource="{Binding ConfigurationView}" SelectedItem="{Binding SelectedConfiguration}" IsSynchronizedWithCurrentItem="False" SelectionMode="Single" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False">
      <DataGrid.Columns><DataGridTextColumn Header="市场" Binding="{Binding Market}" Width="70"/><DataGridTextColumn Header="代码" Binding="{Binding Ticker}" Width="85"/><DataGridTextColumn Header="ETF名称" Binding="{Binding Name}" Width="*" MinWidth="180"/><DataGridTextColumn Header="指数分组" Binding="{Binding IndexGroup}" Width="130"/><DataGridTextColumn Header="监控状态" Binding="{Binding StateText}" Width="90"/><DataGridTextColumn Header="配置来源" Binding="{Binding Origin}" Width="150"/></DataGrid.Columns>
     </DataGrid>
-    <Border x:Name="ConfigurationEditor" Padding="18" Margin="0,16,0,0" Background="{DynamicResource BrandAccentPaleBrush}" BorderBrush="{DynamicResource BrandAccentSoftBrush}" BorderThickness="1" CornerRadius="10">
-     <StackPanel IsEnabled="{Binding CanEditConfiguration}"><TextBlock Text="{Binding ConfigurationTitle}" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
+    <TextBlock Text="当前为只读模式。新增或编辑 ETF 需要管理员权限。" Margin="0,12,0,0">
+     <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource UiHintText}"><Style.Triggers>
+      <DataTrigger Binding="{Binding CanManage}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+     </Style.Triggers></Style></TextBlock.Style>
+    </TextBlock>
+    <Border x:Name="ConfigurationEditor" Padding="0,12,0,0" Margin="0,12,0,0" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="0,1,0,0" Visibility="{Binding CanManage,Converter={StaticResource BooleanVisibility}}">
+     <StackPanel IsEnabled="{Binding CanEditConfiguration}">
+      <DockPanel Margin="0,0,0,12">
+       <ui:Button DockPanel.Dock="Right" Content="保存ETF配置" Command="{Binding SaveConfigurationCommand}" Appearance="Primary"/>
+       <TextBlock Text="{Binding ConfigurationTitle}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
       <WrapPanel><StackPanel Margin="0,0,12,12"><TextBlock Text="市场（SSE上交所 / SZSE深交所）" Margin="0,0,0,5"/><ComboBox ItemsSource="{Binding Markets}" SelectedItem="{Binding Market}" IsEnabled="{Binding IsNewConfiguration}" Width="210"/></StackPanel>
        <StackPanel Margin="0,0,12,12"><TextBlock Text="6位代码" Margin="0,0,0,5"/><TextBox Text="{Binding Ticker,UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsNewConfiguration}" Width="130" MaxLength="6"/></StackPanel>
        <StackPanel Margin="0,0,0,12"><TextBlock Text="ETF名称" Margin="0,0,0,5"/><TextBox Text="{Binding SecurityName,UpdateSourceTrigger=PropertyChanged}" Width="280" MaxLength="100"/></StackPanel>
@@ -104,7 +126,6 @@
        <StackPanel Margin="0,0,0,12"><TextBlock Text="配置理由 / 备注" Margin="0,0,0,5"/><TextBox Text="{Binding Reason,UpdateSourceTrigger=PropertyChanged}" Width="420" MaxLength="500"/></StackPanel>
       </WrapPanel>
       <CheckBox Content="启用自动监控" IsChecked="{Binding MonitorEnabled}" Margin="0,0,0,12"/>
-      <ui:Button Content="保存ETF配置" Command="{Binding SaveConfigurationCommand}" HorizontalAlignment="Left"/>
       <TextBlock Text="市场和代码是固定标识；需要更换代码时请新增标的。名称、分组、备注及监控状态均可修改。" Foreground="{DynamicResource BrandTextHintBrush}" TextWrapping="Wrap" Margin="0,12,0,0"/>
      </StackPanel>
     </Border>
@@ -113,18 +134,57 @@
    <!-- 日历边界和质量状态由后台判定，界面不得把缺口填成零。 -->
    <TabItem Header="成交统计修订"><TabControl><TabItem Header="原件审核"><Grid Margin="12"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <WrapPanel Margin="0,0,0,12"><ui:Button Content="查询成交统计原件与修订" Command="{Binding RefreshActivityRevisionsCommand}"/><TextBlock Text="接受所选修订会否决当前已见的不同值；新来源变化仍须重新审核。" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,0"/></WrapPanel>
-    <DataGrid Grid.Row="1" ItemsSource="{Binding ActivityRevisions}" SelectedItem="{Binding SelectedActivityRevision}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="市场" Binding="{Binding Market}"/><DataGridTextColumn Header="日期" Binding="{Binding Date}"/><DataGridTextColumn Header="成交额（元）" Binding="{Binding AmountYuan,StringFormat=N0}"/><DataGridTextColumn Header="成交量（股）" Binding="{Binding VolumeShares,StringFormat=N0}"/><DataGridTextColumn Header="审核状态" Binding="{Binding State}"/><DataGridTextColumn Header="官方来源" Binding="{Binding SourceUrl}" Width="*"/></DataGrid.Columns></DataGrid>
-    <WrapPanel Grid.Row="2" Margin="0,12"><TextBlock Text="审核人" VerticalAlignment="Center"/><TextBox Text="{Binding Reviewer}" Width="150" Margin="8,0"/><ui:Button Content="接受所选值" Command="{Binding AcceptActivityRevisionCommand}" IsEnabled="{Binding CanManage}"/><ui:Button Content="拒绝所选值" Command="{Binding RejectActivityRevisionCommand}" IsEnabled="{Binding CanManage}" Margin="8,0"/></WrapPanel>
+    <DataGrid x:Name="ActivityRevisionGrid" Grid.Row="1" ItemsSource="{Binding ActivityRevisions}" SelectedItem="{Binding SelectedActivityRevision}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="市场" Binding="{Binding Market}"/><DataGridTextColumn Header="日期" Binding="{Binding Date,StringFormat=yyyy-MM-dd}"/><DataGridTextColumn Header="成交额（元）" ElementStyle="{DynamicResource UiNumericCell}" Binding="{Binding AmountYuan,StringFormat=N0}"/><DataGridTextColumn Header="成交量（股）" ElementStyle="{DynamicResource UiNumericCell}" Binding="{Binding VolumeShares,StringFormat=N0}"/><DataGridTextColumn Header="审核状态" Binding="{Binding State}"/><DataGridTextColumn Header="官方来源" Binding="{Binding SourceUrl}" Width="*"/></DataGrid.Columns></DataGrid>
+    <TextBlock Grid.Row="1" Margin="0,32,0,0" Text="当前没有可显示的修订，请查询成交统计原件与修订"
+               DataContext="{Binding ElementName=ActivityRevisionGrid}" Style="{DynamicResource UiEmptyHint}"/>
+    <WrapPanel Grid.Row="2" Margin="0,12">
+     <WrapPanel.Style><Style TargetType="WrapPanel"><Style.Triggers>
+      <DataTrigger Binding="{Binding SelectedActivityRevision}" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+     </Style.Triggers></Style></WrapPanel.Style>
+     <TextBlock Text="审核人" VerticalAlignment="Center"/><TextBox AutomationProperties.Name="审核人" IsEnabled="{Binding CanManage}" Text="{Binding Reviewer}" Width="150" Margin="8,0"/><ui:Button Content="接受所选值" Command="{Binding AcceptActivityRevisionCommand}" IsEnabled="{Binding CanManage}"/><ui:Button Content="拒绝所选值" Command="{Binding RejectActivityRevisionCommand}" IsEnabled="{Binding CanManage}" Margin="8,0"/></WrapPanel>
    </Grid></TabItem><TabItem Header="知识时点" xmlns:local="clr-namespace:CRS.Plugins.NationalTeamWatch.Presentation"><local:MarketActivityKnowledgeView DataContext="{Binding ActivityKnowledge}"/></TabItem></TabControl></TabItem>
    <TabItem Header="覆盖率与缺口"><Grid Margin="12"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <WrapPanel><TextBlock Text="先在概览选择ETF，再查询区间" VerticalAlignment="Center" Margin="0,0,12,0"/><DatePicker SelectedDateFormat="Short" SelectedDate="{Binding CoverageFrom}" Width="140"/><TextBlock Text="至" VerticalAlignment="Center" Margin="8,0"/><DatePicker SelectedDateFormat="Short" SelectedDate="{Binding CoverageTo}" Width="140"/><ui:Button Content="查询覆盖率" Command="{Binding ShowCoverageCommand}" Margin="12,0"/></WrapPanel>
     <TextBlock Grid.Row="1" Text="{Binding CoverageStatus}" TextWrapping="Wrap" Margin="0,12"/>
-    <TabControl Grid.Row="2"><TabItem Header="交易日事实覆盖"><DataGrid RowHeight="32" ColumnHeaderHeight="36" design:ScrollBoundaryBehavior.ForwardAtEdge="True" ItemsSource="{Binding CoverageDays}" AutoGenerateColumns="False" IsReadOnly="True"><DataGrid.Columns><DataGridTextColumn Header="交易日" Binding="{Binding Date}"/><DataGridTextColumn Header="状态" Binding="{Binding StatusText}"/><DataGridTextColumn Header="本次采集" Binding="{Binding AttemptText}" Width="350"/><DataGridTextColumn Header="采集来源" Binding="{Binding LastAttempt.SourceUrl}" Width="180"/><DataGridTextColumn Header="解析版本" Binding="{Binding LastAttempt.ParserVersion}"/><DataGridTextColumn Header="事实修订" Binding="{Binding RevisionId}" Width="*"/></DataGrid.Columns></DataGrid></TabItem><TabItem Header="采集尝试（含无日历日期）"><DataGrid ItemsSource="{Binding CollectionAttempts}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="日期" Binding="{Binding Date}"/><DataGridTextColumn Header="采集状态" Binding="{Binding StatusText}"/><DataGridTextColumn Header="原因" Binding="{Binding Reason}"/><DataGridTextColumn Header="记录时间" Binding="{Binding UpdatedAt,Converter={StaticResource RecordedTime}}"/><DataGridTextColumn Header="官方来源" Binding="{Binding SourceUrl}" Width="180"/><DataGridTextColumn Header="解析版本" Binding="{Binding ParserVersion}"/><DataGridTextColumn Header="原件哈希" Binding="{Binding OriginalHash}" Width="200"/></DataGrid.Columns></DataGrid></TabItem></TabControl>
+    <TabControl Grid.Row="2"><TabItem Header="交易日事实覆盖"><DataGrid RowHeight="32" ColumnHeaderHeight="36" design:ScrollBoundaryBehavior.ForwardAtEdge="True" ItemsSource="{Binding CoverageDays}" AutoGenerateColumns="False" IsReadOnly="True"><DataGrid.Columns><DataGridTextColumn Header="交易日" Binding="{Binding Date,StringFormat=yyyy-MM-dd}"/><DataGridTextColumn Header="状态" Binding="{Binding StatusText}"/><DataGridTextColumn Header="本次采集" Binding="{Binding AttemptText}" Width="350"/><DataGridTextColumn Header="采集来源" Binding="{Binding LastAttempt.SourceUrl}" Width="180"/><DataGridTextColumn Header="解析版本" Binding="{Binding LastAttempt.ParserVersion}"/><DataGridTextColumn Header="事实修订" Binding="{Binding RevisionId}" Width="*"/></DataGrid.Columns></DataGrid></TabItem><TabItem Header="采集尝试（含无日历日期）"><DataGrid ItemsSource="{Binding CollectionAttempts}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="日期" Binding="{Binding Date,StringFormat=yyyy-MM-dd}"/><DataGridTextColumn Header="采集状态" Binding="{Binding StatusText}"/><DataGridTextColumn Header="原因" Binding="{Binding Reason}"/><DataGridTextColumn Header="记录时间" Binding="{Binding UpdatedAt,Converter={StaticResource RecordedTime}}"/><DataGridTextColumn Header="官方来源" Binding="{Binding SourceUrl}" Width="180"/><DataGridTextColumn Header="解析版本" Binding="{Binding ParserVersion}"/><DataGridTextColumn Header="原件哈希" Binding="{Binding OriginalHash}" Width="200"/></DataGrid.Columns></DataGrid></TabItem></TabControl>
    </Grid></TabItem>
    <TabItem Header="证据与修订审核"><Grid Margin="8"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <TextBlock Text="B 级市场客观数据：ETF全市场份额不代表任何机构持仓或买卖，不能据此计算机构穿透暴露。同日冲突与超过20%的相邻日跳变需人工审核。原始证据损坏时停止该数据的指标计算。" TextWrapping="Wrap" Margin="0,8"/>
-    <DataGrid Grid.Row="1" RowHeight="32" ColumnHeaderHeight="36" design:ScrollBoundaryBehavior.ForwardAtEdge="True" ItemsSource="{Binding Evidence}" SelectedItem="{Binding SelectedEvidence}" IsReadOnly="True" AutoGenerateColumns="True"/>
-    <StackPanel Grid.Row="2" Margin="0,8"><WrapPanel><ui:Button Content="导出官方原文件" Command="{Binding ExportOriginalCommand}"/><ui:Button Content="导出标准化CSV" Command="{Binding ExportNormalizedCommand}" Margin="8,0"/></WrapPanel><CheckBox Content="已核实份额可比，排除未处理的基金折算或合并（此版本不支持折算调整）" IsChecked="{Binding ConfirmedComparable}" Margin="0,4"/><StackPanel Orientation="Horizontal"><TextBlock Text="审核人" VerticalAlignment="Center"/><TextBox Text="{Binding Reviewer}" Width="150" Margin="8,0"/><ui:Button Content="接受所选修订" Command="{Binding ApproveCommand}" IsEnabled="{Binding CanManage}"/><ui:Button Content="拒绝所选修订" Command="{Binding RejectCommand}" IsEnabled="{Binding CanManage}" Margin="8,0"/></StackPanel></StackPanel>
+    <Grid Grid.Row="1">
+     <DataGrid x:Name="EvidenceGrid" Style="{DynamicResource UiFilterableDataGrid}" dg:DataGridFilter.IsAutoFilterEnabled="True" RowHeight="32" ColumnHeaderHeight="36" FrozenColumnCount="2"
+               design:ScrollBoundaryBehavior.ForwardAtEdge="True" ItemsSource="{Binding Evidence}"
+               SelectedItem="{Binding SelectedEvidence}" SelectionMode="Single" AutomationProperties.Name="ETF 证据与修订"
+               IsReadOnly="True" CanUserAddRows="False" AutoGenerateColumns="False">
+      <DataGrid.Columns>
+      <DataGridTextColumn Header="市场" Binding="{Binding Market}" Width="68" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="代码" Binding="{Binding Ticker}" Width="84" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="交易日" Binding="{Binding TradeDate}" Width="110" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="份额（份）" Binding="{Binding Shares}" Width="136" ElementStyle="{DynamicResource UiNumericCell}"/>
+      <DataGridTextColumn Header="状态" Binding="{Binding State}" Width="116" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="版本" Binding="{Binding Revision}" Width="70" ElementStyle="{DynamicResource UiNumericCell}"/>
+      <DataGridTextColumn Header="证据说明" Binding="{Binding EvidenceText}" Width="160" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="来源链接" Binding="{Binding SourceUrl}" Width="200" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="采集时间" Binding="{Binding RetrievedAt}" Width="180" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="首次发现" Binding="{Binding FirstSeenAt}" Width="180" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="采纳时间" Binding="{Binding AcceptedAt}" Width="180" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="修订编号" Binding="{Binding RevisionId}" Width="160" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="替代版本" Binding="{Binding Supersedes}" Width="160" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="数据摘要" Binding="{Binding Hash}" Width="160" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="原件摘要" Binding="{Binding OriginalHash}" Width="160" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="仅结构化" Binding="{Binding StructuredOnly}" Width="110" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="证据级别" Binding="{Binding EvidenceLevel}" Width="145" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="统计口径" Binding="{Binding Basis}" Width="260" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      </DataGrid.Columns>
+     </DataGrid>
+     <TextBlock Text="当前没有可显示的修订，请核对份额监控中的选择和筛选条件" Margin="0,36,0,0"
+                DataContext="{Binding ElementName=EvidenceGrid}" Style="{DynamicResource UiEmptyHint}"/>
+    </Grid>
+    <StackPanel x:Name="EvidenceActions" Grid.Row="2" Margin="0,8">
+     <StackPanel.Style><Style TargetType="StackPanel"><Style.Triggers>
+      <DataTrigger Binding="{Binding SelectedEvidence}" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+      <DataTrigger Binding="{Binding Busy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+     </Style.Triggers></Style></StackPanel.Style>
+     <WrapPanel><ui:Button Content="导出官方原文件" Command="{Binding ExportOriginalCommand}"/><ui:Button Content="导出标准化CSV" Command="{Binding ExportNormalizedCommand}" Margin="8,0"/></WrapPanel><CheckBox IsEnabled="{Binding CanManage}" Content="已核实份额可比，排除未处理的基金折算或合并（此版本不支持折算调整）" IsChecked="{Binding ConfirmedComparable}" Margin="0,4"/><StackPanel Orientation="Horizontal"><TextBlock Text="审核人" VerticalAlignment="Center"/><TextBox AutomationProperties.Name="审核人" IsEnabled="{Binding CanManage}" Text="{Binding Reviewer}" Width="150" Margin="8,0"/><ui:Button Content="接受所选修订" Command="{Binding ApproveCommand}" IsEnabled="{Binding CanManage}"/><ui:Button Content="拒绝所选修订" Command="{Binding RejectCommand}" IsEnabled="{Binding CanManage}" Margin="8,0"/></StackPanel></StackPanel>
    </Grid></TabItem>
    <TabItem Header="预警中心"><p:ExitAlertPage xmlns:p="clr-namespace:CRS.Plugins.NationalTeamWatch.Presentation" DataContext="{Binding Alerts}"/></TabItem>
   </TabControl>

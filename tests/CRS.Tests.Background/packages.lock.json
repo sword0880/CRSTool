@@ -308,10 +308,15 @@
       "crs.common": {
         "type": "Project",
         "dependencies": {
+          "CRS.Concurrency": "[1.0.0, )",
           "CRS.FinancialData.Contracts": "[1.0.0, )",
           "CRS.Maintenance.Contracts": "[1.0.0, )",
+          "CRS.Net.Http": "[1.0.0, )",
           "CRS.Storage.Files": "[1.0.0, )"
         }
+      },
+      "crs.concurrency": {
+        "type": "Project"
       },
       "crs.exchangerates": {
         "type": "Project"
@@ -340,6 +345,9 @@
         }
       },
       "crs.maintenance.contracts": {
+        "type": "Project"
+      },
+      "crs.net.http": {
         "type": "Project"
       },
       "crs.notifications": {
@@ -403,6 +411,8 @@
           "CRS.Update.Core": "[1.0.0, )",
           "CRS.Worker.Ipc": "[2.0.15, )",
           "CRS.Worker.PluginHost": "[2.0.0, )",
+          "CRS.Worker.Storage.Contracts": "[1.0.0, )",
+          "CRS.Worker.Storage.SqlCipher": "[1.0.0, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "Microsoft.Extensions.Hosting": "[8.0.0, )",
           "Microsoft.Extensions.Hosting.WindowsServices": "[8.0.0, )",
@@ -411,6 +421,21 @@
           "Serilog": "[4.4.0, )",
           "Serilog.Sinks.File": "[7.0.0, )",
           "System.Security.Cryptography.ProtectedData": "[10.0.12, )"
+        }
+      },
+      "crs.worker.storage.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.ExchangeRates": "[1.0.0, )",
+          "CRS.Worker.Ipc": "[2.0.15, )"
+        }
+      },
+      "crs.worker.storage.sqlcipher": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.Worker.Storage.Contracts": "[1.0.0, )",
+          "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
+          "SQLitePCLRaw.bundle_e_sqlcipher": "[2.1.11, )"
         }
       },
       "MailKit": {

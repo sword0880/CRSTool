@@ -2,11 +2,13 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using CRS.Worker.Ipc;
+using CRS.Worker.Service;
+using CRS.Plugins.XueqiuWatch.Jobs;
 
 internal static class PipeCompatibilityChecks
 {
     public static async Task RunAsync(string package,bool includePlugins=false,bool checkXueqiu=false,bool checkOriginalPage=false,
-        string? pluginPackage = null)
+        string? pluginPackage = null, bool seedDirectory = false)
     {
         var root=Path.Combine(Path.GetTempPath(),"CRS.PipeCompatibility",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
         var plugins=Path.Combine(root,"empty-plugins");Directory.CreateDirectory(plugins);
@@ -29,6 +31,25 @@ internal static class PipeCompatibilityChecks
                         Console.Error.WriteLine($"{entry.GetProperty("id").GetString()} 的 CRS.Common.dll 与目标 Runner 指纹不同，请按目标基线构建。");
                 }
             }
+        }
+        if (seedDirectory)
+        {
+            // 只在新的隔离路径创建合成密钥和加密目录。建库不计入 Worker 拉起耗时。
+            var data = Path.Combine(root,"data");
+            StorageSecurity.Prepare(data,true);
+            var master = ServiceKey.Open(data);
+            try
+            {
+                var context = new WorkerPluginContext("crs.xueqiu-watch",data,master);
+                var key = context.OpenDataKey();
+                try
+                {
+                    using var store = new WatchStore(context.DataDirectory,key);
+                    store.SaveStockDirectory(XueqiuStockDirectoryChecks.SyntheticDirectory(),DateTimeOffset.UtcNow,default);
+                }
+                finally { CryptographicOperations.ZeroMemory(key); }
+            }
+            finally { CryptographicOperations.ZeroMemory(master); }
         }
         var pipe="CRS.PipeCompatibility."+Guid.NewGuid().ToString("N");
         var start=new ProcessStartInfo(Path.Combine(Path.GetFullPath(package),"CRS.Worker.Service.exe"))
@@ -54,6 +75,8 @@ internal static class PipeCompatibilityChecks
                     if(includePlugins)
                     {
                         if(response.Plugins?.Any(x=>x.PluginId=="crs.national-team"&&x.State=="Started")!=true)throw new Exception("后台插件未启动。");
+                        if(seedDirectory && response.Plugins?.Any(x=>x.PluginId=="crs.xueqiu-watch"&&x.State=="Started")!=true)
+                            throw new InvalidOperationException("预置目录的雪球插件未启动");
                         phase="Overview";
                         var overview=await client.SendAsync(new(WorkerProtocol.Version,Guid.NewGuid(),"QueryPlugin","crs.national-team",Payload:"{\"Operation\":\"overview\"}"),deadline.Token);
                         if(overview.Code!="Ok"||overview.Payload is null)throw new Exception("隔离概览失败："+overview.Code);

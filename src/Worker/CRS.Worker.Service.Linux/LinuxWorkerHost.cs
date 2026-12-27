@@ -57,7 +57,7 @@ internal static class LinuxWorkerHost
                 await BackgroundPluginCatalog.RequireRegisteredPackagesAsync(trust, [Heartbeat, NationalTeam, Xueqiu], cancellationToken);
             }
             var schedulingState = scheduled ? PrivateChild(state, ScheduledBusinessDirectory) : state;
-            IWorkerStorageProvider storage = new SqlCipherWorkerStorage(Database);
+            IWorkerStorageProvider storage = new SqlCipherWorkerStorage(Database, StorageSecurity.RejectLinks);
             using var diagnostics = new ServiceEventLog(schedulingState);
             var runner = CRS.IO.PhysicalPathGuard.RejectLinks(Path.Combine(programDirectory, "Runner", "CRS.Worker.PluginRunner.dll"));
             var dotnet = Environment.ProcessPath;

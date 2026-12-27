@@ -19,10 +19,10 @@ public sealed partial class EncryptedTaskRepository : IWorkerRepository
     {
         var existed = File.Exists(path);
         key = encryptionKey.ToArray();
-        SQLitePCL.Batteries_V2.Init();
         try
         {
-            db = Open(path, key);
+            SqlCipherRuntime.Initialize();
+            db = Open(path, key, stage);
             stage?.Invoke("SchedulerOpened");
             if (existed && Convert.ToInt32(Scalar("PRAGMA application_id")) != 1129468738)
                 throw new InvalidDataException("数据库不属于此后台服务，拒绝改写。");
@@ -133,13 +133,14 @@ public sealed partial class EncryptedTaskRepository : IWorkerRepository
         ) WHERE position=1;
         """;
 
-    private static SqliteConnection Open(string path, byte[] key)
+    private static SqliteConnection Open(string path, byte[] key, Action<string>? stage = null)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder
             { DataSource = path, Password = Convert.ToHexString(key), Pooling = false }.ToString());
         try
         {
             connection.Open();
+            stage?.Invoke("SchedulerConnected");
             using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA cipher_version";
             if (string.IsNullOrWhiteSpace(command.ExecuteScalar()?.ToString())) throw new InvalidOperationException("必须使用 SQLCipher 原生提供器。");
@@ -284,21 +285,15 @@ public sealed partial class EncryptedTaskRepository : IWorkerRepository
                 if(cancellationRequested && result.Status=="RetryDeferred")
                     result=new("Cancelled");
                 Execute("UPDATE execution SET ended=$now,result=$result,checkpoint=$checkpoint WHERE id=$id", ("$now", Now), ("$result", result.Status), ("$checkpoint", result.Checkpoint), ("$id", id));
-                var failed = TaskRetryPolicy.IsFailure(result.Status);
-                var retryFailure = TaskRetryPolicy.ShouldRetry(result, plan.Failures, cancellationRequested);
-                var deferred = retryFailure || result.Status is "NotPublished" or "RetryDeferred";
-                var seconds = Math.Min(21600, 60 * Math.Pow(2, Math.Min(plan.Failures, 8)));
-                // 权限/结构变化需要长时间冷却，绝不立即反复重试受限站点。
-                if (result.Status is "AccessBlocked" or "SourceSchemaChanged") seconds = 86400;
-                if (!failed) seconds = 300;
-                if (result.RetryAfter is { } retry) seconds = Math.Clamp(retry.TotalSeconds, failed ? seconds : 30, 86400);
-                Execute("UPDATE task SET failures=$f,not_before=$n WHERE plugin=$p AND job=$j", ("$f", retryFailure ? plan.Failures + 1 : result.Status == "RetryDeferred" ? plan.Failures : 0), ("$n", deferred ? CRS.Timing.BeijingClock.Now.AddSeconds(seconds).ToString("O") : null), ("$p", plan.PluginId), ("$j", plan.JobId));
-                if (failed && !retryFailure && !cancellationRequested && plan.PluginId != "crs.heartbeat")
+                var decision = TaskRetryPolicy.Decide(plan, result, cancellationRequested, CRS.Timing.BeijingClock.Now);
+                Execute("UPDATE task SET failures=$f,not_before=$n WHERE plugin=$p AND job=$j",
+                    ("$f", decision.Failures), ("$n", decision.NotBefore?.ToString("O")), ("$p", plan.PluginId), ("$j", plan.JobId));
+                if (decision.QueueNotice)
                     QueueFailureNotice(id,plan.PluginId,plan.JobId,result.Status);
                 // 延后重试仍是同一持久命令；保留原参数，不能退化为无参数的自动任务。
                 if (requestId is { } request)
                 {
-                    if(retryFailure||result.Status=="RetryDeferred")Execute("UPDATE command_request SET state='Pending',code='RetryDeferred',execution=NULL WHERE request=$r",("$r",request.ToString("N")));
+                    if(decision.RetryCommand)Execute("UPDATE command_request SET state='Pending',code='RetryDeferred',execution=NULL WHERE request=$r",("$r",request.ToString("N")));
                     else CompleteCommand(request, result.Status);
                 }
                 // 高频诊断心跳单独保留100条，不能消耗500条业务历史额度；运行中执行不参与清理。
