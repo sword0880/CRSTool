@@ -54,8 +54,8 @@ internal static partial class EtfHolderCandidateChecks
     {
         var report=new DateOnly(2026,6,30);
         var captured=new DateTimeOffset(2026,9,1,12,0,0,TimeSpan.FromHours(8));
-        var timestamp=CRS.Common.Net.HithinkFinanceClient.BeijingMilliseconds(report);
-        var published=CRS.Common.Net.HithinkFinanceClient.BeijingMilliseconds(new(2026,8,25));
+        var timestamp=CRS.Timing.BeijingClock.At(report,TimeOnly.MinValue).ToUnixTimeMilliseconds();
+        var published=CRS.Timing.BeijingClock.At(new(2026,8,25),TimeOnly.MinValue).ToUnixTimeMilliseconds();
         var raw=JsonSerializer.SerializeToUtf8Bytes(new{code=0,request_id="synthetic",data=new{item=new[]{
             new{rank=1,holder_name="A",report_date_ms=timestamp,publish_date_ms=published,hold_share=(decimal?)100,hold_rate_pct=(decimal?)1},
             new{rank=2,holder_name="B",report_date_ms=timestamp,publish_date_ms=published,hold_share=(decimal?)null,hold_rate_pct=(decimal?)null},

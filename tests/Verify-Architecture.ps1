@@ -146,7 +146,15 @@ Assert-Boundary ($financial.SelectNodes('//ProjectReference | //PackageReference
 [xml]$maintenance=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj')
 Assert-Boundary ($maintenance.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '维护契约必须独立且只使用 BCL。'
 Assert-Boundary ($pluginCommonProject.SelectNodes("//ProjectReference[not(@Include='../CRS.Timing/CRS.Timing.csproj' or @Include='../CRS.Serialization/CRS.Serialization.csproj' or @Include='../CRS.Text/CRS.Text.csproj' or @Include='../CRS.Net.Http/CRS.Net.Http.csproj' or @Include='../CRS.Concurrency/CRS.Concurrency.csproj' or @Include='../CRS.Storage.Files/CRS.Storage.Files.csproj' or @Include='../CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj' or @Include='../CRS.FinancialData.Contracts/CRS.FinancialData.Contracts.csproj')] | //PackageReference | //UseWPF | //UseWindowsForms").Count -eq 0) '公共基础组件仅允许时间、序列化、文本、HTTP、并发控制、文件存储、维护与金融数据契约转发依赖。'
+$allowedCommon = @('Net/HithinkFinanceClient.cs','Time/TypeForwards.cs','Text/TypeForwards.cs',
+    'Serialization/TypeForwards.cs','Net/TypeForwards.cs','Maintenance/TypeForwards.cs',
+    'IO/TypeForwards.cs','Concurrency/TypeForwards.cs')
 foreach($file in Get-ChildItem $pluginCommon -Filter '*.cs' -Recurse | Where-Object FullName -NotMatch '[\\/](bin|obj)[\\/]'){
+    $relative = [IO.Path]::GetRelativePath($pluginCommon,$file.FullName).Replace('\','/')
+    Assert-Boundary ($relative -in $allowedCommon) "Common 仅保留兼容入口，新增实现应放入独立组件：$relative"
+    if($file.Name -eq 'TypeForwards.cs'){
+        Assert-Boundary ((Get-Content -Raw $file.FullName) -notmatch '\b(class|struct|record|interface|enum|delegate)\b') "转发文件不能定义类型：$relative"
+    }
     $source=Get-Content -Raw -LiteralPath $file.FullName
     if ($file.Name -ne 'TypeForwards.cs') {
         Assert-Boundary ($source -notmatch '\b(FinancialDataSettings|FinancialDataRequest|FinancialDataReply|IFinancialDataGateway)\b') "Common 仅能转发旧金融数据类型：$($file.Name)"
@@ -155,6 +163,13 @@ foreach($file in Get-ChildItem $pluginCommon -Filter '*.cs' -Recurse | Where-Obj
     Assert-Boundary ($source -notmatch 'CRS\.ExchangeRates|CentralParity(Snapshot|Quote)|safe\.gov\.cn') "Common 混入汇率业务：$($file.Name)"
     Assert-Boundary ($source -notmatch 'fuyao\.aicubes\.cn|webapi\.futunn\.com|\b(HithinkHttpClient|HithinkFinanceException|FutuQuoteClient|FinancialDataEdit|FutuEdit|FutuSettings|FutuSnapshot|FutuResult)\b') "Common 混入金融供应商网络实现或管理消息：$($file.Name)"
     Assert-Boundary (-not ($source -match 'using CRS\.(Worker|Plugins|Infrastructure|Application|Desktop)|using Microsoft\.Data\.Sqlite|using System\.Windows')) "公共基础组件存在越界依赖：$($file.Name)"
+}
+# 已发布二进制仍可解析兼容入口，源码统一调用独立时间组件。
+foreach($folder in 'src','tests'){
+    $calls = Get-ChildItem (Join-Path $RepositoryRoot $folder) -Filter '*.cs' -Recurse |
+        Where-Object FullName -NotMatch '[\\/](obj|bin)[\\/]' |
+        Select-String -Pattern '\bHithinkFinanceClient\s*\.\s*Beijing(Date|Milliseconds)\s*\(' -List
+    Assert-Boundary (-not $calls) "请直接调用 CRS.Timing.BeijingClock：$calls"
 }
 $compatibility = Get-Content -Raw (Join-Path $pluginCommon 'Net/HithinkFinanceClient.cs')
 Assert-Boundary ($compatibility -notmatch 'HttpClient|GetAsync|X-api-key|/api/' -and

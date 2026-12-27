@@ -67,6 +67,13 @@
       "crs.storage.files": {
         "type": "Project"
       },
+      "crs.storage.transfer": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.Worker.Storage.PostgreSql": "[1.0.0, )",
+          "CRS.Worker.Storage.SqlCipher": "[1.0.0, )"
+        }
+      },
       "crs.text": {
         "type": "Project"
       },
@@ -91,7 +98,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.ExchangeRates": "[1.0.0, )",
-          "CRS.Worker.Ipc.Linux": "[2.0.15, )"
+          "CRS.Worker.Ipc.Linux": "[2.0.16, )"
         }
       },
       "crs.worker.storage.postgresql": {

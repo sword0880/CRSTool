@@ -4,6 +4,9 @@ using CRS.Worker.Service;
 using CRS.Worker.Storage.PostgreSql;
 using Npgsql;
 
+if (args is ["cold"]) { await ColdOpenChecks.RunAsync(); return; }
+if (args is ["cold-child", "warm" or "base"]) { await ColdOpenChecks.SampleAsync(args[1]); return; }
+
 // 只连接本机临时实例。每次初始化使用新库，复验模式仅打开指定测试库。
 if (args.Length != 2 || args[0] is not ("init" or "reopen") || !Guid.TryParseExact(args[1], "N", out var id))
     throw new ArgumentException("init|reopen <测试 UUID，N 格式>");
@@ -23,7 +26,12 @@ void Sql(string sql)
     cmd.ExecuteNonQuery();
 }
 
-if (args[0] == "init") Sql($"CREATE DATABASE {database}");
+var migration = "crs_move_" + id.ToString("N");
+if (args[0] == "init")
+{
+    Sql($"CREATE DATABASE {database}");
+    Sql($"CREATE DATABASE {migration}");
+}
 cfg.Database = database;
 var dir = Directory.CreateTempSubdirectory("crs-contract-");
 var key = RandomNumberGenerator.GetBytes(32);
@@ -35,6 +43,8 @@ var ticks = new DateTimeOffset(2026, 12, 27, 18, 30, 0, TimeSpan.FromHours(8)).A
 var sentinel = new SourceBudgetState(ticks, DateTimeOffset.MaxValue, 16);
 try
 {
+    TransferChecks.Run(new NpgsqlConnectionStringBuilder(cfg.ConnectionString) { Database = migration }.ConnectionString,
+        args[0] == "reopen", key);
     ITaskRepositoryProvider scheduler = new PostgreSqlTaskProvider(cfg.ConnectionString);
     ITaskRepositorySession OpenTasks() => scheduler.OpenTasks(dir.FullName, key);
     if (args[0] == "reopen")

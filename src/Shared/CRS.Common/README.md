@@ -78,3 +78,5 @@ dotnet run --project tests/Plugin/CRS.Tests.NationalTeamWatch -c Release -- --co
 [CRS.Text](../CRS.Text) 承载 HtmlText 的纯 BCL 实现，保留 CRS.Common.Text 命名空间。历史二进制引用经 Common 转发。宿主、Runner 和独立插件共享同一实现。
 
 [CRS.Timing](../CRS.Timing) 持有 BeijingClock、BeijingTime 和北京时间 JSON 转换器。[CRS.Serialization](../CRS.Serialization) 持有 JSON 文档分块与重组。二者只依赖 BCL，原命名空间不变，Common 保留 5 个类型的 CLR 转发。文件存储内部的 StrictJson 仍由 CRS.Storage.Files 管理。
+
+兼容层限于 7 个类型转发文件和旧同花顺日期入口。新代码直接调用 BeijingClock。架构检查限制兼容层回流，发行二进制检查覆盖北京时间午夜前后及旧版毫秒转换。

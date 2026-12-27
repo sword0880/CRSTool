@@ -2,6 +2,8 @@
 
 **方案 01 · 已确认并实施**　[实际窗口与插件验收](../validation/DESKTOP_UI_ACCEPTANCE.md) · [桌面实现](../implementation/DESKTOP_UI.md) · [品牌视觉规范](../implementation/BRAND_VISUAL_SYSTEM.md)
 
+原定 15 项已验收，市场研究插件完整回归已补齐。[收尾与回归结果](../validation/DESKTOP_UI_ACCEPTANCE.md#设计计划收尾与插件完整回归)。
+
 已完成 Windows 100% 窗口验收、正常优先级插件复测、11 页 DPI 切换检查及插件菜单辅助功能接口验证。示例图仅使用合成数据。
 
 ![WPF 绩效工作台，最小窗口](../validation/desktop-ui/performance-1040.png)
@@ -72,6 +74,7 @@
 - [x] **4g · 桌面与插件整体复核**　检查内置路由、导出与取消、汇率、设置和聊天历史。调整历史任务布局、ETF 表格状态与日期显示、雪球窄栏检索。[复核截图和测试](../validation/DESKTOP_UI_ACCEPTANCE.md#桌面与插件整体复核)。
 - [x] **4h · 二级页和弹窗**　统一桌面与雪球设置目录，调整当前任务、计划、执行记录和日志窗口。复核备份恢复、服务状态、ETF 配置权限、证据审核和预警异常。[截图与回归记录](../validation/DESKTOP_UI_ACCEPTANCE.md#设置任务中心与插件二级页)。
 - [x] **4i · 真实后台窗口复核**　用本机 Worker 读取计划、执行记录、市场研究与雪球数据。调整通知、历史表、组合操作和行业空状态，复测配置字段遮蔽。[实机复核](../validation/DESKTOP_UI_ACCEPTANCE.md#真实后台窗口复核)。
+- [x] **4j · 长区间查询**　恢复覆盖率、采集尝试、预警事件和行业公布 PE 的默认区间查询。区分结构化留存与原件异常，按日显示质量缺口。预警中心延迟到可见时加载，验证选中 ETF 后首次查询。[长区间复测](../validation/DESKTOP_UI_ACCEPTANCE.md#长区间查询复测)。
 
 按用户要求，双屏拖动、Windows 系统缩放、全局对比度切换与讲述人播报均移出验收范围。应用内画刷检查和 UI Automation 接口结果单独记录。
 
@@ -80,4 +83,4 @@
 | 静态和交互检查 | 运行 `tests/Verify-WpfDesignSystem.ps1`，按改动执行 `tests/CRS.Tests.Wpf` 的 `--compact-navigation`、`--plugin-header-native`、`--settings-ui`、`--plugin-management-preview` 等。保留业务回归和绑定错误日志 |
 | 实际窗口 | 记录运行的 EXE 路径、构建版本、Windows 缩放、窗口尺寸与截图。覆盖 1040×700、1280×880 和最大化，按本机现有显示设置验收。展开和收起导航均检查，无遮挡、失焦、裁切或重复滚动 |
 | 数据与状态 | 覆盖正常、悬停、按下、选中、键盘焦点、禁用、加载、失败、空数据，以及长文本、大金额、零、负数、未知值。验证键盘路径、无障碍名称、滚动与复制 |
-| 留证 | 截图使用隔离样例并排除真实账号、凭证和私密路径。改造前后同尺寸对比，记录于 `artifacts/desktop-redesign/` 并在此补充结果。编译、浏览器预览和离屏渲染均不能代替实际 WPF 窗口验收 |
+| 留证 | 截图使用隔离样例并排除真实账号、凭证和私密路径。改造前后同尺寸对比，按轮次在验收文档中记录本机路径和留存状态。编译、浏览器预览和离屏渲染均不能代替实际 WPF 窗口验收 |

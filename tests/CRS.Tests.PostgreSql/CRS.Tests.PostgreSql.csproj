@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../tools/background/CRS.Storage.Transfer/CRS.Storage.Transfer.csproj" />
     <ProjectReference Include="../../src/Worker/CRS.Worker.Storage.PostgreSql/CRS.Worker.Storage.PostgreSql.csproj" />
     <ProjectReference Include="../../src/Worker/CRS.Worker.Storage.SqlCipher/CRS.Worker.Storage.SqlCipher.csproj" />
     <None Include="../../src/Worker/CRS.Worker.Storage.PostgreSql/budget-v1.sql" Link="budget-v1.sql" CopyToOutputDirectory="PreserveNewest" />

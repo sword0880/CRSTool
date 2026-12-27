@@ -180,7 +180,11 @@ public partial class EtfViewModel : ObservableObject
             foreach(var item in evidence)Evidence.Add(item);
         }
         catch(OperationCanceledException) when(token.IsCancellationRequested) { }
-        catch(Exception error){if(version==evidenceVersion)Status="证据读取失败："+error.GetType().Name;}
+        catch(Exception error)
+        {
+            if(version==evidenceVersion)
+                Status="证据读取失败："+(error is InvalidDataException?error.Message:"请检查后台连接，稍后重新选择标的。");
+        }
         finally{if(ReferenceEquals(evidenceRead,read))evidenceRead=null;}
     }
     /// <summary>编辑配置只刷新目录与概览，避免每次保存都重新下载全部历史证据。</summary>
@@ -269,6 +273,14 @@ public partial class EtfViewModel : ObservableObject
         List<CollectionAttempt> attempts;
         try
         {
+            // 选中标的会同时读取证据和历史。等本页已有读取让出名额，避免快速查覆盖率挤满研究队列。
+            if(!EvidenceLoadTask.IsCompleted||!HistoryLoadTask.IsCompleted)
+            {
+                CoverageStatus=$"正在等待 {key.Ticker} 的证据与历史读取完成…";
+                await Task.WhenAll(EvidenceLoadTask,HistoryLoadTask).WaitAsync(token);
+                token.ThrowIfCancellationRequested();if(requestedVersion!=selectionVersion)return;
+                CoverageStatus=$"正在查询 {key.Ticker} 的覆盖率…";
+            }
             report=await workspace.CoverageAsync(key,from,to,token);
             token.ThrowIfCancellationRequested();if(requestedVersion!=selectionVersion)return;
             phase="采集尝试";

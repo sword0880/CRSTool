@@ -17,8 +17,8 @@ internal static class PerformanceMarketConcurrencyChecks
     private static void HithinkContract()
     {
         var from=new DateOnly(2025,1,2);var to=new DateOnly(2025,1,3);
-        var first=CRS.Common.Net.HithinkFinanceClient.BeijingMilliseconds(from);
-        var second=CRS.Common.Net.HithinkFinanceClient.BeijingMilliseconds(to);
+        var first=CRS.Timing.BeijingClock.At(from,TimeOnly.MinValue).ToUnixTimeMilliseconds();
+        var second=CRS.Timing.BeijingClock.At(to,TimeOnly.MinValue).ToUnixTimeMilliseconds();
         var json=JsonSerializer.Serialize(new{code=0,request_id="synthetic",data=new{adjust=(string?)null,item=new[]{new{date_ms=first,close_price=3100.25m},new{date_ms=second,close_price=3110.5m}}}});
         var quotes=HithinkPerformanceMarketData.Parse(Encoding.UTF8.GetBytes(json),from,to);
         Check(quotes.SequenceEqual(new[]{(from,3100.25m),(to,3110.5m)}),"同花顺毫秒时间戳按北京时间转换与收盘价一致");
@@ -46,7 +46,7 @@ internal static class PerformanceMarketConcurrencyChecks
             Requests.Add(request);
             var from=request.From!.Value;
             var to=request.To!.Value;
-            var bytes=JsonSerializer.SerializeToUtf8Bytes(new{code=0,data=new{adjust=(string?)null,item=Enumerable.Range(0,to.DayNumber-from.DayNumber+1).Select(i=>new{date_ms=CRS.Common.Net.HithinkFinanceClient.BeijingMilliseconds(from.AddDays(i)),close_price=3000m+i})}});
+            var bytes=JsonSerializer.SerializeToUtf8Bytes(new{code=0,data=new{adjust=(string?)null,item=Enumerable.Range(0,to.DayNumber-from.DayNumber+1).Select(i=>new{date_ms=CRS.Timing.BeijingClock.At(from.AddDays(i),TimeOnly.MinValue).ToUnixTimeMilliseconds(),close_price=3000m+i})}});
             return Task.FromResult(new CRS.Common.Net.FinancialDataReply("Ok",bytes));
         }
     }

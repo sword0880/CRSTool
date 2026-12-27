@@ -46,7 +46,9 @@ public sealed class EtfCellConverter : System.Windows.Data.IValueConverter
         return text switch
         {
             "Accepted"=>"已采纳", "Unreviewed"=>"待审核", "Rejected"=>"已拒绝",
-            "Pending"=>"待处理", "Superseded"=>"已替代", _=>text
+            "Pending"=>"待处理", "Superseded"=>"已替代",
+            "AcceptedFactVerified"=>"份额事实已核验", "QualityReviewRequired"=>"需要质量复核",
+            "NoObservationReturned"=>"未返回观测值", "SourceRequestFailed"=>"来源请求失败", _=>text
         };
     }
     public object ConvertBack(object value,Type targetType,object parameter,System.Globalization.CultureInfo culture)=>throw new NotSupportedException();

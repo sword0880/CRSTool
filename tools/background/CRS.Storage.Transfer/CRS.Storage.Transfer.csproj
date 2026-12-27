@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Worker/CRS.Worker.Storage.SqlCipher/CRS.Worker.Storage.SqlCipher.csproj" />
+    <ProjectReference Include="../../../src/Worker/CRS.Worker.Storage.PostgreSql/CRS.Worker.Storage.PostgreSql.csproj" />
+  </ItemGroup>
+</Project>

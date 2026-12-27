@@ -102,7 +102,7 @@ public partial class IndustryResearchViewModel(IIndustryValuationWorkspace works
         requestId=receipt.RequestId;
         TaskStatus=receipt.State=="Completed"&&receipt.Code=="Succeeded"?"采集命令已完成。请主动查询已登记资料；这不代表低估研究条件齐全。"
             :receipt.Code=="RetryDeferred"?"原请求正在等待来源恢复或冷却，无需重复提交；可在任务中心查看原因。"
-            :receipt.Code=="NeedsReview"?"原件已取得，但存在差异待审核；对应行业日期保持不可计算。"
+            :receipt.Code=="NeedsReview"?"仍有缺档、原件质量问题或待审核差异。请查询已登记资料，受影响的日期将保留缺口。"
             // Completed仅代表调度终态；失败或超时不能继续显示已受理，也不能清除后台已提交的逐日事实。
             :receipt.State=="Completed"?$"采集命令已结束，结果为{receipt.Code}；请核查任务详情及已登记日期，不代表全部采集成功。"
             :receipt.Code is "Rejected" or "AlreadyRunning"?$"本次未新增可用采集任务（{receipt.Code}），请到任务中心核对原任务与输入。":"任务已受理，尚未确认采集完成；关闭页面不影响后台执行。";

@@ -26,6 +26,17 @@ if(Test-Path -LiteralPath $contractFile){
         if(Test-Path -LiteralPath $financialPath){$financial=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($financialPath))}
         $commonBridge=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath((Join-Path $CandidateDirectory 'CRS.Common.dll')))
         if(Test-Path -LiteralPath $timingHelpersPath){
+            $legacyDate=$commonBridge.GetType('CRS.Common.Net.HithinkFinanceClient',$true)
+            $day=[DateOnly]::new(2026,8,25)
+            $midnight=[DateTimeOffset]::new(2026,8,25,0,0,0,[TimeSpan]::FromHours(8)).ToUnixTimeMilliseconds()
+            if($legacyDate.GetMethod('BeijingMilliseconds').Invoke($null,@($day)) -ne $midnight -or
+               $legacyDate.GetMethod('BeijingDate').Invoke($null,@($midnight)) -ne $day -or
+               $legacyDate.GetMethod('BeijingDate').Invoke($null,@([long]($midnight-1))) -ne $day.AddDays(-1)){
+                throw 'Common 旧插件日期入口跨北京时间零点不兼容。'
+            }
+            Write-Output 'PASS Common 旧插件日期入口及北京时间零点'
+        }
+        if(Test-Path -LiteralPath $timingHelpersPath){
             foreach($type in $timingHelpers.GetExportedTypes()){
                 if($commonBridge.GetType($type.FullName,$true) -ne $type){throw "文本类型转发不一致：$($type.FullName)"}
             }

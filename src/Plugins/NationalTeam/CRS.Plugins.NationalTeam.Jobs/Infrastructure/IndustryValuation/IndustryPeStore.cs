@@ -44,6 +44,17 @@ internal sealed class IndustryPeStore
         // 原件可先落地而事务失败，最多留下未引用原件；取消或SQL失败不能留下半天的行业事实。
         var hash=_session.RawEvidence.Save(document.Content);var capture=ExitAlertEvaluator.Hash(payload);var fetch=Guid.NewGuid().ToString("N");
         var existing=IndustryPeRevisions(document.Date,document.Date,now);
+        if(existing.Any(x=>x.QualityBlocked))
+        {
+            if(commandId is null)throw new InvalidDataException("行业原件复核需要持久命令身份。");
+            ReverifyBlockedDay(document,values,existing,now);
+            var restored=new IndustryPeImportOutcome(existing[0].CaptureId,0,values.Count,0,now);
+            // 旧来源地址和首见时间不变，在本次命令中单独留存复核来源、获取时间与实际摘要。
+            var receipt=new{restored.CaptureId,restored.Added,restored.Duplicates,restored.Pending,restored.RegisteredAt,
+                Reverification=new{document.Url,document.RetrievedAt,document.Sha256}};
+            RecordIndustryCommand(commandId,"industry-pe-import",payload,JsonSerializer.Serialize(receipt),now);
+            _session.OperationCancellation.ThrowIfCancellationRequested();transaction.Commit();return restored;
+        }
         if(existing.Any(x=>(x.State is "Accepted" or "NeedsReview")&&!x.EvidenceHealthy))throw new InvalidDataException("已有行业PE原件不健康，不能用重复导入掩盖。");
         if(_session.Scalar("SELECT registered_at FROM nt_industry_capture WHERE id=$id",("$id",capture)) is string registered)
         {
@@ -65,6 +76,38 @@ internal sealed class IndustryPeStore
         RecordIndustryCommand(commandId,"industry-pe-import",payload,JsonSerializer.Serialize(outcome),now);
         _session.OperationCancellation.ThrowIfCancellationRequested();transaction.Commit();return outcome;
     }
+    // 关闭原件留存时，只允许用重新取得的同一份官网原件核验既有事实，禁止补写或替换历史数值。
+    private void ReverifyBlockedDay(CapturedIndustryPeDocument document,IReadOnlyList<IndustryPeValues> values,
+        IReadOnlyList<IndustryPeRevision> existing,DateTimeOffset now)
+    {
+        if(!_session.RawEvidence.DiscardsPayloads||existing.Count!=11||
+            existing.Any(x=>!x.QualityBlocked||x.State!="Accepted"||x.Revision!=1)||
+            existing.Select(x=>x.CaptureId).Distinct().Count()!=1||
+            !existing.Select(x=>x.Values).OrderBy(x=>x.Code,StringComparer.Ordinal)
+                .SequenceEqual(values.OrderBy(x=>x.Code,StringComparer.Ordinal)))
+            throw new InvalidDataException("原行业修订不唯一或与官网复核值不符，保留原件质量问题。");
+
+        // 地址、日期、解析版本、来源状态和登记摘要已由 IndustryPeRevisions 核对。
+        // 只接受实际巡检登记的标准 Q15。重放旧内容、其他日期或不同字节均不能解除问题。
+        var fetch=_session.Scalar("""
+            SELECT c.fetch_id FROM nt_industry_capture c JOIN source_fetch f ON f.fetch_id=c.fetch_id
+            JOIN quality_issue q ON q.id='raw-'||c.fetch_id AND q.evidence_id=c.fetch_id AND q.target_id=c.fetch_id
+            WHERE c.id=$capture AND c.trade_date=$day AND f.sha256=$hash AND f.original_sha256=$hash
+            AND q.rule_id='Q15' AND q.rule_version='1' AND q.status='Open' AND q.severity='Critical'
+            AND (SELECT e.event FROM evidence_integrity_event e WHERE e.fetch_id=c.fetch_id
+                 ORDER BY julianday(e.checked_at) DESC,e.rowid DESC LIMIT 1)='Damaged'
+            AND julianday($retrieved)>=(SELECT max(julianday(e.checked_at)) FROM evidence_integrity_event e WHERE e.fetch_id=c.fetch_id)
+            AND NOT EXISTS(SELECT 1 FROM quality_issue other WHERE other.evidence_id=c.fetch_id
+                AND other.rule_id='Q15' AND other.status='Open' AND other.id<>q.id)
+            """,("$capture",existing[0].CaptureId),("$day",Day(document.Date)),
+            ("$hash",document.Sha256),("$retrieved",IndustryTime(document.RetrievedAt))) as string
+            ??throw new InvalidDataException("未找到与官网原件完全一致的历史损坏登记。");
+        _session.Execute("INSERT INTO evidence_integrity_event VALUES($event,$id,'RestoredOriginalHash',$at)",
+            ("$event",Guid.NewGuid().ToString("N")),("$id",fetch),("$at",IndustryTime(now)));
+        _session.Execute("UPDATE quality_issue SET status='Resolved',reviewer='CNINDEX-SHA256-reverified',decision_time=$at WHERE id=$issue AND status='Open'",
+            ("$at",IndustryTime(now)),("$issue","raw-"+fetch));
+    }
+
     public IReadOnlyList<IndustryPeRevision> IndustryPeRevisions(DateOnly from,DateOnly through,DateTimeOffset cutoff)
     {
         if(from>through||through.DayNumber-from.DayNumber>400||cutoff==default||cutoff>_session.Clock.GetUtcNow())throw new InvalidDataException("行业PE查询范围或知识时点无效。");
@@ -85,15 +128,15 @@ internal sealed class IndustryPeStore
         using(var command=_session.Command("""
             SELECT c.id,f.sha256,f.original_sha256,f.source_url,c.trade_date,
             f.status='Accepted' AND f.provider='OfficialCnindexIndustryPe' AND f.parser_version=$parser AND f.retrieved_utc<=c.registered_at,
-            EXISTS(SELECT 1 FROM quality_issue q WHERE q.evidence_id=f.fetch_id AND q.rule_id='Q15' AND q.status='Open')
+            EXISTS(SELECT 1 FROM quality_issue q WHERE q.evidence_id=f.fetch_id AND q.rule_id='Q15' AND (q.status='Open' OR (q.status='Resolved' AND q.reviewer='CNINDEX-SHA256-reverified' AND q.decision_time>$at)))
             FROM nt_industry_capture c JOIN source_fetch f ON f.fetch_id=c.fetch_id WHERE c.trade_date>=$from AND c.trade_date<=$through
-            """,("$parser",OfficialIndustryPeSource.ParserVersion),("$from",Day(from)),("$through",Day(through))))
+            """,("$parser",OfficialIndustryPeSource.ParserVersion),("$at",IndustryTime(cutoff)),("$from",Day(from)),("$through",Day(through))))
         using(var reader=command.ExecuteReader())while(reader.Read())
         {
             _session.OperationCancellation.ThrowIfCancellationRequested();
             var id=reader.GetString(0);if(!wanted.Contains(id))continue;_session.CheckReadLimit(captures.Count+1);
-            var expected=OfficialIndustryPeSource.Source(DateOnly.ParseExact(reader.GetString(4),"yyyy-MM-dd",CultureInfo.InvariantCulture)).AbsoluteUri;
-            captures.Add(id,(reader.GetString(1),reader.GetString(2),reader.GetString(4),reader.GetInt32(5)==1&&reader.GetString(3)==expected,reader.GetInt32(6)==1));
+            var expectedDay=DateOnly.ParseExact(reader.GetString(4),"yyyy-MM-dd",CultureInfo.InvariantCulture);
+            captures.Add(id,(reader.GetString(1),reader.GetString(2),reader.GetString(4),reader.GetInt32(5)==1&&OfficialIndustryPeSource.Matches(reader.GetString(3),expectedDay),reader.GetInt32(6)==1));
         }
         // 禁用留存并非原件通过验证。仍检查官方来源、日期、解析版本、时间、质量问题与登记摘要。
         var structuredOnly=_session.RawEvidence.DiscardsPayloads;

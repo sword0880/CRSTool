@@ -18,12 +18,12 @@ public sealed partial class NationalTeamBackgroundSession
             return new("Rejected","industry=InvalidRangeOrIdentity");
         var calendar=await workspace!.Industry.IndustryPeCalendarAsync(from,through,token);
         if(calendar.Days.Values.Any(x=>!x.HasValue))return new("Rejected","industry=ReviewedCalendarRequired");
-        var prior=await workspace.Industry.IndustryPeRevisionsAsync(from,through,token);var reused=0;var added=0;var pending=0;var dates=calendar.Days.Where(x=>x.Value==true).Select(x=>x.Key).Order().ToArray();
+        var prior=await workspace.Industry.IndustryPeRevisionsAsync(from,through,token);var missing=0;var reused=0;var added=0;var pending=0;var dates=calendar.Days.Where(x=>x.Value==true).Select(x=>x.Key).Order().ToArray();
         foreach(var date in dates)
         {
             token.ThrowIfCancellationRequested();
             var current=prior.Where(x=>x.Date==date).ToArray();
-            if(!request.RefreshSource&&current.GroupBy(x=>x.Values.Code).Count()==11&&current.All(x=>x.EvidenceHealthy))
+            if(!request.RefreshSource&&current.GroupBy(x=>x.Values.Code).Count()==11&&current.All(x=>x.EvidenceHealthy||x.StructuredOnly))
             {pending+=current.Count(x=>x.State=="NeedsReview");reused++;continue;}
             // 子命令身份确定且跨进程稳定；部分日期提交后重试，不重取已经有完整回执的原件。
             var dayId=new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(commandId.Value.ToString("N")+"|industry-pe|"+date.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture))).AsSpan(0,16));
@@ -37,7 +37,14 @@ public sealed partial class NationalTeamBackgroundSession
                     CapturedIndustryPeDocument document;
                     try
                     {
-                        document=await OfficialIndustryPeSource.FetchAsync(http!,date,token);
+                        // 已登记 Q15 的历史原件可能已下线。缺档只保留该日缺口，不影响后续日期。
+                        var published=await OfficialIndustryPeSource.FetchPublishedAsync(http!,date,token);
+                        if(published is null&&current.Length==11&&current.All(x=>x.QualityBlocked))
+                        {
+                            missing++;
+                            continue;
+                        }
+                        document=published??throw new InvalidDataException("行业PE官网未返回已公布文件。");
                         _=OfficialIndustryPeSource.Parse(document,DateTimeOffset.UtcNow);
                     }
                     catch(InvalidDataException)
@@ -65,7 +72,9 @@ public sealed partial class NationalTeamBackgroundSession
             }
         }
         var final=await workspace.Industry.IndustryPeRevisionsAsync(from,through,token);
-        if(final.Any(x=>(x.State is "Accepted" or "NeedsReview")&&!x.EvidenceHealthy))return new("Rejected","industry=EvidenceUnhealthy");
+        if(final.Any(x=>(x.State is "Accepted" or "NeedsReview")&&!x.EvidenceHealthy&&!x.StructuredOnly&&!x.QualityBlocked))return new("Rejected","industry=EvidenceUnhealthy");
+        var blocked=final.Where(x=>x.QualityBlocked).Select(x=>x.Date).Distinct().Count();
+        if(blocked>0||missing>0)return new("NeedsReview",$"industryDays={dates.Length};sourceMissing={missing};qualityBlocked={blocked};added={added};reusedDays={reused}");
         pending=final.Count(x=>x.State=="NeedsReview");
         return new(pending>0?"NeedsReview":"Succeeded",$"industryDays={dates.Length};added={added};reusedDays={reused};pending={pending};opportunity=NotEvaluated");
     }

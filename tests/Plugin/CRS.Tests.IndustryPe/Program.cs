@@ -37,7 +37,7 @@ Check(OfficialIndustryPeSource.Parse(missing,clock.At)[0].RollingWeighted is nul
 var duplicateJson=Encoding.UTF8.GetString(source.Content).Replace("\"dwer\":\"10\"","\"dwer\":\"10\",\"dwer\":\"9\"",StringComparison.Ordinal);
 Reject(()=>OfficialIndustryPeSource.Parse(Capture(Encoding.UTF8.GetBytes(duplicateJson)),clock.At),"重复JSON金融字段拒绝");
 Check(new[]{"http://www.cnindex.com.cn/syl/2026-10-23/cninfo.json","https://www.cnindex.com.cn/syl/2026-10-23/cninfo.json?x=1","https://www.cnindex.com.cn/syl/2026-10-23/cninfo.json#x","https://evil.cnindex.com.cn/syl/2026-10-23/cninfo.json","https://www.cnindex.com.cn/syl/2026-10-23/crsc.json"}.All(x=>!OfficialIndustryPeSource.IsSource(new(x))),"来源白名单不扩到其它协议、域名、分类或任意参数");
-var oldCulture=CultureInfo.CurrentCulture;try{CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("th-TH");Check(OfficialIndustryPeSource.Source(date).AbsolutePath=="/syl/2026-10-23/cninfo.json","非公历地区设置不能改变官网日期路径");}finally{CultureInfo.CurrentCulture=oldCulture;}
+var oldCulture=CultureInfo.CurrentCulture;try{CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("th-TH");Check(OfficialIndustryPeSource.Source(date).AbsolutePath=="/files/syl/2026-10-23/cninfo.json","非公历地区设置不能改变官网日期路径");}finally{CultureInfo.CurrentCulture=oldCulture;}
 
 var command=Guid.NewGuid();DateTimeOffset initialAt;string acceptedId;
 using(var repository=new MarketRepository(data,raw,approvalAuditKey:key,timeProvider:clock))
@@ -81,6 +81,47 @@ using(var repository=new MarketRepository(data,raw,approvalAuditKey:key,timeProv
     var reverse=Guid.NewGuid();clock.Next();repository.ImportIndustryPe(source,reverse);
     delete.Parameters["$id"].Value=reverse.ToString("N");delete.CommandText="DELETE FROM worker_business_command WHERE request=$id";delete.ExecuteNonQuery();
     Reject(()=>repository.IndustryPeReceipt(reverse),"金融回执存在而业务命令缺失时也失败关闭");
+}
+// 合成巡检损坏与显式关闭留存，确认相同字节才能解除 Q15，且不能回填知识截止或开放原件审核。
+var recoveryRoot=Path.Combine(root,"recovery");var recoveryData=Path.Combine(recoveryRoot,"data");
+Directory.CreateDirectory(recoveryData);
+var recoveryRaw=new RawEvidenceStore(Path.Combine(recoveryRoot,"raw"));
+typeof(RawEvidenceStore).GetMethod("ConfigureRetention",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(recoveryRaw,[recoveryRoot]);
+File.WriteAllText(Path.Combine(recoveryData,"no-original-retention"),"discard-v1\n");
+using(var repo=new MarketRepository(recoveryData,recoveryRaw,approvalAuditKey:key,timeProvider:clock))
+{
+    var legacy=source with{Url=source.Url.Replace("/files/syl/","/syl/")};
+    Check(OfficialIndustryPeSource.IsSource(new Uri(legacy.Url))&&!OfficialIndustryPeSource.IsSource(new Uri(source.Url+"?x=1"))&&
+        !OfficialIndustryPeSource.IsSource(new Uri(source.Url.Replace("/files/","/other/"))),"兼容原登记路径，现行来源不扩大到参数或任意目录");
+    var recorded=repo.ImportIndustryPe(legacy,Guid.NewGuid());
+    using var conn=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Path.Combine(recoveryData,"market.db"),Pooling=false}.ToString());conn.Open();
+    using var cmd=conn.CreateCommand();
+    cmd.CommandText="""
+        INSERT INTO quality_issue SELECT 'raw-'||fetch_id,'Q15','1',fetch_id,'Critical','Open',fetch_id,NULL,NULL FROM nt_industry_capture;
+        INSERT INTO evidence_integrity_event SELECT 'damage',fetch_id,'Damaged',$at FROM nt_industry_capture;
+        """;
+    cmd.Parameters.AddWithValue("$at",clock.At.ToString("O"));cmd.ExecuteNonQuery();
+    var before=clock.At;clock.Next();
+    var same=source with{RetrievedAt=clock.At};
+    Check(repo.IndustryPeRevisions(date,date,before).All(x=>x.QualityBlocked),"巡检损坏日期被隔离");
+    Reject(()=>repo.ImportIndustryPe(source,Guid.NewGuid()),"早于巡检的旧副本不能解除问题");
+    Reject(()=>repo.ImportIndustryPe(same),"无持久命令不复核");
+    var spaced=Capture(source.Content.Concat(new byte[]{32}).ToArray()) with{RetrievedAt=clock.At};
+    Reject(()=>repo.ImportIndustryPe(spaced,Guid.NewGuid()),"相同数值不同原件摘要不解除问题");
+    cmd.CommandText="UPDATE nt_industry_revision SET values_json=json_set(values_json,'$.CompanyCount',101) WHERE sector='C01'";cmd.ExecuteNonQuery();
+    Reject(()=>repo.ImportIndustryPe(same,Guid.NewGuid()),"登记行业值被篡改时即使原件哈希相同也拒绝");
+    cmd.CommandText="UPDATE nt_industry_revision SET values_json=json_set(values_json,'$.CompanyCount',100) WHERE sector='C01'";cmd.ExecuteNonQuery();
+    var recoveryId=Guid.NewGuid();var checkedDay=repo.ImportIndustryPe(same,recoveryId);
+    Check(checkedDay.CaptureId==recorded.CaptureId&&checkedDay is {Added:0,Duplicates:11}&&repo.IndustryPeReceipt(recoveryId)==checkedDay,"复核绑定原登记且无新增事实");
+    Check(repo.IndustryPeRevisions(date,date,before).All(x=>x.QualityBlocked),"复核不能改变较早知识截止时的缺口");
+    var after=repo.IndustryPeRevisions(date,date,clock.At);
+    Check(after.Count==11&&after.All(x=>x.StructuredOnly&&!x.EvidenceHealthy&&!x.QualityBlocked&&x.FirstSeenAt==before),"只恢复结构化序列，保留原首见时间");
+    Check(repo.ImportIndustryPe(same,recoveryId)==checkedDay,"恢复命令重放读取原回执");
+    cmd.CommandText="SELECT json_extract(result_json,'$.Reverification.Url') FROM nt_industry_command WHERE id=$id";
+    cmd.Parameters.AddWithValue("$id",recoveryId.ToString("N"));
+    Check((string?)cmd.ExecuteScalar()==source.Url,"保留实际复核路径，历史原登记仍可回读");
+    cmd.CommandText="SELECT count(*) FROM evidence_integrity_event WHERE event='RestoredOriginalHash'";
+    Check(Convert.ToInt32(cmd.ExecuteScalar())==1&&!File.Exists(Path.Combine(recoveryRoot,"raw",same.Sha256+".raw")),"仅增加一次核验记录，不保存原件");
 }
 using(var reopened=new MarketRepository(data,raw,approvalAuditKey:key,timeProvider:clock))Check(reopened.IndustryPeRevisions(date,date,clock.At).Count==12,"加密库重启仍保留全部修订和审核");
 using(var corruptedSchema=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Path.Combine(data,"market.db"),Pooling=false}.ToString()))

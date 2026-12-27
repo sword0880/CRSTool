@@ -2,6 +2,7 @@ using System.Text;
 using CRS.Plugins.NationalTeamWatch.Domain;
 using CRS.Plugins.NationalTeamWatch.Application;
 using CRS.Plugins.NationalTeamWatch.Infrastructure;
+if(args is ["--coverage-selection"]){await CheckCoverageSelectionAsync();return;}
 if(args is ["--automatic-collection-window"]){AutomaticCollectionWindowChecks.Run();return;}
 if(args is ["--southbound",var southboundRoot]){await SouthboundChecks.RunAsync(southboundRoot);return;}
 if(args is ["--southbound-live",var southboundLiveRoot]){await SouthboundChecks.CaptureLiveAsync(southboundLiveRoot);return;}
@@ -292,18 +293,43 @@ File.WriteAllText(Path.Combine(exportRoot,"raw",hash+".raw"),"tampered");
 try {await exportRaw.ExportVerifiedAsync(hash,output,[],CancellationToken.None);throw new Exception("Tampered evidence exported");}
 catch(InvalidDataException){Console.WriteLine("PASS Damaged evidence export rejected");}
 Check(File.ReadAllBytes(output).SequenceEqual(content) && !Directory.EnumerateFiles(exportRoot,"*.tmp").Any(),"Failed export leaves original destination and no temporary file");
-// 模拟慢查询，验证用户切换证券或日期后，旧结果不能覆盖新输入的界面状态。
-foreach(var changeSecurity in new[]{true,false})
+await CheckCoverageSelectionAsync();
+
+static async Task CheckCoverageSelectionAsync()
 {
- using var delayed=new DelayedCoverageWorkspace();
- var model=new CRS.Plugins.NationalTeamWatch.Presentation.EtfViewModel(delayed,CancellationToken.None)
- {Selected=new("SSE","510300","合成样例","CSI300","DataPilot",null,null,null,null,null,"无数据",0)};
- var request=model.ShowCoverageCommand.ExecuteAsync(null);
- await delayed.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
- if(changeSecurity)model.Selected=new("SZSE","159919","第二合成样例","CSI300","DataPilot",null,null,null,null,null,"无数据",0);
- else model.CoverageFrom=model.CoverageFrom!.Value.AddDays(1);
- delayed.Release.Set();await request.WaitAsync(TimeSpan.FromSeconds(5));
- Check(model.CoverageDays.Count==0,changeSecurity?"Old coverage request cannot overwrite a newly selected ETF":"Old coverage request cannot overwrite a changed date range");
+    // 选中后立即查询时，不得与尚未完成的自动读取竞争研究队列。
+    foreach(var action in new[]{"完成","取消","改期"})
+    {
+     using var delayed=new DelayedCoverageWorkspace();
+     var pending=new TaskCompletionSource<List<EvidenceRow>>(TaskCreationOptions.RunContinuationsAsynchronously);
+     delayed.Evidence=pending.Task;
+     var model=new CRS.Plugins.NationalTeamWatch.Presentation.EtfViewModel(delayed,CancellationToken.None)
+     {Selected=new("SSE","510300","合成样例","CSI300","DataPilot",null,null,null,null,null,"无数据",0)};
+     var request=model.ShowCoverageCommand.ExecuteAsync(null);
+     Check(!request.IsCompleted&&!delayed.Entered.Task.IsCompleted,"覆盖率等待选中后的证据读取 · "+action);
+     if(action=="取消")
+     {
+        model.CancelCommand.Execute(null);
+        await request.WaitAsync(TimeSpan.FromSeconds(5));
+     }
+     if(action=="改期")model.CoverageFrom=model.CoverageFrom!.Value.AddDays(1);
+     delayed.Release.Set();pending.SetResult([]);
+     await Task.WhenAll(request,model.EvidenceLoadTask).WaitAsync(TimeSpan.FromSeconds(5));
+     Check(!model.Busy&&delayed.Entered.Task.IsCompleted==(action=="完成")&&model.CoverageDays.Count==(action=="完成"?1:0),"等待期间正确响应"+action);
+    }
+    // 模拟慢查询，验证用户切换证券或日期后，旧结果不能覆盖新输入的界面状态。
+    foreach(var changeSecurity in new[]{true,false})
+    {
+     using var delayed=new DelayedCoverageWorkspace();
+     var model=new CRS.Plugins.NationalTeamWatch.Presentation.EtfViewModel(delayed,CancellationToken.None)
+     {Selected=new("SSE","510300","合成样例","CSI300","DataPilot",null,null,null,null,null,"无数据",0)};
+     var request=model.ShowCoverageCommand.ExecuteAsync(null);
+     await delayed.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+     if(changeSecurity)model.Selected=new("SZSE","159919","第二合成样例","CSI300","DataPilot",null,null,null,null,null,"无数据",0);
+     else model.CoverageFrom=model.CoverageFrom!.Value.AddDays(1);
+     delayed.Release.Set();await request.WaitAsync(TimeSpan.FromSeconds(5));
+     Check(model.CoverageDays.Count==0,changeSecurity?"Old coverage request cannot overwrite a newly selected ETF":"Old coverage request cannot overwrite a changed date range");
+    }
 }
 
 // 查询用例不需要路径、HTTP或后台作业能力；若意外访问这些能力，验证立即失败。
@@ -330,6 +356,8 @@ sealed class BlockingOfficialSource:IOfficialShareSource
 sealed class DelayedCoverageWorkspace : ResearchWorkspaceStub, IDisposable
 {
  public TaskCompletionSource Entered {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
+ public Task<List<EvidenceRow>> Evidence {get;set;}=Task.FromResult(new List<EvidenceRow>());
+ public override Task<List<EvidenceRow>> EvidenceAsync(EtfKey key,CancellationToken token)=>Evidence;
  public ManualResetEventSlim Release {get;}=new();
  public override Task<CoverageReport> CoverageAsync(EtfKey key,DateOnly from,DateOnly to,CancellationToken token)=>Task.Run(()=>
  {

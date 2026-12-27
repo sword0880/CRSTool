@@ -42,6 +42,14 @@ ETF原件、可比性、具名持仓和候选属于`EtfHoldings`，不借用预�
 
 维护健康要求全部应启动的后台入口与实际健康集合一致；故障不能仅凭宿主可查询就写Healthy。普通启动继续隔离单插件故障并报告Degraded。2026-10-28正式保全迁移已完成是历史验收事实，不自动关闭后续查询性能、覆盖及模型门槛。
 
+## 长区间查询契约
+
+只有 `collection-attempts`、`alert-events`、`industry-pe-report` 支持 `research-row-blocks-br-v1`。后台声明能力且客户端显式请求 `UseRowBlocks` 后，按既有业务条件读取并归一北京时间，再将同一次读取的行按原顺序压缩分块。旧端仍收到普通 V1 行，旧端组合仍可能触发原查询上限。
+
+外层校验快照、游标、块总数和元数据，保持 46,000 字节单页、2 MiB 快照、8 个快照的原有限额。内层按首行位置、块行数和业务总数校验，单块最多 256 行、解压后不超过 256 KiB、压缩后不超过 24,000 字节。累计解压上限 32 MiB，采集尝试至多 50,000 条，预警至多 10,000 条。任一分块限额先到即拒绝，`ResultLimit` 提示收窄条件。缺块、乱序、取消或损坏均不得返回部分报告。
+
+使用 `CRS.Tests.WorkerEtf --long-range-queries` 验证隔离数据，使用 `--long-range-live` 只读本机服务。[长区间复测](../validation/DESKTOP_UI_ACCEPTANCE.md#长区间查询复测)。
+
 ## 验证与后续工作
 
 `tests/Verify-NationalTeamFeatureLayout.ps1`与`tests/Verify-Architecture.ps1`检查目录、XAML配对、端口和依赖。主要专项：`--application-boundaries`、`--repository-contracts`、`--read-isolation`、`--public-storage`、`--concurrency`及完整WorkerETF包联调，详见[测试说明](../../tests/README.md)。

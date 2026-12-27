@@ -26,4 +26,4 @@ dotnet run -c Release --project tests/CRS.Tests.PostgreSql -- init $id
 dotnet run -c Release --project tests/CRS.Tests.PostgreSql -- reopen $id
 ```
 
-init 只在新建的 crs_test_<UUID> 中设置模式和模拟断线，已有同名库会中止。reopen 重新打开任务会话并核对已提交的任务及预算记录。完成后停止临时实例并按本地策略回收临时数据。
+init 在两个新库运行。crs_test_<UUID> 用于双适配器契约和断线测试，crs_move_<UUID> 用于[离线迁移与回滚](../../../tools/background/CRS.Storage.Transfer/README.md)测试。已有同名库会中止。reopen 重新打开任务会话并核对已提交的任务及预算记录，同时在迁移库写入一条新的执行记录，验证自增序列。完成后停止临时实例并按本地策略回收临时数据。
