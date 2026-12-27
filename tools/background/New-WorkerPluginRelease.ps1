@@ -50,6 +50,12 @@ try {
     if (Test-Path -LiteralPath (Join-Path $runner 'CRS.FinancialData.Contracts.dll')) {
         $shared += 'CRS.FinancialData.Contracts.dll'
     }
+    if (Test-Path -LiteralPath (Join-Path $runner 'CRS.Timing.dll')) {
+        $shared += 'CRS.Timing.dll'
+    }
+    if (Test-Path -LiteralPath (Join-Path $runner 'CRS.Serialization.dll')) {
+        $shared += 'CRS.Serialization.dll'
+    }
     if (Test-Path -LiteralPath (Join-Path $runner 'CRS.Text.dll')) {
         $shared += 'CRS.Text.dll'
     }

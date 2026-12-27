@@ -1,6 +1,6 @@
 # Worker 数据库适配器接入
 
-本项目提供调度、金融设置、汇率和来源预算所需的接口。SQLCipher 的实现位于 [CRS.Worker.Storage.SqlCipher](../CRS.Worker.Storage.SqlCipher)。保留原有 C# 命名空间以减少调用方改动。新实现只引用契约项目和自己的驱动，业务层不接收连接串、连接对象或事务对象。
+本项目提供调度、金融设置、汇率和来源预算所需的接口。SQLCipher 的实现位于 [CRS.Worker.Storage.SqlCipher](../CRS.Worker.Storage.SqlCipher)。保留原有 C# 命名空间以减少调用方改动。非关系型实现可直接引用契约项目和自己的驱动，业务层不接收连接串、连接对象或事务对象。
 
 ## 接入顺序
 
@@ -22,3 +22,11 @@
 `OpenAsync` 默认顺序打开两项资源，取消或任一侧失败时释放已取得的资源。只有实现能保证两个连接独立、并行时不提前执行预算迁移，才覆盖默认实现。SQLCipher 对已有双库保留并行路径。
 
 [StorageProviderContractChecks.VerifyAsync](../../../tests/CRS.Tests.Background/StorageProviderContractChecks.cs) 只经提供方接口操作。为每种提供方传入全新隔离目录和临时密钥，验证修订冲突、命令去重及身份、来源冷却、回执与执行、重开时的中断恢复、历史游标。当前覆盖完整 SQLCipher、SQLCipher 任务库加内存预算、SQLCipher 任务库加 [PostgreSQL 预算](../CRS.Worker.Storage.PostgreSql/README.md) 三种装配。内存预算只用于同进程重开测试，不能替代数据库的强杀恢复测试。
+
+## 独立的任务存储
+
+实现 ITaskRepositoryProvider 即可单独提供任务会话，不要求同时实现凭据、汇率和预算。ITaskRepositorySession 管理任务资源的生命周期，Linux 编译目标同时提供失败通知只读分页。宿主通过 ITaskRepository 使用调度能力。当前完整 Worker 仍由 IWorkerStorageProvider 装配原有本地仓储。
+
+[共享关系型实现](../CRS.Worker.Storage.Relational) 封装计划、命令、执行、进度与恢复事务。SQLCipher 和 PostgreSQL 各自建立连接、校验模式、获取独占权和转换异常。两者使用相同的业务语句，表结构、最新状态触发器和自增游标由适配器提供。共享实现使用 ADO.NET 和两者支持的 SQL 子集，其他引擎可独立实现端口。禁止把连接、事务、原生错误或 SQL 传给运行时。
+
+PrepareDriverAsync 默认为空操作。Windows 宿主通过此方法让原生运行库加载与启动检查重叠。预热只能使用私有内存库，不得取得业务目录或密钥。校验失败或取消时仍等待已启动的准备工作结束。正式文件仍在宿主取得租约并通过升级保护、权限检查与迁移后打开。

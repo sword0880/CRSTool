@@ -15,6 +15,20 @@ public sealed class PostgreSqlBudgetProvider(
         new PostgreSqlBudgetStore(connectionString, scope);
 }
 
+internal static class PostgreSqlSession
+{
+    internal static NpgsqlConnection Create(string connectionString)
+    {
+        // 会话锁必须绑定同一个物理连接。禁止连接池、事务征用和隐式重连。
+        var config = new NpgsqlConnectionStringBuilder(connectionString)
+        {
+            Multiplexing = false, Pooling = false, Enlist = false, Timeout = 5, CommandTimeout = 5,
+            IncludeErrorDetail = false, LogParameters = false
+        };
+        return new(config.ConnectionString);
+    }
+}
+
 internal sealed class PostgreSqlBudgetStore : ISourceBudgetStore
 {
     private readonly NpgsqlConnection connection;
@@ -26,13 +40,7 @@ internal sealed class PostgreSqlBudgetStore : ISourceBudgetStore
         ArgumentException.ThrowIfNullOrWhiteSpace(scope);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         this.scope = scope;
-        // 会话锁必须绑定同一个物理连接。禁止连接池、事务征用和隐式重连。
-        var config = new NpgsqlConnectionStringBuilder(connectionString)
-        {
-            Multiplexing = false, Pooling = false, Enlist = false, Timeout = 5, CommandTimeout = 5,
-            IncludeErrorDetail = false, LogParameters = false
-        };
-        connection = new(config.ConnectionString);
+        connection = PostgreSqlSession.Create(connectionString);
         try
         {
             Run(() =>

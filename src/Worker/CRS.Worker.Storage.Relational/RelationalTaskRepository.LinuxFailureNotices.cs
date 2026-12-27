@@ -2,7 +2,7 @@
 using CRS.Timing;
 namespace CRS.Worker.Service;
 
-public sealed partial class EncryptedTaskRepository
+public abstract partial class RelationalTaskRepository
 {
     (IReadOnlyList<LinuxFailureNotice> Rows, long? Next) ILinuxFailureNoticeReader.ReadLinuxFailureNotices(long? before, int pageSize) => Persist(() =>
     {
@@ -11,8 +11,8 @@ public sealed partial class EncryptedTaskRepository
             // 仅回读已有队列元数据，不更新渠道处理状态；按入队顺序分页，兼容旧库的时间文本。
             using var query = Command("""
                 SELECT rowid,id,plugin,job,result,utc FROM task_failure_notice
-                WHERE rowid <= $through ORDER BY rowid DESC LIMIT $limit
-                """, ("$through", before is { } cursor ? cursor - 1 : long.MaxValue), ("$limit", pageSize + 1));
+                WHERE rowid <= @through ORDER BY rowid DESC LIMIT @limit
+                """, ("@through", before is { } cursor ? cursor - 1 : long.MaxValue), ("@limit", pageSize + 1));
             using var reader = query.ExecuteReader();
             var rows = new List<LinuxFailureNotice>(pageSize);
             long last = 0;

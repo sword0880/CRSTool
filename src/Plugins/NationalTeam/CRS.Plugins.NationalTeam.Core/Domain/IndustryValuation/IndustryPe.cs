@@ -8,6 +8,8 @@ public sealed record IndustryPeRevision(string Id,DateOnly Date,IndustryPeValues
     // 仅当留存策略明确关闭且结构化来源链完整时允许研究，不授予原件核验或审核资格。
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool StructuredOnly {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool QualityBlocked {get;init;}
 }
 public sealed record IndustryPeChartPoint(DateOnly Date,decimal? RollingWeighted,decimal? RollingMedian,string State);
 public sealed record IndustryPeSyncReceipt(Guid RequestId,string State,string Code,string? ExecutionId);
@@ -44,6 +46,8 @@ public sealed record IndustryPeReport(DateOnly From,DateOnly Through,DateTimeOff
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool StructuredOnly {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int BlockedDays {get;init;}
     public string Method=>"cnindex-pe-2021-04/cninfo-008200/mainland/level1";
     public string OpportunityState=>"NotEvaluatedMissingCoveragePbFundamentals";
     public string TimingProof=>"NotProven";
@@ -66,17 +70,22 @@ public static class IndustryPeResearch
         var mapped=days.ToDictionary(x=>x.Key,x=>x.Value);var verified=calendarFingerprint.Length==64&&calendarFingerprint.All(Uri.IsHexDigit)&&natural.All(d=>mapped.TryGetValue(d,out var value)&&value.HasValue);
         if(rows.Any(x=>x.Date<from||x.Date>through||!Sectors.TryGetValue(x.Values.Code,out var name)||name!=x.Values.Name
             ||x.FirstSeenAt>x.StateRecordedAt||x.StateRecordedAt>cutoff))throw new InvalidDataException("行业PE事实与查询范围、分类或知识时点不一致。");
-        if(rows.Any(x=>(x.State is "Accepted" or "NeedsReview")&&!x.EvidenceHealthy&&!x.StructuredOnly))throw new InvalidDataException("行业PE原件不健康，拒绝计算。");
+        if(rows.Any(x=>(x.State is "Accepted" or "NeedsReview")&&!x.EvidenceHealthy&&!x.StructuredOnly&&!x.QualityBlocked))throw new InvalidDataException("行业PE原件不健康，拒绝计算。");
+        // 只隔离已明确标记的异常，不能把有问题的修订当作可比较样本。
+        var blockedDays=rows.Where(x=>x.QualityBlocked&&x.State is ("Accepted" or "NeedsReview")).Select(x=>x.Date).Distinct().Count();
         // 日历未核验仍展示已取得的公布值，但不能补出交易日分母或计算历史分位。
         var axis=verified?natural.Where(d=>mapped[d]==true).ToArray():rows.Select(x=>x.Date).Distinct().Order().ToArray();
         var series=new List<IndustryPeSeries>();
         foreach(var sector in Sectors)
         {
             var groups=rows.Where(x=>x.Values.Code==sector.Key).GroupBy(x=>x.Date).ToDictionary(x=>x.Key,x=>x.ToArray());
+            var blocked=groups.Values.Any(group=>group.Any(x=>x.QualityBlocked&&x.State is ("Accepted" or "NeedsReview")));
             var curve=axis.Select(day=>
             {
                 var versions=groups.GetValueOrDefault(day)??[];var accepted=versions.Where(x=>x.State=="Accepted").ToArray();
                 if(accepted.Length>1)throw new InvalidDataException("行业PE同日多个已接受版本，不能择优。");
+                if(versions.Any(x=>x.QualityBlocked&&x.State is ("Accepted" or "NeedsReview")))
+                    return new IndustryPeChartPoint(day,null,null,"QualityBlocked");
                 var pending=versions.Any(x=>x.State=="NeedsReview");var value=!pending&&accepted.Length==1?accepted[0].Values:null;
                 return new IndustryPeChartPoint(day,value?.RollingWeighted,value?.RollingMedian,pending?"NeedsReview":value is null?"Missing":"Published");
             }).ToArray();
@@ -86,23 +95,23 @@ public static class IndustryPeResearch
             var history=previous.Where(x=>x.RollingWeighted>0m).Select(x=>x.RollingWeighted!.Value).ToArray();
             var medianHistory=previous.Where(x=>x.RollingMedian>0m).Select(x=>x.RollingMedian!.Value).ToArray();
             var expected=Math.Max(0,axis.Length-1);
-            decimal? Rank(decimal? current,decimal[] prior)=>verified&&current is >0m&&prior.Length>=252&&expected>0
+            decimal? Rank(decimal? current,decimal[] prior)=>verified&&!blocked&&current is >0m&&prior.Length>=252&&expected>0
                 &&(decimal)prior.Length/expected>=0.8m
                 ?(prior.Count(x=>x<current.Value)+prior.Count(x=>x==current.Value)/2m)/prior.Length*100m:null;
             var rank=Rank(latest?.RollingWeighted,history);
             var medianRank=Rank(latest?.RollingMedian,medianHistory);
-            var state=!verified?"CalendarUnavailable":latest is null?"NoData":latest.State!="Published"?latest.State:rank is null?"InsufficientComparableHistory":"PublishedSeriesResearch";
+            var state=blocked?"QualityBlocked":!verified?"CalendarUnavailable":latest is null?"NoData":latest.State!="Published"?latest.State:rank is null?"InsufficientComparableHistory":"PublishedSeriesResearch";
             series.Add(new(sector.Key,sector.Value,Array.AsReadOnly(curve),latest?.RollingWeighted,latest?.RollingMedian,rank,history.Length,expected,state,latest?.Date)
             {
                 PublishedMedianSeriesPercentile=medianRank,MedianPriorSamples=medianHistory.Length
             });
         }
         // 业务管道可用北京时间展示同一时刻，指纹仍统一UTC，避免仅改变时区表示就失去复算身份。
-        var structuredOnly=rows.Any(x=>x.StructuredOnly);
+        var structuredOnly=blockedDays>0||rows.Any(x=>x.StructuredOnly);
         var frozen=new{Version=structuredOnly?"industry-pe-structured-v1":"industry-pe-report-v3",from,through,Cutoff=cutoff.ToUniversalTime(),calendarFingerprint,
             Revisions=rows.OrderBy(x=>x.Date).ThenBy(x=>x.Values.Code,StringComparer.Ordinal).ThenBy(x=>x.Id,StringComparer.Ordinal)
                 .Select(x=>x with{FirstSeenAt=x.FirstSeenAt.ToUniversalTime(),StateRecordedAt=x.StateRecordedAt.ToUniversalTime()}).ToArray(),Calendar=days};
         var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(frozen)));
-        return new(from,through,cutoff,hash,verified,series.AsReadOnly()){StructuredOnly=structuredOnly};
+        return new(from,through,cutoff,hash,verified,series.AsReadOnly()){StructuredOnly=structuredOnly,BlockedDays=blockedDays};
     }
 }

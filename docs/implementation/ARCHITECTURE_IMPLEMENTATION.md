@@ -210,3 +210,7 @@ Windows 本机 `--desktop-release-checks` 使用独立的 WPF 测试子进程，
 PostgreSqlBudgetProvider 仅替换 ISourceBudgetStore，任务库委托给 IWorkerStorageProvider。共享存储契约测试覆盖两种数据库的联合重开，额外验证单写者、故障关闭和 PostgreSQL 重启。默认 Worker 保持 SQLCipher。切换前的运维边界见[适配器说明](../../src/Worker/CRS.Worker.Storage.PostgreSql/README.md)。
 
 雪球现有库跳过重复建表，通过 Runner 原有异步诊断队列记录分段时间，仍在 Started 前完成目录解码和代码映射。HtmlText 移至独立 CRS.Text，通过类型转发兼容现有插件。
+
+## 任务会话与 SQLCipher 启动
+
+任务仓储通过 ITaskRepositoryProvider 独立打开，关系型事务集中在 CRS.Worker.Storage.Relational。SQLCipher 和 PostgreSQL 复用同一套任务行为测试。正式服务仍装配 SQLCipher，独立 PostgreSQL 测试不会带入正式连接配置。Windows 启动时驱动准备与快照及权限检查重叠，不缓存用户密钥、不降低加密参数、不提前打开用户库。CRS.Common 中的 JSON 分块、时间换算与时间转换器转移到纯 BCL 项目 CRS.Serialization 和 CRS.Timing。

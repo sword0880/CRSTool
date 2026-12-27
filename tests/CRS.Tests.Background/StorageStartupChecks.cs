@@ -26,9 +26,22 @@ internal static class StorageStartupChecks
             }
             finally { rates.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
             IWorkerStorageProvider provider = new SqlCipherWorkerStorage("scheduler-config.db", StorageSecurity.RejectLinks);
+            provider.PrepareDriverAsync(default).GetAwaiter().GetResult();
+            Check(!Directory.EnumerateFiles(root,"*.db").Any(),"预热不打开业务库");
+            try
+            {
+                provider.PrepareDriverAsync(new CancellationToken(true)).GetAwaiter().GetResult();
+                throw new Exception("驱动准备未取消");
+            }
+            catch (OperationCanceledException) { }
             foreach (var backend in new IWorkerStorageProvider[] { provider, new StorageProviderContractChecks.MemoryBudgets(provider) })
             {
                 using var fixture = new TestDirectory();
+                if (backend is ITaskRepositoryProvider tasks)
+                {
+                    using var isolated = new TestDirectory();
+                    StorageProviderContractChecks.VerifyTasks(tasks, isolated.Path, key, false);
+                }
                 StorageProviderContractChecks.VerifyAsync(backend,fixture.Path,key).GetAwaiter().GetResult();
                 if (backend is StorageProviderContractChecks.MemoryBudgets)
                     Check(!File.Exists(Path.Combine(fixture.Path,"source-budgets.db")),"替换预算实现无需创建预算库");

@@ -8,7 +8,7 @@ using CRS.Plugins.XueqiuWatch.Jobs;
 internal static class PipeCompatibilityChecks
 {
     public static async Task RunAsync(string package,bool includePlugins=false,bool checkXueqiu=false,bool checkOriginalPage=false,
-        string? pluginPackage = null, bool seedDirectory = false)
+        string? pluginPackage = null, bool seedDirectory = false, bool seedStorage = false)
     {
         var root=Path.Combine(Path.GetTempPath(),"CRS.PipeCompatibility",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
         var plugins=Path.Combine(root,"empty-plugins");Directory.CreateDirectory(plugins);
@@ -32,7 +32,7 @@ internal static class PipeCompatibilityChecks
                 }
             }
         }
-        if (seedDirectory)
+        if (seedDirectory || seedStorage)
         {
             // 只在新的隔离路径创建合成密钥和加密目录。建库不计入 Worker 拉起耗时。
             var data = Path.Combine(root,"data");
@@ -40,6 +40,14 @@ internal static class PipeCompatibilityChecks
             var master = ServiceKey.Open(data);
             try
             {
+                if (seedStorage)
+                {
+                    // 只创建测试进程自己的加密双库。目标 Worker 在新进程中首次加载驱动和解密。
+                    IWorkerStorageProvider provider = new SqlCipherWorkerStorage("scheduler-config.db", StorageSecurity.RejectLinks);
+                    using var scheduler = provider.OpenRepository(data, master);
+                    using var budgets = provider.OpenBudgets(data, master);
+                    budgets.Save("fixture", new(DateTimeOffset.MinValue, DateTimeOffset.MinValue, 0));
+                }
                 var context = new WorkerPluginContext("crs.xueqiu-watch",data,master);
                 var key = context.OpenDataKey();
                 try

@@ -10,6 +10,10 @@ if(Test-Path -LiteralPath $contractFile){
     $bridge=[Runtime.Loader.AssemblyLoadContext]::new(('CRS.LegacyCleanup.'+[Guid]::NewGuid().ToString('N')),$true)
     try {
         $contracts=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($contractFile))
+        $timingHelpersPath=Join-Path $CandidateDirectory 'CRS.Timing.dll'
+        if(Test-Path -LiteralPath $timingHelpersPath){$timingHelpers=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($timingHelpersPath))}
+        $serializationHelpersPath=Join-Path $CandidateDirectory 'CRS.Serialization.dll'
+        if(Test-Path -LiteralPath $serializationHelpersPath){$serializationHelpers=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($serializationHelpersPath))}
         $textHelpersPath=Join-Path $CandidateDirectory 'CRS.Text.dll'
         if(Test-Path -LiteralPath $textHelpersPath){$textHelpers=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($textHelpersPath))}
         $httpHelpersPath=Join-Path $CandidateDirectory 'CRS.Net.Http.dll'
@@ -21,6 +25,18 @@ if(Test-Path -LiteralPath $contractFile){
         $financialPath=Join-Path $CandidateDirectory 'CRS.FinancialData.Contracts.dll'
         if(Test-Path -LiteralPath $financialPath){$financial=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath($financialPath))}
         $commonBridge=$bridge.LoadFromAssemblyPath([IO.Path]::GetFullPath((Join-Path $CandidateDirectory 'CRS.Common.dll')))
+        if(Test-Path -LiteralPath $timingHelpersPath){
+            foreach($type in $timingHelpers.GetExportedTypes()){
+                if($commonBridge.GetType($type.FullName,$true) -ne $type){throw "文本类型转发不一致：$($type.FullName)"}
+            }
+            Write-Output "PASS Timing $($timingHelpers.GetExportedTypes().Count) 个历史类型转发。"
+        }
+        if(Test-Path -LiteralPath $serializationHelpersPath){
+            foreach($type in $serializationHelpers.GetExportedTypes()){
+                if($commonBridge.GetType($type.FullName,$true) -ne $type){throw "文本类型转发不一致：$($type.FullName)"}
+            }
+            Write-Output "PASS Serialization $($serializationHelpers.GetExportedTypes().Count) 个历史类型转发。"
+        }
         if(Test-Path -LiteralPath $textHelpersPath){
             foreach($type in $textHelpers.GetExportedTypes()){
                 if($commonBridge.GetType($type.FullName,$true) -ne $type){throw "文本类型转发不一致：$($type.FullName)"}
@@ -85,6 +101,10 @@ try{
         $context=[Runtime.Loader.AssemblyLoadContext]::new(('CRS.ApiAudit.'+[Guid]::NewGuid().ToString('N')),$true)
         $contexts+=,$context;$types=@{}
         # 公开接口引用Common的共享并发类型；在各自隔离上下文加载同代依赖，不能混用候选与旧发行。
+        $timingHelpersPath=Join-Path $root 'CRS.Timing.dll'
+        if(Test-Path -LiteralPath $timingHelpersPath){$null=$context.LoadFromAssemblyPath([IO.Path]::GetFullPath($timingHelpersPath))}
+        $serializationHelpersPath=Join-Path $root 'CRS.Serialization.dll'
+        if(Test-Path -LiteralPath $serializationHelpersPath){$null=$context.LoadFromAssemblyPath([IO.Path]::GetFullPath($serializationHelpersPath))}
         $textHelpersPath=Join-Path $root 'CRS.Text.dll'
         if(Test-Path -LiteralPath $textHelpersPath){$null=$context.LoadFromAssemblyPath([IO.Path]::GetFullPath($textHelpersPath))}
         $httpHelpersPath=Join-Path $root 'CRS.Net.Http.dll'

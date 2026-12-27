@@ -356,10 +356,12 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
         private static readonly Assembly[] SharedAssemblies =
         [
             typeof(CRS.Maintenance.DataCleanupTask).Assembly,
-            typeof(CRS.Timing.BeijingClock).Assembly,
+            typeof(CRS.Common.Net.HithinkFinanceClient).Assembly,
             typeof(CRS.Common.Concurrency.WorkAdmissionException).Assembly,
             typeof(CRS.Common.Net.BoundedContentReader).Assembly,
             typeof(CRS.Common.Text.HtmlText).Assembly,
+            typeof(CRS.Serialization.JsonDocumentBlock).Assembly,
+            typeof(CRS.Timing.BeijingClock).Assembly,
             typeof(CRS.Common.Net.FinancialDataRequest).Assembly,
             typeof(CRS.IO.PhysicalPathGuard).Assembly
         ];

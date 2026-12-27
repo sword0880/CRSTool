@@ -35,8 +35,12 @@ var ticks = new DateTimeOffset(2026, 12, 27, 18, 30, 0, TimeSpan.FromHours(8)).A
 var sentinel = new SourceBudgetState(ticks, DateTimeOffset.MaxValue, 16);
 try
 {
+    ITaskRepositoryProvider scheduler = new PostgreSqlTaskProvider(cfg.ConnectionString);
+    ITaskRepositorySession OpenTasks() => scheduler.OpenTasks(dir.FullName, key);
     if (args[0] == "reopen")
     {
+        using var taskStore = OpenTasks();
+        Check(taskStore.History().Count == 2 && taskStore.Plans().Single().LastResult == "Interrupted", "数据库重启后任务事实仍在");
         using var reopened = Open();
         Check(reopened.Read(source) == sentinel, "服务重启后保留 UTC 百纳秒和失败次数");
         return;
@@ -46,6 +50,21 @@ try
     Sql("UPDATE crs_budget.schema_version SET version=2");
     Expect<InvalidDataException>(() => Open().Dispose(), "未来版本");
     Sql("UPDATE crs_budget.schema_version SET version=1");
+    Expect<InvalidDataException>(() => OpenTasks().Dispose(), "缺失任务模式");
+    Sql(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "tasks-v1.sql")));
+    Sql("UPDATE crs_tasks.schema_version SET version=2");
+    Expect<InvalidDataException>(() => OpenTasks().Dispose(), "任务未来版本");
+    Sql("UPDATE crs_tasks.schema_version SET version=1");
+    StorageProviderContractChecks.VerifyTasks(scheduler, dir.FullName, key, true);
+    Sql("""
+        UPDATE crs_tasks.execution SET started=CASE WHEN result='Interrupted'
+            THEN '2026-10-21T18:00:00.0000000+00:00' ELSE '2026-10-22T01:30:00.0000000+08:00' END
+        """);
+    using (var mixed = OpenTasks())
+        Check(mixed.History().First().Result == "Interrupted", "混合时区按实际时间点倒序");
+    // 低频计划的最新摘要不能因历史裁剪而消失。
+    Sql("BEGIN; DELETE FROM crs_tasks.execution; DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM crs_tasks.task_latest WHERE result='Interrupted') THEN RAISE EXCEPTION 'latest lost'; END IF; END $$; ROLLBACK;");
+    Console.WriteLine("PASS 历史裁剪保留任务摘要");
     await StorageProviderContractChecks.VerifyAsync(Provider("contract"), dir.FullName, key);
     Check(!File.Exists(Path.Combine(dir.FullName, "source-budgets.db")), "未创建本地预算文件");
     using (var a = Open())
@@ -58,9 +77,12 @@ try
         Check(a.Read(source) == sentinel && b.Read(source) == new SourceBudgetState(DateTimeOffset.MinValue, DateTimeOffset.MinValue, 0), "覆盖、参数绑定及作用域隔离");
         Expect<InvalidDataException>(() => a.Save(source, sentinel with { Failures = 17 }), "拒绝非法写入");
     }
+    using (var lost = OpenTasks())
     using (var broken = Open())
     {
         Sql("SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend'");
+        Expect<IOException>(() => lost.Plans(), "任务断线读取");
+        Expect<IOException>(() => lost.History(), "失效任务会话拒绝后续读写");
         Expect<IOException>(() => broken.Read(source), "断线读取");
         Expect<IOException>(() => broken.Save(source, sentinel), "失效会话禁止写入");
     }

@@ -81,11 +81,11 @@ internal sealed class IndustryPeStore
         }
         // 同一只读快照批量取得所需来源身份，并在本次操作内去重核验原件；不逐日启动并行任务，也不跨查询缓存健康结果。
         var wanted=rows.Select(x=>x.CaptureId).ToHashSet(StringComparer.Ordinal);
-        var captures=new Dictionary<string,(string Hash,string Original,string Day,bool Valid)>(StringComparer.Ordinal);
+        var captures=new Dictionary<string,(string Hash,string Original,string Day,bool Valid,bool Blocked)>(StringComparer.Ordinal);
         using(var command=_session.Command("""
             SELECT c.id,f.sha256,f.original_sha256,f.source_url,c.trade_date,
-            f.status='Accepted' AND f.provider='OfficialCnindexIndustryPe' AND f.parser_version=$parser AND f.retrieved_utc<=c.registered_at
-            AND NOT EXISTS(SELECT 1 FROM quality_issue q WHERE q.evidence_id=f.fetch_id AND q.rule_id='Q15' AND q.status='Open')
+            f.status='Accepted' AND f.provider='OfficialCnindexIndustryPe' AND f.parser_version=$parser AND f.retrieved_utc<=c.registered_at,
+            EXISTS(SELECT 1 FROM quality_issue q WHERE q.evidence_id=f.fetch_id AND q.rule_id='Q15' AND q.status='Open')
             FROM nt_industry_capture c JOIN source_fetch f ON f.fetch_id=c.fetch_id WHERE c.trade_date>=$from AND c.trade_date<=$through
             """,("$parser",OfficialIndustryPeSource.ParserVersion),("$from",Day(from)),("$through",Day(through))))
         using(var reader=command.ExecuteReader())while(reader.Read())
@@ -93,7 +93,7 @@ internal sealed class IndustryPeStore
             _session.OperationCancellation.ThrowIfCancellationRequested();
             var id=reader.GetString(0);if(!wanted.Contains(id))continue;_session.CheckReadLimit(captures.Count+1);
             var expected=OfficialIndustryPeSource.Source(DateOnly.ParseExact(reader.GetString(4),"yyyy-MM-dd",CultureInfo.InvariantCulture)).AbsoluteUri;
-            captures.Add(id,(reader.GetString(1),reader.GetString(2),reader.GetString(4),reader.GetInt32(5)==1&&reader.GetString(3)==expected));
+            captures.Add(id,(reader.GetString(1),reader.GetString(2),reader.GetString(4),reader.GetInt32(5)==1&&reader.GetString(3)==expected,reader.GetInt32(6)==1));
         }
         // 禁用留存并非原件通过验证。仍检查官方来源、日期、解析版本、时间、质量问题与登记摘要。
         var structuredOnly=_session.RawEvidence.DiscardsPayloads;
@@ -102,6 +102,8 @@ internal sealed class IndustryPeStore
         {
             if(!captures.TryGetValue(x.CaptureId,out var evidence)||!evidence.Valid||evidence.Day!=Day(x.Date)||
                 !ContentFingerprint.IsSha256Hex(evidence.Hash)||evidence.Hash!=evidence.Original)return x;
+            // 已登记的严重问题不能随留存策略消失。仅结构化查询可将受阻日期作为缺口返回。
+            if(evidence.Blocked)return x with{QualityBlocked=structuredOnly};
             return x with{EvidenceHealthy=!structuredOnly&&health![evidence.Hash],StructuredOnly=structuredOnly};
         }).ToArray();
     }

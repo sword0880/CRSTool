@@ -4,7 +4,7 @@
     <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../CRS.Worker.Storage.Contracts/CRS.Worker.Storage.Contracts.csproj" />
+    <ProjectReference Include="../CRS.Worker.Storage.Relational/CRS.Worker.Storage.Relational.csproj" />
     <PackageReference Include="Npgsql" />
   </ItemGroup>
 </Project>

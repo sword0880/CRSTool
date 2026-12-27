@@ -2,6 +2,8 @@
   <PropertyGroup><Version>1.0.0</Version></PropertyGroup>
   <!-- 仅供历史类型转发。文件存储、维护和金融数据契约的实现均归独立项目。 -->
   <ItemGroup>
+    <ProjectReference Include="../CRS.Serialization/CRS.Serialization.csproj" />
+    <ProjectReference Include="../CRS.Timing/CRS.Timing.csproj" />
     <ProjectReference Include="../CRS.Text/CRS.Text.csproj" />
     <ProjectReference Include="../CRS.Net.Http/CRS.Net.Http.csproj" />
     <ProjectReference Include="../CRS.Concurrency/CRS.Concurrency.csproj" />

@@ -145,7 +145,7 @@ Assert-Boundary ($storageFiles.SelectNodes('//ProjectReference | //PackageRefere
 Assert-Boundary ($financial.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '金融数据契约必须独立且只使用 BCL。'
 [xml]$maintenance=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj')
 Assert-Boundary ($maintenance.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '维护契约必须独立且只使用 BCL。'
-Assert-Boundary ($pluginCommonProject.SelectNodes("//ProjectReference[not(@Include='../CRS.Text/CRS.Text.csproj' or @Include='../CRS.Net.Http/CRS.Net.Http.csproj' or @Include='../CRS.Concurrency/CRS.Concurrency.csproj' or @Include='../CRS.Storage.Files/CRS.Storage.Files.csproj' or @Include='../CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj' or @Include='../CRS.FinancialData.Contracts/CRS.FinancialData.Contracts.csproj')] | //PackageReference | //UseWPF | //UseWindowsForms").Count -eq 0) '公共基础组件仅允许文本、HTTP、并发控制、文件存储、维护与金融数据契约转发依赖。'
+Assert-Boundary ($pluginCommonProject.SelectNodes("//ProjectReference[not(@Include='../CRS.Timing/CRS.Timing.csproj' or @Include='../CRS.Serialization/CRS.Serialization.csproj' or @Include='../CRS.Text/CRS.Text.csproj' or @Include='../CRS.Net.Http/CRS.Net.Http.csproj' or @Include='../CRS.Concurrency/CRS.Concurrency.csproj' or @Include='../CRS.Storage.Files/CRS.Storage.Files.csproj' or @Include='../CRS.Maintenance.Contracts/CRS.Maintenance.Contracts.csproj' or @Include='../CRS.FinancialData.Contracts/CRS.FinancialData.Contracts.csproj')] | //PackageReference | //UseWPF | //UseWindowsForms").Count -eq 0) '公共基础组件仅允许时间、序列化、文本、HTTP、并发控制、文件存储、维护与金融数据契约转发依赖。'
 foreach($file in Get-ChildItem $pluginCommon -Filter '*.cs' -Recurse | Where-Object FullName -NotMatch '[\\/](bin|obj)[\\/]'){
     $source=Get-Content -Raw -LiteralPath $file.FullName
     if ($file.Name -ne 'TypeForwards.cs') {
@@ -202,11 +202,20 @@ $contractsPath=Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Storage.Contract
 [xml]$storageAdapter=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Storage.SqlCipher/CRS.Worker.Storage.SqlCipher.csproj')
 [xml]$textHelpers=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.Text/CRS.Text.csproj')
 Assert-Boundary ($textHelpers.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '文本处理只能依赖 BCL。'
-[xml]$postgres=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Storage.PostgreSql/CRS.Worker.Storage.PostgreSql.csproj')
-Assert-Boundary ($postgres.SelectNodes('//ProjectReference').Count -eq 1 -and $postgres.SelectSingleNode('//ProjectReference').Include -eq '../CRS.Worker.Storage.Contracts/CRS.Worker.Storage.Contracts.csproj' -and $postgres.SelectNodes('//PackageReference').Count -eq 1 -and $postgres.SelectSingleNode('//PackageReference').Include -eq 'Npgsql') 'PostgreSQL 来源预算只能引用契约与 Npgsql。'
+foreach ($component in 'CRS.Timing','CRS.Serialization') {
+    [xml]$helper=Get-Content -Raw (Join-Path $RepositoryRoot "src/Shared/$component/$component.csproj")
+    Assert-Boundary ($helper.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) "$component 只能依赖 BCL。"
+}
+[xml]$relational=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Storage.Relational/CRS.Worker.Storage.Relational.csproj')
+Assert-Boundary ($relational.SelectNodes('//ProjectReference').Count -eq 1 -and $relational.SelectSingleNode('//ProjectReference').Include -eq '../CRS.Worker.Storage.Contracts/CRS.Worker.Storage.Contracts.csproj' -and $relational.SelectNodes('//PackageReference').Count -eq 0) '关系型任务仓储仅依赖契约和 BCL。'
+$drivers=@{PostgreSql='Npgsql'}
+foreach ($adapterName in $drivers.Keys) {
+    [xml]$optional=Get-Content -Raw (Join-Path $RepositoryRoot "src/Worker/CRS.Worker.Storage.$adapterName/CRS.Worker.Storage.$adapterName.csproj")
+    Assert-Boundary ($optional.SelectNodes('//ProjectReference').Count -eq 1 -and $optional.SelectSingleNode('//ProjectReference').Include -eq '../CRS.Worker.Storage.Relational/CRS.Worker.Storage.Relational.csproj' -and $optional.SelectNodes('//PackageReference').Count -eq 1 -and $optional.SelectSingleNode('//PackageReference').Include -eq $drivers[$adapterName]) "$adapterName 适配器只能依赖共享关系仓储及自身驱动。"
+}
 foreach ($storageConsumer in Get-ChildItem (Join-Path $RepositoryRoot 'src') -Filter '*.csproj' -Recurse) {
     if ($storageConsumer.Name -ne 'CRS.Worker.Storage.PostgreSql.csproj') {
-        Assert-Boundary ((Get-Content -Raw $storageConsumer.FullName) -notmatch 'Npgsql|CRS\.Worker\.Storage\.PostgreSql') "默认发行项目不得引入 PostgreSQL 适配器或驱动：$storageConsumer"
+        Assert-Boundary ((Get-Content -Raw $storageConsumer.FullName) -notmatch 'Npgsql|CRS\.Worker\.Storage\.PostgreSql') "默认发行项目不得引入外部适配器或驱动：$storageConsumer"
     }
 }
 [xml]$httpHelpers=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.Net.Http/CRS.Net.Http.csproj')
@@ -214,7 +223,7 @@ Assert-Boundary ($httpHelpers.SelectNodes('//ProjectReference | //PackageReferen
 [xml]$admission=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Shared/CRS.Concurrency/CRS.Concurrency.csproj')
 Assert-Boundary ($admission.SelectNodes('//ProjectReference | //PackageReference | //UseWPF | //UseWindowsForms').Count -eq 0) '并发控制只能依赖 BCL。'
 Assert-Boundary ($storageContracts.SelectNodes('//PackageReference').Count -eq 0 -and @($storageContracts.SelectNodes('//ProjectReference') | Where-Object {$_.Include -notin '../CRS.Worker.Ipc/CRS.Worker.Ipc.csproj','../CRS.Worker.Ipc.Linux/CRS.Worker.Ipc.Linux.csproj','../../Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj'}).Count -eq 0) '存储契约只能引用消息与汇率模型。'
-Assert-Boundary ($storageAdapter.SelectNodes('//ProjectReference').Count -eq 1 -and $storageAdapter.SelectSingleNode('//ProjectReference').Include -eq '../CRS.Worker.Storage.Contracts/CRS.Worker.Storage.Contracts.csproj') '数据库适配器只能依赖存储契约项目。'
+Assert-Boundary ($storageAdapter.SelectNodes('//ProjectReference').Count -eq 1 -and $storageAdapter.SelectSingleNode('//ProjectReference').Include -eq '../CRS.Worker.Storage.Relational/CRS.Worker.Storage.Relational.csproj') 'SQLCipher 适配器只能依赖共享关系仓储。'
 foreach ($file in Get-ChildItem $contractsPath -Filter '*.cs') {
     Assert-Boundary ((Get-Content -Raw $file.FullName) -notmatch 'Npgsql|PostgreSql|Microsoft\.Data|System\.Data|Sqlite|SqlCipher|DbConnection|DbTransaction|IQueryable') "存储契约泄漏数据库实现：$file"
 }

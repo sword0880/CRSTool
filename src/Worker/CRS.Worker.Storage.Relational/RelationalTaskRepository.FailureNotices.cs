@@ -3,12 +3,12 @@ using CRS.Timing;
 
 namespace CRS.Worker.Service;
 
-public sealed partial class EncryptedTaskRepository
+public abstract partial class RelationalTaskRepository
 {
     public void QueueFailureNotice(string id,string plugin,string job,string result) => Persist(() =>
     {
-        lock (gate) Execute("INSERT OR IGNORE INTO task_failure_notice(id,plugin,job,result,utc) VALUES($id,$p,$j,$r,$utc)",
-            ("$id",id),("$p",plugin),("$j",job),("$r",result),("$utc",Now));
+        lock (gate) Execute(InsertNoticeSql,
+            ("@id",id),("@p",plugin),("@j",job),("@r",result),("@utc",Now));
     });
 
     public TaskFailureNotice? NextFailureNotice() => Persist<TaskFailureNotice?>(() =>
@@ -24,12 +24,12 @@ public sealed partial class EncryptedTaskRepository
 
     public void MarkFailureChannel(TaskFailureNotice notice,string channel) => Persist(() =>
     {
-        lock (gate) Execute("UPDATE task_failure_notice SET attempted=$a WHERE id=$id",
-            ("$a",JsonSerializer.Serialize(notice.Attempted.Append(channel))),("$id",notice.Id));
+        lock (gate) Execute("UPDATE task_failure_notice SET attempted=@a WHERE id=@id",
+            ("@a",JsonSerializer.Serialize(notice.Attempted.Append(channel))),("@id",notice.Id));
     });
 
     public void CompleteFailureNotice(string id) => Persist(() =>
     {
-        lock (gate) Execute("DELETE FROM task_failure_notice WHERE id=$id",("$id",id));
+        lock (gate) Execute("DELETE FROM task_failure_notice WHERE id=@id",("@id",id));
     });
 }

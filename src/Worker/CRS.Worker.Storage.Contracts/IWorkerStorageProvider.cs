@@ -12,7 +12,7 @@ public interface IAnnualExchangeRateStore
 }
 
 // 组合根持有共享会话。各业务服务只接收所需的窄接口，不管理底层连接。
-public partial interface IWorkerRepository : ITaskRepository, IFinancialDataSettingsStore, IAnnualExchangeRateStore, IDisposable { }
+public partial interface IWorkerRepository : ITaskRepositorySession, IFinancialDataSettingsStore, IAnnualExchangeRateStore { }
 
 /// <summary>
 /// 替换存储时由提供方负责连接、模式检查、迁移、故障映射和资源释放。
@@ -20,6 +20,9 @@ public partial interface IWorkerRepository : ITaskRepository, IFinancialDataSett
 /// </summary>
 public interface IWorkerStorageProvider
 {
+    /// <summary>可选的驱动准备。仅允许预加载本地运行库，不能读取目录、用户数据或密钥。</summary>
+    Task PrepareDriverAsync(CancellationToken token) => Task.CompletedTask;
+
     /// <summary>一次取得两项资源。失败或取消时提供方负责排空并释放，不得在返回后访问密钥。
     /// 成功后调用方分别接管资源。阶段回调可来自不同线程。</summary>
     Task<(IWorkerRepository Repository, ISourceBudgetStore Budgets)> OpenAsync(

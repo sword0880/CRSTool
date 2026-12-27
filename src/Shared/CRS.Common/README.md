@@ -49,7 +49,7 @@ if (!ContentFingerprint.Matches(identity, payload))
 
 ## 时间处理已经归并
 
-`BeijingClock`、`BeijingDateTimeOffsetConverter` 和 `BeijingTime` 的实现位于 `CRS.Common/Time/`，统一使用 `CRS.Timing` 命名空间。其他 CRS 项目可以通过 `CRS.Common` 项目引用直接使用：
+`BeijingClock`、`BeijingDateTimeOffsetConverter` 和 `BeijingTime` 的实现位于 [CRS.Timing](../CRS.Timing)，统一使用 `CRS.Timing` 命名空间。其他 CRS 项目可以通过 `CRS.Common` 项目引用直接使用：
 
 ```csharp
 using CRS.Timing;
@@ -76,3 +76,5 @@ dotnet run --project tests/Plugin/CRS.Tests.NationalTeamWatch -c Release -- --co
 [CRS.Net.Http](../CRS.Net.Http) 负责有限长度的响应正文读取和 Retry-After 解析，只依赖 BCL。保留原命名空间及两个类型转发。来源配额、超时和策略由调用方管理。历史日期兼容入口仍留在 Common。
 
 [CRS.Text](../CRS.Text) 承载 HtmlText 的纯 BCL 实现，保留 CRS.Common.Text 命名空间。历史二进制引用经 Common 转发。宿主、Runner 和独立插件共享同一实现。
+
+[CRS.Timing](../CRS.Timing) 持有 BeijingClock、BeijingTime 和北京时间 JSON 转换器。[CRS.Serialization](../CRS.Serialization) 持有 JSON 文档分块与重组。二者只依赖 BCL，原命名空间不变，Common 保留 5 个类型的 CLR 转发。文件存储内部的 StrictJson 仍由 CRS.Storage.Files 管理。

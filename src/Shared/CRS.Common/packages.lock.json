@@ -14,10 +14,16 @@
       "crs.net.http": {
         "type": "Project"
       },
+      "crs.serialization": {
+        "type": "Project"
+      },
       "crs.storage.files": {
         "type": "Project"
       },
       "crs.text": {
+        "type": "Project"
+      },
+      "crs.timing": {
         "type": "Project"
       }
     }

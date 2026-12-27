@@ -90,6 +90,7 @@ namespace CRS.Worker.Service
         {
             var startup = System.Diagnostics.Stopwatch.StartNew();
             byte[]? key = null;
+            Task warmup = Task.CompletedTask;
             try
             {
                 // 先由Generic Host接入SCM，再扫描完整权限树；大备份不能耗尽SCM的30秒接入期限。
@@ -111,6 +112,8 @@ namespace CRS.Worker.Service
                 }
                 // 在Generic Host已接入SCM后核验较大的快照，仍先于密钥、迁移及插件打开。
                 // 未解决状态非零停止；候选先持久标记风险，不能凭未观察到写入自动回退。
+                // 驱动准备与快照核验、权限复查重叠，不向后台任务传递业务路径和密钥。
+                warmup = storage.PrepareDriverAsync(stoppingToken);
                 var upgrade=new WorkerUpgradeJournal(locations.Data);
                 upgrade.BeforeStorageOpen(AppContext.BaseDirectory);
                 var upgradeMs = startup.ElapsedMilliseconds;
@@ -129,6 +132,8 @@ namespace CRS.Worker.Service
                 Measure("KeyAndAclReady");
                 await WorkerStorageMigrations.RunAsync(AppContext.BaseDirectory,locations.Data,locations.Plugins,locations.Trust,upgrade,key,stoppingToken);
                 Measure("MigrationsReady");
+                await warmup;
+                Measure("StorageDriverReady");
                 var stores = await storage.OpenAsync(locations.Data, key, Measure, stoppingToken);
                 using var repository = stores.Repository;
                 using var sources = new SourceBudgetRegistry(stores.Budgets);
@@ -238,7 +243,13 @@ namespace CRS.Worker.Service
                 logger.LogCritical("后台服务失败，类别 {Category}。", error.GetType().Name);
                 Environment.ExitCode = 1; lifetime.StopApplication();
             }
-            finally { if (key is not null) CryptographicOperations.ZeroMemory(key); }
+            finally
+            {
+                if (key is not null) CryptographicOperations.ZeroMemory(key);
+                // 早期退出仍等待驱动准备结束，保留升级保护或 ACL 检查的原始故障。
+                if (!warmup.IsCompletedSuccessfully)
+                    try { await warmup; } catch (Exception) when (warmup.IsFaulted || warmup.IsCanceled) { }
+            }
         }
     }
 }

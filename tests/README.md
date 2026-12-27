@@ -585,3 +585,7 @@ ETF超时性能专项：`CRS.Tests.WorkerEtf --adaptive-query-pages`验证V1新�
 ## 来源预算与雪球启动
 
 独立 [PostgreSQL 联合验证](../src/Worker/CRS.Worker.Storage.PostgreSql/README.md) 使用临时实例。默认 Worker 测试无需 PostgreSQL。CRS.Tests.Background 的 --xueqiu-stock-directory 校验完整库路径、缺表与索引修复和阶段计时，--xueqiu-timeline 覆盖历史迁移，--xueqiu-startup <候选包> 验证 8000 条目录下的独立 Runner。
+
+--storage-cold-start <发行包> 在隔离目录预建加密双库和 8000 条股票目录，计时从新宿主进程启动开始。查看日志中的 ParallelOpen、SchedulerConnected、BudgetConnected 和 StorageReady，不能将驱动准备与实际连接混为一项。
+
+任务仓储共享契约 VerifyTasks 在 --storage-startup 和独立 PostgreSQL 测试中执行。完整测试包含命令去重、并发修订、事务回滚、通知、进度、筛选和中断恢复。时间组件执行 CRS.Tests.NationalTeamWatch --common-time 和 CRS.Tests.Background --beijing-time。二进制 API 检查还要加载 CRS.Timing 与 CRS.Serialization 并验证旧引用。

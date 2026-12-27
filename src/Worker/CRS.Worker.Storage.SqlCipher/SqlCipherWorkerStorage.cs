@@ -1,8 +1,22 @@
 namespace CRS.Worker.Service;
 
 /// <summary>SQLCipher 文件布局和伴随文件的检查集中在适配器中。宿主仍先验证目录、租约和升级状态。</summary>
-public sealed class SqlCipherWorkerStorage(string schedulerFile, Action<string> rejectLinks) : IWorkerStorageProvider
+public sealed class SqlCipherWorkerStorage(string schedulerFile, Action<string> rejectLinks) : IWorkerStorageProvider, ITaskRepositoryProvider
 {
+    // 在宿主核验升级快照和 ACL 时预热驱动。只打开私有内存库，绝不提前打开持久库。
+    public Task PrepareDriverAsync(CancellationToken token) => Task.Run(() =>
+    {
+        SqlCipherRuntime.Initialize();
+        using var warmup = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:;Pooling=False");
+        warmup.Open();
+        using var check = warmup.CreateCommand();
+        check.CommandText = "PRAGMA cipher_version";
+        if (check.ExecuteScalar() is not string { Length: > 0 }) throw new InvalidDataException("缺少加密存储驱动。");
+    }, token);
+
+    public ITaskRepositorySession OpenTasks(string directory, byte[] key, Action<string>? stage = null) =>
+        OpenRepository(directory, key, stage);
+
     private string Guard(string directory, string file)
     {
         var path = Path.Combine(directory, file);

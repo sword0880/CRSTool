@@ -18,5 +18,7 @@
     <Reference Include="$(DesktopPluginHostDirectory)/CRS.Concurrency.dll" Condition="Exists('$(DesktopPluginHostDirectory)/CRS.Concurrency.dll')" />
     <Reference Include="$(DesktopPluginHostDirectory)/CRS.Net.Http.dll" Condition="Exists('$(DesktopPluginHostDirectory)/CRS.Net.Http.dll')" />
     <Reference Include="$(DesktopPluginHostDirectory)/CRS.Text.dll" Condition="Exists('$(DesktopPluginHostDirectory)/CRS.Text.dll')" />
+    <Reference Include="$(DesktopPluginHostDirectory)/CRS.Serialization.dll" Condition="Exists('$(DesktopPluginHostDirectory)/CRS.Serialization.dll')" />
+    <Reference Include="$(DesktopPluginHostDirectory)/CRS.Timing.dll" Condition="Exists('$(DesktopPluginHostDirectory)/CRS.Timing.dll')" />
  </ItemGroup>
 </Project>

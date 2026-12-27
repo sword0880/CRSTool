@@ -2,6 +2,14 @@ using CRS.Worker.Abstractions;
 using CRS.Worker.Ipc;
 namespace CRS.Worker.Service;
 
+/// <summary>独立打开任务仓储，无需同时提供金融凭据、汇率或来源预算。</summary>
+public interface ITaskRepositoryProvider
+{
+    ITaskRepositorySession OpenTasks(string directory, byte[] key, Action<string>? stage = null);
+}
+
+public partial interface ITaskRepositorySession : ITaskRepository, IDisposable { }
+
 public sealed record TaskFailureNotice(string Id,string PluginId,string JobId,string Result,DateTimeOffset At,string[] Attempted);
 
 /// <summary>

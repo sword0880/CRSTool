@@ -46,8 +46,10 @@
           "CRS.FinancialData.Contracts": "[1.0.0, )",
           "CRS.Maintenance.Contracts": "[1.0.0, )",
           "CRS.Net.Http": "[1.0.0, )",
+          "CRS.Serialization": "[1.0.0, )",
           "CRS.Storage.Files": "[1.0.0, )",
-          "CRS.Text": "[1.0.0, )"
+          "CRS.Text": "[1.0.0, )",
+          "CRS.Timing": "[1.0.0, )"
         }
       },
       "crs.concurrency": {
@@ -65,10 +67,16 @@
       "crs.net.http": {
         "type": "Project"
       },
+      "crs.serialization": {
+        "type": "Project"
+      },
       "crs.storage.files": {
         "type": "Project"
       },
       "crs.text": {
+        "type": "Project"
+      },
+      "crs.timing": {
         "type": "Project"
       },
       "crs.worker.abstractions": {
@@ -90,6 +98,12 @@
         "dependencies": {
           "CRS.ExchangeRates": "[1.0.0, )",
           "CRS.Worker.Ipc.Linux": "[2.0.15, )"
+        }
+      },
+      "crs.worker.storage.relational": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.Worker.Storage.Contracts": "[1.0.0, )"
         }
       }
     },
@@ -138,8 +152,10 @@
           "CRS.FinancialData.Contracts": "[1.0.0, )",
           "CRS.Maintenance.Contracts": "[1.0.0, )",
           "CRS.Net.Http": "[1.0.0, )",
+          "CRS.Serialization": "[1.0.0, )",
           "CRS.Storage.Files": "[1.0.0, )",
-          "CRS.Text": "[1.0.0, )"
+          "CRS.Text": "[1.0.0, )",
+          "CRS.Timing": "[1.0.0, )"
         }
       },
       "crs.concurrency": {
@@ -157,10 +173,16 @@
       "crs.net.http": {
         "type": "Project"
       },
+      "crs.serialization": {
+        "type": "Project"
+      },
       "crs.storage.files": {
         "type": "Project"
       },
       "crs.text": {
+        "type": "Project"
+      },
+      "crs.timing": {
         "type": "Project"
       },
       "crs.worker.abstractions": {
@@ -182,6 +204,12 @@
         "dependencies": {
           "CRS.ExchangeRates": "[1.0.0, )",
           "CRS.Worker.Ipc": "[2.0.15, )"
+        }
+      },
+      "crs.worker.storage.relational": {
+        "type": "Project",
+        "dependencies": {
+          "CRS.Worker.Storage.Contracts": "[1.0.0, )"
         }
       }
     }

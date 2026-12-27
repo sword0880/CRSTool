@@ -70,7 +70,8 @@ public partial class IndustryResearchViewModel(IIndustryValuationWorkspace works
             report=next;Rows.Clear();foreach(var row in next.Rows)Rows.Add(new(row,Rebuild));Rebuild();
             Caption=$"所选区间 {next.From:yyyy-MM-dd} 至 {next.Through:yyyy-MM-dd} · 知识截止 {next.Cutoff.ToOffset(TimeSpan.FromHours(8)):yyyy-MM-dd HH:mm:ss}";
             HasReport=true;
-            Status=(next.StructuredOnly?"仅有结构化资料，未留存原件。":"")+(next.CalendarVerified?"已核验交易日对照；缺日断线。分位仅比较本行业所选区间的公布序列，至少252个前置样本；不代表低估机会。":"交易日历尚未核验；展示已取得公布值，历史分位不可计算。");
+            Status=(next.BlockedDays>0?$"区间内 {next.BlockedDays} 天存在未解决的原件质量问题（Q15），已断线，相关行业不计算分位。":"")+
+                (next.StructuredOnly?"仅有结构化资料，未留存原件。":"")+(next.CalendarVerified?"已核验交易日对照；缺日断线。分位仅比较本行业所选区间的公布序列，至少252个前置样本；不代表低估机会。":"交易日历尚未核验；展示已取得公布值，历史分位不可计算。");
         }
         catch(OperationCanceledException){Clear();Status="查询已取消或超时；后台采集继续运行，请稍后主动查询。";}
         catch(Exception error) when(error is IOException or UnauthorizedAccessException or TimeoutException or InvalidDataException or InvalidOperationException or NotSupportedException)
@@ -160,7 +161,7 @@ public partial class IndustrySeriesSelection(IndustryPeSeries row,Action changed
     partial void OnIsVisibleChanged(bool value)=>changed();
     public string State=>Row.State switch
     {
-        "NeedsReview"=>"同日差异待审", "CalendarUnavailable"=>"日历待核验", "PublishedSeriesResearch"=>"公布序列可研究，机会未知",
+        "QualityBlocked"=>"原件质量异常，分位暂停", "NeedsReview"=>"同日差异待审", "CalendarUnavailable"=>"日历待核验", "PublishedSeriesResearch"=>"公布序列可研究，机会未知",
         "InsufficientComparableHistory"=>"前置历史样本不足", _=>"资料缺失，无法判断"
     };
 }

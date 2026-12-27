@@ -7,6 +7,8 @@
     <Reference Include="$(PluginReleaseCommonDirectory)/CRS.Concurrency.dll" Condition="Exists('$(PluginReleaseCommonDirectory)/CRS.Concurrency.dll')" />
     <Reference Include="$(PluginReleaseCommonDirectory)/CRS.Net.Http.dll" Condition="Exists('$(PluginReleaseCommonDirectory)/CRS.Net.Http.dll')" />
     <Reference Include="$(PluginReleaseCommonDirectory)/CRS.Text.dll" Condition="Exists('$(PluginReleaseCommonDirectory)/CRS.Text.dll')" />
+    <Reference Include="$(PluginReleaseCommonDirectory)/CRS.Serialization.dll" Condition="Exists('$(PluginReleaseCommonDirectory)/CRS.Serialization.dll')" />
+    <Reference Include="$(PluginReleaseCommonDirectory)/CRS.Timing.dll" Condition="Exists('$(PluginReleaseCommonDirectory)/CRS.Timing.dll')" />
   </ItemGroup>
   <ItemGroup><EmbeddedResource Include="Domain/Equity/ReviewedEquitySources.json" LogicalName="CRS.NationalTeam.ReviewedEquitySources.json" /></ItemGroup>
 </Project>

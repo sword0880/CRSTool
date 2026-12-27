@@ -9,6 +9,6 @@ public interface ILinuxFailureNoticeReader
 {
     (IReadOnlyList<LinuxFailureNotice> Rows, long? Next) ReadLinuxFailureNotices(long? before, int pageSize);
 }
-public partial interface IWorkerRepository : ILinuxFailureNoticeReader { }
+public partial interface ITaskRepositorySession : ILinuxFailureNoticeReader { }
 
 #endif

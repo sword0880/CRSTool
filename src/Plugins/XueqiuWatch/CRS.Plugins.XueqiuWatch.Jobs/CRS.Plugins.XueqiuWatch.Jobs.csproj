@@ -19,5 +19,7 @@
     <Reference Include="$(WorkerPluginHostDirectory)/CRS.Concurrency.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.Concurrency.dll')" />
     <Reference Include="$(WorkerPluginHostDirectory)/CRS.Net.Http.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.Net.Http.dll')" />
     <Reference Include="$(WorkerPluginHostDirectory)/CRS.Text.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.Text.dll')" />
+    <Reference Include="$(WorkerPluginHostDirectory)/CRS.Serialization.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.Serialization.dll')" />
+    <Reference Include="$(WorkerPluginHostDirectory)/CRS.Timing.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.Timing.dll')" />
   </ItemGroup>
 </Project>

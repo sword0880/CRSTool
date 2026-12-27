@@ -45,6 +45,9 @@ internal static class LongRangeQueryChecks
         Console.WriteLine($"概览 {overview.MonitoredFunds} 只");
         var report=await api.IndustryPeReportAsync(today.AddDays(-400),today,token);
         var points=report.Rows.Sum(x=>x.Curve.Count(p=>p.RollingWeighted!=null));
+        Check(report.Rows.SelectMany(r=>r.Curve).Where(x=>x.State=="QualityBlocked").All(x=>x.RollingWeighted==null&&x.RollingMedian==null)
+            &&report.Rows.Where(x=>x.State=="QualityBlocked").All(x=>x.PublishedSeriesPercentile==null&&x.PublishedMedianSeriesPercentile==null),
+            $"隔离 Q15 日期 {report.BlockedDays} 天");
         Check(report.Rows.Count==11&&report.Rows.All(x=>x.Curve.Select(p=>p.Date).SequenceEqual(report.Rows[0].Curve.Select(p=>p.Date))),
             $"行业 {report.Rows.Count} 个，每行业 {report.Rows[0].Curve.Count} 点，加权值 {points}，结构化 {report.StructuredOnly}");
         var after=await client.SendAsync(new(WorkerProtocol.Version,Guid.NewGuid(),"GetHealth"),token);
@@ -109,6 +112,10 @@ internal static class LongRangeQueryChecks
         var revision=new IndustryPeRevision("id",date,new("C01","能源",1,12m,13m,null,null),1,"Accepted",at,at,"cap",false);
         IndustryPeReport Calculate(IndustryPeRevision r)=>IndustryPeResearch.Calculate(date,date,at,[r],new Dictionary<DateOnly,bool?>{{date,true}},new string('A',64));
         try{Calculate(revision);throw new Exception("未留存策略不明确时仍使用损坏原件");}catch(InvalidDataException){}
+        var blocked=Calculate(revision with{QualityBlocked=true});
+        var row=blocked.Rows.Single(x=>x.Code=="C01");
+        Check(blocked.BlockedDays==1&&row.Curve.Single() is {State:"QualityBlocked",RollingWeighted:null,RollingMedian:null}
+            &&row.LatestRollingWeighted==null&&row.PublishedSeriesPercentile==null&&row.PriorSamples==0,"Q15 记录按日断线，拒绝将受阻数据计入样本");
         var report=Calculate(revision with{StructuredOnly=true});
         Check(report.StructuredOnly&&report.Rows.Single(x=>x.Code=="C01").LatestRollingWeighted==12m&&report.Rows.All(x=>x.PublishedSeriesPercentile==null),
             "仅结构化研究保留公布值与样本门槛，非策略性原件异常仍拒绝");
