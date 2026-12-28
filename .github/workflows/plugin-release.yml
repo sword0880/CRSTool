@@ -144,6 +144,20 @@ jobs:
             if ($actualDesktopVersion -cne $env:DESKTOP_VERSION) { throw 'Published Desktop baseline version does not match its tag.' }
             $output = Join-Path $root 'desktop-assets'
             ./tools/desktop/New-DesktopPluginRelease.ps1 -PluginId $env:PLUGIN_ID -DesktopDirectory $desktop -PluginVersion $env:PLUGIN_VERSION -OutputDirectory $output
+            # 在纯宿主基线上验证独立首装和二次加载，不将测试文件写入发行目录。
+            $index = Join-Path $desktop 'Plugins/trusted-plugins.json'
+            if ((Get-Content -LiteralPath $index -Raw) -match '^\s*\[\s*\]\s*$') {
+              ./tools/desktop/Test-DesktopPackage.ps1 -DesktopDirectory $desktop
+              dotnet build tests/CRS.Tests.Wpf -c Release --no-restore -m:1 -p:SyncDevelopmentPlugins=false
+              if ($LASTEXITCODE) { throw 'Desktop plugin test harness build failed.' }
+              $test = Get-ChildItem tests/CRS.Tests.Wpf/bin/Release/*/CRS.Tests.Wpf.exe
+              $probe = Join-Path $root 'desktop-probe'
+              Copy-Item -LiteralPath $test.DirectoryName -Destination $probe -Recurse
+              Copy-Item "$desktop/*.dll" -Destination $probe -Force
+              $zip = (Get-ChildItem -LiteralPath $output -Filter '*.zip' -File).FullName
+              & (Join-Path $probe 'CRS.Tests.Wpf.exe') --desktop-plugin-package-checks (Join-Path $desktop 'Plugins') $zip $env:PLUGIN_VERSION
+              if ($LASTEXITCODE) { throw 'Desktop plugin standalone installation failed.' }
+            }
             $outputs += $output
           }
           if ($env:WORKER_VERSION) {

@@ -51,6 +51,8 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
     }
     /// <summary>读取下次启动配置，界面不得把待生效设置当成本次会话状态。</summary>
     public bool IsEnabledForNextStart(string id)=>!disabled.Contains(id);
+    // 空宿主无需等待在线撤销目录。预装和独立安装共用一次加载前检查。
+    public Func<CancellationToken, Task>? BeforeFirstPluginLoadAsync { private get; init; }
     public Task StartAsync(CancellationToken cancellationToken=default)
     {
         if(startup is not null || stopped)throw new InvalidOperationException("宿主会话不能重复启动。");
@@ -75,6 +77,9 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
                 catch(Exception error) {Statuses.Add(new(package.Directory,package.Directory){State=PluginState.Failed,Error=error.GetType().Name,Failure=error});}
             }
         }
+        Task? preparation = null;
+        Task PrepareAsync() => preparation ??= BeforeFirstPluginLoadAsync?.Invoke(token) ?? Task.CompletedTask;
+        if (verified.Count > 0) await PrepareAsync();
         foreach(var group in verified.GroupBy(x=>x.Manifest.Id))
         {if(token.IsCancellationRequested)return;await StartPluginAsync(group.Key,group.First().Manifest.DisplayName,group.ToList(),token);}
         if(desktopUpdates is null)return;
@@ -83,7 +88,10 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
             if(token.IsCancellationRequested)return;
             try
             {
-                if(store.HasSelectionForThisProcess())await StartPluginAsync(store.Channel.Id,store.Channel.Name,[],token);
+                if (!store.HasSelectionForThisProcess()) continue;
+                await PrepareAsync();
+                token.ThrowIfCancellationRequested();
+                await StartPluginAsync(store.Channel.Id,store.Channel.Name,[],token);
             }
             catch(Exception error) when(error is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
             {Statuses.Add(new(store.Channel.Id,store.Channel.Name){State=PluginState.Failed,Error=error.GetType().Name,Failure=error});}

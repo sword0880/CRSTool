@@ -110,7 +110,7 @@ dotnet run --project tests/CRS.Tests.Installer -c Release -- --directory-audit-c
 
 | 生产路径 | 证据 | 拟改动 |
 | --- | --- | --- |
-| [Desktop 整包](../../tests/Publish-Plugins.ps1) | `-DesktopOnly` 对宿主做可移植 publish，仅在插件循环筛选 RID。1.0.16 根目录 runtimes 中 34 个非 Windows 资产占 174.08 MiB，8 个其他 Windows 架构资产占 27.22 MiB | 宿主按 win-x64 还原和发布，显式 `--self-contained false` 保持框架依赖。检查 AI Gateway 等附带输出，单独校验预装插件 |
+| [Desktop 整包](../../tests/Publish-Plugins.ps1) | 正式入口使用 `-HostOnly`，保留空索引。含插件的开发预览只用于集成测试 | 核验 win-x64 目录与 ZIP，不允许业务插件进入安装器。独立插件按各自的回执和代次管理 |
 | [Worker 整包](../../tests/Publish-BackgroundService.ps1) | 正式 Service、Runner 已是 win-x64 自包含，插件另行 publish；各插件在不同位置先后生成哈希 | 保持自包含。所有插件写清单前分别选择文件，再生成整包索引，覆盖 Heartbeat 和安装管理器 |
 | [雪球后台](../../tests/Publish-XueqiuWatchPackage.ps1) | BackgroundOnly 缺少 RID 筛选，SQLCipher 带入 25.42 MiB 非 Windows 资产和 4.20 MiB 其他 Windows 架构资产 | 保留插件内的 x64 SQLCipher；独立更新与预装使用相同规则 |
 | [国家队后台](../../tests/Publish-NationalTeamPackage.ps1) | 已筛 win-x64，仍将 Jobs 和 WPF 发布至同一目录。符号占 80.87 MiB，单个 libSkiaSharp.pdb 为 84,033,536 字节 | 先拆出符号。后续独立评估 Jobs-only，验证入口、存储迁移、宿主契约及独立升级后再拆双入口，收益未计入估算 |
@@ -252,7 +252,7 @@ Get-ScheduledTask -TaskPath '\CRS\' | Get-ScheduledTaskInfo
 
 ### 6.3 发布与回归
 
-正式打包使用 `tests/Publish-Plugins.ps1 -DesktopOnly`、`tests/Publish-BackgroundService.ps1 -SelfContained -ManagedDeployment` 及原独立插件发行脚本。构建时可设置 `CRS_SYMBOLS_ROOT` 指向独立符号目录，默认输出在发布目录旁。CI 的符号产物绑定提交，保留 30 天。共享模块检查解压树、二进制类型和归档内容，整包参考基线为 Desktop 200 MiB、Worker 307 MiB。仅新发布的文件使用该规则，原已签署的历史代次保持不变。Linux 继续使用原独立打包入口。
+正式打包使用 `tests/Publish-Plugins.ps1 -HostOnly`、`tests/Publish-BackgroundService.ps1 -SelfContained -ManagedDeployment` 及原独立插件发行脚本。构建时可设置 `CRS_SYMBOLS_ROOT` 指向独立符号目录，默认输出在发布目录旁。CI 的符号产物绑定提交，保留 30 天。共享模块检查解压树、二进制类型和归档内容，整包参考基线为 Desktop 200 MiB、Worker 307 MiB。仅新发布的文件使用该规则，原已签署的历史代次保持不变。Linux 继续使用原独立打包入口。
 
 ```powershell
 dotnet run --project tests/CRS.Tests.Installer -c Release -- --directory-audit-checks

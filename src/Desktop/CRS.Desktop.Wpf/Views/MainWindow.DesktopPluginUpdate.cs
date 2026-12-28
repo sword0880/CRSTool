@@ -76,8 +76,6 @@ public partial class MainWindow
                 foreach (var id in desktopPluginUpdates.Keys)
                 {
                     token.ThrowIfCancellationRequested();
-                    // 未安装的插件只能由用户从市场主动选择。
-                    if (InstalledPluginVersion(id).Major == 0 && !desktopPluginUpdates[id].HasLocalState) continue;
                     // A manual operation or host installation must not consume a scheduled check.
                     if (checkingPluginUpdate || desktopInstallGate.IsInstalling || desktopInstallGate.InstalledUpdate is not null)
                         break;
@@ -177,6 +175,8 @@ public partial class MainWindow
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
         try
         {
+            // 未安装的插件只能由用户从市场主动选择。待切换的候选仍须检查。
+            if (!interactive && InstalledPluginVersion(id).Major == 0 && !store.HasLocalState) return "";
             var service = DesktopPluginReleaseService.Shared;
             await service.RefreshRevocationsOrUseCacheAsync([store], timeout.Token);
             if (plugins is not null)

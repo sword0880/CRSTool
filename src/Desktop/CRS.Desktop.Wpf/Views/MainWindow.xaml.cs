@@ -118,13 +118,12 @@ public partial class MainWindow : FluentWindow
             PluginUiResources.Validate(System.Windows.Application.Current.Resources);
             if(!startupEnablement.TryGetValue(storage,out var enablement)) startupEnablement[storage]=enablement=CRS.PluginHost.PluginRuntime.ReadStartupEnablement(storage);
             desktopPluginUpdates = !smoke && System.Windows.Application.Current is App app ? app.GetDesktopPluginUpdates(storage) : null;
-            // 空宿主首次登录没有待加载的插件，用户打开市场时再查询在线目录。
-            if (desktopPluginUpdates is not null &&
-                (desktopPluginUpdates.Values.Any(store => store.HasLocalState) ||
-                 System.IO.File.ReadAllText(System.IO.Path.Combine(root, "trusted-plugins.json")).Trim() != "[]"))
+            async Task RefreshBeforeLoadAsync(CancellationToken token)
             {
+                if (desktopPluginUpdates is null) return;
                 // Refresh the administrator feed before loading plugin code. Offline startup keeps the last verified cache.
-                using var revocationTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using var revocationTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                revocationTimeout.CancelAfter(TimeSpan.FromSeconds(5));
                 try
                 {
                     await DesktopPluginReleaseService.Shared.RefreshRevocationsAsync(desktopPluginUpdates.Values, revocationTimeout.Token);
@@ -135,7 +134,8 @@ public partial class MainWindow : FluentWindow
                     System.Diagnostics.Trace.TraceWarning("Desktop plugin revocation feed unavailable; using last verified cache: {0}", error.GetType().Name);
                 }
             }
-            plugins=new(root,storage,enablement,ValidatePluginPageAsync,DesktopUpdateService.CurrentVersion,desktopPluginUpdates);
+            plugins=new(root,storage,enablement,ValidatePluginPageAsync,DesktopUpdateService.CurrentVersion,desktopPluginUpdates)
+                { BeforeFirstPluginLoadAsync = RefreshBeforeLoadAsync };
             pluginHotSwapHost=plugins;
             await plugins.StartAsync();
             if(forceClose) {await plugins.DisposeAsync();return;}

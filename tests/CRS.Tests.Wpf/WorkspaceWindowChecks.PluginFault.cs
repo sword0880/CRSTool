@@ -17,7 +17,7 @@ internal static partial class WorkspaceWindowChecks
         try
         {
             await using var runtime = new PluginRuntime(Path.Combine(packageRoot, "Plugins"), storage.FullName,
-                hostVersion: typeof(MainWindow).Assembly.GetName().Version);
+                hostVersion: CRS.DesktopClient.Services.DesktopUpdateService.CurrentVersion);
             await runtime.StartAsync();
             foreach (var state in runtime.Statuses)
                 Console.WriteLine($"{state.Id} {state.State} {state.Error} {state.Failure}");

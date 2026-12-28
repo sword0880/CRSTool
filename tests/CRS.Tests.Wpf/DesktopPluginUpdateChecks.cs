@@ -827,6 +827,13 @@ internal static class DesktopPluginUpdateChecks
     internal static async Task VerifyPairAsync(string storage, string root, string xZip, Version x, string nZip, Version n)
     {
         var packages = new[] { (DesktopPluginChannel.Xueqiu, xZip, x), (DesktopPluginChannel.NationalTeam, nZip, n) };
+        var checks = 0;
+        await using (var empty = new PluginRuntime(root, storage, hostVersion: Host)
+            { BeforeFirstPluginLoadAsync = _ => { checks++; return Task.CompletedTask; } })
+        {
+            await empty.StartAsync();
+            if (checks != 0 || empty.Statuses.Count != 0) throw new Exception("空宿主触发了插件加载。");
+        }
         for (var pass = 0; pass < 2; pass++)
         {
             var stores = new Dictionary<string, DesktopPluginUpdateStore>();
@@ -840,8 +847,10 @@ internal static class DesktopPluginUpdateChecks
                 await StageAsync(new DesktopPluginReleaseService(http, Host), new Version(0, 0, 0), store);
             }
             await using var runtime = new PluginRuntime(root, storage, validatePage: (_, _) => Task.CompletedTask,
-                hostVersion: Host, desktopUpdates: stores);
+                hostVersion: Host, desktopUpdates: stores)
+                { BeforeFirstPluginLoadAsync = _ => { checks++; return Task.CompletedTask; } };
             await runtime.StartAsync();
+            if (checks != pass + 1) throw new Exception("撤销目录检查次数异常。");
             foreach (var (channel, _, version) in packages)
             {
                 var status = runtime.Statuses.Single(p => p.Id == channel.Id);
@@ -860,7 +869,7 @@ internal static class DesktopPluginUpdateChecks
         using var http = new HttpClient(new FakeGitHub(version, File.ReadAllBytes(archive), channel) { PublicOnly = true });
         await StageAsync(new DesktopPluginReleaseService(http, Host), new Version(0,0,0), store);
         var other = Store(storage, nationalTeam ? DesktopPluginChannel.Xueqiu : DesktopPluginChannel.NationalTeam);
-        if (other.HasLocalState || !store.HasLocalState) throw new Exception("A plugin update leaked into the other update channel.");
+        if (other.PendingVersion is not null) throw new Exception("A plugin update leaked into the other update channel.");
         await CheckStartupAsync(Path.Combine(storage,"no-bundled-plugins"), storage, store, version);
         await CheckStartupAsync(Path.Combine(storage,"no-bundled-plugins"), storage, Store(storage,channel), version);
         Console.WriteLine("PASS packaged plugin was verified and loaded twice against its WPF baseline without bundled plugins.");

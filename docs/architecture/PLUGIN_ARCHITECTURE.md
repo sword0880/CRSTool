@@ -242,7 +242,7 @@ public sealed record PluginPageContribution(
 ### 5.1 第一阶段只支持官方受信插件与固定更新通道
 
 - 主程序发行工艺先生成可信的插件包文件列表/哈希（或签名发行清单），通过经验证的主程序发布包**绑定**该清单；校验所有将执行的程序集和原生依赖。`plugin.json`中的自报哈希不是可信根。
-- **不提供任意 ZIP 安装、第三方插件商店或任意 DLL 执行入口**。官方插件可随桌面/Worker 发行包预装；当前桌面源码另支持固定 ID 的 GitHub 独立更新通道（观点追踪、国家队），只接受与当前 WPF 版本/构建、Worker 协议、插件 Schema 和共享程序集完全匹配的官方资产。桌面更新服务核验 GitHub 资产 SHA-256、包内逐文件哈希及 `desktop-host.json`，暂存后由 Plugin Host 统一验证插件会话和页面；通过 side-by-side-v1 资格检查的候选版本可在当前进程热切换，其他版本在下次 WPF 启动时应用。失败回退到上一可用版本。当前没有任意插件商店或通用热卸载。
+- **不提供任意 ZIP 安装、第三方插件商店或任意 DLL 执行入口**。后续 Desktop 发行仅包含宿主与空可信索引，国家队和雪球通过独立渠道首装。保留历史预装包的读取能力，Worker 整包策略不变。当前桌面源码另支持固定 ID 的 GitHub 独立更新通道（观点追踪、国家队），只接受与当前 WPF 版本/构建、Worker 协议、插件 Schema 和共享程序集完全匹配的官方资产。桌面更新服务核验 GitHub 资产 SHA-256、包内逐文件哈希及 `desktop-host.json`，暂存后由 Plugin Host 统一验证插件会话和页面；通过 side-by-side-v1 资格检查的候选版本可在当前进程热切换，其他版本在下次 WPF 启动时应用。失败回退到上一可用版本。当前没有任意插件商店或通用热卸载。
 - 仅支持与当前宿主兼容的插件：`id`永久稳定、`packageVersion`、`contractApiVersion`、`min/maxHostVersion`、`minOsVersion`、`runtimeTarget`、`schemaVersion`及数据格式版本独立记录。
 - 更新包展开前验证路径规范化（`..`、绝对路径、软链接/重解析点）、大小上限、重复文件名、大小写碰撞、资产摘要、包内文件哈希、插件清单和共享程序集基线；签名发行还需证书链与发布者指纹。无签名第一方包的信任仍依赖指定 GitHub 仓库和 HTTPS，不得描述为代码签名保护。
 - Worker 插件独立更新使用与 Worker 发行基线绑定的 ZIP、候选清单和 SHA-256；管理员通过 `Update-WorkerPlugin.ps1` / `Update-XueqiuWorkerPlugin.ps1` 在维护窗口执行，先 `-VerifyOnly` 再升级。此路径与桌面插件下载、桌面程序更新相互独立。
@@ -320,7 +320,7 @@ Started             --退出/禁用要求---->  Stopping -> Stopped -> Disposed
 1. 已核验**现有CRS项目名、WPF目标框架与已接入绩效P0**，从“假设现有绩效是未来模块”改为“现有不重复建设”。
 2. WPF业务插件**默认Default加载上下文**，不再将`AssemblyLoadContext`隔离视为可无条件依赖；补真实WPF双插件POC。
 3. 将DI契约从宿主传`IServiceCollection`改成插件**自己构建Session/容器并负责释放**。
-4. 插件发行收敛为**官方受信预装**；独立在线安装与第三方执行后置。
+4. 桌面插件按[独立发行方案](DESKTOP_PLUGIN_PACKAGING_PLAN.md)使用官方可信渠道安装，第三方执行仍不开放。
 5. 将升级设计扩充为**数据库+二进制+RawStore一致性+崩溃日志恢复**，删除“单次原子切换就安全”的暗示。
 6. 明确首期`DataPaths/Http`只是受信代码约定，不会形成文件系统/网络强沙箱。
 

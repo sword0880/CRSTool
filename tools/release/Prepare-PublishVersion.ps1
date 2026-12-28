@@ -50,6 +50,11 @@ if ($profile.Manifest) {
     $hosts = @(git tag --list 'desktop-v*' 'worker-v*' | Where-Object { $_ -cmatch '^(desktop|worker)-v[0-9]+\.[0-9]+\.[0-9]+$' })
     if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect bundled plugin versions.' }
     foreach ($hostTag in $hosts) {
+        # 旧 Desktop 标签曾实际发布业务插件。纯宿主的源码清单不代表发布过该插件版本。
+        if ($hostTag -like 'desktop-v*') {
+            $workflow = git show "${hostTag}:.github/workflows/desktop-release.yml" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $workflow -match 'Publish-Plugins\.ps1\s+-HostOnly\b') { continue }
+        }
         $manifest = git show "${hostTag}:$($profile.Manifest)" 2>$null
         if ($LASTEXITCODE -ne 0) { continue } # Historical guests may predate this plugin.
         $bundled = ($manifest -join "`n" | ConvertFrom-Json).version
