@@ -56,9 +56,10 @@ internal sealed class LeadPanel : UserControl
         }
     }
 
+    private static readonly DateRangeChoice DefaultDateRange = new("今天");
     private static readonly DateRangeChoice[] DateRanges =
     [
-        new("今天"),
+        DefaultDateRange,
         new("近7天", Days: 7),
         new("近一个月", Months: 1),
         new("近3个月", Months: 3),
@@ -71,9 +72,9 @@ internal sealed class LeadPanel : UserControl
     internal event Action<int>? CountChanged;
     internal event Action<WatchLoginStatus?>? LoginStatusChanged;
     internal bool HasLoadedMessages => loadedMessages;
-    internal static (DateOnly? From, DateOnly? Before) DefaultRange => DateRanges[1].Resolve(WatchProtocol.BeijingToday);
+    internal static (DateOnly? From, DateOnly? Before) DefaultRange => DefaultDateRange.Resolve(WatchProtocol.BeijingToday);
     internal (DateOnly? From, DateOnly? Before) ActiveRange =>
-        (dateFilter.SelectedItem as DateRangeChoice ?? DateRanges[1]).Resolve(WatchProtocol.BeijingToday);
+        (dateFilter.SelectedItem as DateRangeChoice ?? DefaultDateRange).Resolve(WatchProtocol.BeijingToday);
 
     internal LeadPanel(WorkerWatchClient client, CancellationToken lifetime, Func<Func<Task>, Task> run,
         Func<Task> opinionRecorded)
@@ -93,7 +94,7 @@ internal sealed class LeadPanel : UserControl
         AutomationProperties.SetName(filter, "筛选作者");
         filter.SelectionChanged += async (_, _) => await BrowseAsync(0);
         dateFilter.ItemsSource = DateRanges;
-        dateFilter.SelectedItem = DateRanges[1];
+        dateFilter.SelectedItem = DefaultDateRange;
         AutomationProperties.SetName(dateFilter, "最近消息日期范围（北京时间）");
         dateFilter.SelectionChanged += async (_, _) => await BrowseAsync(0);
 

@@ -165,12 +165,19 @@ internal static class NavigationSurfaceSmokeChecks
         await Ready();
         var panel = messages.Content;
         if (panel == null || !messages.IsVisible) throw new InvalidOperationException("消息面板未打开");
+        var dateFilter = Find<System.Windows.Controls.ComboBox>(messages, box =>
+            System.Windows.Automation.AutomationProperties.GetName(box) == "最近消息日期范围（北京时间）");
+        if (dateFilter is not { IsVisible: true, Text: "今天" })
+            throw new InvalidOperationException("最近消息的发布日期未默认选择今天。");
+        dateFilter.SelectedIndex = 1;
+        await Ready();
         views.SelectedIndex = 0;
         views.SelectedIndex = 1;
         await Ready();
         if (!ReferenceEquals(panel, messages.Content)) throw new InvalidOperationException("消息面板重复创建");
+        if (dateFilter.Text != "近7天") throw new InvalidOperationException("切换页签丢失了手动选择的发布日期。");
         views.SelectedIndex = 0;
-        Console.Error.WriteLine("smoke: 真实首屏、市场切换与消息面板复用通过");
+        Console.Error.WriteLine("smoke: 真实首屏、市场切换、最近消息默认今天及保留手动日期通过");
     }
 
     // 仅显式的本机验收读取 Worker 状态，不填写凭据，不触发组合验证。
@@ -346,11 +353,11 @@ internal static class NavigationSurfaceSmokeChecks
         Console.Error.WriteLine("smoke: 组合追踪、统一设置窗口、返回标的跟踪通过");
     }
 
-    private static T? Find<T>(DependencyObject parent) where T : DependencyObject
+    private static T? Find<T>(DependencyObject parent, Predicate<T>? matches = null) where T : DependencyObject
     {
-        if (parent is T match) return match;
+        if (parent is T match && (matches == null || matches(match))) return match;
         for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
-            if (Find<T>(VisualTreeHelper.GetChild(parent, index)) is { } child) return child;
+            if (Find(VisualTreeHelper.GetChild(parent, index), matches) is { } child) return child;
         return null;
     }
 }
