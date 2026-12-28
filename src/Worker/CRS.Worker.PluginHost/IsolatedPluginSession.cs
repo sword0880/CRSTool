@@ -84,8 +84,11 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
                     key=context?.OpenDataKey();var nonce=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
                     var sentMs = timer.ElapsedMilliseconds;
                     var hash = RunnerChannel.PackageHash(package);
-                    var ready=await channel.CallAsync<RunnerDescription>("Start",new RunnerStart(package.Id,hash,nonce,
-                        Environment.ProcessId,context?.DataDirectory,key),token).ConfigureAwait(false);
+                    var handshake=channel.CallAsync<RunnerDescription>("Start",new RunnerStart(package.Id,hash,nonce,
+                        Environment.ProcessId,context?.DataDirectory,key),token);
+                    var ready = launch is null && OperatingSystem.IsWindows()
+                        ? await WaitForStartupAsync(process, handshake, token).ConfigureAwait(false)
+                        : await handshake.ConfigureAwait(false);
                     if(ready.PluginId!=package.Id||ready.PackageHash!=hash||ready.Nonce!=nonce||ready.Pid!=process.Id
                         ||ready.Concurrency is <1 or >32||ready.Jobs.Length>32)
                         throw new InvalidDataException("Runner handshake rejected.");
@@ -118,6 +121,42 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
         }
         finally{lifecycle.Release();}
     }
+    // 仅对已加入受限作业、握手仍未完成的本机子进程临时调度。保持原调用令牌和超时，
+    // 不改变宿主、系统策略、CPU 硬上限或常驻任务的优先级。
+    private async Task<RunnerDescription> WaitForStartupAsync(Process child, Task<RunnerDescription> handshake, CancellationToken token)
+    {
+        using var delay = CancellationTokenSource.CreateLinkedTokenSource(token);
+        await Task.WhenAny(handshake, Task.Delay(TimeSpan.FromSeconds(3), delay.Token)).ConfigureAwait(false);
+        delay.Cancel();
+        if (handshake.IsCompleted || token.IsCancellationRequested) return await handshake.ConfigureAwait(false);
+        var raised = false;
+        try
+        {
+            if (child.PriorityClass == ProcessPriorityClass.Normal)
+            {
+                child.PriorityClass = ProcessPriorityClass.AboveNormal;
+                raised = true;
+            }
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // 不具备调度权限或子进程已退出时，仍由原握手任务报告确切结果。
+            return await handshake.ConfigureAwait(false);
+        }
+        if (!raised) return await handshake.ConfigureAwait(false);
+        try
+        {
+            try { diagnostic?.Invoke(package.Id, "Handshake", "Contended"); }
+            catch (Exception) { /* 诊断不影响协议。 */ }
+            return await handshake.ConfigureAwait(false);
+        }
+        finally
+        {
+            // 成功交付会话前必须恢复。恢复失败由外层统一回收 Runner，禁止带优先级运行日常任务。
+            if (!child.HasExited) child.PriorityClass = ProcessPriorityClass.Normal;
+        }
+    }
+
     private async Task<T> InvokeAsync<T>(string command,object? data,CancellationToken token,Func<BackgroundProgress,Task>? progress=null)
     {
         await EnsureStartedAsync(token).ConfigureAwait(false);

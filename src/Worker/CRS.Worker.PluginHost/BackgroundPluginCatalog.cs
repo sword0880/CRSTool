@@ -320,9 +320,25 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
         // 发行文件必须存在，逐层检查链接后以较大的缓冲区复核，不缓存已验证结果。
         using var stream = new FileStream(Contained(directory, relative), FileMode.Open, FileAccess.Read,
             FileShare.Read, 64 * 1024, FileOptions.SequentialScan);
-        if (!Convert.ToHexString(SHA256.HashData(stream)).Equals(hash, StringComparison.OrdinalIgnoreCase))
+        if (!FileDigest(stream).Equals(hash, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("后台发行包完整性验证失败。");
     }
+    // 大型依赖采用有界分块读取，减少多进程同时校验时的短读和哈希调用。逐文件完整核验不变。
+    private static string FileDigest(FileStream stream)
+    {
+        const int block = 256 * 1024;
+        if (stream.Length < block) return Convert.ToHexString(SHA256.HashData(stream));
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(block);
+        try
+        {
+            int count;
+            while ((count = stream.Read(buffer, 0, block)) > 0) hash.AppendData(buffer, 0, count);
+            return Convert.ToHexString(hash.GetHashAndReset());
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+
     public async ValueTask DisposeAsync()
     {
         EnsureResponsive(); // 不合作插件仍在运行时不得Stop/Dispose/Unload，必须退出进程。
