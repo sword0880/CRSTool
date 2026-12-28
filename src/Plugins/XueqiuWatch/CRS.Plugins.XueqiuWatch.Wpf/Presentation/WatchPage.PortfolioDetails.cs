@@ -55,7 +55,7 @@ public partial class WatchPage
     {
         if (sender is not Button { Tag: string code }) return;
         rebuilding = true;
-        PortfolioFilter.SelectedIndex = 0;
+        SetArchiveMode(false);
         PortfolioGroup.SelectedIndex = 0;
         rebuilding = false;
         PortfolioSearch.Text = code;
@@ -188,7 +188,6 @@ public partial class WatchPage
         Add(Label(h.History is { Complete: true } audit
             ? $"成功调仓 {h.Events} 次   ·   历史核对 {audit.Scanned} / {audit.Total} 条   ·   最早 {audit.Earliest:yyyy-MM-dd}"
             : h.History != null ? h.Coverage ?? "" : $"本地成功调仓 {h.Events} 次   ·   {h.Coverage}"));
-        if (AsOfDate.SelectedDate is { } date) Add(Label($"截至 {date:yyyy-MM-dd} 的成功调仓 · 北京时间", true));
         if (timeline.Count == 0) Add(Label("此范围暂无已保存的成功调仓。"));
         Add(Label("差值按百分点计算。列表摘要可能仅含部分证券，目标权重不代表实际成交。"));
         foreach (var row in timeline) Add(EventPanel(row, row == timeline[0]));
@@ -276,9 +275,6 @@ public partial class WatchPage
                 verify.Click += async (_, _) => await RunAsync(async () =>
                 {
                     var reply = await client.PortfoliosAsync(new(selected.Symbol, "verify-detail", selected.Revision, Cursor: row.Id), lifetime);
-                    rebuilding = true;
-                    AsOfDate.SelectedDate = row.Time.Date;
-                    rebuilding = false;
                     await FinishPortfolioAction(reply.Items.Single(), reply.RestrictedUntil);
                 });
                 content.Children.Add(verify);

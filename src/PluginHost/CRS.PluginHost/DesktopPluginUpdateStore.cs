@@ -99,10 +99,11 @@ public sealed class DesktopPluginUpdateStore(string storageRoot, Version hostVer
         AdvanceTransactionFor(package, InstallationStage.Switched, "PluginHotSwapStarting");
     }
     internal void RequireRestart() => restartRequired = true;
+    public bool HasLocalState => Read() is { Pending: not null } or { Active: not null } or { Starting: not null } or { Rejected: not null } || HasUnresolvedTransaction;
     internal bool HasSelectionForThisProcess()
     {
         if (selectedThisProcess) return selected is not null || restartRequired;
-        if (Read() is { Pending: not null } or { Active: not null } or { Starting: not null } or { Rejected: not null } || HasUnresolvedTransaction) return true;
+        if (HasLocalState) return true;
         selectedThisProcess = true;
         return false;
     }

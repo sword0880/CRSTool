@@ -10,7 +10,7 @@ using EyePath = System.Windows.Shapes.Path;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
 
-internal sealed class StockVisibilityEditor : WatchEditor
+internal sealed class StockVisibilityEditor : DirectoryPanel
 {
     private readonly WorkerWatchClient client;
     private readonly CancellationToken lifetime;
@@ -25,16 +25,14 @@ internal sealed class StockVisibilityEditor : WatchEditor
     private readonly Button prior;
     private readonly Button next;
     private int offset;
-    internal bool HasChanges { get; private set; }
-
-    internal StockVisibilityEditor(Window? owner, WorkerWatchClient client, CancellationToken lifetime, string market)
-        : base(owner, "股票显示设置", 540)
+    internal StockVisibilityEditor(WorkerWatchClient client, CancellationToken lifetime, string market,
+        Func<Func<Task>, Task> run, Action changed) : base(run, changed)
     {
         this.client = client;
         this.lifetime = lifetime;
         var stocks = new DataGrid
         {
-            Height = 352, RowHeight = 36, IsReadOnly = true, AutoGenerateColumns = false, CanUserAddRows = false,
+            MaxHeight = 310, MinHeight = 84, RowHeight = 34, HeadersVisibility = DataGridHeadersVisibility.Column, IsReadOnly = true, AutoGenerateColumns = false, CanUserAddRows = false,
             SelectionMode = DataGridSelectionMode.Single, ItemsSource = rows
         };
         stocks.SetResourceReference(StyleProperty, "UiDenseDataGrid");
@@ -64,9 +62,11 @@ internal sealed class StockVisibilityEditor : WatchEditor
         marketTabs.SelectedItem = active;
         active.Content = marketContent;
         marketTabs.SelectionChanged += MarketChanged;
-        Fields.Children.Add(marketTabs);
-        Finish(Action("关闭", Close));
-        Loaded += async (_, _) => await BrowseAsync(0);
+        var title = Heading("按市场设置显示范围");
+        title.Margin = new(0, 0, 0, 10);
+        var hint = new TextBlock { Text = "点击眼睛图标可隐藏或恢复股票。已采集的资料会保留。", TextWrapping = TextWrapping.Wrap, Margin = new(0, 10, 0, 0) };
+        hint.SetResourceReference(StyleProperty, "UiHintText");
+        Content = new StackPanel { Children = { title, marketTabs, hint } };
     }
 
     private async void MarketChanged(object sender, SelectionChangedEventArgs e)
@@ -112,7 +112,9 @@ internal sealed class StockVisibilityEditor : WatchEditor
         return new DataTemplate { VisualTree = button };
     }
 
-    private Task BrowseAsync(int requestedOffset) => WithFeedbackAsync(async () =>
+    internal Task LoadFirstPageAsync() => LoadPageAsync(0);
+    private Task BrowseAsync(int requestedOffset) => WithFeedbackAsync(() => LoadPageAsync(requestedOffset), lifetime);
+    private async Task LoadPageAsync(int requestedOffset)
     {
         var market = ((TabItem)marketTabs.SelectedItem).Header as string;
         async Task<StockVisibilityPage> ReadAsync(int start) =>
@@ -143,7 +145,7 @@ internal sealed class StockVisibilityEditor : WatchEditor
             ? Visibility.Visible : Visibility.Collapsed;
         page.Text = result.Total == 0 ? "暂无股票" : result.Total <= WatchProtocol.VisibilityStocksPerPage
             ? $"共 {result.Total} 只股票" : $"{offset + 1}–{offset + rows.Count} / {result.Total} 只股票";
-    }, lifetime);
+    }
 
     private Task ToggleAsync(StockRow row) => WithFeedbackAsync(async () =>
     {
@@ -152,7 +154,7 @@ internal sealed class StockVisibilityEditor : WatchEditor
         var hidden = !row.Hidden;
         await client.SetStockHiddenAsync(row.Security, hidden, lifetime);
         rows[index] = row with { Hidden = hidden };
-        HasChanges = true;
+        NotifyChanged();
     }, lifetime);
 
     private sealed record StockRow(Security Security, bool Hidden)

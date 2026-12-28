@@ -12,7 +12,7 @@ namespace CRS.DesktopClient.Services;
 /// <summary>重现历史页、插件页与侧栏折叠的组合，验证实际可见内容互斥。</summary>
 internal static class NavigationSurfaceSmokeChecks
 {
-    internal static async Task RunAsync(MainWindow window, Action<string> capture, bool portfolioLocal = false, bool watchLocal = false)
+    internal static async Task RunAsync(MainWindow window, Action<string> capture, bool portfolioLocal = false, bool watchLocal = false, bool hostOnly = false)
     {
         var navigation = (NavigationView)window.FindName("Navigation");
         var surface = (Border)window.FindName("PluginSurface");
@@ -34,6 +34,18 @@ internal static class NavigationSurfaceSmokeChecks
             await Task.Delay(100);
         }
         Console.Error.WriteLine($"smoke: plugin navigation ready elapsedMs={wait.ElapsedMilliseconds}");
+        if (hostOnly)
+        {
+            var entry = system.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Content, "插件管理"));
+            entry.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, entry));
+            await Task.Delay(350);
+            window.UpdateLayout();
+            if (host.Content is not PluginManagementPage { Rows.Count: 0 } || !surface.IsVisible || builtIn.IsVisible ||
+                navigation.MenuItems.OfType<NavigationViewItem>().Any(item => item.Content is "市场研究" or "观点追踪"))
+                throw new InvalidOperationException("纯宿主的插件管理或导航异常。");
+            Console.Error.WriteLine("smoke: 纯宿主历史页和空插件管理通过");
+            return;
+        }
         var research = navigation.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Content, "市场研究"));
         if (!Equals(research.Tag, "crs.national-team:national-team-workspace") || research.MenuItems.Count != 0)
             throw new InvalidOperationException("市场研究没有直达研究工作台。");
@@ -232,12 +244,16 @@ internal static class NavigationSurfaceSmokeChecks
             portfolio.ClearValue(FrameworkElement.WidthProperty);
             await Ready();
             if (!list.IsVisible || !tabs.IsVisible) throw new InvalidOperationException("恢复双栏失败。");
-            var date = (System.Windows.Controls.DatePicker)view.FindName("AsOfDate");
-            date.SelectedDate = new DateTime(2025, 12, 31);
-            await Ready();
-            capture("portfolio-history");
-            date.SelectedDate = null;
-            await Ready();
+            if (view.FindName("AsOfDate") != null || view.FindName("PortfolioFilter") != null ||
+                view.FindName("PortfolioSearch") is not System.Windows.Controls.TextBox { IsVisible: true })
+                throw new InvalidOperationException("组合筛选区异常。");
+            var archive = (ButtonBase)view.FindName("ArchiveToggle");
+            foreach (var expected in new[] { "返回组合", "已归档" })
+            {
+                archive.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, archive));
+                await Ready();
+                if (!Equals(archive.Content, expected)) throw new InvalidOperationException("归档切换失败。");
+            }
             Console.Error.WriteLine("smoke: 组合四个页签、窄屏返回列表与重新选中通过");
         }
         if (new[] { "LoginButton", "AuthorsButton", "PortfolioLoginButton", "StockVisibilityButton", "DiagnosticToggle" }
@@ -298,8 +314,12 @@ internal static class NavigationSurfaceSmokeChecks
             {
                 items.Single(x => Equals(x.Header, title)).IsSelected = true;
                 await LoadedSection(title);
-                if (title is "作者管理" or "股票显示" && !((FrameworkElement)dialog.FindName("OpenDirectory")).IsVisible)
-                    throw new InvalidOperationException("名单管理入口缺失。");
+                if (title is "作者管理" or "股票显示")
+                {
+                    if (Find<System.Windows.Controls.DataGrid>(form) is not { IsVisible: true, ActualHeight: > 60 })
+                        throw new InvalidOperationException($"{title}没有内嵌可用的表格。");
+                    capture(title == "作者管理" ? "author-management" : "stock-visibility");
+                }
                 if (title == "原帖浏览器")
                 {
                     if (Find<System.Windows.Controls.CheckBox>(form) == null) throw new InvalidOperationException("浏览器选项缺失。");

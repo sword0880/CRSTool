@@ -26,6 +26,8 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
     private readonly string market;
     private readonly Dictionary<Section, TreeViewItem> entries = [];
     private readonly Dictionary<string, WatchSettingsForm> forms = [];
+    private AuthorEditor? authorEditor;
+    private StockVisibilityEditor? stockEditor;
     private bool busy;
     private string current = "";
     internal bool AuthorsChanged { get; private set; }
@@ -114,7 +116,6 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
         bool directory = current is "作者管理" or "股票显示";
         Card.Visibility = Visible(!diagnostic);
         PortfolioDiagnostic.Visibility = Visible(diagnostic);
-        DirectoryPanel.Visibility = Visible(directory);
         PortfolioManager.Visibility = Visible(current == "组合管理");
         FormHost.Content = null;
         UpdateActions();
@@ -125,9 +126,23 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
         }
         if (directory)
         {
-            DirectoryHint.Text = current == "作者管理" ? "可按组维护作者，也可批量调整采集状态。修改将在作者清单中保存。" :
-                "隐藏股票只影响清单显示，已采集的资料会保留。可随时在这里恢复显示。";
-            OpenDirectory.Content = current == "作者管理" ? "管理作者与分组" : "管理股票显示";
+            await RunSettingsAsync(async () =>
+            {
+                if (current == "作者管理")
+                {
+                    authorEditor ??= new AuthorEditor(this, (await client.ReadDirectoryAsync(false, lifetime)).Authors,
+                        client, lifetime, RunSettingsAsync, () => AuthorsChanged = true);
+                    FormHost.Content = authorEditor;
+                }
+                else
+                {
+                    var first = stockEditor == null;
+                    var stocks = stockEditor ?? new StockVisibilityEditor(client, lifetime, market, RunSettingsAsync, () => StocksChanged = true);
+                    FormHost.Content = stocks;
+                    if (first) await stocks.LoadFirstPageAsync();
+                    stockEditor = stocks;
+                }
+            });
             return;
         }
         if (diagnostic) { await RunSettingsAsync(RefreshPortfolioAsync); return; }
@@ -202,22 +217,6 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
             Feedback.Text = "已填入默认值，保存后生效。";
         }
     }
-
-    private async void ManageDirectory(object sender, RoutedEventArgs e) => await RunSettingsAsync(async () =>
-    {
-        if (current == "作者管理")
-        {
-            var authors = (await client.ReadDirectoryAsync(false, lifetime)).Authors;
-            new AuthorEditor(this, authors, client, lifetime).ShowDialog();
-            AuthorsChanged = true;
-        }
-        else
-        {
-            var dialog = new StockVisibilityEditor(this, client, lifetime, market);
-            dialog.ShowDialog();
-            StocksChanged |= dialog.HasChanges;
-        }
-    });
 
     private async Task RunSettingsAsync(Func<Task> action)
     {

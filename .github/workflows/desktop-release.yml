@@ -99,20 +99,19 @@ jobs:
             }
             throw
           }
-      - name: Package and smoke-test the published desktop and plugins
+      - name: Package and smoke-test the standalone desktop host
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $package = Join-Path $env:RUNNER_TEMP 'desktop'
           $env:CRS_SYMBOLS_ROOT = Join-Path $env:RUNNER_TEMP 'desktop-symbols'
-          ./tests/Publish-Plugins.ps1 -DesktopOnly -OutputDirectory $package
+          ./tests/Publish-Plugins.ps1 -HostOnly -OutputDirectory $package
           $desktop = Join-Path $package 'CRS.Desktop.Wpf.dll'
-          foreach ($mode in '--overview-only', '--navigation-plugins-only') {
+          foreach ($mode in '--overview-only', '--host-only') {
             dotnet $desktop --smoke-test $mode
             if ($LASTEXITCODE -ne 0) { throw "Packaged desktop smoke test failed ($mode)." }
           }
-          $notices = Join-Path $env:RUNNER_TEMP 'acceptance/licenses'
-          Copy-Item -LiteralPath $notices -Destination (Join-Path $package 'ThirdPartyNotices') -Recurse
+          ./tests/Collect-DependencyLicenses.ps1 -HostOnly -OutputDirectory (Join-Path $package 'ThirdPartyNotices')
           ./tools/desktop/Test-DesktopPackage.ps1 -DesktopDirectory $package
       - uses: actions/upload-artifact@v6
         with:
@@ -126,28 +125,6 @@ jobs:
           path: ${{ runner.temp }}/desktop-symbols
           if-no-files-found: error
           retention-days: 30
-      - name: Build first-install packages for this desktop version
-        shell: pwsh
-        run: |
-          $package = Join-Path $env:RUNNER_TEMP 'desktop'
-          $output = Join-Path $env:RUNNER_TEMP 'desktop-plugins'
-          $plugins = Get-Content (Join-Path $package 'Plugins/trusted-plugins.json') -Raw | ConvertFrom-Json
-          foreach ($plugin in $plugins) {
-            $id, $version = $plugin.Directory.Split('/')
-            $pluginOutput = Join-Path $output $id
-            ./tools/desktop/New-DesktopPluginRelease.ps1 -PluginId $id -PluginVersion $version -DesktopDirectory $package -OutputDirectory $pluginOutput
-            $archive = (Get-ChildItem -LiteralPath $pluginOutput -Filter '*.zip' -File).FullName
-            dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --desktop-plugin-package-checks (Join-Path $package 'Plugins') $archive $version
-            if ($LASTEXITCODE -ne 0) { throw "First-install plugin verification failed for $id." }
-          }
-      - uses: actions/upload-artifact@v6
-        with:
-          name: first-install-plugins
-          path: |
-            ${{ runner.temp }}/desktop-plugins/**/*.zip
-            ${{ runner.temp }}/desktop-plugins/**/*.zip.json
-          if-no-files-found: error
-
   candidate:
     needs: [preflight, package]
     if: ${{ !cancelled() && needs.package.result == 'success' }}
@@ -167,10 +144,6 @@ jobs:
         with:
           name: desktop-package
           path: ${{ runner.temp }}/desktop
-      - uses: actions/download-artifact@v7
-        with:
-          name: first-install-plugins
-          path: ${{ runner.temp }}/desktop-plugins
       - name: Package the unsigned desktop and generate SHA-256 checksums
         shell: pwsh
         timeout-minutes: 4
@@ -224,10 +197,6 @@ jobs:
           $project = [xml](Get-Content -Raw src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj)
           $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
           $release = Join-Path $env:RUNNER_TEMP 'desktop-release'
-          $pluginAssets = Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'desktop-plugins') -File -Recurse
-          foreach ($asset in $pluginAssets) {
-            Copy-Item -LiteralPath $asset.FullName -Destination $release
-          }
           $archive = Get-Item -LiteralPath (Join-Path $release "CRS.Desktop.Wpf-$version-win-x64.zip")
           $setup = Get-Item -LiteralPath (Join-Path $release 'CRS-Desktop-Setup-x64.exe')
           @{

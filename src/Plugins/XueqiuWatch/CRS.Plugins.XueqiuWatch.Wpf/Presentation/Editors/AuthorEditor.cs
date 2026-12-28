@@ -10,8 +10,9 @@ using SymbolRegular = Wpf.Ui.Controls.SymbolRegular;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
 
-internal sealed class AuthorEditor : WatchEditor
+internal sealed class AuthorEditor : DirectoryPanel
 {
+    private readonly Window owner;
     private readonly WorkerWatchClient client;
     private readonly CancellationToken lifetime;
     private readonly DataGrid list = new()
@@ -19,7 +20,7 @@ internal sealed class AuthorEditor : WatchEditor
         AutoGenerateColumns = false, IsReadOnly = true, CanUserAddRows = false, CanUserDeleteRows = false,
         CanUserReorderColumns = false, HeadersVisibility = DataGridHeadersVisibility.Column,
         SelectionMode = DataGridSelectionMode.Extended, EnableRowVirtualization = true, EnableColumnVirtualization = true, CanUserSortColumns = false, SelectionUnit = DataGridSelectionUnit.FullRow,
-        GridLinesVisibility = DataGridGridLinesVisibility.Horizontal, RowHeight = 38
+        GridLinesVisibility = DataGridGridLinesVisibility.Horizontal, RowHeight = 34, MinHeight = 84, MaxHeight = 310
     };
     private readonly ComboBox scope = new()
     {
@@ -41,7 +42,7 @@ internal sealed class AuthorEditor : WatchEditor
     private int matchedCount;
     private int scopeCount;
     private bool bindingFilters;
-    private readonly TextBox search = new() { Height = 36, MaxLength = 120, MinWidth = 160, FontSize = 13, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "搜索作者名称或账号 ID" };
+    private readonly global::Wpf.Ui.Controls.TextBox search = new() { PlaceholderText = "作者名称或账号 ID", Height = 36, MaxLength = 120, MinWidth = 160, FontSize = 13, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "搜索作者名称或账号 ID" };
     private readonly ComboBox group = new() { Height = 36, FontSize = 13, VerticalContentAlignment = VerticalAlignment.Center, DisplayMemberPath = nameof(GroupChoice.Label) };
     private readonly ComboBox tracking = new() { Height = 36, FontSize = 13, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly TextBlock pageText = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 8, 0) };
@@ -56,21 +57,19 @@ internal sealed class AuthorEditor : WatchEditor
 
     private Author? SelectedAuthor => (list.SelectedItem as AuthorRow)?.Author;
 
-    public AuthorEditor(Window? owner, Author[] authors, WorkerWatchClient client, CancellationToken lifetime)
-        : base(owner, "雪球观察名单", 900)
+    public AuthorEditor(Window owner, Author[] authors, WorkerWatchClient client, CancellationToken lifetime,
+        Func<Func<Task>, Task> run, Action changed) : base(run, changed)
     {
+        this.owner = owner;
         this.client = client;
         this.lifetime = lifetime;
-        SizeToContent = SizeToContent.Manual;
-        Height = 630;
-        MinWidth = 570;
-        MinHeight = 380;
-
         scope.ItemsSource = new[] { "观察名单", "已移出名单" };
         scope.SelectedIndex = 0;
         AutomationProperties.SetName(scope, "作者名单范围");
 
-        var add = CreateAddMenuButton();
+        var add = AsyncAction("添加作者", () => EditAuthorAsync(null));
+        add.SetResourceReference(StyleProperty, "UiPrimaryButton");
+        var import = AsyncAction("Excel 导入", ImportAuthorsAsync);
         edit = IconButton(AsyncAction("编辑所选作者", () => EditAuthorAsync(SelectedAuthor)), SymbolRegular.Edit20);
         remove = MenuAction("移出观察名单", SymbolRegular.PersonDelete20, RemoveAuthorAsync);
         restore = MenuAction("恢复作者并继续跟踪", SymbolRegular.PersonAdd20, RestoreAuthorAsync);
@@ -106,6 +105,7 @@ internal sealed class AuthorEditor : WatchEditor
         more.ContextMenu = menu;
         menu.PlacementTarget = more;
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        actions.Children.Add(import);
         actions.Children.Add(add);
         actions.Children.Add(edit);
         actions.Children.Add(more);
@@ -113,7 +113,6 @@ internal sealed class AuthorEditor : WatchEditor
         DockPanel.SetDock(actions, Dock.Right);
         var summary = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         summary.Children.Add(scope);
-        summary.Children.Add(count);
         var toolbar = new DockPanel { Margin = new(0, 0, 0, 12) };
         toolbar.Children.Add(actions);
         DockPanel.SetDock(summary, Dock.Left);
@@ -144,9 +143,6 @@ internal sealed class AuthorEditor : WatchEditor
         VirtualizingPanel.SetIsVirtualizing(list, true);
         VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
         ScrollViewer.SetCanContentScroll(list, true);
-        list.SetResourceReference(DataGrid.ColumnHeaderStyleProperty, "UiPluginTableHeader");
-        list.SetResourceReference(DataGrid.RowStyleProperty, "UiPluginTableRow");
-        list.SetResourceReference(DataGrid.CellStyleProperty, "UiPluginTableCell");
         AutomationProperties.SetName(list, "观察名单作者");
         list.ToolTip = "Ctrl/Shift 多选当前页作者，通过更多菜单批量操作";
         var cellText = new Style(typeof(TextBlock), DataGridTextColumn.DefaultElementStyle);
@@ -156,9 +152,9 @@ internal sealed class AuthorEditor : WatchEditor
         foreach (var (header, property, width) in new (string, string, DataGridLength)[]
         {
             ("作者", nameof(AuthorRow.Name), new(1, DataGridLengthUnitType.Star)),
-            ("雪球账号 ID", nameof(AuthorRow.Account), new(146)),
-            ("分组", nameof(AuthorRow.Group), new(128)),
-            ("跟踪状态", nameof(AuthorRow.TrackingStatus), new(105)), ("优先级", nameof(AuthorRow.PriorityLabel), new(80))
+            ("雪球账号 ID", nameof(AuthorRow.Account), new(120)),
+            ("分组", nameof(AuthorRow.Group), new(1, DataGridLengthUnitType.Star)),
+            ("跟踪状态", nameof(AuthorRow.TrackingStatus), new(84)), ("优先级", nameof(AuthorRow.PriorityLabel), new(80))
         })
         {
             list.Columns.Add(new DataGridTextColumn
@@ -183,30 +179,21 @@ internal sealed class AuthorEditor : WatchEditor
         table.Children.Add(empty);
         empty.SetResourceReference(StyleProperty, "UiHintText");
 
-        count.SetResourceReference(StyleProperty, "UiHintText");
+        count.SetResourceReference(StyleProperty, "UiSectionTitle");
         status.SetResourceReference(StyleProperty, "UiStatusText");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        var close = IconButton(Action("关闭", Close), SymbolRegular.Dismiss20);
-        close.HorizontalAlignment = HorizontalAlignment.Right;
-        close.Margin = new(0, 10, 0, 0);
-        var footer = new StackPanel();
-        footer.Children.Add(status);
-        footer.Children.Add(ErrorText);
-        var bottom = new DockPanel();
-        DockPanel.SetDock(close, Dock.Right);
-        bottom.Children.Add(close);
-        bottom.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { pageText, previous, next } });
-        footer.Children.Add(bottom);
-        ErrorText.Margin = new(0);
-        DockPanel.SetDock(toolbar, Dock.Top);
-        DockPanel.SetDock(footer, Dock.Bottom);
-
-        var layout = new DockPanel { Margin = new(18) };
+        var layout = new StackPanel();
+        var bottom = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 10, 0, 0) };
+        bottom.Children.Add(pageText);
+        bottom.Children.Add(previous);
+        bottom.Children.Add(next);
         layout.Children.Add(toolbar);
-        DockPanel.SetDock(filters, Dock.Top);
         layout.Children.Add(filters);
-        layout.Children.Add(footer);
+        count.Margin = new(0, 0, 0, 8);
+        layout.Children.Add(count);
         layout.Children.Add(table);
+        layout.Children.Add(bottom);
+        layout.Children.Add(status);
         Content = layout;
         SetAuthors(authors, null);
     }
@@ -295,10 +282,11 @@ internal sealed class AuthorEditor : WatchEditor
         if (author?.Archived == true) return;
         var groups = allAuthors.Where(row => !row.Archived).Select(row => row.Group).OfType<string>()
             .Distinct(StringComparer.Ordinal).Order(StringComparer.CurrentCulture).ToArray();
-        var dialog = new AuthorDetailsEditor(this, author, groups, client, lifetime);
+        var dialog = new AuthorDetailsEditor(owner, author, groups, client, lifetime);
         if (dialog.ShowDialog() == true)
             await WithFeedbackAsync(async () =>
             {
+                NotifyChanged();
                 ShowStatus("作者已保存。");
                 if (dialog.SavedActive && author?.Active != true)
                     ShowStatus(await client.StartBackfillAsync(dialog.SavedAccount, author is null, lifetime));
@@ -314,7 +302,7 @@ internal sealed class AuthorEditor : WatchEditor
 
     private Task RegroupAsync()
     {
-        var dialog = new GroupEditor(this, allAuthors.Select(a => a.Group).OfType<string>().Distinct().ToArray());
+        var dialog = new GroupEditor(owner, allAuthors.Select(a => a.Group).OfType<string>().Distinct().ToArray());
         return dialog.ShowDialog() == true
             ? ChangeAuthorsAsync("修改分组", a => a with { Group = dialog.Group }, a => !a.Archived)
             : Task.CompletedTask;
@@ -325,7 +313,7 @@ internal sealed class AuthorEditor : WatchEditor
     {
         var targets = SelectedAuthors.Where(eligible).ToArray();
         if (targets.Length == 0) return;
-        if (MessageBox.Show(this, $"对当前页选中的 {targets.Length} 位作者执行：{action}？", "确认操作",
+        if (MessageBox.Show(owner, $"对当前页选中的 {targets.Length} 位作者执行：{action}？", "确认操作",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         var saved = 0;
         try
@@ -333,6 +321,7 @@ internal sealed class AuthorEditor : WatchEditor
             foreach (var author in targets)
             {
                 await client.SaveAsync(new("author-save", Author: change(author)), lifetime);
+                NotifyChanged();
                 saved++;
             }
             ShowStatus($"已完成 {saved} 位作者：{action}。");
@@ -374,7 +363,7 @@ internal sealed class AuthorEditor : WatchEditor
             Title="导入雪球观察名单",
             Filter="Excel 工作簿 (*.xlsx;*.xls)|*.xlsx;*.xls"
         };
-        return picker.ShowDialog(this)==true?ImportWorkbookAsync(picker.FileName):Task.CompletedTask;
+        return picker.ShowDialog(owner)==true?ImportWorkbookAsync(picker.FileName):Task.CompletedTask;
     }
 
     private Task ImportWorkbookAsync(string path) => WithFeedbackAsync(async () =>
@@ -386,8 +375,8 @@ internal sealed class AuthorEditor : WatchEditor
         catch(InvalidDataException error){throw new ArgumentException(error.Message,error);}
         var summary=$"工作表「{preview.Sheet}」\n可导入 {preview.Authors.Length} 位，重复 {preview.Duplicates} 行，无效 {preview.InvalidRows} 行。";
         if(preview.Issues.Length>0)summary+="\n\n"+string.Join("\n",preview.Issues);
-        if(preview.Authors.Length==0){MessageBox.Show(this,summary,"导入观察名单");return;}
-        if(MessageBox.Show(this,summary+"\n\n导入后启用跟踪，已有作者保留。是否继续？","导入观察名单",
+        if(preview.Authors.Length==0){MessageBox.Show(owner,summary,"导入观察名单");return;}
+        if(MessageBox.Show(owner,summary+"\n\n导入后启用跟踪，已有作者保留。是否继续？","导入观察名单",
                 MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
 
         var saved=0;
@@ -397,6 +386,7 @@ internal sealed class AuthorEditor : WatchEditor
             foreach(var author in preview.Authors)
             {
                 await client.SaveAsync(new("author-save",Author:author),lifetime);
+                NotifyChanged();
                 saved++;
                 if (saved % 25 == 0 || saved == preview.Authors.Length)
                     ShowStatus($"正在导入作者：{saved} / {preview.Authors.Length}");
@@ -418,28 +408,6 @@ internal sealed class AuthorEditor : WatchEditor
     {
         status.Text = message;
         status.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private Button CreateAddMenuButton()
-    {
-        var menu = new ContextMenu { Placement = PlacementMode.Bottom };
-        menu.Items.Add(MenuAction("手动添加", SymbolRegular.PersonAdd20, () => EditAuthorAsync(null)));
-        menu.Items.Add(MenuAction("从 Excel 导入", SymbolRegular.Table20, ImportAuthorsAsync));
-
-        var button = Action("添加作者", () => menu.IsOpen = true);
-        button.Height = 36;
-        button.Padding = new(10, 0, 8, 0);
-        button.SetResourceReference(StyleProperty, "UiPrimaryButton");
-        AutomationProperties.SetName(button, "添加作者");
-        button.ToolTip = "手动添加或从 Excel 导入";
-        var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        content.Children.Add(new SymbolIcon { Symbol = SymbolRegular.PersonAdd20, FontSize = 18, VerticalAlignment = VerticalAlignment.Center });
-        content.Children.Add(new TextBlock { Text = "添加作者", Margin = new(6, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center });
-        content.Children.Add(new SymbolIcon { Symbol = SymbolRegular.ChevronDown16, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
-        button.Content = content;
-        button.ContextMenu = menu;
-        menu.PlacementTarget = button;
-        return button;
     }
 
     private static Button IconButton(Button button, SymbolRegular symbol)

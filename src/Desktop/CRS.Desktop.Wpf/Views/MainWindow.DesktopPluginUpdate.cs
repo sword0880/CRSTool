@@ -76,6 +76,8 @@ public partial class MainWindow
                 foreach (var id in desktopPluginUpdates.Keys)
                 {
                     token.ThrowIfCancellationRequested();
+                    // 未安装的插件只能由用户从市场主动选择。
+                    if (InstalledPluginVersion(id).Major == 0 && !desktopPluginUpdates[id].HasLocalState) continue;
                     // A manual operation or host installation must not consume a scheduled check.
                     if (checkingPluginUpdate || desktopInstallGate.IsInstalling || desktopInstallGate.InstalledUpdate is not null)
                         break;

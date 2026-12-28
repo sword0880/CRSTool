@@ -823,6 +823,35 @@ internal static class DesktopPluginUpdateChecks
             .ReadAsync(default)).GetAwaiter().GetResult();
     }
 
+    // 使用发行目录的空索引，同时验证两个独立通道的首次激活和下次启动。
+    internal static async Task VerifyPairAsync(string storage, string root, string xZip, Version x, string nZip, Version n)
+    {
+        var packages = new[] { (DesktopPluginChannel.Xueqiu, xZip, x), (DesktopPluginChannel.NationalTeam, nZip, n) };
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var stores = new Dictionary<string, DesktopPluginUpdateStore>();
+            foreach (var (channel, zip, version) in packages)
+            {
+                var store = Store(storage, channel);
+                stores.Add(channel.Id, store);
+                if (pass > 0) continue;
+                if (store.HasLocalState) throw new Exception("空宿主出现未选择的插件。");
+                using var http = new HttpClient(new FakeGitHub(version, File.ReadAllBytes(zip), channel) { PublicOnly = true });
+                await StageAsync(new DesktopPluginReleaseService(http, Host), new Version(0, 0, 0), store);
+            }
+            await using var runtime = new PluginRuntime(root, storage, validatePage: (_, _) => Task.CompletedTask,
+                hostVersion: Host, desktopUpdates: stores);
+            await runtime.StartAsync();
+            foreach (var (channel, _, version) in packages)
+            {
+                var status = runtime.Statuses.Single(p => p.Id == channel.Id);
+                if (status.State != PluginState.Started || status.Version != version.ToString(3))
+                    throw new Exception($"{channel.Id} 独立安装异常，{status.State} {status.Error}");
+            }
+        }
+        Console.WriteLine("PASS 两个独立插件共同首装及再次加载。");
+    }
+
     internal static async Task VerifyPublishedPackageAsync(string storage, string bundled, string archive, Version version)
     {
         var nationalTeam = Path.GetFileName(archive).StartsWith("CRS.NationalTeam.", StringComparison.Ordinal);
@@ -831,7 +860,7 @@ internal static class DesktopPluginUpdateChecks
         using var http = new HttpClient(new FakeGitHub(version, File.ReadAllBytes(archive), channel) { PublicOnly = true });
         await StageAsync(new DesktopPluginReleaseService(http, Host), new Version(0,0,0), store);
         var other = Store(storage, nationalTeam ? DesktopPluginChannel.Xueqiu : DesktopPluginChannel.NationalTeam);
-        if (other.PendingVersion is not null) throw new Exception("A plugin update leaked into the other update channel.");
+        if (other.HasLocalState || !store.HasLocalState) throw new Exception("A plugin update leaked into the other update channel.");
         await CheckStartupAsync(Path.Combine(storage,"no-bundled-plugins"), storage, store, version);
         await CheckStartupAsync(Path.Combine(storage,"no-bundled-plugins"), storage, Store(storage,channel), version);
         Console.WriteLine("PASS packaged plugin was verified and loaded twice against its WPF baseline without bundled plugins.");

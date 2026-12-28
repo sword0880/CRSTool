@@ -1,4 +1,4 @@
-param([string]$OutputDirectory = (Join-Path $PSScriptRoot '../artifacts/acceptance/licenses'))
+param([string]$OutputDirectory = (Join-Path $PSScriptRoot '../artifacts/acceptance/licenses'), [switch]$HostOnly)
 $ErrorActionPreference = 'Stop'
 $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $output = [IO.Path]::GetFullPath($OutputDirectory)
@@ -15,6 +15,7 @@ $projects = @(
     'src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'
 )
 foreach ($project in $projects) {
+    if ($HostOnly -and $project -like 'src/Plugins/*') { continue }
     $assets = Get-Content -LiteralPath (Join-Path $repository "$project/obj/project.assets.json") -Raw | ConvertFrom-Json -AsHashtable
     foreach ($entry in $assets.libraries.GetEnumerator()) {
         if ($entry.Value.type -ne 'package' -or $inventory.ContainsKey($entry.Key)) { continue }

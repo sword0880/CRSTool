@@ -55,9 +55,6 @@ public partial class WatchPage : UserControl
         IsEnabled = false;
         InitializeComponent();
         Details.Configure(client, lifetime, RunAsync);
-        PortfolioFilter.ItemsSource = new[] { "全部", "未读", "异常", "暂停", "归档" };
-        PortfolioFilter.SelectedIndex = 0;
-        AsOfDate.DisplayDateEnd = WatchProtocol.BeijingNow.Date;
         PortfolioTabs.SelectedIndex = 0;
         ViewTabs.SelectedIndex = 0;
         PeriodFilter.DisplayMemberPath = nameof(ReviewPeriod.Label);
@@ -504,7 +501,7 @@ public partial class WatchPage : UserControl
         if (dialog.PortfoliosChanged || dialog.SessionChanged)
         {
             rebuilding = true;
-            PortfolioFilter.SelectedIndex = 0;
+            SetArchiveMode(false);
             PortfolioGroup.SelectedIndex = 0;
             rebuilding = false;
             PortfolioSearch.Text = filterText = dialog.LocateSymbol ?? "";

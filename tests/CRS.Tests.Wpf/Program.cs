@@ -54,6 +54,10 @@ if(args is ["--worker-release-checks"]){await WorkerGitHubUpdateChecks.RunAsync(
 if(args is ["--desktop-release-checks"]){await DesktopUpdateChecks.RunAsync();return;}
 if(args is ["--desktop-plugin-update-checks",var pluginUpdateBaseline])
 {await DesktopPluginUpdateChecks.RunAcceptanceSuiteAsync(pluginUpdateBaseline);return;}
+if(args is ["--desktop-plugin-pair-checks",var pairRoot,var pairX,var pairXVersion,var pairN,var pairNVersion])
+{await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-pair-probe",pairRoot,pairX,pairXVersion,pairN,pairNVersion);return;}
+if(args is ["--desktop-plugin-pair-probe",var pairStorage,var hostRoot,var xArchive,var xVersion,var nArchive,var nVersion])
+{await DesktopPluginUpdateChecks.VerifyPairAsync(pairStorage,hostRoot,xArchive,Version.Parse(xVersion),nArchive,Version.Parse(nVersion));return;}
 if(args is ["--desktop-plugin-package-checks",var pluginPackageBaseline,var pluginArchive,var pluginPackageVersion])
 {await DesktopPluginUpdateChecks.RunInChildAsync("--desktop-plugin-package-probe",pluginPackageBaseline,pluginArchive,pluginPackageVersion);return;}
 if(args is ["--desktop-plugin-update-probe",var pluginUpdateStorage,var pluginUpdateSource])

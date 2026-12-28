@@ -230,10 +230,8 @@
     <WrapPanel>
     <ComboBox x:Name="PortfolioGroup" MinWidth="160" MaxWidth="250" VerticalAlignment="Center"
               AutomationProperties.Name="组合分组" SelectionChanged="PortfolioFilterChanged" Margin="0,0,8,3"/>
-    <TextBlock Text="调仓截至" VerticalAlignment="Center" Style="{DynamicResource UiHintText}" Margin="6,0,8,3"/>
-    <DatePicker x:Name="AsOfDate" ToolTip="查看截至所选日期的调仓记录" AutomationProperties.Name="调仓截至日期"
-                Width="156" VerticalAlignment="Center" SelectedDateChanged="AsOfChanged" Margin="0,0,6,3"/>
     <Button Content="最新调仓" Click="ReturnToLatest" Style="{DynamicResource UiGhostButton}" Margin="0,0,8,3"/>
+    <Button x:Name="ArchiveToggle" Content="已归档" Click="ToggleArchived" Style="{DynamicResource UiGhostButton}" Margin="0,0,8,3"/>
     <Button Content="刷新列表" Click="RefreshPortfolio" Style="{DynamicResource UiSecondaryButton}" Margin="0,0,8,3"/>
     <TextBlock Text="在右上角齿轮中添加或导入组合" VerticalAlignment="Center" Style="{DynamicResource UiHintText}" Margin="4,0,0,3"/>
     </WrapPanel>
@@ -294,10 +292,6 @@
          </Button.Style>
         </Button>
        </Grid>
-       <DockPanel Margin="0,0,0,6">
-        <Button Content="搜索" DockPanel.Dock="Right" Click="ApplyPortfolioFilter" Style="{DynamicResource UiSecondaryButton}" Margin="6,0,0,0"/>
-        <ComboBox x:Name="PortfolioFilter" AutomationProperties.Name="筛选组合" SelectionChanged="PortfolioFilterChanged"/>
-       </DockPanel>
       </StackPanel>
       <DockPanel x:Name="PortfolioPaging" DockPanel.Dock="Bottom" Margin="0,6,0,0">
        <Button Content="上一页" x:Name="EarlierPortfolio" Click="PagePortfolio" Style="{DynamicResource UiGhostButton}"/>

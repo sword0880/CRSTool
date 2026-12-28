@@ -133,7 +133,7 @@ public partial class WatchPage
         try
         {
             PortfolioList.ItemsSource = null;
-            var condition = PortfolioFilter.SelectedItem as string;
+            var condition = archivedOnly ? "归档" : "全部";
             var group = PortfolioGroup.SelectedItem as string;
             var query = new PortfolioCommand("", Offset: portfolioOffset, Search: filterText, Filter: condition,
                 Group: group switch { null or "全部分组" => null, "未分组" => "", _ => group });
@@ -196,15 +196,11 @@ public partial class WatchPage
     private async Task ShowPortfolioAsync(PortfolioHeader header)
     {
         ResetPortfolioPane();
-        var cursor = AsOfDate.SelectedDate is { } date
-            ? $"{new DateTimeOffset(DateTime.SpecifyKind(date.Date, DateTimeKind.Unspecified), TimeSpan.FromHours(8)).AddDays(1).ToUnixTimeMilliseconds()}:"
-            : null;
         var page = await client.PortfoliosAsync(new(header.Symbol, "detail", header.Revision), lifetime);
-        var events = cursor == null ? page : await client.PortfoliosAsync(new(header.Symbol, "detail", header.Revision, Cursor: cursor), lifetime);
         selectedPortfolio = page.Items.Single();
         snapshot = page.Snapshot;
-        timeline.AddRange(events.Events ?? []);
-        nextEvent = events.Next;
+        timeline.AddRange(page.Events ?? []);
+        nextEvent = page.Next;
         originEvent = page.Events?.FirstOrDefault(x => x.Id == snapshot?.Source);
         PortfolioName.Text = header.Name.Length == 0 ? header.Symbol : header.Name;
         PortfolioByline.Text = $"{header.Symbol}   ·   {header.Manager}   ·   {header.State}   ·   最近同步 {Moment(header.Synced)}";
@@ -246,17 +242,23 @@ public partial class WatchPage
 
     private PortfolioEvent? originEvent;
 
-    private async void AsOfChanged(object sender, SelectionChangedEventArgs e)
+    private bool archivedOnly;
+
+    private void SetArchiveMode(bool archived)
     {
-        if (!loaded || rebuilding || selectedPortfolio is not { } header) return;
-        PortfolioTabs.SelectedIndex = 0;
-        await RunAsync(() => ShowPortfolioAsync(header));
+        archivedOnly = archived;
+        ArchiveToggle.Content = archived ? "返回组合" : "已归档";
+    }
+
+    private async void ToggleArchived(object sender, RoutedEventArgs e)
+    {
+        SetArchiveMode(!archivedOnly);
+        await RunAsync(SearchPortfolioAsync);
     }
 
     private void ReturnToLatest(object sender, RoutedEventArgs e)
     {
         PortfolioTabs.SelectedIndex = 0;
-        AsOfDate.SelectedDate = null;
         PortfolioScroll.ScrollToTop();
     }
 
@@ -283,7 +285,6 @@ public partial class WatchPage
         PortfolioSearch.Clear();
         await RunAsync(SearchPortfolioAsync);
     }
-    private async void ApplyPortfolioFilter(object sender, RoutedEventArgs e) => await RunAsync(SearchPortfolioAsync);
     private Task SearchPortfolioAsync()
     {
         portfolioOffset = 0;
@@ -302,9 +303,7 @@ public partial class WatchPage
         var reply = await client.PortfoliosAsync(new(header.Symbol, action, header.Revision), lifetime);
         if (action is "follow" or "delete" or "archive")
         {
-            rebuilding = true;
-            PortfolioFilter.SelectedIndex = 0;
-            rebuilding = false;
+            SetArchiveMode(false);
             PortfolioSearch.Text = filterText = "";
             portfolioOffset = 0;
         }

@@ -124,10 +124,6 @@
                       Style="{DynamicResource UiHintText}" TextWrapping="Wrap" VerticalAlignment="Center"/>
           </DockPanel>
          </StackPanel>
-         <StackPanel x:Name="DirectoryPanel" Visibility="Collapsed">
-          <TextBlock x:Name="DirectoryHint" TextWrapping="Wrap" Margin="0,0,0,16"/>
-          <ui:Button x:Name="OpenDirectory" HorizontalAlignment="Left" Click="ManageDirectory"/>
-         </StackPanel>
         </Grid>
        </Border>
        <Grid x:Name="PortfolioDiagnostic" Visibility="Collapsed">

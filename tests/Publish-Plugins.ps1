@@ -1,10 +1,11 @@
 param([string]$OutputDirectory = "$PSScriptRoot/../artifacts/plugin-preview", [switch]$IncludeDemo, [ValidateSet('Debug','Release')][string]$Configuration='Release',
-    [switch]$DesktopOnly)
+    [switch]$DesktopOnly, [switch]$HostOnly)
+if ($HostOnly -and ($IncludeDemo -or $DesktopOnly)) { throw '纯宿主不能和插件集成预览模式混用。' }
+# DesktopOnly 是含插件的本地集成预览。正式发行仅使用 HostOnly。
+if ($HostOnly) { $DesktopOnly = $true }
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 Import-Module (Join-Path $repo 'tools/release/ReleaseVersions.psm1') -Force
-$nationalVersion = Get-CrsReleaseVersion 'crs.national-team'
-$xueqiuVersion = Get-CrsReleaseVersion 'crs.xueqiu-watch'
 $destination = [IO.Path]::GetFullPath($OutputDirectory)
 Import-Module (Join-Path $repo 'tools/release/WindowsPayload.psm1') -Force
 $symbols=if($env:CRS_SYMBOLS_ROOT){$env:CRS_SYMBOLS_ROOT}else{"$destination.symbols"}
@@ -19,6 +20,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Host publish failed' }
 if ($DesktopOnly) {
     Select-CrsWindowsPayload $destination 'desktop' $symbols
 }
+if ($HostOnly) {
+    $plugins = Join-Path $destination 'Plugins'
+    New-Item -ItemType Directory -Force -Path $plugins | Out-Null
+    [IO.File]::WriteAllText((Join-Path $plugins 'trusted-plugins.json'), '[]')
+    Assert-CrsWindowsPayload $destination 'desktop-full' 200MB
+    & (Join-Path $repo 'tools/desktop/Test-DesktopPackage.ps1') -DesktopDirectory $destination
+    return
+}
+$nationalVersion = Get-CrsReleaseVersion 'crs.national-team'
+$xueqiuVersion = Get-CrsReleaseVersion 'crs.xueqiu-watch'
 $definitions = @(
     @{Id='crs.national-team';Version=$nationalVersion;PublishScript='Publish-NationalTeamPackage.ps1';DesktopProject='NationalTeam/CRS.Plugins.NationalTeamWatch'}
     @{Id='crs.xueqiu-watch';Version=$xueqiuVersion;PublishScript='Publish-XueqiuWatchPackage.ps1';DesktopProject='XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'}

@@ -32,9 +32,21 @@ function Assert-CleanFiles([string]$Root, [string]$Label) {
     return $files
 }
 
+# 发布目录、便携 ZIP 和 Setup 内的同一 ZIP 都必须只包含宿主。
+function Assert-HostPath([string]$Name) {
+    if (($Name -match '^Plugins/' -and $Name -cnotin @('Plugins/', 'Plugins/trusted-plugins.json')) -or
+        $Name -match '(^|/)(CRS\.Plugins\.|crs\.(national-team|xueqiu-watch|demo)([./-]|$)|plugin\.json$|Microsoft\.Web\.WebView2\.|WebView2Loader\.dll$)' -or
+        $Name -match '\.zip$') { throw "Desktop host contains a plugin or nested package: $Name" }
+}
+function Assert-EmptyIndex([string]$Content) {
+    if ($Content -cnotmatch '^\s*\[\s*\]\s*$') { throw 'Desktop host requires an empty trusted plugin index.' }
+}
+
 if ($DesktopDirectory) {
     $files = @(Assert-CleanFiles $DesktopDirectory 'Desktop publish')
     $root = [IO.Path]::GetFullPath($DesktopDirectory)
+    foreach ($file in $files) { Assert-HostPath ([IO.Path]::GetRelativePath($root, $file.FullName).Replace('\','/')) }
+    Assert-EmptyIndex ([IO.File]::ReadAllText((Join-Path $root 'Plugins/trusted-plugins.json')))
     if (Test-Path -LiteralPath (Join-Path $root 'WorkerInstaller')) { throw 'Worker installer must not be embedded in the Desktop package.' }
     foreach ($required in @('CRS.Desktop.Wpf.exe','CRS.Desktop.Wpf.dll','CRS.Desktop.Wpf.deps.json',
         'CRS.Desktop.Wpf.runtimeconfig.json','CRS.AI.Transport.dll','Plugins/trusted-plugins.json')) {
@@ -54,6 +66,12 @@ if ($ArchivePath) {
         $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         foreach ($entry in $archive.Entries) {
             $name = $entry.FullName
+            Assert-HostPath $name
+            if ($name -ceq 'Plugins/trusted-plugins.json') {
+                if ($entry.Length -gt 4KB) { throw 'Oversized trusted plugin index.' }
+                $reader = [IO.StreamReader]::new($entry.Open())
+                try { Assert-EmptyIndex ($reader.ReadToEnd()) } finally { $reader.Dispose() }
+            }
             if ($name.Contains('\') -or [IO.Path]::IsPathRooted($name) -or
                 ($name.Split('/') | Where-Object { $_ -in @('.','..') -or $_.Contains(':') })) {
                 throw "Desktop ZIP contains an unsafe path: $name"
