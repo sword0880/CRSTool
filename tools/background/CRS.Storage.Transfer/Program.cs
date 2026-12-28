@@ -8,7 +8,7 @@ namespace CRS.Storage.Transfer;
 internal static class Program
 {
     private sealed record Request(string ArchivePath, Guid SourceBinding, string Scope, byte[] BackupKey,
-        string? Source = null, string? Target = null, string? Sha256 = null);
+        string? Source = null, string? Target = null, string? Sha256 = null, DisasterSchedule? Schedule = null);
 
     private static async Task<int> Main(string[] args)
     {
@@ -23,14 +23,17 @@ internal static class Program
         int Finish(int code)
         {
             Console.WriteLine(JsonSerializer.Serialize(new { Code = code, Stage = stage, Receipt = receipt }));
+            if (code != 0 && args is ["schedule" or "watch"])
+                Console.Error.WriteLine($"CRS_DR_ALERT code={code} stage={stage}");
             return code;
         }
         try
         {
             if (!Console.IsInputRedirected ||
-                args is not (["backup" or "drill" or "verify"] or ["recover", "--commit"])) return Finish(2);
+                args is not (["backup" or "drill" or "verify" or "schedule" or "watch"] or ["recover", "--commit"])) return Finish(2);
             var action = args[0];
-            var create = action is "backup" or "drill";
+            var scheduled = action is "schedule" or "watch";
+            var create = scheduled || action is "backup" or "drill";
             var count = await Console.OpenStandardInput().ReadAtLeastAsync(buffer, limit + 1, false, stop.Token);
             if (count > limit) return Finish(2);
             input = JsonSerializer.Deserialize<Request>(buffer.AsSpan(0, count), new JsonSerializerOptions
@@ -38,12 +41,19 @@ internal static class Program
                 AllowDuplicateProperties = false,
                 UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
             });
-            if (input is null || !Path.IsPathFullyQualified(input.ArchivePath) || input.BackupKey is not { Length: 32 }
+            if (input is null || scheduled != (input.Schedule != null) || !Path.IsPathFullyQualified(input.ArchivePath) || input.BackupKey is not { Length: 32 }
                 || input.SourceBinding == Guid.Empty || string.IsNullOrWhiteSpace(input.Scope)
                 || (create ? !Allowed(input.Source) || input.Sha256 != null : input.Source != null ||
                     input.Sha256 is not { Length: 64 } || !input.Sha256.All(char.IsAsciiHexDigit))
                 || (action == "backup" ? input.Target != null : !Allowed(input.Target)))
                 return Finish(2);
+
+            if (scheduled)
+            {
+                stage = "Schedule";
+                CryptographicOperations.ZeroMemory(buffer);
+                return await RunScheduleAsync(input, action == "watch", stop.Token);
+            }
 
             if (create)
             {
@@ -71,7 +81,7 @@ internal static class Program
         {
             return Finish(stop.IsCancellationRequested ? 130 : stage switch
             {
-                "Input" => 2, "Backup" => 3, "Drill" => 4, "Commit" => 5, _ => 6
+                "Input" => 2, "Schedule" => 7, "Backup" => 3, "Drill" => 4, "Commit" => 5, _ => 6
             });
         }
         finally
@@ -80,6 +90,28 @@ internal static class Program
             CryptographicOperations.ZeroMemory(buffer);
             if (input?.BackupKey != null) CryptographicOperations.ZeroMemory(input.BackupKey);
         }
+    }
+
+    private static async Task<int> RunScheduleAsync(Request input, bool watch, CancellationToken token)
+    {
+        using var ticks = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        string? last = null;
+        do
+        {
+            var result = input.Schedule!.Tick(DateTimeOffset.UtcNow, input.ArchivePath, input.SourceBinding, input.Scope,
+                path => PostgreSqlBackup.Create(input.Source!, input.SourceBinding, input.Scope, path, input.BackupKey, token),
+                (path, receipt) => PostgreSqlBackup.Restore(input.Target!, receipt, path, input.BackupKey, token: token), token);
+            // 只在状态变化时通知，日志采集器可按 Code 进行告警，不能把归档路径或凭据写入告警渠道。
+            var json = JsonSerializer.Serialize(result);
+            if (json != last)
+            {
+                Console.WriteLine(json);
+                if (result.Code != 0) Console.Error.WriteLine($"CRS_DR_ALERT code={result.Code} stage={result.Stage}");
+                last = json;
+            }
+            if (!watch || result.Code is 2 or 130) return result.Code;
+        } while (await ticks.WaitForNextTickAsync(token));
+        return 130;
     }
 
     private static bool Allowed(string? value)

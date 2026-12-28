@@ -8,13 +8,26 @@ internal static class LoadedStartupChecks
     internal static async Task RunAsync(string package)
     {
         var bin = Path.GetFullPath(package);
-        var tasks = Enumerable.Range(1, 2).Select(i => SampleAsync(bin, i)).ToArray();
-        await Task.WhenAll(tasks);
+        var roots = new List<DirectoryInfo>();
+        try
+        {
+            for (var i = 0; i < 2; i++) roots.Add(Directory.CreateTempSubdirectory("CRS.LoadedStartup-"));
+            foreach (var phase in new[] { "fresh", "reopen" })
+            {
+                Console.WriteLine($"phase={phase}");
+                await Task.WhenAll(roots.Select((root, i) => SampleAsync(bin, root, i + 1)));
+            }
+        }
+        finally { foreach (var root in roots) root.Delete(true); }
     }
 
-    private static async Task SampleAsync(string package, int index)
+    private static async Task SampleAsync(string package, DirectoryInfo root, int index)
     {
-        var root = Directory.CreateTempSubdirectory("CRS.LoadedStartup-");
+        // 第二轮直接复用首次建库的数据，仅统计这次进程追加的日志。
+        var logs = Path.Combine(root.FullName, "logs");
+        var offsets = Directory.Exists(logs)
+            ? Directory.EnumerateFiles(logs, "service-*.jsonl").ToDictionary(file => file, file => new FileInfo(file).Length)
+            : new Dictionary<string, long>();
         var pipe = "CRS.LoadedStartup." + Guid.NewGuid().ToString("N");
         var info = new ProcessStartInfo(Path.Combine(package, "CRS.Worker.Service.exe"))
         {
@@ -43,10 +56,13 @@ internal static class LoadedStartupChecks
         {
             if (!child.HasExited) child.Kill(entireProcessTree: true);
             await child.WaitForExitAsync();
-            var logs = Path.Combine(root.FullName, "logs");
             if (Directory.Exists(logs))
                 foreach (var file in Directory.EnumerateFiles(logs, "service-*.jsonl"))
-                    foreach (var line in File.ReadLines(file))
+                {
+                    using var stream = File.OpenRead(file);
+                    stream.Position = offsets.GetValueOrDefault(file);
+                    using var reader = new StreamReader(stream);
+                    while (reader.ReadLine() is { } line)
                     {
                         try
                         {
@@ -58,7 +74,7 @@ internal static class LoadedStartupChecks
                         }
                         catch (JsonException) { } // 终止进程时最后一条日志可能尚未写完。
                     }
-            root.Delete(true);
+                }
         }
     }
 }

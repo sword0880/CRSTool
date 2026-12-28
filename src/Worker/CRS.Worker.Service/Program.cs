@@ -134,8 +134,24 @@ namespace CRS.Worker.Service
                 Measure("MigrationsReady");
                 await warmup;
                 Measure("StorageDriverReady");
+                // 三个独立 Runner 各有标准输出和错误流读取。只调整小型宿主进程的线程池下限，
+                // 保留原有更高设置、任务并行上限、两个启动槽和每个插件的超时限制。
+                ThreadPool.GetMinThreads(out var workers, out var io);
+                if (workers < 8) ThreadPool.SetMinThreads(8, io);
+                using var diagnostics = new ServiceEventLog(locations.Data);
+                await using var preparing = new SupervisedStartup(locations.Plugins, locations.Trust,
+                    () => {try{diagnostics.Write("PluginUnresponsive","service","CancellationGraceExceeded");}finally{Environment.Exit(2);}},
+                    (plugin,phase,code)=>diagnostics.Write("PluginLifecycle",plugin,phase+"."+code), stoppingToken);
+                // 两个核上同时散列发行文件会挤占两库解锁所需的 CPU。先让主库完成连接，
+                // 新建库仍可以在首次写入期间核验。没有阶段提示时由 ActivateAsync 兜底。
+                var limited = Environment.ProcessorCount <= 2;
+                if (!limited) preparing.BeginVerification();
                 var stores = await WorkerStorageSelection.OpenAsync(storage, locations.Data, key,
-                    StorageSecurity.RejectLinks, Measure, stoppingToken);
+                    StorageSecurity.RejectLinks, phase =>
+                    {
+                        Measure(phase);
+                        if (limited && phase == "SchedulerConnected") preparing.BeginVerification();
+                    }, stoppingToken);
                 using var repository = stores.Local;
                 using var remoteTasks = stores.Remote;
                 using var sources = new SourceBudgetRegistry(stores.Budgets);
@@ -147,22 +163,16 @@ namespace CRS.Worker.Service
                     new CRS.Notifications.DingTalkNotificationChannel(webhooks),new CRS.Notifications.PushPlusNotificationChannel(webhooks)]);
                 var notifications=new WorkerNotificationGateway(email,dispatcher,webhooks);
                 Measure("NotificationsReady");
-                using var diagnostics = new ServiceEventLog(locations.Data);
                 void Record(string phase, long elapsed) => diagnostics.Write("Startup", "service",
                     FormattableString.Invariant($"{phase}.ElapsedMs={elapsed}"));
                 void StartupPhase(string phase) => Record(phase, startup.ElapsedMilliseconds);
                 foreach (var item in storageTimes) Record(item.Phase, item.Elapsed);
                 var financialData = new FinancialDataService(repository,sources);
-                await using var catalog = new BackgroundPluginCatalog(onUnresponsive: () =>
-                    {try{diagnostics.Write("PluginUnresponsive","service","CancellationGraceExceeded");}finally{Environment.Exit(2);}},
-                    hostContext:id=>new WorkerPluginContext(id,locations.Data,key,notifications,sources,financialData),
-                    lifecycleDiagnostic:(plugin,phase,code)=>diagnostics.Write("PluginLifecycle",plugin,phase+"."+code),
-                    processSessions:package=>new IsolatedPluginSession(
-                        Path.Combine(AppContext.BaseDirectory,"Runner","CRS.Worker.PluginRunner.exe"),locations.Plugins,locations.Trust,package,
-                        new WorkerPluginContext(package.Id,locations.Data,key,notifications,sources,financialData),
-                        (plugin,phase,code)=>diagnostics.Write("PluginLifecycle",plugin,phase+"."+code)));
                 StartupPhase("StorageReady");
-                await catalog.LoadSupervisedAsync(locations.Plugins, locations.Trust, stoppingToken);
+                await using var catalog = await preparing.ActivateAsync(package => new IsolatedPluginSession(
+                    Path.Combine(AppContext.BaseDirectory,"Runner","CRS.Worker.PluginRunner.exe"),locations.Plugins,locations.Trust,package,
+                    new WorkerPluginContext(package.Id,locations.Data,key,notifications,sources,financialData),
+                    (plugin,phase,code)=>diagnostics.Write("PluginLifecycle",plugin,phase+"."+code)));
                 StartupPhase("PluginsReady");
                 await using var cleanup=new WorkerDataCleanup(locations.Data,null,new WorkerLogSettingsStore(locations.Data,key));
                 cleanup.InitializeTasks(diagnostics.Write);

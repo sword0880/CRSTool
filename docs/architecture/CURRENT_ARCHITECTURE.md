@@ -127,8 +127,8 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Desktop.Installer | CRS.Installer.Core | 桌面系统安装入口，校验发行并按版本部署和切换快捷方式 |
 | CRS.Installer.Cli | CRS.Installer.Core | 跨平台只读诊断和发行包校验 |
 | CRS.Worker.Abstractions | CRS.Common, CRS.FinancialData.Contracts, CRS.Maintenance.Contracts | 后台会话、任务、查询及存储上下文契约 |
-| CRS.Worker.PluginHost | CRS.Worker.Abstractions | 后台包验证及会话加载 |
-| CRS.Worker.PluginRunner | CRS.Worker.PluginHost | 每插件监督进程、私有stdio双向协议、上下文能力代理；正式源码组合根已启动，部署另验 |
+| CRS.Worker.PluginHost | CRS.Worker.Abstractions | 后台包验证及会话加载。监督模式可提前只读核验，存储就绪后才允许创建会话 |
+| CRS.Worker.PluginRunner | CRS.Worker.PluginHost | 每插件监督进程、私有 stdio 双向协议与能力代理。宿主独立记录进程创建和握手耗时，握手包含子进程端的核验与启动 |
 | CRS.Worker.PluginRunner.Linux | CRS.Worker.PluginHost | Linux 监督协议入口，复用现有 Runner 的握手、私有 stdio 与能力代理 |
 | CRS.Worker.Ipc | CRS.Worker.Abstractions | Windows 命名管道、请求协议及身份授权。桌面、管理和候选 Gateway 公开 ETF 查询各有独立访问控制 |
 | CRS.Worker.Ipc.Linux | CRS.Worker.Abstractions | Linux 本机 Unix socket 通信，分别校验健康端点的同服务 UID 和管理端点的本机 root 身份，复用消息源码。管理端点提供固定的 ETF 跟踪池、雪球作者和线索只读操作。 |
@@ -168,7 +168,7 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Tests.IndustryPe | 行业公布PE、修订、来源与历史位置 |
 | CRS.Tests.SectorResearch | 行业质量、估值研究与反方规则 |
 | CRS.Tests.SectorUi | 行业研究界面、分类导航与查询取消 |
-| CRS.Storage.Transfer | 独立维护工具和 API，SQLCipher 迁移、PostgreSQL 加密备份、回滚演练与提交后复核。命令不启用目标，不参与 Worker 发行 |
+| CRS.Storage.Transfer | 独立维护工具和 API，SQLCipher 迁移、PostgreSQL 加密备份、定时回滚演练、失败告警与提交后复核。命令不启用目标，不参与 Worker 发行 |
 | CRS.Tests.PostgreSql | 本地 PostgreSQL 来源预算与 SQLCipher 任务库的联合契约、故障和重启验证 |
 | CRS.Tests.Background | Worker、管道、权限和调度 |
 | CRS.Tests.Installer | 安装管理器的发行校验、事务和恢复回归 |

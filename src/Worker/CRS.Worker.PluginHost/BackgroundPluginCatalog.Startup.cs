@@ -3,8 +3,13 @@ namespace CRS.Worker.PluginHost;
 public sealed partial class BackgroundPluginCatalog
 {
     /// <summary>仅供进程监督宿主首次加载。工厂和诊断回调必须支持并发，不改变进程内插件的串行语义。</summary>
-    public async Task LoadSupervisedAsync(string root, string trustFile, CancellationToken token)
+    public Task LoadSupervisedAsync(string root, string trustFile, CancellationToken token) =>
+        LoadSupervisedAsync(root, trustFile, Task.CompletedTask, token);
+
+    // 仅在完成只读核验后等待宿主就绪。等待不占用插件启动的生命周期预算。
+    public async Task LoadSupervisedAsync(string root, string trustFile, Task storageReady, CancellationToken token)
     {
+        ArgumentNullException.ThrowIfNull(storageReady);
         EnsureResponsive();
         if (processSessions is null || sessions.Count != 0 || statuses.Count != 0)
             throw new InvalidOperationException("并行启动需要空的进程监督目录。");
@@ -20,7 +25,7 @@ public sealed partial class BackgroundPluginCatalog
             await Parallel.ForEachAsync(order,
                 new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = token },
                 async (index, cancellation) =>
-                    await slots[index].LoadPackagesAsync(root, [packages[index]], cancellation));
+                    await slots[index].LoadPackagesAsync(root, [packages[index]], cancellation, storageReady));
         }
         finally
         {

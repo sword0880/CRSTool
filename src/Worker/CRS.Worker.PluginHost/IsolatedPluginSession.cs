@@ -67,8 +67,10 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
                 start.ArgumentList.Add("--supervised");start.ArgumentList.Add("--plugin-root");start.ArgumentList.Add(Path.GetFullPath(root));
                 start.ArgumentList.Add("--trust-file");start.ArgumentList.Add(Path.GetFullPath(trustFile));
                 start.ArgumentList.Add("--plugin-id");start.ArgumentList.Add(package.Id);
+                var timer = Stopwatch.StartNew();
                 process=Process.Start(start)??throw new IOException("Runner could not start.");
                 if(launch is null)job=new RunnerProcessJob(process,BackgroundPluginCatalog.UsesChromeDriver(package.Id));
+                var createdMs = timer.ElapsedMilliseconds;
                 _=DrainErrorsAsync(process.StandardError); // 有界丢弃插件输出，不把敏感日志转发公开渠道。
                 var epoch=Interlocked.Increment(ref generation);
                 RunnerChannel? connection=null;
@@ -80,6 +82,7 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
                 {
                     // 包摘要、随机挑战和实际子进程PID共同绑定本次启动，防止误接旧会话。
                     key=context?.OpenDataKey();var nonce=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+                    var sentMs = timer.ElapsedMilliseconds;
                     var ready=await channel.CallAsync<RunnerDescription>("Start",new RunnerStart(package.Id,RunnerChannel.PackageHash(package),nonce,
                         Environment.ProcessId,context?.DataDirectory,key),token).ConfigureAwait(false);
                     if(ready.PluginId!=package.Id||ready.PackageHash!=RunnerChannel.PackageHash(package)||ready.Nonce!=nonce||ready.Pid!=process.Id
@@ -92,6 +95,14 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
                         ||description.SupportsQueryLifetime!=ready.SupportsQueryLifetime))
                         throw new InvalidDataException("Restart changed Runner scheduling contract.");
                     description=ready;FailureCode=null;
+                    // 只上报阶段耗时，握手包含子进程端的加载与回调，不重复相加。
+                    var elapsed = timer.ElapsedMilliseconds;
+                    try
+                    {
+                        diagnostic?.Invoke(package.Id,"ProcessCreate",FormattableString.Invariant($"ElapsedMs={createdMs}"));
+                        diagnostic?.Invoke(package.Id,"Handshake",FormattableString.Invariant($"ElapsedMs={elapsed-sentMs}"));
+                    }
+                    catch (Exception) { /* 诊断不可改变握手结果。 */ }
                     diagnostic?.Invoke(package.Id,"Runner","Started");
                 }
                 finally{if(key is not null)CryptographicOperations.ZeroMemory(key);}

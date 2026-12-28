@@ -108,7 +108,7 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
         await LoadPackagesAsync(root, packages.Where(p => selectedPlugin is null || p.Id == selectedPlugin), token);
     }
 
-    private async Task LoadPackagesAsync(string root, IEnumerable<TrustedPackage> packages, CancellationToken token)
+    private async Task LoadPackagesAsync(string root, IEnumerable<TrustedPackage> packages, CancellationToken token, Task? storageReady = null)
     {
         foreach (var package in packages)
         {
@@ -123,6 +123,12 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
             expectedPlugins.Add(package.Id);
             RejectDesktopDependencies(Contained(directory, entry.Assembly));
             var verifiedAt = elapsed.ElapsedMilliseconds;
+            if (storageReady != null)
+            {
+                ReportLifecycle(package.Id,"HostPackageCheck",FormattableString.Invariant($"ElapsedMs={verifiedAt}"));
+                await storageReady.WaitAsync(token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+            }
             if(processSessions is not null)session=processSessions(package);
             else
             {

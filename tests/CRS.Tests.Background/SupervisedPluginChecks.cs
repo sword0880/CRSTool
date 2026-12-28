@@ -26,6 +26,22 @@ internal static class SupervisedPluginChecks
         Directory.CreateDirectory(root);var passed=0;
         void Check(bool value,string text){if(!value)throw new Exception(text);passed++;Console.WriteLine("PASS 插件监督："+text);}
         var package=WorkerRemediationChecks.Package(root,("crs.good","IsolatedCapabilityEntry"),("crs.bad","IsolatedCapabilityEntry"),("crs.start-hang","HangingStartEntry"));
+        var verified = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var opened = 0;
+        using (var stop = new CancellationTokenSource())
+        await using (var blocked = new BackgroundPluginCatalog(
+            lifecycleDiagnostic: (_, phase, _) => { if (phase == "HostPackageCheck") verified.TrySetResult(); },
+            processSessions: _ => { Interlocked.Increment(ref opened); throw new InvalidOperationException(); }))
+        {
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var checking = blocked.LoadSupervisedAsync(package.Root, package.Trust, gate.Task, stop.Token);
+            await verified.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Check(!checking.IsCompleted && opened == 0, "存储就绪前仅核验发行包，未调用会话工厂");
+            stop.Cancel();
+            try { await checking; throw new Exception("未响应存储阶段取消"); }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            Check(opened == 0, "取消存储打开后无 Runner 启动");
+        }
         // 两个会话都进入 Start 后才取消，不依赖毫秒级性能断言。第三个不应进入工厂。
         var bothStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int created=0, started=0, disposed=0;

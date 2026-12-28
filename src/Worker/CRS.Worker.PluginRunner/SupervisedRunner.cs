@@ -9,6 +9,9 @@ internal static class SupervisedRunner
 {
     public static async Task<int> RunAsync(string[] args)
     {
+        // 标准输入的异步读取可能占据池线程，为握手、回调及取消保留调度余量。
+        ThreadPool.GetMinThreads(out var workers, out var io);
+        if (workers < 4) ThreadPool.SetMinThreads(4, io);
         using var input=Console.OpenStandardInput();using var output=Console.OpenStandardOutput();Console.SetOut(Console.Error);
         BackgroundPluginCatalog? catalog=null;RunnerContext? context=null;RunnerChannel? channel=null;BufferedRunnerDiagnostics? diagnostics=null;FileStream? ownership=null;var started=0;var cleanStop=false;
         try

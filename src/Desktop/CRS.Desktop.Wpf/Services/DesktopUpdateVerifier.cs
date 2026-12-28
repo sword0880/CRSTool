@@ -100,8 +100,6 @@ internal static class DesktopUpdateVerifier
             FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,1,FileOptions.DeleteOnClose);
         if (failed is not null && !File.Exists(shortcutPath)) throw new InvalidOperationException("用户快捷方式已移除。");
         var temporaryPath = Path.Combine(programs, $"{Guid.NewGuid():N}.lnk");
-        object? shell = null;
-        object? shortcut = null;
         try
         {
             if (File.Exists(shortcutPath))
@@ -118,21 +116,10 @@ internal static class DesktopUpdateVerifier
                     throw new InvalidOperationException("开始菜单已指向较新版本，已取消切换。");
             }
 
-            var shellType = Type.GetTypeFromProgID("WScript.Shell", throwOnError: true)
-                ?? throw new InvalidOperationException("Windows 快捷方式组件不可用。");
-            shell = Activator.CreateInstance(shellType)
-                ?? throw new InvalidOperationException("无法创建 Windows 快捷方式组件。");
-            shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod,
-                null, shell, [temporaryPath]);
-            if (shortcut is null) throw new InvalidOperationException("无法创建桌面快捷方式。");
-            var shortcutType = shortcut.GetType();
-            shortcutType.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, shortcut, [executable]);
-            shortcutType.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, shortcut, [directory]);
-            shortcutType.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, shortcut, null);
-            ReleaseCom(shortcut);
-            shortcut = null;
-            ReleaseCom(shell);
-            shell = null;
+            SaveShortcut(temporaryPath, executable, directory);
+            // 先用全新的 COM 对象回读临时文件，防止无效目标或工作目录替换现有入口。
+            if (!string.Equals(ReadShortcutTarget(temporaryPath, directory), executable, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("新快捷方式未通过目标核验。");
 
             if (failed is not null &&
                 !string.Equals(ReadShortcutTarget(shortcutPath),failed,StringComparison.OrdinalIgnoreCase))
@@ -147,32 +134,72 @@ internal static class DesktopUpdateVerifier
         }
         finally
         {
-            ReleaseCom(shortcut);
-            ReleaseCom(shell);
             if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
         }
     }
 
-    // 与安装器一致，直接读取 .lnk 中的 Unicode 路径。非交互环境的 WScript.TargetPath 可能为空。
+    // 读写均使用 IShellLinkW，避免 WScript 自动化属性受系统代码页影响。
+    // 必须按 Windows 接口的原始虚表顺序声明所有前置方法。
     [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IShellLinkTarget
+    private interface IShellLinkW
     {
         [PreserveSig]
         int GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder path,
             int capacity, IntPtr findData, uint flags);
+        void GetIDList(out IntPtr list);
+        void SetIDList(IntPtr list);
+        void GetDescription(IntPtr name, int capacity);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string name);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder path, int capacity);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string path);
+        void GetArguments(IntPtr arguments, int capacity);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string arguments);
+        void GetHotkey(out ushort hotkey);
+        void SetHotkey(ushort hotkey);
+        void GetShowCmd(out int command);
+        void SetShowCmd(int command);
+        void GetIconLocation(IntPtr path, int capacity, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+        void Resolve(IntPtr window, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
     }
 
-    private static string ReadShortcutTarget(string path)
+    private static IShellLinkW CreateLink()
     {
-        object? link = null;
+        var type = Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"), true)!;
+        return (IShellLinkW)(Activator.CreateInstance(type) ?? throw new InvalidOperationException("无法创建快捷方式组件。"));
+    }
+
+    private static void SaveShortcut(string path, string executable, string directory)
+    {
+        var link = CreateLink();
         try
         {
-            var type = Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"), true)!;
-            link = Activator.CreateInstance(type) ?? throw new InvalidOperationException("无法读取开始菜单快捷方式。");
+            link.SetPath(executable);
+            link.SetWorkingDirectory(directory);
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Save(path, true);
+        }
+        finally { ReleaseCom(link); }
+    }
+
+    private static string ReadShortcutTarget(string path, string? expectedDirectory = null)
+    {
+        var link = CreateLink();
+        try
+        {
             ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(path, 0);
+            if (expectedDirectory != null)
+            {
+                var folder = new System.Text.StringBuilder(32768);
+                link.GetWorkingDirectory(folder, folder.Capacity);
+                if (!Path.IsPathFullyQualified(folder.ToString()) ||
+                    !string.Equals(Path.GetFullPath(folder.ToString()), expectedDirectory, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("新快捷方式未通过工作目录核验。");
+            }
             var target = new System.Text.StringBuilder(32768);
             // 读取原始目标，禁止 Shell 跟踪已移动的程序并自行重新定位。
-            var hr = ((IShellLinkTarget)link).GetPath(target, target.Capacity, IntPtr.Zero, 0x4);
+            var hr = link.GetPath(target, target.Capacity, IntPtr.Zero, 0x4);
             if (hr < 0) Marshal.ThrowExceptionForHR(hr);
             if (hr != 0 || target.Length == 0)
                 throw new InvalidDataException("无法确定开始菜单快捷方式的原始目标。");

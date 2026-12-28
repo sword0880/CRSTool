@@ -136,6 +136,10 @@ internal static class DesktopStartupConfirmationChecks
             File.Copy(typeof(DesktopUpdateService).Assembly.Location, Path.ChangeExtension(exe,".dll"));
             return exe;
         }
+        // 无论测试卷是否支持 8.3，始终覆盖本机传统代码页不能完整表示的可执行文件路径。
+        var unicode = Stub("回退 Ω 🐂");
+        DesktopUpdateVerifier.UpdateStartMenuShortcut(unicode, menu);
+        Console.WriteLine("PASS Unicode 快捷方式写入、目标与工作目录回读。");
         var previous = Stub("7.1.1");
         var next = Stub("7.1.2");
         var other = Stub("7.1.3");
@@ -149,6 +153,8 @@ internal static class DesktopStartupConfirmationChecks
             DesktopUpdateVerifier.RestoreStartMenuShortcut(previous, menu, alias);
             Console.WriteLine("PASS 8.3 别名与长路径指向同一目标时允许回退。");
         }
+        DesktopUpdateVerifier.UpdateStartMenuShortcut(unicode, menu);
+        DesktopUpdateVerifier.RestoreStartMenuShortcut(previous, menu, unicode);
         var request = new Attempt(Guid.NewGuid(),previous,next,"7.1.2");
         DesktopUpdateVerifier.UpdateStartMenuShortcut(next,menu);
         var restore = DesktopDefaultRollback.CapturePersonal(request,root,menu)
