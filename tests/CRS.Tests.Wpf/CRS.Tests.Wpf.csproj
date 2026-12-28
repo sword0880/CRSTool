@@ -2,8 +2,18 @@
  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework><UseWPF>true</UseWPF>
   <ApplicationManifest>../../src/Desktop/CRS.Desktop.Wpf/app.manifest</ApplicationManifest>
  </PropertyGroup>
- <ItemGroup><ProjectReference Include="../../src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj"/></ItemGroup>
- <ItemGroup>
+ <!-- 独立插件验收必须在编译时就绑定已发布的 Desktop，不能用当前分支的 IPC 编译后再替换 DLL。 -->
+ <PropertyGroup Condition="'$(DesktopProbeHost)' != ''">
+  <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
+  <IntermediateOutputPath>obj/desktop-probe/$(Configuration)/</IntermediateOutputPath>
+ </PropertyGroup>
+ <ItemGroup Condition="'$(DesktopProbeHost)' != ''">
+  <Compile Include="../DesktopPluginPackageProbe.cs;DesktopPluginUpdateChecks.cs;GitHubPublicUpdateChecks.cs"/>
+  <Reference Include="$(DesktopProbeHost)/CRS.*.dll"/>
+ </ItemGroup>
+ <ItemGroup Condition="'$(DesktopProbeHost)' == ''">
+  <ProjectReference Include="../../src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj"/>
   <ProjectReference Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Core/CRS.Plugins.XueqiuWatch.Core.csproj"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/PortfolioComparison.cs" Link="PortfolioComparison.cs"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/PortfolioMonitor.cs" Link="PortfolioMonitor.cs"/>

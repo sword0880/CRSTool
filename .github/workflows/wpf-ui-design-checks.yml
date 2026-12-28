@@ -45,15 +45,20 @@ jobs:
           Import-Module ./tools/release/ReleaseVersions.psm1 -Force
           $xueqiuVersion = Get-CrsReleaseVersion 'crs.xueqiu-watch'
           $nationalVersion = Get-CrsReleaseVersion 'crs.national-team'
+          # 提交检查也使用独立发行的验收入口，提前发现宿主引用或测试入口失效。
+          $probe = Join-Path $env:RUNNER_TEMP 'desktop-probe'
+          dotnet build tests/CRS.Tests.Wpf -c Release --no-restore -m:1 "-p:DesktopProbeHost=$desktop" -o $probe
+          if ($LASTEXITCODE) { throw 'Desktop plugin test harness build failed.' }
           $output = Join-Path $env:RUNNER_TEMP 'xueqiu-desktop-release'
           ./tools/desktop/New-XueqiuDesktopPluginRelease.ps1 -DesktopDirectory $desktop -PluginVersion $xueqiuVersion -OutputDirectory $output
           $archive = (Get-ChildItem -LiteralPath $output -File -Filter '*.zip').FullName
-          dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --desktop-plugin-package-checks (Join-Path $desktop 'Plugins') $archive $xueqiuVersion
+          & (Join-Path $probe 'CRS.Tests.Wpf.exe') --desktop-plugin-package-checks (Join-Path $desktop 'Plugins') $archive $xueqiuVersion
           if ($LASTEXITCODE -ne 0) { throw 'Xueqiu desktop plugin package checks failed.' }
           $national = Join-Path $env:RUNNER_TEMP 'national-team-desktop-release'
           ./tools/desktop/New-DesktopPluginRelease.ps1 -PluginId crs.national-team -DesktopDirectory $desktop -PluginVersion $nationalVersion -OutputDirectory $national
           $archive = (Get-ChildItem -LiteralPath $national -File -Filter '*.zip').FullName
-          dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --desktop-plugin-package-checks (Join-Path $desktop 'Plugins') $archive $nationalVersion
+          & (Join-Path $probe 'CRS.Tests.Wpf.exe') --desktop-plugin-package-checks (Join-Path $desktop 'Plugins') $archive $nationalVersion
+          if ($LASTEXITCODE) { throw 'National Team desktop plugin package checks failed.' }
       - name: Build real plugin generations; verify live dual-plugin hot-swap and injected faults
         if: ${{ !cancelled() && steps.release_build.outcome == 'success' }}
         shell: pwsh

@@ -148,12 +148,9 @@ jobs:
             $index = Join-Path $desktop 'Plugins/trusted-plugins.json'
             if ((Get-Content -LiteralPath $index -Raw) -match '^\s*\[\s*\]\s*$') {
               ./tools/desktop/Test-DesktopPackage.ps1 -DesktopDirectory $desktop
-              dotnet build tests/CRS.Tests.Wpf -c Release --no-restore -m:1 -p:SyncDevelopmentPlugins=false
-              if ($LASTEXITCODE) { throw 'Desktop plugin test harness build failed.' }
-              $test = Get-ChildItem tests/CRS.Tests.Wpf/bin/Release/*/CRS.Tests.Wpf.exe
               $probe = Join-Path $root 'desktop-probe'
-              Copy-Item -LiteralPath $test.DirectoryName -Destination $probe -Recurse
-              Copy-Item "$desktop/*.dll" -Destination $probe -Force
+              dotnet build tests/CRS.Tests.Wpf -c Release --no-restore -m:1 "-p:DesktopProbeHost=$desktop" -o $probe
+              if ($LASTEXITCODE) { throw 'Desktop plugin test harness build failed.' }
               $zip = (Get-ChildItem -LiteralPath $output -Filter '*.zip' -File).FullName
               & (Join-Path $probe 'CRS.Tests.Wpf.exe') --desktop-plugin-package-checks (Join-Path $desktop 'Plugins') $zip $env:PLUGIN_VERSION
               if ($LASTEXITCODE) { throw 'Desktop plugin standalone installation failed.' }
