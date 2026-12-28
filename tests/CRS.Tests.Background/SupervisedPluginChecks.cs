@@ -25,6 +25,13 @@ internal static class SupervisedPluginChecks
     {
         Directory.CreateDirectory(root);var passed=0;
         void Check(bool value,string text){if(!value)throw new Exception(text);passed++;Console.WriteLine("PASS 插件监督："+text);}
+        var sample = new TrustedPackage("crs.fixture", "1.0.0", "pkg", new() { ["z"] = "2", ["a"] = "1" });
+        var legacy = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            sample.Id, sample.Version, Files = sample.Files.OrderBy(x => x.Key,StringComparer.Ordinal).ToArray()
+        }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web) { MaxDepth = 24 });
+        Check(RunnerChannel.PackageHash(sample) == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(legacy)),
+            "握手摘要兼容旧版排序和 JSON 格式");
         var package=WorkerRemediationChecks.Package(root,("crs.good","IsolatedCapabilityEntry"),("crs.bad","IsolatedCapabilityEntry"),("crs.start-hang","HangingStartEntry"));
         var verified = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var opened = 0;

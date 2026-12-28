@@ -87,11 +87,12 @@ internal sealed partial class WatchStore
             SELECT ranked.market,ranked.code,ranked.name,ranked.posted,ranked.mentions,s.body
             FROM (
                 SELECT m.market,m.code,m.name,{MentionDate} AS posted,
-                    COUNT(*) OVER (PARTITION BY m.market,m.code) AS mentions,
-                    ROW_NUMBER() OVER (PARTITION BY m.market,m.code ORDER BY {MentionDate} DESC,m.url) AS position
+                    COUNT(*) OVER (stock ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS mentions,
+                    ROW_NUMBER() OVER stock AS position
                 {MentionQuery}
                 WHERE {MentionDate}>=$since AND ($a='' OR m.account=$a)
                     AND {WatchlistCondition("m.account")} AND {MarketCondition("m.market")} AND ($c='' OR m.code=$c)
+                WINDOW stock AS (PARTITION BY m.market,m.code ORDER BY {MentionDate} DESC,m.url)
             ) ranked LEFT JOIN securities s ON s.market=ranked.market AND s.code=ranked.code
             WHERE ranked.position=1
             """, null, ("$since", FilterSince(filter.Days)), ("$a", filter.Account!),

@@ -61,6 +61,13 @@ internal static class XueqiuLargeAuthorChecks
             var reply = Ask(new("author-directory", new(Offset: offset) { IncludeCoverage = true }));
             if (!XueqiuBackgroundEntry.FitsPrivateFrame(WatchProtocol.Encode(reply))) throw new Exception("作者分页超出 IPC 帧。");
             var page = reply.AuthorDirectory!;
+            var narrow = WatchProtocol.EncodeDirectory(page);
+            var legacy = WatchProtocol.Decode<WatchReply>(narrow).AuthorDirectory;
+            var upgraded = WatchProtocol.DecodeDirectory(WatchProtocol.Encode(reply)).AuthorDirectory;
+            foreach (var read in new[] { legacy, upgraded })
+                if (read == null || !read.Authors.SequenceEqual(page.Authors) ||
+                    !read.Coverage.SequenceEqual(page.Coverage) || read.NextOffset != page.NextOffset)
+                    throw new Exception("新旧目录协议交叉读取失败");
             all.AddRange(page.Authors); results.AddRange(page.Coverage);
             if (page.NextOffset is null) break;
             if (page.NextOffset <= offset) throw new Exception("分页未前进。");
@@ -68,6 +75,9 @@ internal static class XueqiuLargeAuthorChecks
         }
         if (all.Count != authorCount || all.Select(a => a.Account).Distinct().Count() != authorCount || results.Count != authorCount || !results.Select(r => r.Account).SequenceEqual(all.Select(a => a.Account)))
             throw new Exception("2101 位作者及采集状态分页存在丢失或重复。");
+        if (WatchProtocol.DecodeDirectory(WatchProtocol.Encode(new WatchReply(Error: "busy"))).Error != "busy")
+            throw new Exception("目录错误不能解释成空作者列表");
+        Console.WriteLine("PASS 新旧目录协议、采集状态、游标和错误兼容");
         var compact = Ask(new("leads", new() { PagedAuthors = true }));
         if (compact.Leads is not { Authors.Length: 0, Coverage.Length: 0 } || !XueqiuBackgroundEntry.FitsPrivateFrame(WatchProtocol.Encode(compact)))
             throw new Exception("消息正文与作者目录未分离。");

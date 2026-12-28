@@ -60,6 +60,8 @@ public sealed record ReviewFilter(int Days = 30, string? Account = null, string?
     public bool PagedAuthors { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IncludeCoverage { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LeadCountOnly { get; init; }
 }
 
 public sealed record StockSummary(Security Security, int Bullish, int Bearish, int Discussions,
@@ -228,6 +230,15 @@ public static class WatchProtocol
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         IgnoreReadOnlyProperties = true
     };
+
+    // 保持旧版 WatchReply 字段名。目录首读无需构造组合、正文和监控页的 JSON 元数据。
+    private sealed record DirectoryEnvelope(AuthorDirectoryPage? AuthorDirectory, string? Error = null);
+    public static string EncodeDirectory(AuthorDirectoryPage directory) => Encode(new DirectoryEnvelope(directory));
+    public static WatchReply DecodeDirectory(string payload)
+    {
+        var row = Decode<DirectoryEnvelope>(payload);
+        return new(Error: row.Error) { AuthorDirectory = row.AuthorDirectory };
+    }
 
     public static string Encode<T>(T value) => JsonSerializer.Serialize(value, Options);
     public static T Decode<T>(string value) => JsonSerializer.Deserialize<T>(value, Options)

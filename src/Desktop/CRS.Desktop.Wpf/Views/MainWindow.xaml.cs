@@ -177,11 +177,36 @@ public partial class MainWindow : FluentWindow
                 OpenNavigationGroup(direct ? null : ExtensionsGroup);
                 ShowHostedPage(current.Contribution.CreateView(), pluginId);
             }
-            catch (Exception error) { HidePlugin(); System.Windows.MessageBox.Show(this,"插件页面无法打开；类别："+error.GetType().Name,"插件状态"); }
+            catch (Exception error) when (CRS.PluginHost.PluginRuntime.IsRecoverableUiFailure(error))
+            {
+                HidePlugin();
+                Composition.DesktopComposition.LogRuntimeFailure("PluginOpen", error, pluginId);
+                System.Windows.MessageBox.Show(this, "插件页面无法打开，其他页面仍可使用。", "插件状态");
+            }
         };
         RegisterNavigationLeaf(item); pluginItems.Add(item);
         if (direct) Navigation.MenuItems.Insert(Navigation.MenuItems.IndexOf(ExtensionsGroup), item);
         else { ExtensionsGroup.MenuItems.Add(item); ExtensionsGroup.Visibility = System.Windows.Visibility.Visible; }
+    }
+
+    internal string? IsolatePluginFailure(Exception error)
+    {
+        if (forceClose || plugins is null) return null;
+        var id = plugins.IsolateUiFailure(error);
+        if (id is null) return null;
+        if (activeHostedPluginId == id)
+        {
+            var source = PluginContent.Content?.GetType().Assembly;
+            foreach (var dialog in OwnedWindows.OfType<System.Windows.Window>().Where(w => w.GetType().Assembly == source).ToArray())
+                dialog.Close();
+            ShowHostedPage(new System.Windows.Controls.TextBlock
+            {
+                Text = "插件出现异常，已暂停本次会话。其他页面仍可使用。请在插件管理中查看状态。",
+                TextWrapping = System.Windows.TextWrapping.Wrap, Margin = new System.Windows.Thickness(24)
+            });
+        }
+        RefreshPluginNavigation(id);
+        return id;
     }
 
     private void RefreshPluginNavigation(string id)

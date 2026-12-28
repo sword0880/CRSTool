@@ -33,7 +33,7 @@ internal sealed partial class WatchStore : IDisposable
             Mark(BackgroundStartupPhase.StorageOpen);
             if (string.IsNullOrEmpty(Scalar("PRAGMA cipher_version")?.ToString()))
                 throw new InvalidDataException("未能启用观点库加密。");
-            Execute("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;");
+            Execute("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA cache_size=-24576;");
             var application = Convert.ToInt32(Scalar("PRAGMA application_id"));
             var version = Convert.ToInt32(Scalar("PRAGMA user_version"));
             // SQLite 首次建库事务在提交前中断时，可安全恢复空库。

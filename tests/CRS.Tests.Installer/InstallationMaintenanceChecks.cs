@@ -264,6 +264,18 @@ internal static class InstallationMaintenanceChecks
         Check(!Directory.Exists(a) && !File.Exists(proofA) && Directory.Exists(Child(root,"3.0.4")) &&
             Directory.Exists(current) && Run(true).RemovedBytes==0,"D 可用后回收 A 及其凭据，重复执行幂等");
         Console.WriteLine("PASS 连续启动失败、伪造回执、载荷损坏、回退保护及确认轮换。");
+        MaintenanceResult Single(bool write) =>
+            new InstallationMaintenance(root,ledger,write,Inspect,now,default).DesktopCurrentOnly(p => p == current);
+        var previousPath = Child(root, "3.0.4");
+        Check(Single(true).RemovedBytes == 0 && Directory.Exists(previousPath), "新版尚未确认时保留回退能力");
+        Check(InstallationMaintenance.RecordDesktopStartup(root, fifth, (_,_) => 105), "确认 E");
+        Check(Single(false).Items.Any(i=>i.Name=="3.0.4" && i.State=="Eligible") && Directory.Exists(previousPath),
+            "单版本预览不写盘");
+        using (File.OpenRead(Child(previousPath, "lib/busy.dll")))
+            Check(Single(true).Retry && Directory.Exists(previousPath), "旧版被使用时不清理");
+        Check(Single(true).RemovedBytes > 0 && !Directory.Exists(previousPath) &&
+            Directory.Exists(current) && Single(true).RemovedBytes == 0, "启动确认后只保留当前版本，清理幂等");
+        Console.WriteLine("PASS 单版本保留、启动确认、占用保护、预览和重复清理。");
     }
 
     private sealed class StageInspector : ILegacyDesktopStageInspector

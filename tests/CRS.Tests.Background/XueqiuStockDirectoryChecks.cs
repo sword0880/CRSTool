@@ -109,6 +109,13 @@ internal static class XueqiuStockDirectoryChecks
             var posts = Enumerable.Range(0, 201).Select(i => new TimelinePost((900000 + i).ToString(), "", "",
                 $"$分页样本(SH{620000 + i})$", now)).ToArray();
             stored.SaveTimeline(Account, new("Read", now, posts, 1), token);
+            var range = new ReviewFilter { PagedAuthors = true, PublishedFrom = WatchProtocol.BeijingToday.AddDays(-6),
+                PublishedBefore = WatchProtocol.BeijingToday.AddDays(1) };
+            var full = stored.Access(new("leads", range), "", token).Leads!;
+            var badge = stored.Access(new("leads", range with { LeadCountOnly = true }), "", token).Leads!;
+            Check(badge.Total == full.Total && badge.Total > 0 && badge.AppliedPublishedFrom == full.AppliedPublishedFrom &&
+                badge.AppliedPublishedBefore == full.AppliedPublishedBefore && badge.Login == full.Login &&
+                badge.Rows.Length == 0 && badge.Authors.Length == 0 && badge.Coverage.Length == 0, "首屏消息计数匹配同范围消息页且不附带作者清单");
             var firstPage = new ReviewFilter(Market: "沪市", Search: "分页样本");
             var secondPage = firstPage with { Offset = 200 };
             var first = stored.Access(new("overview", firstPage), "", token).Overview!;

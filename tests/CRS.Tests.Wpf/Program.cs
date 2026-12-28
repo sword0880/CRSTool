@@ -16,6 +16,8 @@ if(args is ["--document-trust-checks"]){await DocumentAssemblyTrustChecks.RunAsy
 // 专用副本由交互桌面启动，仅展示合成菜单；普通测试入口仍运行原有默认回归。
 if(args.Length==0&&System.IO.Path.GetFileNameWithoutExtension(Environment.ProcessPath)=="CRS.MenuFocusProbe")
 {PluginHeaderNativeChecks.Run(System.IO.Path.Combine(AppContext.BaseDirectory,"FocusProbe"),true);return;}
+if(args is ["--plugin-ui-fault",var packageRoot]){Environment.ExitCode=RunHotSwapOnSta(()=>WorkspaceWindowChecks.PluginFaultAsync(packageRoot));return;}
+if(args is ["--author-picker-checks"]){Environment.ExitCode=RunHotSwapOnSta(XueqiuAuthorListChecks.PickerAsync);return;}
 if(args is ["--xueqiu-author-list-checks"]){XueqiuAuthorListChecks.Run();return;}
 if(args is ["--automatic-lock-checks"]){AutomaticLockChecks.Run();return;}
 if(args is ["--desktop-lifecycle-checks"]){DesktopLifecycleChecks.Run();return;}

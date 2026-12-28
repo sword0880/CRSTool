@@ -131,7 +131,12 @@ public sealed partial class InstallationMaintenance
 
     public MaintenanceResult Desktop(Func<string,bool> shortcutMatches) => DesktopCore(shortcutMatches, null);
 
-    private MaintenanceResult DesktopCore(Func<string,bool> shortcutMatches, Action<InstallationJournalEntry,InstallationJournalEntry?>? select)
+    // Windows 自动清理只在当前程序已启动、入口与完整载荷均验证后收敛到一版。
+    public MaintenanceResult DesktopCurrentOnly(Func<string,bool> shortcutMatches) =>
+        DesktopCore(shortcutMatches, null, retainCurrentOnly: true);
+
+    private MaintenanceResult DesktopCore(Func<string,bool> shortcutMatches, Action<InstallationJournalEntry,InstallationJournalEntry?>? select,
+        bool retainCurrentOnly = false)
     {
         var active = new JsonInstallationJournal(root,"desktop-installation.json").ReadAsync(token).GetAwaiter().GetResult();
         if (active is not { Product: "CRS.Desktop.Wpf", Stage: InstallationStage.Committed } ||
@@ -176,6 +181,8 @@ public sealed partial class InstallationMaintenance
         if (select is null && !Same(Inventory(Child(root,current.Version),false,token), current.Files))
             throw new InvalidDataException("当前桌面版本与回执不符。");
         items.Add(new(current.Version,"Keep","当前已提交版本"));
+        var confirmedCurrent = retainCurrentOnly && pointsToLatest && select is null &&
+            HasDesktopStartup(active, committed[0].Proof);
         string? rollback = null;
         InstallationJournalEntry? fallback = null;
         string? previous = null;
@@ -185,7 +192,7 @@ public sealed partial class InstallationMaintenance
             var version = receipt.Version;
             var path = Child(root,version);
             var started = rollback is null && HasDesktopStartup(j,proof);
-            if (previous is null || started)
+            if (!confirmedCurrent && (previous is null || started))
             {
                 if (!Directory.Exists(path) || !Same(Inventory(path,false,token),receipt.Files))
                 {
@@ -209,10 +216,10 @@ public sealed partial class InstallationMaintenance
         }
         foreach (var candidate in candidates)
         {
-            if (rollback is null) items.Add(new(candidate.Name,"Keep","缺少已确认启动的回退版本"));
+            if (!confirmedCurrent && rollback is null) items.Add(new(candidate.Name,"Keep","缺少已确认启动的回退版本"));
             else Consider(candidate);
         }
-        LegacyDesktop(legacy, history.Select(x=>x.Receipt.Version).ToHashSet(),active,rollback is not null);
+        LegacyDesktop(legacy, history.Select(x=>x.Receipt.Version).ToHashSet(),active,confirmedCurrent || rollback is not null);
         foreach (var path in Directory.EnumerateDirectories(root))
         {
             var name = Path.GetFileName(path);
@@ -228,7 +235,7 @@ public sealed partial class InstallationMaintenance
                 items.Add(new(name,"Keep","尚无后续已提交版本"));
             else Consider(new(id,name,Child(transactions,id+"/staged"),proof,receipt.Files,RolledBack:true));
         }
-        CleanupMetadata(active.TransactionId.ToString("N"),rollback is not null);
+        CleanupMetadata(active.TransactionId.ToString("N"),confirmedCurrent || rollback is not null);
         return new(now,items);
     }
 

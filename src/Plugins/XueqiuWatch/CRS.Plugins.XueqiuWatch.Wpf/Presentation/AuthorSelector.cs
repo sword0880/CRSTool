@@ -70,13 +70,8 @@ internal sealed class AuthorPicker : WatchEditor
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.CanResize;
 
-        var options = authors.Select(author =>
-        {
-            var fullLabel = label?.Invoke(author) ?? (author.Account.Length == 0 ? author.Name : $"{author.Name} · {author.Account}");
-            var metric = fullLabel.Replace(author.Name, "", StringComparison.Ordinal).Replace(author.Account, "", StringComparison.Ordinal)
-                .Replace("·", "", StringComparison.Ordinal).Trim();
-            return new Row(author, metric);
-        }).ToArray();
+        // 名称、账号和统计量分列显示。“全部作者”的账号为空，绝不能参与字符串替换。
+        var options = authors.Select(author => new Row(author, label?.Invoke(author) ?? "")).ToArray();
 
         group.ItemsSource = new[] { new GroupChoice(null, "全部分组"), new GroupChoice("", "未分组") }
             .Concat(authors.Where(author => author.Account.Length > 0 && !string.IsNullOrEmpty(author.Group))

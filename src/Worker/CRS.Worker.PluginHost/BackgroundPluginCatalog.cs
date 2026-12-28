@@ -97,7 +97,7 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
         statuses.RemoveAll(x => x.PluginId == pluginId);
         statuses.Add(new(pluginId, "Failed", errorCode));
     }
-    private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true, TypeInfoResolver = RunnerJson.Default };
 
     public Task LoadAsync(string root,string trustFile,CancellationToken token)=>LoadCoreAsync(root,trustFile,null,token);
     public Task LoadSingleAsync(string root,string trustFile,string pluginId,CancellationToken token)=>LoadCoreAsync(root,trustFile,pluginId,token);

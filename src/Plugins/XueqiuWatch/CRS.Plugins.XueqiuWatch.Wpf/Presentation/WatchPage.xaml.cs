@@ -21,7 +21,8 @@ public partial class WatchPage : UserControl
     private const double SplitterWidth = 10;
     private readonly WorkerWatchClient client;
     private readonly CancellationToken lifetime;
-    private readonly LeadPanel messages;
+    private LeadPanel? messages;
+    private Task<(Author[] Authors, ReviewFilter Filter, WatchOverview Overview)>? opening;
     private Author[] authors = [];
     private StockSummary? selected;
     private bool loaded;
@@ -40,12 +41,20 @@ public partial class WatchPage : UserControl
     {
         this.client = client;
         this.lifetime = lifetime;
+        // 在后台串行读取同一私有通道，与 XAML 创建及首次布局重叠。只在当前页面消费一次。
+        opening = Task.Run(async () =>
+        {
+            var directory = await client.ReadDirectoryAsync(false, lifetime);
+            var filter = new ReviewFilter(30, Market: WatchProtocol.MarketGroups[0], Search: "")
+                { WatchlistOnly = true, SortByActivity = true, StockSort = StockListSort.RecentMention };
+            return (directory.Authors, filter, await ReadOverviewAsync(filter));
+        }, lifetime);
+        // 若页面构造失败或尚未 Loaded 就被替换，也要观察预取异常。正常加载仍由 RunAsync 提示。
+        _ = opening.ContinueWith(task => { _ = task.Exception; }, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        IsEnabled = false;
         InitializeComponent();
         Details.Configure(client, lifetime, RunAsync);
-        messages = new(client, lifetime, RunAsync, () => RefreshStocksAsync());
-        messages.CountChanged += SetLeadCount;
-        messages.LoginStatusChanged += ShowLoginStatus;
-        MessagesHost.Content = messages;
         PortfolioFilter.ItemsSource = new[] { "全部", "未读", "异常", "暂停", "归档" };
         PortfolioFilter.SelectedIndex = 0;
         AsOfDate.DisplayDateEnd = WatchProtocol.BeijingNow.Date;
@@ -60,13 +69,7 @@ public partial class WatchPage : UserControl
         SortFilter.ItemsSource = new[] { "最近提及", "提及篇数最多" };
         SortFilter.SelectedIndex = 0;
         foreach (var name in WatchProtocol.MarketGroups)
-        {
-            var market = new MarketStockSection { Market = name };
-            MarketTabs.Items.Add(new TabItem { Header = market.Market, Tag = market });
-            market.MoreRequested += async () => await RunAsync(LoadMoreStocksAsync);
-            market.StockSelected += async stock => await SelectStockAsync(stock);
-            market.StockHidden += async stock => await HideStockAsync(stock);
-        }
+            MarketTabs.Items.Add(new TabItem { Header = name });
         MarketTabs.SelectedIndex = 0;
         StockListHost.Content = ActiveMarket;
         StockAndDetails.SizeChanged += (_, args) => UpdateStockPaneLayout(args.NewSize.Width);
@@ -77,7 +80,17 @@ public partial class WatchPage : UserControl
     {
         if (loaded) return;
         loaded = true;
-        await RunAsync(RefreshAsync);
+        Status.Text = "正在读取股票清单和作者…";
+        var pending = opening!;
+        opening = null;
+        await RunAsync(async () =>
+        {
+            var initial = await pending;
+            lifetime.ThrowIfCancellationRequested();
+            ApplyAuthors(initial.Authors);
+            await RefreshStocksAsync(prefetched: initial.Filter == StockFilters() ? initial.Overview : null);
+            await RefreshLeadCountAsync();
+        });
     }
 
     private async void ViewChanged(object sender, SelectionChangedEventArgs e)
@@ -89,11 +102,35 @@ public partial class WatchPage : UserControl
         PortfolioView.Visibility = showPortfolio ? Visibility.Visible : Visibility.Collapsed;
         StockView.Visibility = showMessages || showPortfolio ? Visibility.Collapsed : Visibility.Visible;
         MessagesHost.Visibility = showMessages ? Visibility.Visible : Visibility.Collapsed;
-        if (showMessages) await RunAsync(messages.OpenAsync);
+        if (showMessages)
+        {
+            if (messages is null)
+            {
+                messages = new(client, lifetime, RunAsync, () => RefreshStocksAsync());
+                messages.CountChanged += SetLeadCount;
+                messages.LoginStatusChanged += ShowLoginStatus;
+                MessagesHost.Content = messages;
+            }
+            await RunAsync(messages.OpenAsync);
+        }
         if (showPortfolio) await RunAsync(RefreshPortfolioWorkspaceAsync);
     }
 
-    private MarketStockSection ActiveMarket => (MarketStockSection)((TabItem)MarketTabs.SelectedItem).Tag;
+    // 非当前市场不创建视觉树。切回已打开的市场时沿用其选择和滚动状态。
+    private MarketStockSection ActiveMarket
+    {
+        get
+        {
+            var tab = (TabItem)MarketTabs.SelectedItem;
+            if (tab.Tag is MarketStockSection existing) return existing;
+            var market = new MarketStockSection { Market = (string)tab.Header };
+            market.MoreRequested += async () => await RunAsync(LoadMoreStocksAsync);
+            market.StockSelected += async stock => await SelectStockAsync(stock);
+            market.StockHidden += async stock => await HideStockAsync(stock);
+            tab.Tag = market;
+            return market;
+        }
+    }
 
     private ReviewFilter Filters() => new((PeriodFilter.SelectedItem as ReviewPeriod)?.Days ?? 30,
         (AuthorFilter.SelectedItem as Author)?.Account is { Length: > 0 } account ? account : null,
@@ -150,7 +187,7 @@ public partial class WatchPage : UserControl
         var inMessages = MessagesHost.Visibility == Visibility.Visible;
         var feedback = PortfolioView.Visibility == Visibility.Visible ?
             ListFeedback :
-            inMessages ? messages.Feedback : Status;
+            inMessages ? messages!.Feedback : Status;
         if (inMessages) feedback.Text = "";
         try { await action(); }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -182,8 +219,13 @@ public partial class WatchPage : UserControl
 
     private async Task<bool> RefreshAuthorsAsync()
     {
-        var account = (AuthorFilter.SelectedItem as Author)?.Account;
         var current = (await client.ReadDirectoryAsync(false, lifetime)).Authors;
+        return ApplyAuthors(current);
+    }
+
+    private bool ApplyAuthors(Author[] current)
+    {
+        var account = (AuthorFilter.SelectedItem as Author)?.Account;
         var changed = !authors.SequenceEqual(current);
         authors = current;
         var options = new[] { new Author("", "全部作者") }.Concat(authors.Where(author => !author.Archived)).ToArray();
@@ -197,12 +239,12 @@ public partial class WatchPage : UserControl
     {
         try
         {
-            var range = messages.ActiveRange;
+            var range = messages?.ActiveRange ?? LeadPanel.DefaultRange;
             var leads = (await client.AskAsync(new("leads", new()
             {
-                PublishedFrom = range.From, PublishedBefore = range.Before, PagedAuthors = true
+                PublishedFrom = range.From, PublishedBefore = range.Before, PagedAuthors = true, LeadCountOnly = true
             }), lifetime)).Leads;
-            if (!messages.HasLoadedMessages)
+            if (messages?.HasLoadedMessages != true)
                 SetLeadCount(leads?.AppliedPublishedFrom == range.From &&
                     leads?.AppliedPublishedBefore == range.Before ? leads?.Total ?? 0 : 0);
             if (leads is not null)
@@ -228,11 +270,11 @@ public partial class WatchPage : UserControl
         AutomationProperties.SetName(MessagesTab, label);
     }
 
-    private async Task RefreshStocksAsync(bool resetPosition = false)
+    private async Task RefreshStocksAsync(bool resetPosition = false, WatchOverview? prefetched = null)
     {
         var market = ActiveMarket;
         var filter = StockFilters();
-        var overview = await ReadOverviewAsync(filter);
+        var overview = prefetched ?? await ReadOverviewAsync(filter);
         var preferred = market.SelectedKey;
         var rows = overview.Stocks.ToList();
         var consumed = rows.Count;
@@ -369,7 +411,7 @@ public partial class WatchPage : UserControl
                         var known = AuthorFilter.Items.ToDictionary(a => a.Account);
                         var options = all.Where(item => known.ContainsKey(item.Account)).Select(item => known[item.Account]).ToArray();
                         choice = AuthorPicker.Choose(Window.GetWindow(this), options, AuthorFilter.SelectedItem,
-                            a => $"{a.Name}  ·  {byAccount[a.Account]} 篇  ·  {a.Account}");
+                            a => $"{byAccount[a.Account]} 篇");
                     });
                     if (choice is not null) AuthorFilter.SelectedItem = choice;
                 };
@@ -455,7 +497,7 @@ public partial class WatchPage : UserControl
         if (dialog.LoginStatus is { } login) ShowLoginStatus(login);
         if (dialog.AuthorsChanged && await RefreshAuthorsAsync())
         {
-            await messages.RefreshIfLoadedAsync();
+            if (messages is not null) await messages.RefreshIfLoadedAsync();
             await RefreshLeadCountAsync();
         }
         if (dialog.AuthorsChanged || dialog.StocksChanged) await RefreshStocksAsync();

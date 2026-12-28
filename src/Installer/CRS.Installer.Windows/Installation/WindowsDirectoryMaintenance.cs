@@ -186,7 +186,7 @@ internal sealed class WindowsDirectoryMaintenance(bool desktop) : ILegacyDesktop
                 if (desktop && execute)
                     CaptureDesktopStartup(root, new JsonInstallationJournal(root,"desktop-installation.json")
                         .ReadAsync(ct).GetAwaiter().GetResult(), ct);
-                result = desktop ? job.Desktop(shortcut!) : job.WorkerAsync(data,health!).GetAwaiter().GetResult();
+                result = desktop ? job.DesktopCurrentOnly(shortcut!) : job.WorkerAsync(data,health!).GetAwaiter().GetResult();
             }
             catch (Exception e) when (execute)
             {

@@ -35,7 +35,7 @@ internal static class SmokeCheck
                     else if (name.StartsWith("portfolio-") && captureIndex >= 0 && captureIndex + 1 < args.Length)
                         Capture(window.OwnedWindows.OfType<Window>().FirstOrDefault(x => x.Title == "雪球设置") ?? window,
                             VariantPath(args[captureIndex + 1], name[10..]));
-                }, args.Contains("--portfolio-local"));
+                }, args.Contains("--portfolio-local"), args.Contains("--watch-local"));
                 return;
             }
             if (args.Contains("--financial-data-only"))

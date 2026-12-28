@@ -212,6 +212,15 @@ internal static class StorageStartupChecks
                 && trace.Contains("BudgetCreated"), "主库身份和完整性确认后才启动预算建库");
             fresh.Budgets.Save("SSE", new(DateTimeOffset.Now, DateTimeOffset.Now, 2));
         }
+        using (var other = new TestDirectory())
+        {
+            using (provider.OpenBudgets(other.Path, key)) { }
+            var salt = File.ReadAllBytes(budgets)[..16];
+            Check(!salt.SequenceEqual(File.ReadAllBytes(master)[..16]) &&
+                !salt.SequenceEqual(File.ReadAllBytes(Path.Combine(other.Path, "source-budgets.db"))[..16]),
+                "独立新库不复用盐，同密钥首次创建不同文件也各自随机");
+            VerifyCipherCompatibility(dir.Path, key);
+        }
         using (var reopened = provider.OpenBudgets(dir.Path, key))
             Check(reopened.Read("SSE").Failures == 2, "首次并行建库后冷却状态可重开");
 

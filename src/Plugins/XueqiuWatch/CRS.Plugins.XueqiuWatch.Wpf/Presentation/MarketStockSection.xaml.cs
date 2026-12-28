@@ -10,7 +10,7 @@ public partial class MarketStockSection : UserControl
     public static readonly DependencyProperty CanHideStocksProperty = DependencyProperty.Register(
         nameof(CanHideStocks), typeof(bool), typeof(MarketStockSection));
 
-    private readonly ObservableCollection<StockSummary> stocks = [];
+    private ObservableCollection<StockSummary> stocks = [];
     private bool replacingStocks;
 
     public bool CanHideStocks
@@ -38,12 +38,14 @@ public partial class MarketStockSection : UserControl
         replacingStocks = true;
         try
         {
-            stocks.Clear();
-            foreach (var stock in rows) stocks.Add(stock);
+            // 一次切换首屏数据源，避免为每一行触发集合通知。追加页仍保留滚动位置。
+            var firstPage = LoadedCount == 0;
+            stocks = new ObservableCollection<StockSummary>(rows);
+            Stocks.ItemsSource = stocks;
             LoadedCount = consumed;
             CanHideStocks = overview.StockVisibilitySupported;
             Stocks.SelectedItem = selection;
-            if (selection is not null) Stocks.ScrollIntoView(selection);
+            if (selection is not null && (!firstPage || Stocks.SelectedIndex > 0)) Stocks.ScrollIntoView(selection);
             UpdateListState(overview.StockCount);
         }
         finally { replacingStocks = false; }

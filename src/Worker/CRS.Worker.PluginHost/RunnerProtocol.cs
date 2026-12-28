@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using CRS.Worker.Abstractions;
 using CRS.Common.Concurrency;
 
@@ -59,12 +61,29 @@ public sealed record RunnerNotification(string Channel,string Profile,Background
 public sealed record RunnerMaintenanceStart(string PackageHash,string Nonce,int ParentPid,BackgroundStorageMigrationContext Context);
 public sealed record RunnerMaintenanceResult(string PluginId,string PackageHash,string Nonce,int Pid,BackgroundStorageMigrationResult Result);
 
+// 多个 Runner 同时冷启动时，避免各进程反射枚举相同的握手、信任清单和诊断类型。
+[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+[JsonSerializable(typeof(TrustedPackage[]))]
+[JsonSerializable(typeof(BackgroundManifest))]
+[JsonSerializable(typeof(RunnerMessage))]
+[JsonSerializable(typeof(RunnerStart))]
+[JsonSerializable(typeof(RunnerDescription))]
+[JsonSerializable(typeof(RunnerLifecycle))]
+[JsonSerializable(typeof(RunnerPackageIdentity))]
+internal partial class RunnerJson : JsonSerializerContext;
+
+internal sealed record RunnerPackageIdentity(string Id, string Version, KeyValuePair<string,string>[] Files);
+
 /// <summary>私有继承stdio双向RPC；并行请求、取消和能力调用不经过桌面管道。</summary>
 public sealed class RunnerChannel : IAsyncDisposable
 {
     public const int Version=2;
     private const int MaximumFrame=131072;
-    private static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web){MaxDepth=24};
+    private static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web)
+    {
+        MaxDepth = 24,
+        TypeInfoResolver = JsonTypeInfoResolver.Combine(RunnerJson.Default, new DefaultJsonTypeInfoResolver())
+    };
     private sealed record Pending(TaskCompletionSource<RunnerMessage> Completion,Func<BackgroundProgress,Task>? Progress);
     private readonly Stream input,output;
     private readonly Func<RunnerMessage,CancellationToken,Task<object?>> handler;
@@ -85,7 +104,7 @@ public sealed class RunnerChannel : IAsyncDisposable
         return value is null?throw new InvalidDataException("Runner payload missing."):value;
     }
     public static string PackageHash(TrustedPackage package)=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-        JsonSerializer.SerializeToUtf8Bytes(new{package.Id,package.Version,Files=package.Files.OrderBy(x=>x.Key,StringComparer.Ordinal).ToArray()},Json)));
+        JsonSerializer.SerializeToUtf8Bytes(new RunnerPackageIdentity(package.Id,package.Version,package.Files.OrderBy(x=>x.Key,StringComparer.Ordinal).ToArray()),Json)));
 
     public async Task<T> CallAsync<T>(string command,object? data,CancellationToken token,Func<BackgroundProgress,Task>? progress=null)
     {

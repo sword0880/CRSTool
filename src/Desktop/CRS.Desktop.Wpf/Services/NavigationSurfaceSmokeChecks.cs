@@ -12,7 +12,7 @@ namespace CRS.DesktopClient.Services;
 /// <summary>重现历史页、插件页与侧栏折叠的组合，验证实际可见内容互斥。</summary>
 internal static class NavigationSurfaceSmokeChecks
 {
-    internal static async Task RunAsync(MainWindow window, Action<string> capture, bool portfolioLocal = false)
+    internal static async Task RunAsync(MainWindow window, Action<string> capture, bool portfolioLocal = false, bool watchLocal = false)
     {
         var navigation = (NavigationView)window.FindName("Navigation");
         var surface = (Border)window.FindName("PluginSurface");
@@ -47,7 +47,20 @@ internal static class NavigationSurfaceSmokeChecks
         var portfolioChecked = false;
         foreach (var item in pages)
         {
+            var opening = System.Diagnostics.Stopwatch.StartNew();
             item.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, item));
+            if (item == opinions && host.Content is FrameworkElement watch)
+            {
+                var created = opening.ElapsedMilliseconds;
+                long loaded = -1;
+                watch.Loaded += (_, _) => loaded = opening.ElapsedMilliseconds;
+                await window.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                var layout = opening.ElapsedMilliseconds;
+                while (!watch.IsEnabled && opening.Elapsed < TimeSpan.FromSeconds(30)) await Task.Delay(25);
+                if (!watch.IsEnabled) throw new TimeoutException("观点追踪首屏未完成");
+                Console.Error.WriteLine($"smoke: watch createdMs={created} layoutMs={layout} enabledMs={opening.ElapsedMilliseconds} loadedMs={loaded}");
+                if (watchLocal) await CheckWatchOpeningAsync(watch);
+            }
             await Task.Delay(350); var original = host.Content;
             if (original is null) throw new InvalidOperationException("实际插件页面未打开。");
             if(original is CRS.Plugin.Wpf.IPluginShellHeader provider && !ReferenceEquals(header.Content,provider.HeaderContent))
@@ -102,6 +115,50 @@ internal static class NavigationSurfaceSmokeChecks
         capture("plugin-management-collapsed");
         window.IsNavigationExpanded = true; window.Navigate("history");
         Console.Error.WriteLine("smoke: 两个真实插件反复折叠/展开、内置页面互斥、管理表格版本及启停图标通过");
+    }
+
+    // 仅在显式本机测试中校验真实数据和延迟创建的页面。输出仅含计数，不记录订阅内容。
+    private static async Task CheckWatchOpeningAsync(FrameworkElement view)
+    {
+        async Task Ready()
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            while (!view.IsEnabled && timer.Elapsed < TimeSpan.FromSeconds(30)) await Task.Delay(25);
+            if (!view.IsEnabled) throw new TimeoutException("切换观点追踪页面超时");
+            await view.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        }
+
+        var authors = (FrameworkElement)view.FindName("AuthorFilter");
+        var options = (Array)authors.GetType().GetProperty("Items")!.GetValue(authors)!;
+        var markets = (TabControl)view.FindName("MarketTabs");
+        var stockHost = (ContentControl)view.FindName("StockListHost");
+        var first = (FrameworkElement)stockHost.Content;
+        var stocks = (System.Windows.Controls.ListBox)first.FindName("Stocks");
+        var details = (System.Windows.Controls.ListBox)view.FindName("Details");
+        var messages = (ContentControl)view.FindName("MessagesHost");
+        if (options.Length <= 1 || stocks.Items.Count == 0 || stocks.SelectedItem == null || details.Items.Count == 0 ||
+            messages.Content != null || markets.Items.OfType<TabItem>().Skip(1).Any(tab => tab.Tag != null))
+            throw new InvalidOperationException("作者、股票或正文未就绪，或隐藏面板已提前创建");
+        Console.Error.WriteLine($"smoke: watch authors={options.Length - 1} stocks={stocks.Items.Count} details={details.Items.Count}");
+        var selected = stocks.SelectedIndex;
+        markets.SelectedIndex = 1;
+        await Ready();
+        if (ReferenceEquals(first, stockHost.Content)) throw new InvalidOperationException("第二市场未创建");
+        markets.SelectedIndex = 0;
+        await Ready();
+        if (!ReferenceEquals(first, stockHost.Content) || selected != stocks.SelectedIndex)
+            throw new InvalidOperationException("市场返回后丢失选择");
+        var views = (TabControl)view.FindName("ViewTabs");
+        views.SelectedIndex = 1;
+        await Ready();
+        var panel = messages.Content;
+        if (panel == null || !messages.IsVisible) throw new InvalidOperationException("消息面板未打开");
+        views.SelectedIndex = 0;
+        views.SelectedIndex = 1;
+        await Ready();
+        if (!ReferenceEquals(panel, messages.Content)) throw new InvalidOperationException("消息面板重复创建");
+        views.SelectedIndex = 0;
+        Console.Error.WriteLine("smoke: 真实首屏、市场切换与消息面板复用通过");
     }
 
     // 仅显式的本机验收读取 Worker 状态，不填写凭据，不触发组合验证。

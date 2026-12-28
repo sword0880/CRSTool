@@ -30,7 +30,30 @@ public partial class App : System.Windows.Application
     {
         // 在加载应用资源和创建首个窗口前选择软件渲染，规避本机图形加速路径的原生崩溃。
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+        if (!Environment.GetCommandLineArgs().Contains("--smoke-test"))
+        {
+            DispatcherUnhandledException += OnDispatcherFailure;
+            AppDomain.CurrentDomain.UnhandledException += OnProcessFailure;
+            TaskScheduler.UnobservedTaskException += OnTaskFailure;
+        }
     }
+
+    private void OnDispatcherFailure(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs args)
+    {
+        string? plugin = null;
+        try { plugin = workspace?.IsolatePluginFailure(args.Exception); }
+        catch (Exception) { /* 隔离失败时保留原有终止语义。 */ }
+        DesktopComposition.LogRuntimeFailure(plugin is null ? "Dispatcher" : "PluginIsolated", args.Exception, plugin);
+        if (plugin is not null) args.Handled = true;
+    }
+
+    private static void OnProcessFailure(object sender, UnhandledExceptionEventArgs args)
+    {
+        if (args.ExceptionObject is Exception error) DesktopComposition.LogRuntimeFailure("Process", error);
+    }
+
+    private static void OnTaskFailure(object? sender, UnobservedTaskExceptionEventArgs args) =>
+        DesktopComposition.LogRuntimeFailure("Task", args.Exception.GetBaseException());
 
     /// <summary>组合根连接后台和前台，界面不直接构造解析器或数据库。</summary>
     protected override void OnStartup(StartupEventArgs e)
@@ -72,8 +95,9 @@ public partial class App : System.Windows.Application
             if (smoke) Console.Error.WriteLine("smoke: isolated store");
             if(!smoke)
             {
-                vault ??= DesktopComposition.CreateVault();
                 vaultSettings ??= DesktopComposition.CreateSettings();
+                DesktopComposition.ConfigureLogging(vaultSettings);
+                vault ??= DesktopComposition.CreateVault();
                 OpenWorkspace(); return;
             }
             var runtime = DesktopComposition.Create(true);
@@ -286,6 +310,9 @@ public partial class App : System.Windows.Application
             try { vault?.Dispose(); } catch { /* 保险库释放失败不能阻止组合根清理。 */ }
             try { DesktopComposition.Shutdown(); } catch { /* 进程退出不能因某个清理器异常而中断。 */ }
         }
+        DispatcherUnhandledException -= OnDispatcherFailure;
+        AppDomain.CurrentDomain.UnhandledException -= OnProcessFailure;
+        TaskScheduler.UnobservedTaskException -= OnTaskFailure;
         base.OnExit(e);
         desktopReady?.Dispose();
         versionLease?.Dispose();

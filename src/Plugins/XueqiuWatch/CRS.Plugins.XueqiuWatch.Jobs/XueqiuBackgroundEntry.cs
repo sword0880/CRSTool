@@ -91,7 +91,8 @@ public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginE
                 var request = WatchProtocol.Decode<WatchRequest>(payload);
                 var current = store ?? throw new InvalidOperationException("观点追踪尚未启动。");
                 var reply = current.Access(request, payload, token, Volatile.Read(ref runningTimelineAccount));
-                var encoded = request.Operation is "overview" or "stock-visibility" or "hidden-stocks"
+                var encoded = reply.AuthorDirectory is { } directory ? WatchProtocol.EncodeDirectory(directory) :
+                    request.Operation is "overview" or "stock-visibility" or "hidden-stocks"
                     ? EncodeStockPage(reply) : WatchProtocol.Encode(reply);
                 return FitsPrivateFrame(encoded) ? encoded : WatchProtocol.Encode(new WatchReply(Error: "响应超过通信容量，请升级观点追踪桌面插件以使用分页读取。"));
             }

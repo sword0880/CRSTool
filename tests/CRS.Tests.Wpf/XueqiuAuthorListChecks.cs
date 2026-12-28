@@ -5,6 +5,57 @@ using System.IO;
 
 internal static class XueqiuAuthorListChecks
 {
+    internal static async Task PickerAsync()
+    {
+        var selector = new AuthorSelector { ItemsSource = [new("", "全部作者"), new("100", "示例作者")], SelectedIndex = 0 };
+        var owner = new System.Windows.Window { Content = selector, ShowInTaskbar = false, ShowActivated = false, Opacity = 0 };
+        owner.Show();
+        try
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                bool shown = false;
+                var close = owner.Dispatcher.InvokeAsync(() =>
+                {
+                    foreach (System.Windows.Window dialog in owner.OwnedWindows.Cast<System.Windows.Window>().ToArray())
+                    {
+                        shown = dialog.Title == "选择作者" && dialog.IsVisible;
+                        dialog.Close();
+                    }
+                }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                selector.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, selector));
+                await close;
+                if (!shown || selector.SelectedItem?.Account != "") throw new Exception("全部作者弹窗或取消选择异常");
+            }
+            Console.WriteLine("PASS 真实点击两次全部作者，弹窗可关闭并保留原选择");
+            try { selector.ItemsSource = null!; selector.SelectedIndex = 0; throw new InvalidOperationException("未触发测试异常"); }
+            catch (ArgumentNullException error)
+            {
+                if (CRS.PluginHost.PluginRuntime.UiFailureOrigin(error) != typeof(AuthorSelector).Assembly ||
+                    !CRS.PluginHost.PluginRuntime.IsRecoverableUiFailure(error) ||
+                    CRS.PluginHost.PluginRuntime.IsRecoverableUiFailure(new AccessViolationException()))
+                    throw new Exception("插件异常归属或致命异常判定错误");
+            }
+            Console.WriteLine("PASS 识别插件事件调用来源，拒绝接管致命异常");
+        }
+        finally { owner.Close(); }
+        var dir = Directory.CreateTempSubdirectory("CRS.PluginFault-");
+        try
+        {
+            var settings = CRS.DesktopClient.Composition.DesktopComposition.CreateSettings(dir.FullName);
+            var config = settings.Load() with { LoggingEnabled = true, LogLevel = "Error" };
+            await settings.SaveAsync(config);
+            CRS.DesktopClient.Composition.DesktopComposition.LogRuntimeFailure("PluginIsolated",
+                new ArgumentException("private-marker"), "crs.fixture");
+            CRS.DesktopClient.Composition.DesktopComposition.Shutdown();
+            var text = File.ReadAllText(Path.Combine(config.LogDirectory, "crs.log"));
+            if (!text.Contains("PluginIsolated") || !text.Contains("ArgumentException") ||
+                !text.Contains("crs.fixture") || text.Contains("private-marker")) throw new Exception("异常日志或脱敏失败");
+            Console.WriteLine("PASS 插件异常写入本地日志且不包含异常原文");
+        }
+        finally { dir.Delete(true); }
+    }
+
     internal static void Run()
     {
         var day = new DateOnly(2026, 1, 1);

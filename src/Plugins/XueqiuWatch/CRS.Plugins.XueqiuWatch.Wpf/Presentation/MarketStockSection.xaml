@@ -10,7 +10,7 @@
   <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <ListBox x:Name="Stocks" BorderThickness="0" Background="Transparent" SelectionChanged="StockChanged"
            ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
-           ScrollViewer.CanContentScroll="True" VirtualizingPanel.VirtualizationMode="Recycling"
+           ScrollViewer.CanContentScroll="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.CacheLength="0"
            AutomationProperties.Name="股票清单">
    <ListBox.ItemContainerStyle>
     <Style TargetType="ListBoxItem">

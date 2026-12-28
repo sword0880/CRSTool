@@ -8,6 +8,16 @@ using CRS.Worker.PluginHost;
 using CRS.Worker.Service;
 using Microsoft.Data.Sqlite;
 using CRS.Tests.Background.Gateway;
+if (args is ["--loaded-startup-pressure", var pressurePackage, var count])
+{
+    await LoadedStartupChecks.RunWithContentionAsync(pressurePackage, int.Parse(count));
+    return;
+}
+if (args is ["--watch-startup", var watchPackage])
+{
+    await LoadedStartupChecks.RunAsync(watchPackage, measureDirectory: true);
+    return;
+}
 if (args is ["--loaded-startup", var loadedPackage])
 {
     await LoadedStartupChecks.RunAsync(loadedPackage);

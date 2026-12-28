@@ -223,6 +223,40 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
         public Task MigrateCandidateAsync(ActiveGeneration value,CancellationToken token)=>throw new NotSupportedException();
         public Task VerifyCandidateAsync(ActiveGeneration value,CancellationToken token)=>throw new NotSupportedException();
     }
+    // 仅归属已加载的入口程序集。不能仅凭当前正在显示插件或异常文本吞掉宿主错误。
+    public string? IsolateUiFailure(Exception error)
+    {
+        if (stopped || cancelled || !IsRecoverableUiFailure(error)) return null;
+        var assembly = UiFailureOrigin(error);
+        var item = sessions.FirstOrDefault(x => x.Load.Entry.GetType().Assembly == assembly);
+        if (item is null) return null;
+        item.Status.State = PluginState.Failed;
+        item.Status.Error = "PluginUiFailure";
+        Pages.RemoveAll(page => page.PluginId == item.Status.Id);
+        // 会话资源仍由常规退出路径释放，避免在异常栈内卸载正在执行的代码。
+        _ = item.Lifetime.CancelAsync();
+        return item.Status.Id;
+    }
+
+    public static bool IsRecoverableUiFailure(Exception error) =>
+        error is not (OutOfMemoryException or AccessViolationException or StackOverflowException
+            or System.Runtime.InteropServices.SEHException or System.Threading.ThreadAbortException)
+        && (error.InnerException is null || IsRecoverableUiFailure(error.InnerException));
+
+    internal static System.Reflection.Assembly? UiFailureOrigin(Exception error)
+    {
+        foreach (var frame in new System.Diagnostics.StackTrace(error, false).GetFrames())
+        {
+            var assembly = frame.GetMethod()?.DeclaringType?.Assembly;
+            if (assembly is null || assembly == typeof(object).Assembly ||
+                assembly == typeof(Enumerable).Assembly || assembly == typeof(System.Windows.Window).Assembly ||
+                assembly == typeof(System.Windows.Media.Visual).Assembly ||
+                assembly == typeof(System.Windows.Threading.Dispatcher).Assembly) continue;
+            return assembly;
+        }
+        return null;
+    }
+
     public void Cancel(){if(cancelled)return;cancelled=true;runtimeLifetime.Cancel();Pages.Clear();foreach(var item in sessions)item.Lifetime.Cancel();}
     public async ValueTask DisposeAsync()
     {

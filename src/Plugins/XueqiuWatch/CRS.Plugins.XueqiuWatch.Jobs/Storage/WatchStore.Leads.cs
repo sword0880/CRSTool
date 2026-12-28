@@ -121,8 +121,12 @@ internal sealed partial class WatchStore
     private AuthorDirectoryPage ReadAuthorDirectory(ReviewFilter filter)
     {
         var size = WatchProtocol.AuthorDirectoryPageSize;
-        using var command = Command("SELECT body FROM authors WHERE ($a='' OR account=$a) ORDER BY rowid LIMIT $limit OFFSET $offset", null,
-            ("$a", filter.Account!), ("$limit", size + 1), ("$offset", filter.Offset));
+        // 全部作者按行号分页，单账号直接命中主键，避免带 OR 的通用条件使索引失效。
+        using var command = string.IsNullOrEmpty(filter.Account)
+            ? Command("SELECT body FROM authors ORDER BY rowid LIMIT $limit OFFSET $offset", null,
+                ("$limit", size + 1), ("$offset", filter.Offset))
+            : Command("SELECT body FROM authors WHERE account=$a LIMIT 1 OFFSET $offset", null,
+                ("$a", filter.Account), ("$offset", filter.Offset));
         using var reader = command.ExecuteReader();
         var list = new List<Author>();
         while (reader.Read()) list.Add(WatchProtocol.Decode<Author>(reader.GetString(0)));
@@ -245,6 +249,13 @@ internal sealed partial class WatchStore
         var hasDateFilter = filter.PublishedOn is not null || filter.PublishedFrom is not null || filter.PublishedBefore is not null;
         var countSource = hasDateFilter ? joins : "FROM post_leads p";
         var total = Convert.ToInt32(Scalar($"SELECT count(*) {countSource} {condition}", null, scope));
+        // 股票页只需要消息角标和登录提示，不读取正文、不排序、不构造整页预览。
+        if (filter.LeadCountOnly)
+            return new([], [], [], total)
+            {
+                Login = ReadLoginStatus(now), AppliedPublishedOn = filter.PublishedOn,
+                AppliedPublishedFrom = filter.PublishedFrom, AppliedPublishedBefore = filter.PublishedBefore
+            };
         var query = $"""
             SELECT p.account,p.url,p.first_seen,p.title,p.summary,p.content,{publishedExpression},
                 COALESCE(b.revision,0),COALESCE(b.origin,0),s.state,

@@ -71,6 +71,7 @@ internal sealed class LeadPanel : UserControl
     internal event Action<int>? CountChanged;
     internal event Action<WatchLoginStatus?>? LoginStatusChanged;
     internal bool HasLoadedMessages => loadedMessages;
+    internal static (DateOnly? From, DateOnly? Before) DefaultRange => DateRanges[1].Resolve(WatchProtocol.BeijingToday);
     internal (DateOnly? From, DateOnly? Before) ActiveRange =>
         (dateFilter.SelectedItem as DateRangeChoice ?? DateRanges[1]).Resolve(WatchProtocol.BeijingToday);
 

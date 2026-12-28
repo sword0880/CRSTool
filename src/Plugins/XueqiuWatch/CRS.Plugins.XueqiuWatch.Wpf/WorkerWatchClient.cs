@@ -37,7 +37,9 @@ internal sealed partial class WorkerWatchClient
         }
         if (response.Code != "Ok" || response.Payload is null)
             throw new WatchAccessException(response.Code);
-        var reply = WatchProtocol.Decode<WatchReply>(response.Payload);
+        var reply = request.Operation == "author-directory"
+            ? WatchProtocol.DecodeDirectory(response.Payload)
+            : WatchProtocol.Decode<WatchReply>(response.Payload);
         if (reply.Error is { } error) throw new ArgumentException(error);
         return reply;
     }
@@ -87,7 +89,7 @@ internal sealed partial class WorkerWatchClient
 
     private static bool IsBusy(string code) => code is "RateLimited" or "Busy" or "PluginBusy";
 
-    public Task SetStockHiddenAsync(Security stock, bool hidden, CancellationToken token) =>
+    public Task SetStockHiddenAsync(Core.Security stock, bool hidden, CancellationToken token) =>
         SaveAsync(new("stock-visibility-save") { StockVisibility = new(stock, hidden) }, token);
 
     internal Task<string> RequestAuthorCollectionAsync(CancellationToken token) => StartBackfillAsync("", true, token);
