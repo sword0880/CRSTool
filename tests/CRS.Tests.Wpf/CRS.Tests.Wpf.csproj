@@ -17,6 +17,7 @@
   <ProjectReference Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Core/CRS.Plugins.XueqiuWatch.Core.csproj"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/PortfolioComparison.cs" Link="PortfolioComparison.cs"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/PortfolioMonitor.cs" Link="PortfolioMonitor.cs"/>
+  <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/PortfolioMarketFilter.cs" Link="PortfolioMarketFilter.cs"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/AuthorSelector.cs" Link="AuthorSelector.cs"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/Editors/WatchEditor.cs" Link="WatchEditor.cs"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/WorkerWatchClient.cs" Link="WorkerWatchClient.cs"/>

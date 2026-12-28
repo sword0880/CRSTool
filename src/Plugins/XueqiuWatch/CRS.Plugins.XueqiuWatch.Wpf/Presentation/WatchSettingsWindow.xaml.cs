@@ -14,7 +14,7 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
     [
         new("账号与采集", "雪球登录", "管理本机 Worker 的登录会话，查看作者动态与原帖接口状态。", "会话 Cookie 凭据"),
         new("账号与采集", "后台采集", "设置不同优先级作者的采集间隔和首次回补范围。", "频率 历史 回补 续采 天数 分钟"),
-        new("追踪与阅读", "组合管理", "用代码、链接或 Excel 添加组合。预览后核对主理人，确认跟踪才会定期同步。", "Excel 导入 添加 组合 分组 代码 链接"),
+        new("追踪与阅读", "组合管理", "用代码、链接或 Excel 添加组合。确认跟踪后定期同步，已归档组合可在清单中恢复。", "Excel 导入 添加 组合 分组 代码 链接 归档 恢复 删除"),
         new("追踪与阅读", "作者管理", "维护观察名单、作者分组和采集优先级。", "作者 添加 导入 暂停 归档 分组"),
         new("追踪与阅读", "股票显示", "管理各市场在标的追踪清单中显示的证券。", "显示 隐藏 股票 市场 标的"),
         new("追踪与阅读", "原帖浏览器", "调整雪球原帖的阅读区域和隐藏规则。", "CSS 导航 侧栏 AI 助手"),
@@ -66,6 +66,17 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
             foreach (var form in forms.Values.OfType<LoginSessionEditor>()) form.ClearInput();
             session.Dispose();
         };
+    }
+
+    private void ToggleNavigation(object sender, RoutedEventArgs e)
+    {
+        var expand = NavigationPane.Visibility != Visibility.Visible;
+        NavigationPane.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
+        ((Wpf.Ui.Controls.SymbolIcon)ToggleSettingsNavigation.Content).Symbol = expand
+            ? Wpf.Ui.Controls.SymbolRegular.PanelLeftContract20 : Wpf.Ui.Controls.SymbolRegular.PanelLeftExpand20;
+        var label = expand ? "收起设置目录" : "展开设置目录";
+        ToggleSettingsNavigation.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(ToggleSettingsNavigation, label);
     }
 
     private void FilterSections(object sender, TextChangedEventArgs e)

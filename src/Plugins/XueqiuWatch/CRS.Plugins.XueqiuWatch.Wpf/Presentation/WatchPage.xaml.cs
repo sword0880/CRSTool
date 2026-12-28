@@ -67,6 +67,8 @@ public partial class WatchPage : UserControl
         SortFilter.SelectedIndex = 0;
         foreach (var name in WatchProtocol.MarketGroups)
             MarketTabs.Items.Add(new TabItem { Header = name });
+        PortfolioMarkets.ItemsSource = new[] { "全部" }.Concat(WatchProtocol.MarketGroups).ToArray();
+        PortfolioMarkets.SelectedIndex = 0;
         MarketTabs.SelectedIndex = 0;
         StockListHost.Content = ActiveMarket;
         StockAndDetails.SizeChanged += (_, args) => UpdateStockPaneLayout(args.NewSize.Width);
@@ -501,7 +503,8 @@ public partial class WatchPage : UserControl
         if (dialog.PortfoliosChanged || dialog.SessionChanged)
         {
             rebuilding = true;
-            SetArchiveMode(false);
+            portfolioMarkets.Clear();
+            PortfolioMarkets.SelectedIndex = 0;
             PortfolioGroup.SelectedIndex = 0;
             rebuilding = false;
             PortfolioSearch.Text = filterText = dialog.LocateSymbol ?? "";

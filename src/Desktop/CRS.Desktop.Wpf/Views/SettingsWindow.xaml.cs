@@ -31,6 +31,17 @@ public partial class SettingsWindow : FluentWindow
         SectionContentScroll.ScrollToTop();
         if(sender is SettingsViewModel model && model.SelectedSection?.Key=="logging")await model.LoadWorkerLogSettingsAsync();
     }
+    private void ToggleNavigation(object sender, RoutedEventArgs e)
+    {
+        var expand = NavigationPane.Visibility != Visibility.Visible;
+        NavigationPane.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
+        ((Wpf.Ui.Controls.SymbolIcon)ToggleSettingsNavigation.Content).Symbol = expand
+            ? Wpf.Ui.Controls.SymbolRegular.PanelLeftContract20 : Wpf.Ui.Controls.SymbolRegular.PanelLeftExpand20;
+        var label = expand ? "收起设置目录" : "展开设置目录";
+        ToggleSettingsNavigation.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(ToggleSettingsNavigation, label);
+    }
+
     private void OnSectionSelected(object sender,RoutedPropertyChangedEventArgs<object> e)
     {
         if(DataContext is not SettingsViewModel model)return;

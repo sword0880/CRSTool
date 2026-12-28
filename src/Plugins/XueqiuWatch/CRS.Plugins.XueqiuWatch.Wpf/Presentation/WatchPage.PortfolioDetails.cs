@@ -55,7 +55,7 @@ public partial class WatchPage
     {
         if (sender is not Button { Tag: string code }) return;
         rebuilding = true;
-        SetArchiveMode(false);
+        PortfolioMarkets.SelectedIndex = 0;
         PortfolioGroup.SelectedIndex = 0;
         rebuilding = false;
         PortfolioSearch.Text = code;
