@@ -6,6 +6,7 @@
 - [项目目录](PROJECT_STRUCTURE.md)：Solution、项目和源码布局。
 - [WPF 桌面生命周期](DESKTOP_LIFECYCLE.md)：锁定、认证、退出、更新重启及 Windows 会话事件边界。
 - [插件化总体架构](PLUGIN_ARCHITECTURE.md)：WPF/Worker 双宿主、插件契约、生命周期和故障边界。
+- [Desktop 宿主与业务插件独立发行整改方案](DESKTOP_PLUGIN_PACKAGING_PLAN.md)：宿主纯核心发行、用户自主选择插件、存量安装迁移、兼容性和发布门禁。
 - [版本升级目标架构](UPDATE_ARCHITECTURE.md) · [升级整改顺序与验收条件](ARCHITECTURE_REMEDIATION_PLAN.md#update-remediation)
 - [Windows 安装目录自动清理与分平台打包方案](INSTALLATION_DIRECTORY_CLEANUP_PLAN.md) 涵盖本机审计、版本保留与隔离回收、平台依赖筛选和符号归档。
 - [后台任务服务设计](BACKGROUND_SERVICE_DESIGN.md)：Windows Service、Quartz.NET、IPC 和恢复边界。
