@@ -58,6 +58,14 @@ internal static class WorkerUpgradeChecks
     }
     public static async Task RunAsync(string root, string program, string pluginId = "crs.heartbeat", string jobId = "heartbeat")
     {
+        var sample = Path.Combine(root, "multi-block.bin");
+        foreach (var size in new[] { 0, 262143, 262144, 524305 })
+        {
+            var bytes = RandomNumberGenerator.GetBytes(size);
+            File.WriteAllBytes(sample, bytes);
+            Check(WorkerUpgradeJournal.SnapshotHash(sample, default) == Convert.ToHexString(SHA256.HashData(bytes)),
+                $"快照分块核验覆盖完整内容，长度 {size}");
+        }
         var data = Path.Combine(root, "upgrade-state");
         var record = Seed(data, program, pluginId, jobId); var journal = new WorkerUpgradeJournal(data);
         var database = Path.Combine(data, "scheduler-config.db"); var keyPath = Path.Combine(data, "service-key.dpapi");
@@ -77,6 +85,24 @@ internal static class WorkerUpgradeChecks
         Save(data, record with { Stage = "Switched" });
         Reject(() => journal.BeforeStorageOpen(program), "备份原件被篡改时拒绝候选启动");
         File.WriteAllBytes(evidence, original);
+        try { journal.BeforeStorageOpen(program, new CancellationToken(true)); throw new Exception("快照核验未响应取消"); }
+        catch (OperationCanceledException) { Check(journal.Read()!.Stage == "Switched", "核验取消时没有提前标记可写"); }
+        var multi = RandomNumberGenerator.GetBytes(524305);
+        File.WriteAllBytes(evidence, multi);
+        var snapshotManifest = Path.Combine(data, "maintenance", record.Id, "snapshot.json");
+        var savedManifest = File.ReadAllBytes(snapshotManifest);
+        var modified = System.Text.Json.Nodes.JsonNode.Parse(savedManifest)!;
+        modified["Files"]!["plugins/crs.synthetic/raw/evidence.raw"] = Convert.ToHexString(SHA256.HashData(multi));
+        var updated = JsonSerializer.SerializeToUtf8Bytes(modified);
+        File.WriteAllBytes(snapshotManifest, updated);
+        Save(data, record with { Stage = "Switched", BackupManifestHash = Convert.ToHexString(SHA256.HashData(updated)) });
+        multi[^1] ^= 1;
+        File.WriteAllBytes(evidence, multi);
+        Reject(() => journal.BeforeStorageOpen(program), "大文件尾块被篡改时拒绝候选启动");
+        Check(journal.Read()!.Stage == "Switched", "尾块被篡改后仍保留只读阶段");
+        File.WriteAllBytes(evidence, original);
+        File.WriteAllBytes(snapshotManifest, savedManifest);
+        Save(data, record with { Stage = "Switched" });
         journal.BeforeStorageOpen(program);
         Check(journal.Read() is { Stage: "Starting", NewFactsPossible: true }, "打开密钥和数据库之前先持久标记新事实风险");
         Reject(() => journal.BeforeStorageOpen(program), "首次打开后强杀不能靠SCM重启清除风险");

@@ -101,6 +101,13 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
 
     public Task LoadAsync(string root,string trustFile,CancellationToken token)=>LoadCoreAsync(root,trustFile,null,token);
     public Task LoadSingleAsync(string root,string trustFile,string pluginId,CancellationToken token)=>LoadCoreAsync(root,trustFile,pluginId,token);
+    // Runner 已按宿主挑战核对这一份索引。加载同一个包对象，避免二次读取时切换代次。
+    internal Task LoadSupervisedAsync(string root, TrustedPackage package, CancellationToken token)
+    {
+        EnsureResponsive();
+        return LoadPackagesAsync(root, [package], token);
+    }
+
     private async Task LoadCoreAsync(string root, string trustFile,string? selectedPlugin, CancellationToken token)
     {
         EnsureResponsive();
@@ -303,14 +310,16 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
             throw new InvalidDataException("发行包路径越界。");
         for (var current = target; current is not null; current = Path.GetDirectoryName(current))
         {
-            if ((File.Exists(current) || Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidDataException("发行路径不可包含重解析点。");
         }
         return target;
     }
     private static void Verify(string directory, string relative, string hash)
     {
-        using var stream = File.OpenRead(Contained(directory, relative));
+        // 发行文件必须存在，逐层检查链接后以较大的缓冲区复核，不缓存已验证结果。
+        using var stream = new FileStream(Contained(directory, relative), FileMode.Open, FileAccess.Read,
+            FileShare.Read, 64 * 1024, FileOptions.SequentialScan);
         if (!Convert.ToHexString(SHA256.HashData(stream)).Equals(hash, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("后台发行包完整性验证失败。");
     }

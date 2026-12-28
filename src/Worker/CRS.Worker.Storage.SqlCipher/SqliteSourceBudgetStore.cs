@@ -25,17 +25,11 @@ public sealed class SqliteSourceBudgetStore : ISourceBudgetStore
             info: Encoding.UTF8.GetBytes("CRS.Worker.SourceBudget/v1"));
         try
         {
-            db = new(new SqliteConnectionStringBuilder
-            {
-                DataSource = Path.Combine(directory, "source-budgets.db"),
-                Mode = existingOnly ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate,
-                Password = Convert.ToHexString(key), Pooling = false
-            }.ToString());
+            db = CRS.Storage.WorkerCipherConnection.Open(Path.Combine(directory, "source-budgets.db"), key, existingOnly);
         }
         finally { CryptographicOperations.ZeroMemory(key); }
         try
         {
-            db.Open();
             using var command = db.CreateCommand();
             command.CommandText = "PRAGMA cipher_version";
             if (command.ExecuteScalar() is not string { Length: > 0 }) throw new InvalidDataException("缺少 SQLCipher。");

@@ -14,6 +14,9 @@ public sealed record PortfolioCommand(string Symbol, string Action = "list", Gui
         return group;
     }
 
+    public static bool IsSymbol(string? value) =>
+        value is not null && Regex.IsMatch(value, @"\AZH[0-9]{6,7}\z", RegexOptions.CultureInvariant);
+
     public static string Normalize(string? raw)
     {
         var text = raw?.Trim() ?? "";
@@ -22,12 +25,12 @@ public sealed record PortfolioCommand(string Symbol, string Action = "list", Gui
         {
             if (url.Scheme != "https" || url.Host is not ("xueqiu.com" or "www.xueqiu.com") ||
                 url.UserInfo.Length != 0 || !url.IsDefaultPort || !url.AbsolutePath.StartsWith("/P/", StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("请使用雪球组合链接 https://xueqiu.com/P/ZHxxxxxx。");
+                throw new ArgumentException("请使用雪球组合链接，例如 https://xueqiu.com/P/ZH1228317。");
             text = url.AbsolutePath[3..].TrimEnd('/');
         }
         text = text.ToUpperInvariant();
-        if (!Regex.IsMatch(text, @"^ZH[0-9]{6}$", RegexOptions.CultureInvariant))
-            throw new ArgumentException("请输入 ZH 加 6 位数字，或雪球组合链接。");
+        if (!IsSymbol(text))
+            throw new ArgumentException("请输入 ZH 加 6 或 7 位数字，或雪球组合链接。");
         return text;
     }
 }

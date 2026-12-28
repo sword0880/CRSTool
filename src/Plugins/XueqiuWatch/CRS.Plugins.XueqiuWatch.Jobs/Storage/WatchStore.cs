@@ -26,17 +26,10 @@ internal sealed partial class WatchStore : IDisposable
         var path = Path.Combine(directory, "opinions.db");
         var existing = File.Exists(path);
         SQLitePCL.Batteries_V2.Init();
-        db = new(new SqliteConnectionStringBuilder
-        {
-            DataSource = path,
-            Password = Convert.ToHexString(key),
-            Mode = existing ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate,
-            Pooling = false
-        }.ToString());
+        Mark(BackgroundStartupPhase.StorageDriver);
+        db = CRS.Storage.WorkerCipherConnection.Open(path, key, existing);
         try
         {
-            Mark(BackgroundStartupPhase.StorageDriver);
-            db.Open();
             Mark(BackgroundStartupPhase.StorageOpen);
             if (string.IsNullOrEmpty(Scalar("PRAGMA cipher_version")?.ToString()))
                 throw new InvalidDataException("未能启用观点库加密。");

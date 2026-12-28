@@ -83,8 +83,7 @@ internal sealed partial class XueqiuPortfolioApi : IAsyncDisposable
 
     internal async Task<PortfolioProbeResult> ProbeAsync(string symbol, CancellationToken token)
     {
-        if (symbol is null || symbol.Length != 8 || !symbol.StartsWith("ZH", StringComparison.Ordinal) ||
-            !symbol.AsSpan(2).ToString().All(char.IsAsciiDigit))
+        if (!CRS.Plugins.XueqiuWatch.Core.PortfolioCommand.IsSymbol(symbol))
             throw new ArgumentException("雪球组合代码格式无效。", nameof(symbol));
 
         var encoded = Uri.EscapeDataString(symbol);

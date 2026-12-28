@@ -215,6 +215,12 @@ if(args is ["--upgrade-guard-probe", var guardData, var guardProgram])
     Console.WriteLine("PASS 升级互操作：PowerShell日志与快照通过C#启动门禁。");return;
 }
 if(args is ["--runner-process", var runnerDll]){await RunnerProcessChecks.RunAsync(runnerDll);return;}
+if(args is ["--upgrade-release", var fullPackage])
+{
+    var scratch = Directory.CreateTempSubdirectory("CRS.UpgradeRelease-");
+    await WorkerUpgradeChecks.RunAsync(scratch.FullName, Path.GetFullPath(fullPackage));
+    return;
+}
 if(args is ["--upgrade-only", var upgradePackage])
 {
     var upgradeRoot=Path.Combine(Path.GetTempPath(),"CRS.Worker.Upgrade.Tests",Guid.NewGuid().ToString("N"));

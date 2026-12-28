@@ -185,14 +185,9 @@ public sealed partial class EncryptedTaskRepository : RelationalTaskRepository, 
 
     private static SqliteConnection Open(string path, byte[] key, Action<string>? stage = null, bool existingOnly = false)
     {
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-            {
-                DataSource = path, Password = Convert.ToHexString(key), Pooling = false,
-                Mode = existingOnly ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate
-            }.ToString());
+        var connection = CRS.Storage.WorkerCipherConnection.Open(path, key, existingOnly);
         try
         {
-            connection.Open();
             stage?.Invoke("SchedulerConnected");
             using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA cipher_version";

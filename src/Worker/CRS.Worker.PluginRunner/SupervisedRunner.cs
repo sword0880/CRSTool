@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text.Json;
 using CRS.Worker.Abstractions;
 using CRS.Worker.PluginHost;
 
@@ -18,9 +17,6 @@ internal static class SupervisedRunner
         {
             string Option(string name){var i=Array.IndexOf(args,name);return i>=0&&i+1<args.Length?args[i+1]:throw new ArgumentException();}
             var root=Path.GetFullPath(Option("--plugin-root"));var trust=Path.GetFullPath(Option("--trust-file"));var id=Option("--plugin-id");
-            if(!File.Exists(trust)||new FileInfo(trust).Length>1024*1024)throw new InvalidDataException();
-            var packages=JsonSerializer.Deserialize<TrustedPackage[]>(await File.ReadAllTextAsync(trust),new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??throw new InvalidDataException();
-            var package=packages.Single(x=>x.Id==id);var hash=RunnerChannel.PackageHash(package);
             // 先建立协议循环，收到宿主启动材料后才加载业务DLL；父进程可先绑定Job Object。
             channel=new RunnerChannel(input,output,async(message,token)=>
             {
@@ -30,6 +26,9 @@ internal static class SupervisedRunner
                     var start=RunnerChannel.Data<RunnerStart>(message);
                     try
                     {
+                        var packages = await BackgroundPluginCatalog.ReadPackagesAsync(trust, token).ConfigureAwait(false);
+                        var package = packages.Single(x => x.Id == id);
+                        var hash = RunnerChannel.PackageHash(package);
                         if(start.PluginId!=id||start.PackageHash!=hash||start.Nonce.Length!=64||!start.Nonce.All(Uri.IsHexDigit)
                             ||start.ParentPid<=0||start.DataKey is not null&&start.DataKey.Length!=32)throw new InvalidDataException();
                         if(start.DataDirectory is not null&&start.DataKey is {Length:32})
@@ -41,7 +40,7 @@ internal static class SupervisedRunner
                         diagnostics=new BufferedRunnerDiagnostics(async(value,cancellation)=>{_=await channel!.CallAsync<bool>("Lifecycle",value,cancellation).ConfigureAwait(false);});diagnostics.Start();
                         catalog=new BackgroundPluginCatalog(onUnresponsive:()=>Environment.Exit(2),hostContext:_=>context??throw new InvalidDataException(),
                             lifecycleDiagnostic:(_,phase,code)=>diagnostics.Report(phase,code));
-                        await catalog.LoadSingleAsync(root,trust,id,token).ConfigureAwait(false);
+                        await catalog.LoadSupervisedAsync(root,package,token).ConfigureAwait(false);
                         if(catalog.Statuses.SingleOrDefault(x=>x.PluginId==id)?.State!="Started")throw new InvalidDataException("Runner plugin startup failed.");
                         var jobs=catalog.Jobs.Where(x=>x.PluginId==id).ToArray();
                         return new RunnerDescription(id,hash,start.Nonce,Environment.ProcessId,jobs.Select(x=>x.Descriptor).ToArray(),

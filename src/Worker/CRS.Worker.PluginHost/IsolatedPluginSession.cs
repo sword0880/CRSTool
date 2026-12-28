@@ -83,9 +83,10 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
                     // 包摘要、随机挑战和实际子进程PID共同绑定本次启动，防止误接旧会话。
                     key=context?.OpenDataKey();var nonce=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
                     var sentMs = timer.ElapsedMilliseconds;
-                    var ready=await channel.CallAsync<RunnerDescription>("Start",new RunnerStart(package.Id,RunnerChannel.PackageHash(package),nonce,
+                    var hash = RunnerChannel.PackageHash(package);
+                    var ready=await channel.CallAsync<RunnerDescription>("Start",new RunnerStart(package.Id,hash,nonce,
                         Environment.ProcessId,context?.DataDirectory,key),token).ConfigureAwait(false);
-                    if(ready.PluginId!=package.Id||ready.PackageHash!=RunnerChannel.PackageHash(package)||ready.Nonce!=nonce||ready.Pid!=process.Id
+                    if(ready.PluginId!=package.Id||ready.PackageHash!=hash||ready.Nonce!=nonce||ready.Pid!=process.Id
                         ||ready.Concurrency is <1 or >32||ready.Jobs.Length>32)
                         throw new InvalidDataException("Runner handshake rejected.");
                     if(ready.QueryRouting is {} routing)ready=ready with{QueryRouting=routing.Validate()};

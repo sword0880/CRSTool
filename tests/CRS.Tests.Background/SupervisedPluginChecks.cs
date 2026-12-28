@@ -81,6 +81,18 @@ internal static class SupervisedPluginChecks
         Check(healthy!=faulty&&!healthy.EndsWith(":"+Environment.ProcessId),"两个插件和Worker分别运行在不同PID");
         // 即使来自另一个Worker监督器，相同插件目录也必须保持单一写入进程。
         var trusted=System.Text.Json.JsonSerializer.Deserialize<TrustedPackage[]>(File.ReadAllText(package.Trust))!.Single(x=>x.Id=="crs.good");
+        var mismatch = Path.Combine(root, "wrong-package");
+        await using (var changed = new IsolatedPluginSession(runner, package.Root, package.Trust,
+            trusted with { Version = "0.0.0-mismatch" }, new Context(trusted.Id, mismatch)))
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            try { await changed.StartAsync(timeout.Token); throw new Exception("接受了错误握手摘要"); }
+            catch (RunnerCallException error) when (error.Code == nameof(InvalidDataException))
+            {
+                Check(changed.FailureCode == "RunnerStartFailed" && !File.Exists(Path.Combine(mismatch, "runner.lock")),
+                    "握手摘要不匹配时在获取数据目录租约前拒绝启动");
+            }
+        }
         await using(var duplicate=new IsolatedPluginSession(runner,package.Root,package.Trust,trusted,contexts["crs.good"]))
         {
             using var cancel=new CancellationTokenSource(TimeSpan.FromMilliseconds(400));var rejected=false;

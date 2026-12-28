@@ -139,7 +139,14 @@ internal static class XueqiuPortfolioProbeChecks
             foreign.HistoryValidation?.ConsistencyState == "INCONCLUSIVE", "其他组合的持仓不能用于复核");
 
         await CheckSessionUpdateAsync();
-        await CheckPortfoliosAsync();
+        foreach (var invalid in new[] { "ZH12345", "ZH12345678", "ZH122831A", "ZH１２２８３１７", "https://example.org/P/ZH1228317" })
+        {
+            try { PortfolioCommand.Normalize(invalid); throw new Exception("接受了无效组合代码或域名"); }
+            catch (ArgumentException) { }
+        }
+        Check(PortfolioCommand.Normalize(" zh1228317 ") == "ZH1228317", "七位组合代码保留全部数字");
+        await CheckPortfoliosAsync("ZH162137");
+        await CheckPortfoliosAsync("ZH1228317");
 
         var gap = await Probe(Fixture("""{"total":2,"list":[{"id":1,"status":"failed"}]}"""));
         Check(!gap.IsComplete && gap.HistoryValidation?.ConsistencyState == "INCOMPLETE", "缺页时不能因没有成功记录而判空");
@@ -326,7 +333,7 @@ internal static class XueqiuPortfolioProbeChecks
         finally { directory.Delete(recursive: true); }
     }
 
-    private static async Task CheckPortfoliosAsync()
+    private static async Task CheckPortfoliosAsync(string symbol)
     {
         void Require(bool condition, string text)
         {
@@ -350,13 +357,13 @@ internal static class XueqiuPortfolioProbeChecks
                     var page = uri.Query.Contains("page=") ? int.Parse(uri.Query.Split("page=")[1].Split('&')[0]) : 1;
                     object json = Path.GetFileName(uri.AbsolutePath) switch
                     {
-                        "show.json" => new { symbol = "ZH162137", id = 11, owner_id = 23, name = "示例", owner = new { id = 23, screen_name = "作者" } },
+                        "show.json" => new { symbol, id = 11, owner_id = 23, name = "示例", owner = new { id = 23, screen_name = "作者" } },
                         "current.json" => new { last_rb = new { cube_id = foreign ? 12 : 11, id = total, holdings = new[] { line }, cash = 40, updated_at = 1700000000000L } },
                         "history.json" => new { totalCount = total, page, maxPage = (total + 19) / 20,
                             list = Enumerable.Range(1, total).Reverse().Skip((page - 1) * 20).Take(20).Select(i =>
                                 new { id = i, cube_id = 11, status = total > 40 && i == 7 ? "failed" : "success", updated_at = 1700000000000L + i, rebalancing_histories = new[] { line } }) },
                         "show_origin.json" => new { rebalancing = new { id = int.Parse(uri.Query.Split("rb_id=")[1].Split('&')[0]), cube_id = 11, rebalancing_histories = new[] { line } } },
-                        "all.json" => new[] { new { symbol = "ZH162137", list = new[] { new { time = 1700000000000L, value = 1.23m } } } },
+                        "all.json" => new[] { new { symbol, list = new[] { new { time = 1700000000000L, value = 1.23m } } } },
                         _ => throw new InvalidOperationException("出现未知请求")
                     };
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(json), Encoding.UTF8, "application/json") };
@@ -367,7 +374,7 @@ internal static class XueqiuPortfolioProbeChecks
             async Task Login(int account) => await Ask(new("login-save") { Login = new() { Cookie = $"u={account}; xq_is_login=1; xq_a_token=fixture" } });
             async Task<PortfolioPage> Call(string action, PortfolioHeader? h = null, string? cursor = null, string? query = null)
             {
-                var r = await Ask(new("portfolio") { Portfolio = new("https://xueqiu.com/P/zh162137?test", action,
+                var r = await Ask(new("portfolio") { Portfolio = new($"https://xueqiu.com/P/{symbol.ToLowerInvariant()}?test", action,
                     h?.Revision ?? default, Search: query, Cursor: cursor) });
                 return r.Portfolio ?? throw new InvalidOperationException(r.Error);
             }
@@ -380,7 +387,7 @@ internal static class XueqiuPortfolioProbeChecks
             await Call("preview");
             var header = await Sync();
             Require(header is { State: "预览", Events: 20, Unread: 0, Manager: "作者" } &&
-                (await Call("list", query: "示例股票")).Total == 1, "链接预览、持仓搜索与静默基线");
+                (await Call("list", query: "示例股票")).Total == 1, $"{symbol} 链接预览、持仓搜索与静默基线");
             var detail = await Call("detail", header);
             Require(detail.Snapshot is { Cash: 40, Nav: [{ Value: 1.23m }] } && detail.Events is { Length: 4 } &&
                 (await Call("detail", header, detail.Next)).Events![0].Id == "19", "持仓、净值与稳定分页");
@@ -427,7 +434,7 @@ internal static class XueqiuPortfolioProbeChecks
             Require((await Call("list")).Total == 0, "归档与删除");
             total = 63;
             foreign = false;
-            var created = (await Ask(new("portfolio") { Portfolio = new("ZH162137", "preview", Group: "低波") })).Portfolio!;
+            var created = (await Ask(new("portfolio") { Portfolio = new(symbol, "preview", Group: "低波") })).Portfolio!;
             var duplicate = await Call("preview");
             Require(created.Created && !duplicate.Created && duplicate.Items.Single().Group == "低波", "重复预览保留原分组");
             header = await Sync();
@@ -447,7 +454,7 @@ internal static class XueqiuPortfolioProbeChecks
             header = await Sync();
             Require((await Call("detail", header)).Events![1] is { Id: "62", HasDetail: true, Draft: false } && header.Unread == 0,
                 "单条历史复核静默补全明细");
-            header = (await Ask(new("portfolio") { Portfolio = new("ZH162137", "group", header.Revision, Group: "红利") })).Portfolio!.Items.Single();
+            header = (await Ask(new("portfolio") { Portfolio = new(symbol, "group", header.Revision, Group: "红利") })).Portfolio!.Items.Single();
             Require((await Ask(new("portfolio") { Portfolio = new("", Group: "红利") })).Portfolio is { Total: 1, Groups: ["红利"] },
                 "移动分组和按组查询");
             await Call("delete", (await Call("archive", header)).Items.Single());
@@ -464,7 +471,7 @@ internal static class XueqiuPortfolioProbeChecks
             await session.StopAsync(default);
             using var reopened = new WatchStore(context.DataDirectory, context.OpenDataKey());
             Require(reopened.GetPortfolio("1", pick.Symbol)?.Header.Pinned == true &&
-                reopened.GetPortfolio("1", "ZH162137") == null, "重开加密库保留置顶和删除状态");
+                reopened.GetPortfolio("1", symbol) == null, "重开加密库保留置顶和删除状态");
         }
         finally { path.Delete(true); }
     }

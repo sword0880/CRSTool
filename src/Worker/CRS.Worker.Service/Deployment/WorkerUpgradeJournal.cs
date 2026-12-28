@@ -57,7 +57,7 @@ public sealed class WorkerUpgradeJournal(string dataDirectory)
         { JsonSerializer.Serialize(output, record); output.Flush(true); }
         File.Move(temporary, JournalPath, true);
     }
-    private void VerifyBackup(WorkerUpgradeRecord record)
+    private void VerifyBackup(WorkerUpgradeRecord record, CancellationToken token)
     {
         var root = Path.Combine(dataDirectory, "maintenance", record.Id);
         var path = Path.Combine(root, "snapshot.json");
@@ -79,12 +79,35 @@ public sealed class WorkerUpgradeJournal(string dataDirectory)
             var file = Path.GetFullPath(Path.Combine(snapshot, relative));
             if (!file.StartsWith(snapshot, StringComparison.OrdinalIgnoreCase) || !seen.Add(file)) throw new InvalidDataException("升级快照路径越界或重复。");
             StorageSecurity.RejectLinks(file);
-            using var input = File.OpenRead(file);
-            if (!Convert.ToHexString(SHA256.HashData(input)).Equals(hash, StringComparison.OrdinalIgnoreCase))
+            if (!SnapshotHash(file, token).Equals(hash, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("升级快照文件已改变。");
         }
     }
-    public void BeforeStorageOpen(string programDirectory)
+    // 快照可包含几百 MB 的单个研究库。大块顺序读取，仍逐字节复核每个文件。
+    internal static string SnapshotHash(string file, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
+        const int block = 256 * 1024;
+        if (input.Length < block) return Convert.ToHexString(SHA256.HashData(input));
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(block);
+        try
+        {
+            int count;
+            while ((count = input.Read(buffer, 0, block)) > 0)
+            {
+                token.ThrowIfCancellationRequested();
+                hash.AppendData(buffer, 0, count);
+            }
+            return Convert.ToHexString(hash.GetHashAndReset());
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+
+    public void BeforeStorageOpen(string programDirectory) => BeforeStorageOpen(programDirectory, default);
+
+    internal void BeforeStorageOpen(string programDirectory, CancellationToken token)
     {
         var record = Read();
         if (record is null) return; // 无升级日志的首次安装与既有开发环境仍按原启动规则运行。
@@ -95,7 +118,8 @@ public sealed class WorkerUpgradeJournal(string dataDirectory)
         if (record.Stage is "Committed" or "RolledBack") return;
         if (record.Stage != "Switched" || record.BackupManifestHash is null)
             throw new InvalidOperationException("后台升级尚未解决，需要显式恢复；禁止自动重启改写数据。");
-        VerifyBackup(record);
+        VerifyBackup(record, token);
+        token.ThrowIfCancellationRequested();
         Write(record with { Stage = "Starting", NewFactsPossible = true, StorageMigrationReceiptHash = null, UpdatedUtc = CRS.Timing.BeijingClock.Now });
     }
     internal void MarkStorageMigrationsReady(string programDirectory,string receiptHash)

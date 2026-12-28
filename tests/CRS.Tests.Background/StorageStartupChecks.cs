@@ -63,6 +63,7 @@ internal static class StorageStartupChecks
             Check(phases.SequenceEqual(new[] { "SchedulerConnected", "SchedulerOpened", "IntegrityChecked", "SchemaReady", "TimesChecked", "LatestChecked" }),
                 "新库依次验证身份、完整性、模式及历史");
             using (provider.OpenBudgets(root, key)) { }
+            VerifyCipherCompatibility(root, key);
             VerifyFirstOpen(provider,key).GetAwaiter().GetResult();
             VerifyPairedOpen(provider,root,key).GetAwaiter().GetResult();
             using var db = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -149,6 +150,40 @@ internal static class StorageStartupChecks
             Check(Read("PRAGMA user_version")=="4","过新模式保持原样");
         }
         finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    private static void VerifyCipherCompatibility(string root, byte[] key)
+    {
+        var budgetKey = HKDF.DeriveKey(HashAlgorithmName.SHA256, key, 32, info: "CRS.Worker.SourceBudget/v1"u8.ToArray());
+        try
+        {
+            var path = Path.Combine(root, "source-budgets.db");
+            var options = new SqliteConnectionStringBuilder
+                { DataSource = path, Password = Convert.ToHexString(budgetKey), Pooling = false, Mode = SqliteOpenMode.ReadWrite };
+            var salt = File.ReadAllBytes(path)[..16];
+            for (var i = 0; i < 3; i++)
+            {
+                var watch = Stopwatch.StartNew();
+                using (var current = SqliteSourceBudgetStore.Connect(root, key, true))
+                {
+                    var elapsed = watch.Elapsed.TotalMilliseconds;
+                    using var write = current.CreateCommand();
+                    write.CommandText = $"CREATE TABLE IF NOT EXISTS compatibility(n INTEGER); INSERT INTO compatibility VALUES({i})";
+                    write.ExecuteNonQuery();
+                    Console.WriteLine(FormattableString.Invariant($"budget current open={elapsed:F2}ms"));
+                }
+                using var legacy = new SqliteConnection(options.ToString());
+                watch.Restart();
+                legacy.Open();
+                Console.WriteLine(FormattableString.Invariant($"budget legacy open={watch.Elapsed.TotalMilliseconds:F2}ms"));
+                using var read = legacy.CreateCommand();
+                read.CommandText = "SELECT count(*) FROM compatibility";
+                Check(Convert.ToInt32(read.ExecuteScalar()) == i+1, "旧版口令连接可回读新连接写入的数据");
+                if (i == 2) { read.CommandText = "DROP TABLE compatibility"; read.ExecuteNonQuery(); }
+            }
+            Check(salt.SequenceEqual(File.ReadAllBytes(path)[..16]), "双向重开保留原盐");
+        }
+        finally { CryptographicOperations.ZeroMemory(budgetKey); }
     }
 
     private static async Task VerifyFirstOpen(IWorkerStorageProvider provider, byte[] key)

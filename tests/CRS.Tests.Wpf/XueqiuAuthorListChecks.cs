@@ -100,7 +100,7 @@ internal static class XueqiuAuthorListChecks
                     Row(1, "zh162137", "", " 红利 ");
                     Row(2, "", "https://xueqiu.com/P/ZH162137");
                     Row(3, "ZH000002");
-                    Row(4, "", "https://xueqiu.com/P/ZH000003?abc=1");
+                    Row(4, "zh1228317", "https://xueqiu.com/P/ZH1228317?abc=1");
                     Row(5, "ZH000004", "https://xueqiu.com/P/ZH162137");
                     Row(6, "", "https://example.org/P/ZH162137");
                     sheet.CreateRow(7).CreateCell(0).SetCellFormula("1+1");
@@ -110,7 +110,7 @@ internal static class XueqiuAuthorListChecks
                 var rows = PortfolioExcelImport.Read(path, new HashSet<string> { "ZH000002" }, "默认", default);
                 if (rows.Length != 7 || rows.Count(x => x.Selected) != 2 || rows[0].Group != "红利" ||
                     rows[1].Result != "表内重复" || rows[2].Result != "已存在" ||
-                    rows[3] is not { Symbol: "ZH000003", Group: "默认" } || rows.Skip(4).Any(x => x.Allowed))
+                    rows[3] is not { Symbol: "ZH1228317", Group: "默认" } || rows.Skip(4).Any(x => x.Allowed))
                     throw new Exception("组合导入校验或分组错误。");
                 Console.WriteLine($"PASS 组合 {format} 代码、链接、默认分组、重复、冲突、异域链接及公式");
             }

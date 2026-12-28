@@ -115,7 +115,8 @@ namespace CRS.Worker.Service
                 // 驱动准备与快照核验、权限复查重叠，不向后台任务传递业务路径和密钥。
                 warmup = storage.PrepareDriverAsync(stoppingToken);
                 var upgrade=new WorkerUpgradeJournal(locations.Data);
-                upgrade.BeforeStorageOpen(AppContext.BaseDirectory);
+                var verifyStart = startup.ElapsedMilliseconds;
+                upgrade.BeforeStorageOpen(AppContext.BaseDirectory, stoppingToken);
                 var upgradeMs = startup.ElapsedMilliseconds;
                 key = upgrade.Read() is{Stage:"Starting"}?ServiceKey.OpenExisting(locations.Data):ServiceKey.Open(locations.Data);
                 StorageSecurity.Validate(locations.Data, locations.Console,stoppingToken); // 新建密钥也须满足数据树权限策略。
@@ -123,6 +124,7 @@ namespace CRS.Worker.Service
                 var storageTimes = new List<(string Phase, long Elapsed)>
                 {
                     ("PermissionsChecked", permissionsMs),
+                    ("UpgradeCheckBegin", verifyStart),
                     ("UpgradeChecked", upgradeMs)
                 };
                 void Measure(string phase)
