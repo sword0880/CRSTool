@@ -16,11 +16,19 @@
 
 富途使用同一个导入页面，根据券商选择对应文件。历史页可恢复冻结结果、重新校验原件，并对已保存完整规范化快照且版本支持的任务复算另存；引用快照不能恢复遗失的原始交易。
 
+### 自动下载 Activity Flex XML
+
+先在 IBKR Client Portal 创建 XML 格式的 Activity Flex 查询。查询 ID 可保存到 `src/Desktop/CRS.Desktop.Wpf/config/ibkr_flex.json`，Flex 服务令牌只在窗口密码框输入，不写入配置、报告或日志。
+
+1. 在「数据导入」选择 IBKR 和测算年度，填写年度查询 ID、令牌、起止日期。
+2. 点击「下载并选用报告」，选择本地 XML 保存位置。后台通过固定 HTTPS 地址请求，报告未就绪时有限次轮询，可取消。历史年度可用范围取决于模板及账户权限。
+3. 下载成功后自动选用活动报告。期初 LOT XML 或 C# 结转需另行选择，随后按上文核对范围和确认项。手动导入仍可用。
+
 ## 2. 在 IBKR 导出什么
 
 官网入口：[IBKR Client Portal](https://portal.interactivebrokers.com/en/trading/client-portal.php?menu=B)。在网页端登录后，进入 **业绩与报表 → 自主查询**（英文界面为 **Performance & Reports → Flex Queries**），创建“活动自主查询”（Activity Flex Query）。手机“下载税表”是另一个入口，不用于导出本项目所需的历史 Activity Flex XML。
 
-### 2.1 查询历史年度（例如 2025 年）
+### 查询历史年度（例如 2025 年）
 
 手机“下载税表”或 Activity Flex 模板中的“过去 365 个日历日／最近 N 个日历日”是相对当前日期的期间，不能在 2026 年 10 月取得 2025 年全年。IBKR 当前 [Activity Flex 模板说明](https://www.ibkrguides.com/orgportal/performanceandstatements/activityflex.htm)列出的期间也是相对日期；不要把“过去 365 天”的文件当作 2025 年年度报告。
 
@@ -152,7 +160,7 @@ XML 中的“记录序号”是所属区段的记录位置，不是文本物理�
 
 已实现本地 Activity Flex XML 导入、多个文件和多个账户、ID 去重与冲突检查、现金分类、可选期初批次、期末数量核对、逐笔已实现盈亏对账、页面选择与导出来源。
 
-XML 自动联网获取已实现，操作见 [IBKR_FLEX_AUTO_DOWNLOAD.md](IBKR_FLEX_AUTO_DOWNLOAD.md)。尚未实现：CSV／PDF IBKR 解析、交易更正自动合并、做空、期权／期货等衍生品、股票异币佣金成本转换、非零交易税处理、转仓／拆并股成本变换、账户模型分区、国家／地区税额抵免策略和完整券商盈亏对账。现金核对支持换汇佣金按实际币种入账，并不表示上述资产的税额处理已支持。
+尚未实现：CSV／PDF IBKR 解析、交易更正自动合并、做空、期权／期货等衍生品、股票异币佣金成本转换、非零交易税处理、转仓／拆并股成本变换、账户模型分区、国家／地区税额抵免策略和完整券商盈亏对账。现金核对支持换汇佣金按实际币种入账，并不表示上述资产的税额处理已支持。
 
 XML 每份最多 25 MB，一次最多 36 份活动报告；不接受 DTD／实体声明。原始报表放入 `samples` 时，XML 与现有 Excel／PDF 一样被 Git 忽略；不要将真实账户数据替换到测试夹具中。
 

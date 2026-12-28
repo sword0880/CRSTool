@@ -28,6 +28,15 @@ internal sealed class VaultSession(string directory,SecretKey key) : IDisposable
     internal void Use(Action action)=>Use(()=> { action(); return true; });
     internal byte[] CopyKey()=>Use(key.Copy);
     internal SecretKey CloneKey()=>Use(key.Clone);
+    private Func<DbConnection>? native;
+    internal void BindLedger(Func<DbConnection> factory) => native=factory;
+    internal DbConnection OpenLedger()
+    {
+        if(native is null) return Open();
+        var binding=CopyKey();
+        try { return NativeSession.Connect(native,"ledger",binding); }
+        finally { CryptographicOperations.ZeroMemory(binding); }
+    }
     internal SqliteConnection Open(string? path=null,bool create=false)
     {
         return Use(()=>

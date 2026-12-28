@@ -1,5 +1,4 @@
 using CRS.Plugins.XueqiuWatch.Core;
-using Microsoft.Data.Sqlite;
 
 namespace CRS.Plugins.XueqiuWatch.Jobs;
 
@@ -32,10 +31,10 @@ internal sealed partial class WatchStore
         return new(account, url);
     }
 
-    private PostBodyInfo? ReadPostBodyInfo(PostBodyRequest? request, SqliteTransaction? transaction = null) =>
+    private PostBodyInfo? ReadPostBodyInfo(PostBodyRequest? request, DbTransaction? transaction = null) =>
         ReadPostBodyInfo(ParsePost(request), request!.Revision, transaction);
 
-    private PostBodyInfo? ReadPostBodyInfo(PostKey post, long revision, SqliteTransaction? transaction)
+    private PostBodyInfo? ReadPostBodyInfo(PostKey post, long revision, DbTransaction? transaction)
     {
         using var command = Command("""
             SELECT revision,length(body),sha256,published,origin FROM post_bodies
@@ -62,7 +61,7 @@ internal sealed partial class WatchStore
     }
 
     private void WritePostBody(PostKey post, long revision, long published, string hash, byte[] body,
-        PostBodySource origin, SqliteTransaction transaction) => Execute("""
+        PostBodySource origin, DbTransaction transaction) => Execute("""
             INSERT INTO post_bodies(account,url,revision,published,sha256,body,origin)
             VALUES($account,$url,$revision,$published,$sha256,$body,$origin)
             """, transaction, ("$account", post.Account), ("$url", post.Url), ("$revision", revision),

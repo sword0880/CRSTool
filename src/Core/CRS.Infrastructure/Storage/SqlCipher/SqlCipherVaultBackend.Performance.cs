@@ -22,13 +22,13 @@ internal sealed partial class SqlCipherVaultBackend
             return bytes is null ? null : FrozenInput.FromBytes(name,bytes);
         });
 
-    private static string[] OriginalArchiveTables(SqliteConnection c)
+    private static string[] OriginalArchiveTables(DbConnection c)
         => c.Query<string>("""
             SELECT name FROM sqlite_master WHERE type='table'
               AND name IN ('tax_income_originals','performance_documents') ORDER BY name DESC
             """).ToArray();
 
-    private T ReadArchivedOriginals<T>(Action<Action> originalSession,CancellationToken token,T empty,Func<SqliteConnection,T> read)
+    private T ReadArchivedOriginals<T>(Action<Action> originalSession,CancellationToken token,T empty,Func<DbConnection,T> read)
     {
         var result = empty;
         originalSession(() =>
@@ -36,7 +36,7 @@ internal sealed partial class SqlCipherVaultBackend
             token.ThrowIfCancellationRequested();
             var active = Required();
             using var lease = active.Enter();
-            using var c = active.Open();
+            using var c = active.OpenLedger();
             result = read(c);
             token.ThrowIfCancellationRequested();
         });
@@ -66,7 +66,7 @@ internal sealed partial class SqlCipherVaultBackend
         {
             var active=Required();token.ThrowIfCancellationRequested();
             var performance = documents.Count == 0 ? null : new PerformanceStore(active);
-            using var lease=active.Enter();using var c=active.Open();using var tx=c.BeginTransaction();
+            using var lease=active.Enter();using var c=active.OpenLedger();using var tx=c.BeginTransaction();
             foreach(var document in documents){token.ThrowIfCancellationRequested();performance!.Import(c,tx,document);}
             if (incomeOriginal is not null) SaveIncomeOriginal(c, tx, incomeOriginal);
             repository!.Save(c,tx,result,allowDuplicate);
@@ -74,7 +74,7 @@ internal sealed partial class SqlCipherVaultBackend
         });
     }
 
-    private static void SaveIncomeOriginal(SqliteConnection c, SqliteTransaction tx, FrozenInput input)
+    private static void SaveIncomeOriginal(DbConnection c, DbTransaction tx, FrozenInput input)
     {
         c.Execute("""
             CREATE TABLE IF NOT EXISTS tax_income_originals (

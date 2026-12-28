@@ -2,6 +2,10 @@
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <PropertyGroup><DefineConstants>$(DefineConstants);CRS_POSTGRESQL</DefineConstants></PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Core/CRS.Infrastructure/CRS.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/CRS.Plugins.NationalTeam.Jobs.csproj" />
+    <ProjectReference Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/CRS.Plugins.XueqiuWatch.Jobs.csproj" />
+    <Compile Include="../TestStores.cs" Link="TestStores.cs" />
     <Compile Include="../../src/Worker/CRS.Worker.Service/WorkerStorageSelection.cs" Link="WorkerStorageSelection.cs" />
     <ProjectReference Include="../../tools/background/CRS.Storage.Transfer/CRS.Storage.Transfer.csproj" />
     <ProjectReference Include="../../src/Worker/CRS.Worker.Storage.PostgreSql/CRS.Worker.Storage.PostgreSql.csproj" />

@@ -1,6 +1,5 @@
 // 通知Outbox的持久化与查询，领取、重试和受理未知状态由投递协调流程管理。
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using CRS.Plugins.NationalTeamWatch.Domain;
 
 namespace CRS.Plugins.NationalTeamWatch.Infrastructure;
@@ -12,7 +11,7 @@ namespace CRS.Plugins.NationalTeamWatch.Infrastructure;
 internal sealed class AlertOutboxStore(IMarketRepositorySession session)
 {
     private readonly IMarketRepositorySession _session=session;
-    private static List<T> ReadJson<T>(SqliteCommand command)
+    private static List<T> ReadJson<T>(DbCommand command)
     {
         using var reader=command.ExecuteReader();
         var result=new List<T>();

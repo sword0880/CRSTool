@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using CRS.Plugins.NationalTeamWatch.Application;
 using CRS.Plugins.NationalTeamWatch.Domain;
 
@@ -26,12 +25,12 @@ internal sealed partial class AlertStore
         alertDeliveryStore = new(session, alertOutboxStore);
     }
 
-    private SqliteConnection db => session.Connection;
+    private DbConnection db => session.Connection;
     private RawEvidenceStore raw => session.RawEvidence;
     private Action? beforeWrite => session.BeforeWrite;
     private TimeProvider clock => session.Clock;
     private string Now => session.Now;
-    private SqliteCommand Command(string sql, params (string, object?)[] args) => session.Command(sql, args);
+    private DbCommand Command(string sql, params (string, object?)[] args) => session.Command(sql, args);
     private void Execute(string sql, params (string, object?)[] args) => session.Execute(sql, args);
     private object? Scalar(string sql, params (string, object?)[] args) => session.Scalar(sql, args);
     private bool Committed(Guid? id) => session.Committed(id);

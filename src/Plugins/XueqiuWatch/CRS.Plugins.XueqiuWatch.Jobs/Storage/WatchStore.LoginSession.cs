@@ -1,5 +1,4 @@
 using CRS.Plugins.XueqiuWatch.Core;
-using Microsoft.Data.Sqlite;
 
 namespace CRS.Plugins.XueqiuWatch.Jobs;
 
@@ -63,7 +62,7 @@ internal sealed partial class WatchStore
     }
 
     private void RecordLoginHttpStatus(XueqiuEndpoint endpoint, DateTimeOffset observed, int? status,
-        SqliteTransaction transaction, bool fromSession = false)
+        DbTransaction transaction, bool fromSession = false)
     {
         if (status is not { } code) return;
         Execute("""

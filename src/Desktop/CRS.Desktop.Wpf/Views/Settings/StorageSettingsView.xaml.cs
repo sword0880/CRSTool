@@ -9,6 +9,11 @@ namespace CRS.DesktopClient.Views.Settings;
 public partial class StorageSettingsView : UserControl
 {
     public StorageSettingsView() => InitializeComponent();
+    public void ClearPassword() => ConnectionPassword.Clear();
+    private void OnPassword(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is SettingsViewModel model) model.DatabasePassword = ConnectionPassword.Password;
+    }
     public event EventHandler? DatabaseManagementRequested;
     private void OnDatabaseManagement(object sender, RoutedEventArgs e) => DatabaseManagementRequested?.Invoke(this, EventArgs.Empty);
 }

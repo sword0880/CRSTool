@@ -1,5 +1,4 @@
 using CRS.Plugins.XueqiuWatch.Core;
-using Microsoft.Data.Sqlite;
 
 namespace CRS.Plugins.XueqiuWatch.Jobs;
 
@@ -19,7 +18,7 @@ internal sealed partial class WatchStore
         transaction.Commit();
     }
 
-    private void EnqueueBackfill(Author author, SqliteTransaction transaction) =>
+    private void EnqueueBackfill(Author author, DbTransaction transaction) =>
         Execute("INSERT INTO author_backfill(account,window_end) VALUES($a,$end)", transaction,
             ("$a", author.Account), ("$end", author.Active ? (object)WatchProtocol.BeijingNow.ToUnixTimeSeconds() : DBNull.Value));
 
@@ -33,7 +32,7 @@ internal sealed partial class WatchStore
             row.GetString(2).Split(',', StringSplitOptions.RemoveEmptyEntries)) : null;
     }
 
-    private void SaveBackfill(string account, AuthorBackfill progress, SqliteTransaction transaction) =>
+    private void SaveBackfill(string account, AuthorBackfill progress, DbTransaction transaction) =>
         Execute("""
             UPDATE author_backfill SET window_end=$end,page=$page,anchors=$anchors,discovered=$finished WHERE account=$a
             """, transaction, ("$a", account), ("$end", progress.WindowEnd!.Value.ToUnixTimeSeconds()),

@@ -104,7 +104,7 @@ public sealed partial class MarketRepository : IMarketCycleSourceApprovalRegistr
             INSERT INTO feature_schema_migration(feature,version,applied_at)
                 VALUES('market-cycle-approval',2,$at);
             """;
-        command.Parameters.AddWithValue("$at", Now);
+        command.Bind("$at", Now);
         command.ExecuteNonQuery();
         transaction.Commit();
     }
@@ -210,19 +210,19 @@ public sealed partial class MarketRepository : IMarketCycleSourceApprovalRegistr
             VALUES($sequence,$command,$nonce,$source,$dataset,$status,$actor,$recorded,$issued,
                 $approval,$payload,$previous,$event)
             """;
-        insert.Parameters.AddWithValue("$sequence", sequence);
-        insert.Parameters.AddWithValue("$command", commandId);
-        insert.Parameters.AddWithValue("$nonce", command.Nonce);
-        insert.Parameters.AddWithValue("$source", command.Approval.SourceId);
-        insert.Parameters.AddWithValue("$dataset", command.Approval.DatasetId);
-        insert.Parameters.AddWithValue("$status", command.Approval.Status.ToString());
-        insert.Parameters.AddWithValue("$actor", actor);
-        insert.Parameters.AddWithValue("$recorded", recordedAt);
-        insert.Parameters.AddWithValue("$issued", issuedAt);
-        insert.Parameters.AddWithValue("$approval", approvalJson);
-        insert.Parameters.AddWithValue("$payload", payloadHash);
-        insert.Parameters.AddWithValue("$previous", previousHash);
-        insert.Parameters.AddWithValue("$event", eventHash);
+        insert.Bind("$sequence", sequence);
+        insert.Bind("$command", commandId);
+        insert.Bind("$nonce", command.Nonce);
+        insert.Bind("$source", command.Approval.SourceId);
+        insert.Bind("$dataset", command.Approval.DatasetId);
+        insert.Bind("$status", command.Approval.Status.ToString());
+        insert.Bind("$actor", actor);
+        insert.Bind("$recorded", recordedAt);
+        insert.Bind("$issued", issuedAt);
+        insert.Bind("$approval", approvalJson);
+        insert.Bind("$payload", payloadHash);
+        insert.Bind("$previous", previousHash);
+        insert.Bind("$event", eventHash);
         insert.ExecuteNonQuery();
 
         var anchorMac = ComputeApprovalAnchorMac(sequence, eventHash);
@@ -234,9 +234,9 @@ public sealed partial class MarketRepository : IMarketCycleSourceApprovalRegistr
             ON CONFLICT(id) DO UPDATE SET
                 sequence=excluded.sequence,event_hash=excluded.event_hash,anchor_mac=excluded.anchor_mac
             """;
-        anchor.Parameters.AddWithValue("$sequence", sequence);
-        anchor.Parameters.AddWithValue("$event", eventHash);
-        anchor.Parameters.AddWithValue("$mac", anchorMac);
+        anchor.Bind("$sequence", sequence);
+        anchor.Bind("$event", eventHash);
+        anchor.Bind("$mac", anchorMac);
         anchor.ExecuteNonQuery();
 
         transaction.Commit();
@@ -271,14 +271,14 @@ public sealed partial class MarketRepository : IMarketCycleSourceApprovalRegistr
             return true;
         }
         catch (Exception error) when (error is InvalidDataException or JsonException or FormatException or
-            CryptographicException or InvalidCastException or OverflowException or SqliteException)
+            CryptographicException or InvalidCastException or OverflowException or DbException)
         {
             return false;
         }
     }
 
     // 读取先逐项验真事件链，再提供审批结果，不能跳过损坏记录拼出部分可用历史。
-    private List<StoredApprovalEvent> ReadVerifiedApprovalEvents(SqliteTransaction? transaction = null)
+    private List<StoredApprovalEvent> ReadVerifiedApprovalEvents(DbTransaction? transaction = null)
     {
         var rows = new List<StoredApprovalEvent>();
         using (var command = db.CreateCommand())
@@ -358,7 +358,7 @@ public sealed partial class MarketRepository : IMarketCycleSourceApprovalRegistr
     }
 
     // 审计锚须与事件链末端一致；删尾、摘要变化或跨库替换都不能继承旧授权。
-    private void VerifyApprovalAnchor(IReadOnlyList<StoredApprovalEvent> events, SqliteTransaction? transaction)
+    private void VerifyApprovalAnchor(IReadOnlyList<StoredApprovalEvent> events, DbTransaction? transaction)
     {
         try
         {
@@ -397,7 +397,7 @@ public sealed partial class MarketRepository : IMarketCycleSourceApprovalRegistr
                 throw new InvalidDataException("来源审批审计链头锚点 HMAC 格式无效。", error);
             }
         }
-        catch (SqliteException error)
+        catch (DbException error)
         {
             throw new InvalidDataException("来源审批审计链头锚点缺失或不可读取。", error);
         }

@@ -17,6 +17,13 @@ public partial class SettingsWindow : FluentWindow
         InitializeComponent(); DataContext=model; StorageSection.DatabaseManagementRequested+=OnDatabaseManagementRequested; Closing+=OnClosing; model.SecurityInputsCleared+=ClearSecurityInputs;
         // 新分类从顶部开始阅读；只改变视口，不重建表单或清除待保存字段。
         model.PropertyChanged+=OnModelPropertyChanged;
+        model.DatabasePasswordCleared += StorageSection.ClearPassword;
+        Closed += (_, _) =>
+        {
+            model.TestDatabaseCommand.Cancel();
+            model.DatabasePasswordCleared -= StorageSection.ClearPassword;
+            StorageSection.ClearPassword();
+        };
         model.PhoneEnrollmentRequired+=OnPhoneEnrollmentRequired;
         model.DocumentInputsCleared+=ClearDocumentInputs;
         model.EmailInputCleared+=ClearEmailInput;

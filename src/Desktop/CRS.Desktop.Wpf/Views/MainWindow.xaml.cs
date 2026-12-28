@@ -178,7 +178,15 @@ public partial class MainWindow : FluentWindow
                 var current = plugins?.Pages.SingleOrDefault(p => p.Route == route);
                 if (current is null) return;
                 OpenNavigationGroup(direct ? null : ExtensionsGroup);
-                ShowHostedPage(current.Contribution.CreateView(), pluginId);
+                var view = current.Contribution.CreateView();
+                // 页级可选端口仅用 BCL 委托，旧插件和旧宿主都无需同步升级契约程序集。
+                if (DataContext is ShellViewModel { PluginPreferences: { } bind })
+                {
+                    var preferences = bind(pluginId);
+                    view.Resources["CRS.Preferences.Read.v1"] = (Func<string,CancellationToken,Task<string?>>)preferences.ReadAsync;
+                    view.Resources["CRS.Preferences.Write.v1"] = (Func<string,string,CancellationToken,Task>)preferences.WriteAsync;
+                }
+                ShowHostedPage(view, pluginId);
             }
             catch (Exception error) when (CRS.PluginHost.PluginRuntime.IsRecoverableUiFailure(error))
             {

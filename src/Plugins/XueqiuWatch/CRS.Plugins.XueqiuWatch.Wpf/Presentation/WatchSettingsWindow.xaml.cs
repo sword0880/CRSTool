@@ -68,9 +68,10 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
         };
     }
 
-    private void ToggleNavigation(object sender, RoutedEventArgs e)
+    internal bool NavigationCollapsed => NavigationPane.Visibility == Visibility.Collapsed;
+    private void ToggleNavigation(object sender, RoutedEventArgs e) => SetNavigationExpanded(NavigationCollapsed);
+    internal void SetNavigationExpanded(bool expand)
     {
-        var expand = NavigationPane.Visibility != Visibility.Visible;
         NavigationPane.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
         ((Wpf.Ui.Controls.SymbolIcon)ToggleSettingsNavigation.Content).Symbol = expand
             ? Wpf.Ui.Controls.SymbolRegular.PanelLeftContract20 : Wpf.Ui.Controls.SymbolRegular.PanelLeftExpand20;

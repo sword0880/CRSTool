@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Dapper;
 using System.Text.Json;
 using CRS.Domain;
@@ -19,11 +18,12 @@ public sealed partial class LocalStore : ICalculationRepository
     {
         this.session=session; DirectoryPath=session.DirectoryPath;
         using var lease=session.Enter();
-        using var connection = session.Open(create:create);
-        DatabaseSchema.Ensure(session,connection,create);
+        using var connection = create ? session.Open(create:true) : session.OpenLedger();
+        if (connection is NativeSession native) DatabaseSchema.EnsureNative(native);
+        else DatabaseSchema.Ensure(session,(Microsoft.Data.Sqlite.SqliteConnection)connection,create);
     }
     /// <summary>创建启用外键的数据库连接；每次操作自行释放连接。</summary>
-    private SqliteConnection Open()=>session.Open();
+    private DbConnection Open()=>session.OpenLedger();
     /// <summary>在事务中保存计算结果和可用结转，参数化写入避免说明文本改变 SQL。</summary>
     public void Save(CalculationResult r) => SaveImport(r, true);
 
@@ -40,7 +40,7 @@ public sealed partial class LocalStore : ICalculationRepository
         session.Lifetime.ThrowIfCancellationRequested();
         tx.Commit();
     }
-    internal void Save(SqliteConnection c,SqliteTransaction tx,CalculationResult r,bool allowDuplicate=true)
+    internal void Save(DbConnection c,DbTransaction tx,CalculationResult r,bool allowDuplicate=true)
     {
         // 所有历史入口都冻结结果，人工复核通过独立表另存，不改写核算事实。
         r.Freeze();

@@ -1,5 +1,4 @@
 using System.IO;
-using Microsoft.Data.Sqlite;
 using CRS.Plugins.NationalTeamWatch.Application;
 using CRS.Plugins.NationalTeamWatch.Domain;
 
@@ -11,12 +10,12 @@ internal sealed class EvidenceIntegrityStore(IMarketRepositorySession session,Ac
     // 每次MarketRepository.Read创建独立会话及本Store；仅复用该只读事务内已经完整读验的原件。
     // 写入、后台巡检和通知领取不进入此分支；下一次查询重新创建Store，不能沿用旧完整性结论。
     private readonly Dictionary<string,bool> snapshotVerified=new(StringComparer.Ordinal);
-    private SqliteConnection db => session.Connection;
+    private DbConnection db => session.Connection;
     private RawEvidenceStore raw => session.RawEvidence;
     private Action? beforeWrite => session.BeforeWrite;
     private CancellationToken operationCancellation => session.OperationCancellation;
     private string Now => session.Now;
-    private SqliteCommand Command(string sql,params (string,object?)[] args) => session.Command(sql,args);
+    private DbCommand Command(string sql,params (string,object?)[] args) => session.Command(sql,args);
     private void Execute(string sql,params (string,object?)[] args) => session.Execute(sql,args);
     /// <summary>纯只读完整性核验：发现未受信原件时拒绝返回可能误导的金融结果，不修改质量状态。</summary>
     public IReadOnlyDictionary<string,bool> Validate(EtfKey? shareKey=null,bool includeCalendar=false,bool activityOnly=false,bool dashboardOnly=false,bool includeAttempts=false)

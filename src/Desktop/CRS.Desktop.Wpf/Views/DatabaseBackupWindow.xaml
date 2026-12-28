@@ -20,6 +20,14 @@
      <TextBlock Text="备份保存位置（.crsbak）" Style="{StaticResource InputLabel}"/>
      <DockPanel><Button DockPanel.Dock="Right" Content="选择位置" Click="OnSelectBackup" Margin="8,0,0,0"/><TextBox Text="{Binding BackupDestination,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="备份保存位置"/></DockPanel>
      <Button Content="创建加密备份" Command="{Binding BackupCommand}" Style="{StaticResource PrimaryAction}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+     <StackPanel Visibility="{Binding ArchiveAvailable,Converter={StaticResource ShowWhenTrue}}" Margin="0,16,0,0">
+      <TextBlock Text="本机 PostgreSQL 加密归档" FontSize="16" FontWeight="SemiBold"/>
+      <TextBlock Text="手动写入完整保险库快照，含税务和交易资料。外部聊天和插件偏好需另行备份 PostgreSQL。请保留编号，提取到上方的新文件后再恢复。" TextWrapping="Wrap" Margin="0,6,0,10"/>
+      <TextBlock Text="归档编号" Style="{StaticResource InputLabel}"/>
+      <TextBox Text="{Binding ArchiveId,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="归档编号"/>
+      <WrapPanel Margin="0,10,0,0"><Button Content="写入加密快照" Command="{Binding ArchiveCommand}"/>
+       <Button Content="按编号提取" Command="{Binding ExtractCommand}" Margin="10,0,0,0"/></WrapPanel>
+     </StackPanel>
     </StackPanel></Border>
     <Border Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="18"><StackPanel>
      <TextBlock Text="恢复加密备份" FontSize="16" FontWeight="SemiBold"/>

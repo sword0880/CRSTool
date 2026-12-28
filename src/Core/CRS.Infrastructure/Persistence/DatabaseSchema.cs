@@ -8,6 +8,19 @@ namespace CRS.Infrastructure;
 internal static class DatabaseSchema
 {
     internal const int CurrentVersion=4;
+    internal static void EnsureNative(NativeSession c)
+    {
+        using var tx=c.BeginTransaction();
+        var version=c.ExecuteScalar<int>("PRAGMA user_version",transaction:tx);
+        if(version==0)
+        {
+            c.Execute(BaseTables+ArchiveTables+ImportHistoryIndex.Schema+$"PRAGMA user_version={CurrentVersion};",transaction:tx);
+        }
+        else if(version!=CurrentVersion) throw new CrsException("PostgreSQL 账本版本不兼容。");
+        if(c.ExecuteScalar<int>("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('calculations','reviews','execution_artifacts','run_execution_artifacts','calculation_import_history')",transaction:tx)!=5)
+            throw new CrsException("PostgreSQL 账本结构不完整。");
+        tx.Commit();
+    }
     private const string BaseTables="""
         CREATE TABLE calculations(id TEXT PRIMARY KEY, year INTEGER NOT NULL, created_utc TEXT NOT NULL,
           complete INTEGER NOT NULL, issues INTEGER NOT NULL, result_json TEXT NOT NULL, carry BLOB,

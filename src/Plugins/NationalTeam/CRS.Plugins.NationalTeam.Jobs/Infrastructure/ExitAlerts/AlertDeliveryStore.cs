@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using CRS.Plugins.NationalTeamWatch.Domain;
 
 namespace CRS.Plugins.NationalTeamWatch.Infrastructure;
@@ -54,7 +53,7 @@ internal sealed class AlertDeliveryStore(IMarketRepositorySession session,AlertO
         _outbox.WriteOutbox(row with{State="Pending",Failures=0,NextAttemptAt=_session.Now,LastCode="ManualRetry"});_session.RecordCommand(commandId,"alert-retry");transaction.Commit();
     }
 
-    private static List<T> ReadJson<T>(SqliteCommand command)
+    private static List<T> ReadJson<T>(DbCommand command)
     {
         using var reader=command.ExecuteReader();
         var result=new List<T>();

@@ -56,7 +56,7 @@ internal sealed partial class WatchStore
             """, null, args);
         using var rows = command.ExecuteReader();
         var posts = new List<OriginalPageLead>();
-        while (rows.Read()) posts.Add(new(rows.GetString(0), rows.GetString(1), rows.GetInt64(2), rows.GetInt64(3), rows.GetBoolean(4)));
+        while (rows.Read()) posts.Add(new(rows.GetString(0), rows.GetString(1), rows.GetInt64(2), rows.GetInt64(3), Convert.ToBoolean(rows.GetValue(4))));
         return posts.ToArray();
     }
 

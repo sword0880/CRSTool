@@ -1,7 +1,7 @@
 # 当前发布验收
 
 > **公开产品验收为 No-Go / ReleaseApproved=false。**
-> 当前发行及安装架构专项核对于 2026-12-19。以下注明日期的预检保留当时的证据。
+> 以下日期、具体版本与当时的工作流参数用于追溯。请按[自动版本准备与发布](../deployment/RELEASE_VERSION_MANAGEMENT.md)执行本次发行，并按[独立打包方案](../architecture/DESKTOP_PLUGIN_PACKAGING_PLAN.md)检查桌面宿主与插件。最近的[本机复测](CRS_LOCAL_VALIDATION_20261228.md)仅覆盖对应环境。
 
 ## 2026-12-21 发布流水线故障修复
 

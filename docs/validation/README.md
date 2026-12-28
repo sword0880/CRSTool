@@ -25,5 +25,16 @@
 ## 业务专项验证
 
 - [国家队数据源与验证记录](national-team/README.md)
+- [ETF 报告目录响应回放](../../tests/fixtures/national-team/etf-reports-20261027/README.md)
+
+## 历史复核与故障证据
+
+以下记录用于追溯当时的环境、问题和验证条件。当前放行结论以本页上方的发布验收为准。
+
+- [架构复核](ADVERSARIAL_ARCH_REVIEW_20261022.md) · [Worker 复核](WORKER_ADVERSARIAL_REVIEW_20261023.md) · [服务密钥恢复](WORKER_SERVICE_KEY_RECOVERY_STAGE1_20261023.md)
+- [后台任务审计](BACKGROUND_TASK_AUDIT_20261106.md) · [对应整改](BACKGROUND_TASK_REMEDIATION_20261106.md)
+- [市场活跃度同步排查](MARKET_ACTIVITY_SYNC_INVESTIGATION_20261022.md) · [零值与中断](MARKET_ACTIVITY_ZERO_AND_INTERRUPTION_20261022.md)
+- [国家队证据范围](NATIONALTEAM_EVIDENCE_SCOPE_20261023.md) · [并发实装](NATIONAL_TEAM_CONCURRENCY_INSTALLED_20261023.md)
+- [Windows 11 离线安装验收](WINDOWS_11_OFFLINE_INSTALLER.md)
 
 [返回文档首页](../README.md)

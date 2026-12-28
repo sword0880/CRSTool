@@ -1,6 +1,15 @@
 # 数据库存储抽象与替换边界
 
-状态：2026-10-26更新。收入/报税保险库保留SQLCipher；国家队公开研究数据按用户要求改为普通SQLite。此文不代表已支持其他数据库或已完成正式资料迁移。
+桌面工作区默认使用本机 SQLite/SQLCipher，可选本机 PostgreSQL 隔离试用。[设置与恢复](../guides/SETTINGS.md#工作区数据)说明实际入口。[双库验收记录](../validation/CRS_LOCAL_VALIDATION_20261228.md#双库隔离验证)记录验证范围。
+
+## 工作区、私有资料与迁移
+
+- `DesktopSettingsStore` 读取连接配置，旧文件缺少 Workspace 字段时沿用 SQLite。数据库密码用当前用户 DPAPI 保护并绑定主机、端口、库名与用户。试用连接只接受 IP 回环和 SCRAM，不启用远程或 TLS。连接失败直接报错。
+- `DesktopComposition` 按解锁会话注入 `IAiChatHistory` 和每个插件独立的 `IWorkspacePreferences`。SQLite 聊天复用原表。PostgreSQL 聊天和双库插件偏好采用 `WorkspaceStore`，SQL、参数、BLOB/BYTEA、版本检查及事务只在 Infrastructure。聊天头、修订和附件在同一事务内写入。外部搜索在本机解密后筛选，规模和搜索延迟尚需压测。
+- 页资源 `CRS.Preferences.Read.v1` 和 `CRS.Preferences.Write.v1` 只提供宿主绑定插件标识后的 BCL 委托。旧宿主没有端口时仍可开关目录，不持久化偏好。插件卸载不删库，端口不持有插件程序集。宿主锁定后旧仓储失效。进程内插件没有操作系统沙箱。
+- 工作区使用独立版本表，首次创建时事务建表，未知版本拒绝打开。数据按保险库和用途派生独立密钥，记录正文采用 AES-GCM，认证范围含记录键与修订。数据库仍可见不透明作用域、键、修订和数据大小。禁止把隐私信息放入插件键名。外部库需自行防止旧快照回放并独立备份。
+- 切换只改连接，不复制历史。SQLCipher 保险库继续统一负责密钥、认证、历史计算、绩效与完整备份。`IEncryptedVaultArchive` 只写用户主动创建的已验证加密容器，分块回读校验后提交。提取、恢复至新目录并复核后才能选择新库。详细见[备份管理](../implementation/DATABASE_BACKUP_MANAGEMENT.md)。
+- 既有 SQLCipher 主账本、雪球 Worker 私有库与国家队 SQLite 市场库未改为 PostgreSQL 原生表。若需替换，按仓储逐项实现等价事务、密钥恢复与离线迁移，保留原库并以独立金额和资料对账作为切换依据。禁止用桌面选项隐式改绑后台。
 
 ## 必须遵循的边界
 
@@ -16,8 +25,7 @@
 | 范围 | 当前边界 | 仍需处理 |
 | --- | --- | --- |
 | 绩效 | Application的IPerformanceStore屏蔽具体数据库；导入及版本元数据在实现内同事务 | PerformanceStore内部仍含SQLite方言、DDL、容量PRAGMA和VaultSession；替换时应整体提供另一适配器并复用仓储契约验收 |
-| Worker任务 | ITaskRepository隔离调度与任务仓储 | 18个公开仓储操作（含本地快照）在适配器内转换SQLite错误为IOException，业务冲突保持原分类；调度库迁移、并发及真实第二数据库仍需验收 |
-| 共享来源预算 | SourceBudgetRegistry只依赖ISourceBudgetStore；Program选择SqliteSourceBudgetStore，运行期SQLite错误转为IOException | 当前为单Worker写入；多实例/远程库必须增加原子预留或并发控制，不能沿用独立Read/Save冒充跨进程安全 |
+| Worker 任务和共享来源预算 | 默认 SQLCipher，Windows 可选构建按任务仓储和预算契约装配 [PostgreSQL 适配器](../../src/Worker/CRS.Worker.Storage.PostgreSql/README.md) | 独立工具迁移、复核、绑定。单写者租约和断线锁定仍须遵守，隔离测试不等同于正式部署 |
 | 保险库 | VaultManager转发IVaultStorageBackend；SQLCipher认证、计算/绩效仓储、锁定和备份属于同一适配器族 | 新提供方必须完整实现会话与安全能力并验证数据迁移；当前只内置SQLCipher |
 | 国家队插件 | NationalTeamStorageProviders以sqlite族提供市场仓储和来源策略；EtfStore拥有ETF核心，MarketDatabaseSession拥有连接，初始化独立 | 旧加密库须显式离线保留式导出和正式维护回读；新提供方仍需完整契约与迁移验收 |
 
@@ -42,7 +50,7 @@ BackgroundRuntime不再识别具体SQLite类型；已适配任务/来源存储�
 
 ## 可插拔结构与配置（2026-10-20）
 
-早期选择为“暂不指定，先完成可插拔结构”。2026-10-26用户进一步明确加密边界：保险库内置sqlcipher，国家队内置sqlite；没有PostgreSQL/SQL Server实现，也不保留国家队sqlcipher配置别名。受信任代码注册新适配器后可按配置选择，首次更换仍须独立迁移、并发与恢复验收，不自动转换现有文件。
+本节配置仅控制保险库和国家队插件。桌面工作区与可选 Worker PostgreSQL 适配器有各自的配置和生命周期。
 
 两个进程均读取各自运行目录的 `config/storage-providers.json`，同一文件结构为：
 

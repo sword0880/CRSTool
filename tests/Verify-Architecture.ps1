@@ -233,6 +233,8 @@ foreach ($storageConsumer in Get-ChildItem (Join-Path $RepositoryRoot 'src') -Fi
         [xml]$hostProject=Get-Content -Raw $storageConsumer.FullName
         $optionalRefs=@($hostProject.SelectNodes('//ProjectReference') | Where-Object Include -Match 'Storage.PostgreSql')
         Assert-Boundary ($optionalRefs.Count -eq 1 -and $optionalRefs[0].Condition -ceq "'`$(EnablePostgreSql)' == 'true'" -and (Get-Content -Raw $storageConsumer.FullName) -notmatch 'Npgsql') '仅显式启用的 Worker 构建可引用外部适配器。'
+    } elseif ($storageConsumer.Name -eq 'CRS.Infrastructure.csproj') {
+        Assert-Boundary ((Get-Content -Raw $storageConsumer.FullName) -notmatch 'CRS\.Worker\.Storage') '桌面数据层不得依赖 Worker 适配器。'
     } elseif ($storageConsumer.Name -ne 'CRS.Worker.Storage.PostgreSql.csproj') {
         Assert-Boundary ((Get-Content -Raw $storageConsumer.FullName) -notmatch 'Npgsql|CRS\.Worker\.Storage\.PostgreSql') "默认发行项目不得引入外部适配器或驱动：$storageConsumer"
     }

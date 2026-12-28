@@ -1,7 +1,6 @@
 // ETF领域Store的共享会话装配，统一连接、取消、存证及待评价通知；跨模块事实通过窄端口取得。
 using System.Globalization;
 using System.IO;
-using Microsoft.Data.Sqlite;
 using CRS.Plugins.NationalTeamWatch.Application;
 using CRS.Plugins.NationalTeamWatch.Domain;
 namespace CRS.Plugins.NationalTeamWatch.Infrastructure;
@@ -14,14 +13,14 @@ internal sealed partial class EtfStore : IAlertMarketFacts
     private readonly MarketActivityStore activityStore;
     public EtfStore(IMarketRepositorySession session,Action markPending,MarketCalendarStore calendarStore,MarketActivityStore activityStore)
     {this.session=session;this.markPending=markPending;this.calendarStore=calendarStore;this.activityStore=activityStore;}
-    private SqliteConnection db=>session.Connection;
+    private DbConnection db=>session.Connection;
     private RawEvidenceStore raw=>session.RawEvidence;
     private TimeProvider clock=>session.Clock;
     private Action? beforeWrite=>session.BeforeWrite;
     private CancellationToken operationCancellation=>session.OperationCancellation;
     private bool readSnapshot=>session.IsReadSnapshot;
     private string Now=>session.Now;
-    private SqliteCommand Command(string sql,params (string,object?)[] args)=>session.Command(sql,args);
+    private DbCommand Command(string sql,params (string,object?)[] args)=>session.Command(sql,args);
     private void Execute(string sql,params (string,object?)[] args)=>session.Execute(sql,args);
     private object? Scalar(string sql,params (string,object?)[] args)=>session.Scalar(sql,args);
     private static string Decimal(decimal value)=>value.ToString(CultureInfo.InvariantCulture);

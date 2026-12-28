@@ -10,9 +10,9 @@ namespace CRS.Plugins.XueqiuWatch.Jobs;
 internal sealed partial class WatchStore : IDisposable
 {
     private const int ApplicationId = 1481723735;
-    private readonly SqliteConnection db;
+    private readonly DbConnection db;
 
-    public WatchStore(string directory, byte[] key, IBackgroundStartupDiagnostics? diagnostics = null)
+    public WatchStore(string directory, byte[] key, IBackgroundStartupDiagnostics? diagnostics = null, Func<DbConnection>? native = null)
     {
         var started = Stopwatch.GetTimestamp();
         void Mark(BackgroundStartupPhase phase)
@@ -25,13 +25,13 @@ internal sealed partial class WatchStore : IDisposable
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "opinions.db");
         var existing = File.Exists(path);
-        SQLitePCL.Batteries_V2.Init();
+        if (native == null) SQLitePCL.Batteries_V2.Init();
         Mark(BackgroundStartupPhase.StorageDriver);
-        db = CRS.Storage.WorkerCipherConnection.Open(path, key, existing);
+        db = native == null ? CRS.Storage.WorkerCipherConnection.Open(path, key, existing) : NativeSession.Connect(native,"watch",key);
         try
         {
             Mark(BackgroundStartupPhase.StorageOpen);
-            if (string.IsNullOrEmpty(Scalar("PRAGMA cipher_version")?.ToString()))
+            if (native == null && string.IsNullOrEmpty(Scalar("PRAGMA cipher_version")?.ToString()))
                 throw new InvalidDataException("未能启用观点库加密。");
             Execute("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA cache_size=-24576;");
             var application = Convert.ToInt32(Scalar("PRAGMA application_id"));
@@ -174,7 +174,7 @@ internal sealed partial class WatchStore : IDisposable
         return new();
     }
 
-    private void SaveAuthor(Author? input, SqliteTransaction transaction)
+    private void SaveAuthor(Author? input, DbTransaction transaction)
     {
         if (input is null) throw new ArgumentException("请填写作者资料。");
         var account = WatchInput.AccountId(input.Account);
@@ -196,7 +196,7 @@ internal sealed partial class WatchStore : IDisposable
         if (old is null) EnqueueBackfill(saved, transaction);
     }
 
-    private void SaveOpinion(Opinion? input, SqliteTransaction transaction)
+    private void SaveOpinion(Opinion? input, DbTransaction transaction)
     {
         if (input is null) throw new ArgumentException("请填写观点资料。");
         WatchInput.CheckOpinion(input);
@@ -258,25 +258,25 @@ internal sealed partial class WatchStore : IDisposable
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     }
 
-    private object? Scalar(string sql, SqliteTransaction? transaction = null, params (string Name, object Value)[] parameters)
+    private object? Scalar(string sql, DbTransaction? transaction = null, params (string Name, object Value)[] parameters)
     {
         using var command = Command(sql, transaction, parameters);
         return command.ExecuteScalar();
     }
 
-    private void Execute(string sql, SqliteTransaction? transaction = null, params (string Name, object Value)[] parameters)
+    private void Execute(string sql, DbTransaction? transaction = null, params (string Name, object Value)[] parameters)
     {
         using var command = Command(sql, transaction, parameters);
         command.ExecuteNonQuery();
     }
 
-    private SqliteCommand Command(string sql, SqliteTransaction? transaction, params (string Name, object Value)[] parameters)
+    private DbCommand Command(string sql, DbTransaction? transaction, params (string Name, object Value)[] parameters)
     {
         var command = db.CreateCommand();
         command.CommandText = sql;
         command.Transaction = transaction;
         foreach (var (name, value) in parameters)
-            command.Parameters.AddWithValue(name, value);
+            command.Bind(name, value);
         return command;
     }
 

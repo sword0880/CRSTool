@@ -1,5 +1,8 @@
 # 架构与开发约定
 
+- [产品说明](PRD.md) · [品牌素材](../../images/README_交付说明.md) · [公共组件](../../src/Shared/CRS.Common/README.md) · [订阅解析](../../src/Shared/CRS.Feed/README.md)
+- [架构反方复核](ADVERSARIAL_ARCHITECTURE_REVIEW_20261023.md) · [市场周期信号复核](MARKET_CYCLE_SIGNAL_ADVERSARIAL_REVIEW_20261024.md)
+
 - [当前架构](CURRENT_ARCHITECTURE.md)：源码项目、依赖方向、进程边界和数据所有权。
 - [2026-12-26 整体架构复核](ARCHITECTURE_REVIEW_20261226.md) 记录跨进程依赖、实际发行包、已实施优化及下一步验收条件。
 - [架构状态](ARCHITECTURE_STATUS.md)：当前实现、最近合并、部署证据和未关闭风险。

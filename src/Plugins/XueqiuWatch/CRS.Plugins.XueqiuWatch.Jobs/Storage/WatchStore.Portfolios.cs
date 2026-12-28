@@ -1,5 +1,4 @@
 using CRS.Plugins.XueqiuWatch.Core;
-using Microsoft.Data.Sqlite;
 
 namespace CRS.Plugins.XueqiuWatch.Jobs;
 
@@ -63,7 +62,7 @@ internal sealed partial class WatchStore
         while (reader.Read()) yield return WatchProtocol.Decode<PortfolioLocal>(reader.GetString(0));
     }
 
-    private void PutPortfolio(string account, PortfolioLocal item, SqliteTransaction? tx = null) =>
+    private void PutPortfolio(string account, PortfolioLocal item, DbTransaction? tx = null) =>
         Execute("""
             INSERT INTO portfolio VALUES($a,$s,$b)
             ON CONFLICT(account,symbol) DO UPDATE SET body=excluded.body
@@ -204,7 +203,7 @@ internal sealed partial class WatchStore
     }
 
     private PortfolioLocal SaveHistoryBatch(string account, PortfolioLocal original, PortfolioLocal next,
-        PortfolioObservation[] observations, SqliteTransaction tx)
+        PortfolioObservation[] observations, DbTransaction tx)
     {
         var symbol = original.Header.Symbol;
         var stats = next.Header.History!;

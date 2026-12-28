@@ -8,6 +8,8 @@ public sealed class DesktopSettingsStore(string? localDataRoot = null, Action<De
 {
     private readonly string root = localDataRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     private readonly object saveGate = new();
+    public IEncryptedVaultArchive? OpenArchive() => Load().Workspace is { Provider: "PostgreSQL" } db
+        ? new WorkspaceVaultArchive(db) : null;
     public string SettingsPath => Path.Combine(root, "CRS", "settings.json");
     private string OverviewTaxYearPath => Path.Combine(root, "CRS", "overview-tax-year.txt");
 
@@ -50,6 +52,16 @@ public sealed class DesktopSettingsStore(string? localDataRoot = null, Action<De
         lock (saveGate) Save(settings);
     });
 
+    public Task TestDatabaseAsync(WorkspaceDatabase database, string password, CancellationToken token) =>
+        Task.Run(() => WorkspaceConnections.Probe(WorkspaceConnections.Bind(database, password), token), token);
+
+    public Task SaveDatabaseAsync(DesktopSettings settings, string password) => Task.Run(() =>
+    {
+        var database = WorkspaceConnections.Bind(settings.Workspace, password);
+        if (database != Load().Workspace) WorkspaceConnections.Probe(database, default);
+        lock (saveGate) Save(settings with { Workspace = database });
+    });
+
     private void Save(DesktopSettings settings)
     {
         var validated = Validate(settings);
@@ -77,6 +89,7 @@ public sealed class DesktopSettingsStore(string? localDataRoot = null, Action<De
         if (settings.LogLevel is not ("Debug" or "Info" or "Warn" or "Error")
             || settings.LogRetentionFiles is < 1 or > 365 || settings.LogFileSizeMb is < 1 or > 100)
             throw new CrsException("日志级别或轮转参数无效：保留 1—365 个文件，每个文件 1—100 MB。");
+        WorkspaceConnections.Validate(settings.Workspace);
         return settings with { DatabaseDirectory = DirectoryPath(settings.DatabaseDirectory), LogDirectory = DirectoryPath(settings.LogDirectory) };
     }
 

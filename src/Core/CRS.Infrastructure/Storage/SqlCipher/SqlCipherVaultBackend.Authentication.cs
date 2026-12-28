@@ -133,7 +133,9 @@ internal sealed partial class SqlCipherVaultBackend
     private void Promote()
     {
         // 发布全新的业务会话，旧会话永远不能复活。
-        var candidate=Pending(); var store=new LocalStore(candidate);
+        var candidate=Pending();
+        if (NativeLedger != null) candidate.BindLedger(NativeLedger);
+        var store=new LocalStore(candidate);
         RememberLocalKey(candidate);
         session=candidate; repository=store; pending=null; awaitingConfirmation=false; nextAttempt=0;
     }

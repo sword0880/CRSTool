@@ -8,12 +8,13 @@ namespace CRS.Plugins.NationalTeam.Jobs;
 /// <summary>来源限速和退避存入普通SQLite，重启不能清除交易所拒绝状态。</summary>
 public sealed class SourceRequestPolicy : ISourceRequestPolicy
 {
-    private readonly SqliteConnection db;
+    private readonly DbConnection db;
     private bool failed;
-    public SourceRequestPolicy(string directory)
+    public SourceRequestPolicy(string directory, Func<DbConnection>? native=null)
     {
         Directory.CreateDirectory(directory);
-        db = CRS.Plugins.NationalTeamWatch.Infrastructure.PublicResearchSqlite.Open(Path.Combine(directory,"source-policy.db"));
+        db = native==null ? CRS.Plugins.NationalTeamWatch.Infrastructure.PublicResearchSqlite.Open(Path.Combine(directory,"source-policy.db"))
+            : NativeSession.Connect(native,"sources");
         try
         {
             using (var version = db.CreateCommand())
@@ -67,7 +68,7 @@ public sealed class SourceRequestPolicy : ISourceRequestPolicy
     {
         if(failed)throw new InvalidDataException("插件来源策略存储已故障，须重启核验后恢复。");
         try{return action();}
-        catch(SqliteException error){failed=true;throw new IOException("插件来源策略持久化失败。",error);}
+        catch(DbException error){failed=true;throw new IOException("插件来源策略持久化失败。",error);}
         catch(Exception error) when(error is IOException or InvalidDataException or FormatException or UnauthorizedAccessException)
         {failed=true;throw;}
     }
@@ -76,7 +77,7 @@ public sealed class SourceRequestPolicy : ISourceRequestPolicy
     {
         using var command = db.CreateCommand();
         command.CommandText = "SELECT next_utc,blocked_utc,failures,typeof(failures) FROM source_policy WHERE source=$s";
-        command.Parameters.AddWithValue("$s", Source(host));
+        command.Bind("$s", Source(host));
         using var reader = command.ExecuteReader();
         if(!reader.Read())return (DateTimeOffset.MinValue,DateTimeOffset.MinValue,0);
         if(reader.GetString(3)!="integer")throw new InvalidDataException("插件来源失败计数类型损坏。");
@@ -114,10 +115,10 @@ public sealed class SourceRequestPolicy : ISourceRequestPolicy
     {
         using var command = db.CreateCommand();
         command.CommandText = "INSERT INTO source_policy VALUES($s,$n,$b,$f) ON CONFLICT(source) DO UPDATE SET next_utc=$n,blocked_utc=$b,failures=$f";
-        command.Parameters.AddWithValue("$s", Source(host));
-        command.Parameters.AddWithValue("$n", next.ToString("O"));
-        command.Parameters.AddWithValue("$b", blocked.ToString("O"));
-        command.Parameters.AddWithValue("$f", failures);
+        command.Bind("$s", Source(host));
+        command.Bind("$n", next.ToString("O"));
+        command.Bind("$b", blocked.ToString("O"));
+        command.Bind("$f", failures);
         command.ExecuteNonQuery();
     }
 

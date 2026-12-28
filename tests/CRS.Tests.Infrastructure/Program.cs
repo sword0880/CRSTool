@@ -2,6 +2,7 @@ using System.Text.Json;
 using CRS.Application;
 using CRS.Domain;
 using CRS.Infrastructure;
+if(args is ["--workspace"] or ["--workspace", "postgres"]) {await WorkspaceChecks.RunAsync(args.Length == 2);return;}
 if(args is ["--official-rates"]){await OfficialAnnualExchangeRatesChecks.RunAsync();return;}
 if(args is ["--official-rates-live"]){await OfficialAnnualExchangeRatesChecks.CheckPublicSourceAsync();return;}
 if(args is ["--performance-market-concurrency"]){await PerformanceMarketConcurrencyChecks.RunAsync();return;}

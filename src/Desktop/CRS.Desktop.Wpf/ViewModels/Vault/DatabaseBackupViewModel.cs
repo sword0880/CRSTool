@@ -8,6 +8,34 @@ namespace CRS.DesktopClient.ViewModels;
 public partial class DatabaseBackupViewModel(IVaultService vault,IDesktopSettingsService settings,string currentDirectory):ObservableObject
 {
     public string CurrentDirectory{get;}=currentDirectory;
+    private readonly IEncryptedVaultArchive? archive = settings.OpenArchive();
+    public bool ArchiveAvailable => archive is not null;
+    [ObservableProperty] private string archiveId = "";
+    [RelayCommand]
+    private async Task ArchiveAsync(CancellationToken token)
+    {
+        if (IsBusy || RestoreStarted || archive is null || !vault.IsUnlocked) return;
+        await RunAsync(async () =>
+        {
+            Status = "正在创建加密快照并写入本机 PostgreSQL…";
+            ArchiveId = (await archive.CreateAsync(vault, token)).ToString("N");
+            Status = "已写入并回读校验，请另存归档编号。恢复仍需备份时的主密码或恢复密钥。";
+        });
+    }
+    [RelayCommand]
+    private async Task ExtractAsync(CancellationToken token)
+    {
+        if (IsBusy || RestoreStarted || archive is null) return;
+        if (!Guid.TryParse(ArchiveId, out var id) || string.IsNullOrWhiteSpace(BackupDestination))
+        { Status = "请填写归档编号，并在上方选择新的备份保存位置。"; return; }
+        await RunAsync(async () =>
+        {
+            var path = BackupDestination;
+            await archive.ExtractAsync(id, path, token);
+            RestoreSource = path;
+            Status = "已提取并核对摘要。请在下方选择空目录并验证凭证后恢复。";
+        });
+    }
     public string CapacityHint{get;}=DescribeCapacity(vault.BackupCapacity);
     [ObservableProperty,NotifyCanExecuteChangedFor(nameof(BackupCommand))]private string backupDestination="";
     [ObservableProperty,NotifyCanExecuteChangedFor(nameof(RestoreCommand))]private string restoreSource="";
@@ -68,5 +96,5 @@ public partial class DatabaseBackupViewModel(IVaultService vault,IDesktopSetting
         finally{ClearSensitive();IsBusy=false;}
     }
     public void ClearSensitive(){RestoreSecret="";NewPassword="";SensitiveCleared?.Invoke();}
-    public void CancelPending(){BackupCommand.Cancel();RestoreCommand.Cancel();ClearSensitive();}
+    public void CancelPending(){BackupCommand.Cancel();RestoreCommand.Cancel();ArchiveCommand.Cancel();ExtractCommand.Cancel();ClearSensitive();}
 }

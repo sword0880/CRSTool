@@ -80,6 +80,7 @@ public partial class SettingsViewModel : ObservableObject
         // 模型配置独立加载，普通设置读取失败不会将密钥带入设置对象。
         AiModels.Reload();
         var settings = service.Load();
+        LoadWorkspace(settings.Workspace);
         DatabaseDirectory = settings.DatabaseDirectory; LogDirectory = settings.LogDirectory;
         LoggingEnabled = settings.LoggingEnabled; LogLevel = settings.LogLevel;
         LogRetentionFiles = settings.LogRetentionFiles; LogFileSizeMb = settings.LogFileSizeMb;
@@ -131,7 +132,7 @@ public partial class SettingsViewModel : ObservableObject
         }
         finally {ClearSecurityInputs();}
     }
-    public void ClearSecurityInputs() {SecurityPassword=""; SecurityCode=""; DocumentPassword="";DocumentPasswordConfirmation="";SecurityInputsCleared?.Invoke();ClearEmailInput();DingTalk?.ClearInputs();WeChat?.ClearInputs();}
+    public void ClearSecurityInputs() {ClearDatabasePassword();SecurityPassword=""; SecurityCode=""; DocumentPassword="";DocumentPasswordConfirmation="";SecurityInputsCleared?.Invoke();ClearEmailInput();DingTalk?.ClearInputs();WeChat?.ClearInputs();}
     [RelayCommand]
     private void BrowseDatabase() { var path = State.Interaction.PickFolder(); if (path is not null) DatabaseDirectory = path; }
     [RelayCommand]
@@ -146,8 +147,11 @@ public partial class SettingsViewModel : ObservableObject
         if(WeChat.HasChanges&&!await WeChat.SaveCoreAsync())return;
         if(DocumentPassword.Length>0 || DocumentPasswordConfirmation.Length>0)
         {await SaveDocumentPasswordAsync();if(!DocumentPasswordMessage.Contains("已保存"))return;}
-        var settings = new DesktopSettings(DatabaseDirectory, LogDirectory, LoggingEnabled, LogLevel, LogRetentionFiles, LogFileSizeMb);
-        if (!await State.RunAsync(() => service.SaveAsync(settings))) return;
+        var settings = new DesktopSettings(DatabaseDirectory, LogDirectory, LoggingEnabled, LogLevel, LogRetentionFiles, LogFileSizeMb)
+            { Workspace = WorkspaceInput() };
+        if (!await State.RunAsync(() => service.SaveDatabaseAsync(settings, DatabasePassword))) return;
+        savedWorkspace = service.Load().Workspace;
+        ClearDatabasePassword();
         if(HasLoginMethodChanges)
         {
             if(!await SaveVerificationAsync())
@@ -155,6 +159,7 @@ public partial class SettingsViewModel : ObservableObject
             Message="设置已保存，验证方式和桌面日志立即生效；数据库目录下次启动生效。";
         }
         else Message="桌面日志已立即生效；数据库目录下次启动生效。当前验证方式保持不变。";
+        Message += $" 已保存的工作区选项为 {savedWorkspace.Provider}，重新打开后生效。";
         State.Status=Message;
     }
 }

@@ -179,4 +179,4 @@ Desktop 和 Worker 的程序目录切换与恢复统一使用 `DirectoryActivati
 
 ## Worker 正式发行兼容范围
 
-`src/Worker/WorkerVersion.props` 统一声明 `MinimumUpgradeFromVersion`（目前为 2.0.5），正式发布无需输入 `upgrade_from`。新 Windows 发行清单写入 `minimumUpgradeFromVersion` 并自动生成等价的旧 `upgradeFromVersions` 列表，供既有安装/维护工具使用。C# 新管理器兼容旧清单精确列表和新范围，双字段冲突时拒绝。范围只允许同一 major.minor 内严格递增的补丁版本，不授权同版本不同摘要覆盖、降级、跨系列或插件通道混用。调整兼容下限必须同步更新历史验收基线；真实 SCM 升级验收覆盖 2.0.5 旧存储迁移及 2.0.9、2.0.10 普通升级，保留数据、密钥、恢复及降级拒绝检查。Linux 独立签名试验包的升级协议不在此变更范围内。
+[Worker 版本定义](../Worker/WorkerVersion.props) 统一声明 `MinimumUpgradeFromVersion`，正式发布无需输入 `upgrade_from`。新 Windows 发行清单写入 `minimumUpgradeFromVersion` 并自动生成等价的旧 `upgradeFromVersions` 列表，供既有安装/维护工具使用。C# 新管理器兼容旧清单精确列表和新范围，双字段冲突时拒绝。范围只允许同一 major.minor 内严格递增的补丁版本，不授权同版本不同摘要覆盖、降级、跨系列或插件通道混用。调整兼容下限必须同步更新历史验收基线；真实 SCM 升级验收覆盖 2.0.5 旧存储迁移及 2.0.9、2.0.10 普通升级，保留数据、密钥、恢复及降级拒绝检查。Linux 独立签名试验包的升级协议不在此变更范围内。

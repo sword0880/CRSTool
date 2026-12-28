@@ -1,14 +1,15 @@
 # 当前架构状态
 
-> 状态快照：2026-12-15。当前功能代码基线为 `03aeeb8fa8d1f06ccabb747edaf96747162395d4`；其后 main 的提交仅同步文档，不改变该代码基线。历史证据保留在 Git 提交和专项验证文档中。
-
 ## 1. 仓库与近期合并
 
-- 当前分支为 main。最新公开发行基线为 WPF 1.0.1（提交 `f129825`，无签名 ZIP）、Windows Worker 2.0.3（提交 `43b0ce8`，无签名安装程序/部署 ZIP）和 Linux Worker 2.0.1（提交 `7b91ff0`，内部签名）。[桌面发行](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.1) · [Windows Worker 发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.3) · [Linux Worker 发行](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)。当前 main 的 WPF 项目版本为 1.0.2，尚未发布。
-- WPF 1.0.2 源码的 `DesktopUpdateService` 在解锁后检查 `desktop-v*` 正式发行、后台下载并核验 `SHA256SUMS.txt`、GitHub 资产摘要和包长度；下载完成后由用户在左下角确认安装/重启。新版并存安装到 `%LOCALAPPDATA%\CRSTool\DesktopVersions\<版本>`，切换开始菜单快捷方式并保留旧程序目录。无签名发行依赖指定 GitHub 仓库的 HTTPS 与 SHA-256；签名发行还需独立核验发布者证书。已发布的 1.0.1 仍是手动下载 ZIP，1.0.2 尚未发布。目标机跨版本验收见[问题清单](../KNOWN_ISSUES.md)。
-- Windows Worker 2.0.3 已发行 Inno Setup 安装程序和一键部署 ZIP；安装向导仍调用现有部署脚本，首装、升级、数据快照、恢复和健康检查沿用 Worker 维护流程。[部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)
-- WPF 桌面插件支持独立官方发行通道：`DesktopPluginReleaseService` 负责发现/下载，`DesktopPluginUpdateStore` 按宿主版本与构建保存候选和版本选择，`PackageVerifier` 与 `PluginRuntime` 在下次启动时核验包、共享程序集和页面；确认启动成功后才提交新版本，失败时回到上一可用版本。当前通道为 `plugin-xueqiu-watch-v*` 和 `plugin-national-team-v*`；尚未核实这两个通道已有独立 Release 资产。
-- Worker 插件独立发行有 `New-WorkerPluginRelease.ps1`、`New-XueqiuWorkerPluginRelease.ps1` 和管理员更新脚本，当前 main 固定支持雪球/国家队两个插件 ID；它是 Worker 维护窗口内的独立升级，不是 WPF 客户端自动更新，也不是热更新。当前 Worker 2.0.3 部署包早于这组通用脚本，未包含 `Update-WorkerPlugin.ps1` / `Update-XueqiuWorkerPlugin.ps1`；main 的 `New-WorkerWindowsDeployment.ps1` 已把它们纳入后续部署包构建。
+- 从[当前架构](CURRENT_ARCHITECTURE.md)核对源码职责，从[版本准备与发布](../deployment/RELEASE_VERSION_MANAGEMENT.md)定位各组件版本定义与正式发行。安装机状态、源码版本与公开发行分别核实。
+- [Windows 安装维护](WINDOWS_INSTALLER_REFACTOR.md)由 C# 管理器执行安装、事务升级和恢复。桌面插件使用[独立打包与发布流程](DESKTOP_PLUGIN_PACKAGING_PLAN.md)。后台插件维护及恢复按[部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)执行。
+- [本机验收记录](../validation/CRS_LOCAL_VALIDATION_20261228.md)区分 Worker 实装与桌面开发预览。设置目录、组合市场筛选、富途只读权限和[双库试用](DATABASE_PORTABILITY.md)有独立验证范围。公开产品放行仍以[发布验收](../validation/RELEASE_ACCEPTANCE.md)为准。
+
+### 历史快照与合并证据
+
+以下 PR、CI、发行和待办记录保留当时的验证环境与结论。2026-12-15 源码基线为 `03aeeb8fa8d1f06ccabb747edaf96747162395d4`，对应历史发行包括 [Desktop](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.1)（`f129825`）、[Windows Worker](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.3)（`43b0ce8`）和 [Linux Worker](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)（`7b91ff0`）。
+
 - 雪球原帖的内置浏览器由观点追踪 WPF 插件提供。WebView2 SDK 随桌面插件打包，网页会话使用当前 Windows 用户的 CRS 浏览器资料目录。桌面插件在原帖文档开始加载时注入隐藏站点导航的样式。[雪球观点追踪设计](../modules/XUEQIU_OPINION_TRACKING_DESIGN.md#3-页面交互)
 - PR #34：助手截图、输入区和导航体验优化，已合并。
 - PR #35：WPF/MCP 统一附件支持，已合并。

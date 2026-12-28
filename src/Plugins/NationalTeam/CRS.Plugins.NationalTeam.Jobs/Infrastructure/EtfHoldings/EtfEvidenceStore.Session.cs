@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using CRS.Plugins.NationalTeamWatch.Application;
 using CRS.Plugins.NationalTeamWatch.Domain;
 namespace CRS.Plugins.NationalTeamWatch.Infrastructure;
@@ -7,12 +6,12 @@ namespace CRS.Plugins.NationalTeamWatch.Infrastructure;
 /// <summary>ETF原件、可比口径与具名持仓拥有独立存储；沿用共享会话与同事务待评价标记。</summary>
 internal sealed partial class EtfEvidenceStore(IMarketRepositorySession session,EtfStore etfs,Action markPending)
 {
-    private SqliteConnection db=>session.Connection;
+    private DbConnection db=>session.Connection;
     private RawEvidenceStore raw=>session.RawEvidence;
     private Action? beforeWrite=>session.BeforeWrite;
     private TimeProvider clock=>session.Clock;
     private string Now=>session.Now;
-    private SqliteCommand Command(string sql,params (string,object?)[] args)=>session.Command(sql,args);
+    private DbCommand Command(string sql,params (string,object?)[] args)=>session.Command(sql,args);
     private void Execute(string sql,params (string,object?)[] args)=>session.Execute(sql,args);
     private object? Scalar(string sql,params (string,object?)[] args)=>session.Scalar(sql,args);
     private bool Committed(Guid? id)=>session.Committed(id);
@@ -21,7 +20,7 @@ internal sealed partial class EtfEvidenceStore(IMarketRepositorySession session,
     private List<EtfConfiguration> Configuration()=>etfs.Configuration();
     private string RecordFetch(string hash,string url,string originalHash,string provider,string parser)
         =>session.RecordFetch(hash,url,originalHash,provider,parser);
-    private static List<T> ReadJson<T>(SqliteCommand command)
+    private static List<T> ReadJson<T>(DbCommand command)
     {
         using var reader=command.ExecuteReader();var result=new List<T>();
         while(reader.Read())result.Add(JsonSerializer.Deserialize<T>(reader.GetString(0))??throw new InvalidDataException("ETF证据记录损坏。"));

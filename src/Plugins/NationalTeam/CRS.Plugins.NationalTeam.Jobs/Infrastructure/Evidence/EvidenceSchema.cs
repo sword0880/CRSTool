@@ -16,6 +16,10 @@ internal static class EvidenceSchema
             CREATE TABLE IF NOT EXISTS daily_market_storage(id INTEGER PRIMARY KEY CHECK(id=1),enabled_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS structured_market_fetch(fetch_id TEXT PRIMARY KEY REFERENCES source_fetch(fetch_id),verified_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS retired_market_payload(hash TEXT PRIMARY KEY);
+            """);
+
+    // 视图依赖各模块的表，在所有模块迁移成功后再建立。
+    public static void InitializeRetention(IMarketRepositorySession session)=>session.Execute("""
             CREATE VIEW IF NOT EXISTS worker_retained_raw_hash_v1 AS
                 SELECT f.sha256 AS hash FROM source_fetch f WHERE NOT EXISTS(SELECT 1 FROM structured_market_fetch s WHERE s.fetch_id=f.fetch_id)
                 UNION SELECT f.original_sha256 FROM source_fetch f WHERE NOT EXISTS(SELECT 1 FROM structured_market_fetch s WHERE s.fetch_id=f.fetch_id)

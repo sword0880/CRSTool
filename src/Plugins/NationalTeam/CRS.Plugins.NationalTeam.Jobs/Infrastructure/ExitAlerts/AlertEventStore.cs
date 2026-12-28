@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using CRS.Plugins.NationalTeamWatch.Application;
 using CRS.Plugins.NationalTeamWatch.Domain;
 
@@ -55,7 +54,7 @@ internal sealed class AlertEventStore(IMarketRepositorySession session)
         _session.Execute("INSERT INTO nt_risk_event_change VALUES($id,$n,$kind,$at,$p)",("$id",row.Id),("$n",row.ChangeNo),("$kind",kind),("$at",row.UpdatedAt),("$p",JsonSerializer.Serialize(row)));
     }
 
-    private List<T> ReadJson<T>(SqliteCommand command)
+    private List<T> ReadJson<T>(DbCommand command)
     {
         using var reader=command.ExecuteReader();
         var result=new List<T>();

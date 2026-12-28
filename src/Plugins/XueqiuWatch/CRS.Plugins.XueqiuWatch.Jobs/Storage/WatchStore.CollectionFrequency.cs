@@ -1,5 +1,4 @@
 using CRS.Plugins.XueqiuWatch.Core;
-using Microsoft.Data.Sqlite;
 
 namespace CRS.Plugins.XueqiuWatch.Jobs;
 
@@ -11,7 +10,7 @@ internal sealed partial class WatchStore
         CREATE TABLE IF NOT EXISTS collection_frequency(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);
         """, null);
 
-    internal CollectionFrequency ReadCollectionFrequency(SqliteTransaction? transaction = null)
+    internal CollectionFrequency ReadCollectionFrequency(DbTransaction? transaction = null)
     {
         var body = Scalar("SELECT body FROM collection_frequency WHERE id=1", transaction) as string;
         var settings = body is null ? CollectionFrequency.Default : WatchProtocol.Decode<CollectionFrequency>(body);
@@ -19,7 +18,7 @@ internal sealed partial class WatchStore
         return settings;
     }
 
-    private void SaveCollectionFrequency(CollectionFrequency? settings, SqliteTransaction transaction)
+    private void SaveCollectionFrequency(CollectionFrequency? settings, DbTransaction transaction)
     {
         if (settings is null) throw new ArgumentException("缺少后台采集频率设置。");
         settings.Validate();

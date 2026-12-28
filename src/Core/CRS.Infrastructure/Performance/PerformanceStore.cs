@@ -17,7 +17,7 @@ internal sealed class PerformanceStore : IPerformanceStore
     }
     internal PerformanceStore(VaultSession session)
     {
-        this.session=session;using var lease=session.Enter();using var c=session.Open();using var tx=c.BeginTransaction();
+        this.session=session;using var lease=session.Enter();using var c=session.OpenLedger();using var tx=c.BeginTransaction();
         var count=c.ExecuteScalar<int>("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('performance_settings','performance_documents','performance_runs')",transaction:tx);
         if(count==0)
         {
@@ -34,7 +34,7 @@ internal sealed class PerformanceStore : IPerformanceStore
             if(!c.Query<string>("SELECT name FROM pragma_table_info(@name)",new{name=table.Item1},tx).SequenceEqual(table.Item2))throw new CrsException("绩效表结构无效，不会自动修补。");
         _=ReadSettings(c,tx);tx.Commit();
     }
-    private static Settings ReadSettings(Microsoft.Data.Sqlite.SqliteConnection c,Microsoft.Data.Sqlite.SqliteTransaction? tx=null)
+    private static Settings ReadSettings(DbConnection c,DbTransaction? tx=null)
     {
         var bytes=c.ExecuteScalar<byte[]>("SELECT CASE WHEN length(payload)<=4194304 THEN payload ELSE NULL END FROM performance_settings WHERE id=1",transaction:tx)??throw new CrsException("绩效设置超限或缺失。");
         var s=PerformanceCodec.Decode<Settings>(bytes);if(s.Version is not (1 or 2))throw new CrsException("绩效设置版本不支持。");
@@ -47,7 +47,7 @@ internal sealed class PerformanceStore : IPerformanceStore
     private static byte[] EncodeSettings(Settings settings)=>PerformanceCodec.Encode(settings with{Version=2});
     public PerformanceWorkspace Load()
     {
-        using var lease=session.Enter();using var c=session.Open();using var tx=c.BeginTransaction(deferred:true);
+        using var lease=session.Enter();using var c=session.OpenLedger();using var tx=c.BeginTransaction(deferred:true);
         var settings=ReadSettings(c,tx);
         if(c.ExecuteScalar<int>("SELECT COUNT(*) FROM performance_documents",transaction:tx)>500 || c.ExecuteScalar<long>("SELECT COALESCE(SUM(length(data)),0) FROM performance_documents",transaction:tx)>128L*1024*1024)throw new CrsException("绩效工作区资料超过读取限额。");
         VerifyOriginals(c,tx);
@@ -78,7 +78,7 @@ internal sealed class PerformanceStore : IPerformanceStore
         {Sources=sourceRows.ToArray(),AccountIdentities=identities,AccountOverviewValuations=overviewValuations};
     }
     private (PerformanceAccountIdentity[] Identities, ValuationSnapshot[]? OverviewValuations) ReadAccountEvidence(
-        Microsoft.Data.Sqlite.SqliteConnection c, Microsoft.Data.Sqlite.SqliteTransaction tx, ValuationSnapshot[] valuations)
+        DbConnection c, DbTransaction tx, ValuationSnapshot[] valuations)
     {
         var identities=new List<PerformanceAccountIdentity>();
         var snapshotsByDocument = valuations.Where(v => v.Moment == ValuationMoment.EndOfDay).ToLookup(v => v.Source.DocumentId);
@@ -123,24 +123,24 @@ internal sealed class PerformanceStore : IPerformanceStore
             Coverage=docs.SelectMany(d=>d.Coverage).ToArray()
         };
     }
-    private void VerifyOriginals(Microsoft.Data.Sqlite.SqliteConnection c,Microsoft.Data.Sqlite.SqliteTransaction tx)
+    private void VerifyOriginals(DbConnection c,DbTransaction tx)
     {
         // 对恢复后的原件逐个流式复核，不将整个原件集合读入内存，也不写明文临时文件。
         foreach(var row in c.Query<(long Id,string Hash,long Length)>("SELECT rowid,hash,length(raw) FROM performance_documents",transaction:tx))
         {
             session.Lifetime.ThrowIfCancellationRequested();
             if(row.Length is <=0 or >26214400)throw new CrsException("绩效原件大小无效。");
-            using var blob=new Microsoft.Data.Sqlite.SqliteBlob(c,"performance_documents","raw",row.Id,readOnly:true);
+            using var blob=Relational.OpenOriginal(c,tx,row.Id);
             var hash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(blob));
             if(hash!=row.Hash)throw new CrsException("绩效原件摘要不一致，停止读取，请恢复可信备份。");
         }
     }
     public bool Import(PerformanceDocument document)
     {
-        using var lease=session.Enter();using var c=session.Open();using var tx=c.BeginTransaction();
+        using var lease=session.Enter();using var c=session.OpenLedger();using var tx=c.BeginTransaction();
         var added=Import(c,tx,document);tx.Commit();return added;
     }
-    internal bool Import(Microsoft.Data.Sqlite.SqliteConnection c,Microsoft.Data.Sqlite.SqliteTransaction tx,PerformanceDocument document)
+    internal bool Import(DbConnection c,DbTransaction tx,PerformanceDocument document)
     {
         if(document.Hash!=PerformanceCodec.Hash(document.Raw) || document.Raw.Length is <=0 or >25*1024*1024)throw new CrsException("绩效原件摘要或大小不一致。");
         ValidateProvenance(document);
@@ -159,7 +159,7 @@ internal sealed class PerformanceStore : IPerformanceStore
         Capacity(c,tx);return !exists;
     }
     /// <summary>仅在线指数更新需要调整来源选择；仍在调用者的同一事务中保留旧响应。</summary>
-    private static Settings PrepareIndexReplacement(Microsoft.Data.Sqlite.SqliteConnection c,Microsoft.Data.Sqlite.SqliteTransaction tx,
+    private static Settings PrepareIndexReplacement(DbConnection c,DbTransaction tx,
         PerformanceDocument document,Settings currentSettings,HashSet<string> excluded)
     {
         if(IsOnlineIndexFormat(document.Format))
@@ -181,7 +181,7 @@ internal sealed class PerformanceStore : IPerformanceStore
         if(merged.Accounts.Length>100 || merged.Events.Length>20000 || merged.Valuations.Length>20000 || merged.Prices.Length>50000 || merged.Fx.Length>50000)throw new CrsException("合并后的绩效资料超过集合限额。");
         if(merged.Accounts.Length>0)_=PerformanceCalculator.Calculate(merged,new(merged.Accounts.Select(a=>a.Id).ToArray(),new(2000,1,1),new(2000,1,2)));
     }
-    private static List<PerformanceData> ReadDocuments(Microsoft.Data.Sqlite.SqliteConnection c,Microsoft.Data.Sqlite.SqliteTransaction tx,Settings settings,HashSet<string> excluded)
+    private static List<PerformanceData> ReadDocuments(DbConnection c,DbTransaction tx,Settings settings,HashSet<string> excluded)
     {
         var documents=new List<PerformanceData>();
         foreach(var row in c.Query<(string Hash,byte[] Data)>("SELECT hash,CASE WHEN length(data)<=67108864 THEN data ELSE NULL END FROM performance_documents ORDER BY hash",transaction:tx))
@@ -193,7 +193,7 @@ internal sealed class PerformanceStore : IPerformanceStore
         }
         return documents;
     }
-    private static void SaveProvenance(Microsoft.Data.Sqlite.SqliteConnection c,Microsoft.Data.Sqlite.SqliteTransaction tx,PerformanceDocument document,Settings settings,bool exists)
+    private static void SaveProvenance(DbConnection c,DbTransaction tx,PerformanceDocument document,Settings settings,bool exists)
     {
         if(exists||document.Provenance is not {} provenance)return;
         var next=settings with{ImportProvenance=new(settings.ImportProvenance){[document.Hash]=provenance}};
@@ -209,7 +209,7 @@ internal sealed class PerformanceStore : IPerformanceStore
             throw new CrsException("导入事实、原件与解析版本依据不匹配。");
     }
     private void Update(Func<Settings,Settings> action)
-    {using var lease=session.Enter();using var c=session.Open();using var tx=c.BeginTransaction();var next=EncodeSettings(action(ReadSettings(c,tx)));if(next.Length>4*1024*1024)throw new CrsException("绩效修订台账超过限额。");c.Execute("UPDATE performance_settings SET payload=@next WHERE id=1",new{next},tx);Capacity(c,tx);tx.Commit();}
+    {using var lease=session.Enter();using var c=session.OpenLedger();using var tx=c.BeginTransaction();var next=EncodeSettings(action(ReadSettings(c,tx)));if(next.Length>4*1024*1024)throw new CrsException("绩效修订台账超过限额。");c.Execute("UPDATE performance_settings SET payload=@next WHERE id=1",new{next},tx);Capacity(c,tx);tx.Commit();}
     public void SavePortfolio(InvestmentPortfolio portfolio)
     {
         var data=Load().Data;
@@ -224,7 +224,7 @@ internal sealed class PerformanceStore : IPerformanceStore
     {if(!Load().Data.Accounts.Any(a=>a.Id==id))throw new CrsException("账户不存在。");Update(s=>s with{BaseCurrencies=new(s.BaseCurrencies){[id]=currency}});}
     public void SourceRevision(PerformanceSourceRevision revision)
     {
-        using var lease=session.Enter();using var c=session.Open();using var tx=c.BeginTransaction();
+        using var lease=session.Enter();using var c=session.OpenLedger();using var tx=c.BeginTransaction();
         if(c.ExecuteScalar<int>("SELECT COUNT(*) FROM performance_documents WHERE hash=@Hash",revision,tx)!=1)throw new CrsException("来源不存在。");
         var settings=ReadSettings(c,tx);var next=settings with{Sources=settings.Sources.Append(revision).ToArray()};
         var excluded=next.Sources.OrderBy(s=>s.CreatedAt).GroupBy(s=>s.Hash).Where(g=>!g.Last().Included).Select(g=>g.Key).ToHashSet();
@@ -242,7 +242,7 @@ internal sealed class PerformanceStore : IPerformanceStore
     public void SaveRun(PerformanceRun run)
     {
         PerformanceEvidence.Verify(run);
-        var payload=PerformanceCodec.Encode(run);using var lease=session.Enter();using var c=session.Open();using var tx=c.BeginTransaction();
+        var payload=PerformanceCodec.Encode(run);using var lease=session.Enter();using var c=session.OpenLedger();using var tx=c.BeginTransaction();
         c.Execute("UPDATE performance_settings SET payload=@settings WHERE id=1",new{settings=EncodeSettings(ReadSettings(c,tx))},tx);
         // 完整范围仍保存在冻结输入；列表摘要有界，避免百账户长别名超出解码字符串限额。
         var scope=string.Join("、",run.Result.Accounts.Select(a=>a.AccountAlias));if(scope.Length>4000)scope=scope[..3900]+$"…（共 {run.Result.Accounts.Length} 个账户，完整范围见原结果）";
@@ -251,13 +251,13 @@ internal sealed class PerformanceStore : IPerformanceStore
         c.Execute("INSERT INTO performance_runs VALUES(@Id,@ParentId,@created,@payload,@metadata)",new{run.Id,run.ParentId,created=run.CreatedAt.ToString("O"),payload,metadata},tx);Capacity(c,tx);tx.Commit();
     }
     public PerformanceRun OpenRun(string id)
-    {using var lease=session.Enter();using var c=session.Open();return Open(c,id,null);}
-    private static PerformanceRun Open(Microsoft.Data.Sqlite.SqliteConnection c,string id,Microsoft.Data.Sqlite.SqliteTransaction? tx)
+    {using var lease=session.Enter();using var c=session.OpenLedger();return Open(c,id,null);}
+    private static PerformanceRun Open(DbConnection c,string id,DbTransaction? tx)
     {
         var bytes=c.ExecuteScalar<byte[]>("SELECT CASE WHEN length(payload)<=67108864 THEN payload ELSE NULL END FROM performance_runs WHERE id=@id",new{id},tx)??throw new CrsException("绩效历史不存在或超限。");
         var run=PerformanceCodec.Decode<PerformanceRun>(bytes);
         if(run.Id!=id || run.InputHash!=PerformanceCodec.Hash(PerformanceCodec.Encode(PerformanceCodec.Ordered(run.Input))))throw new CrsException("绩效历史输入完整性校验失败。");PerformanceEvidence.Verify(run);return run;
     }
-    private void Capacity(Microsoft.Data.Sqlite.SqliteConnection c,Microsoft.Data.Sqlite.SqliteTransaction tx)
+    private void Capacity(DbConnection c,DbTransaction tx)
     {session.Lifetime.ThrowIfCancellationRequested();if(c.ExecuteScalar<long>("PRAGMA page_count",transaction:tx)*c.ExecuteScalar<long>("PRAGMA page_size",transaction:tx)>ChunkedVaultBackup.MaxDatabaseBytes)throw new CrsException("写入后超过 2 GiB 备份容量，本次绩效修改已回滚。");}
 }

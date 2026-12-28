@@ -12,6 +12,15 @@ public interface INationalTeamStorageProvider
 public sealed class NationalTeamStorageProviders
 {
     public const string DefaultProvider="sqlite";
+    public static NationalTeamStorageProviders IsolatedPostgres(Func<DbConnection> factory) =>
+        new([new("postgresql",()=>new PostgresStorage(factory))]);
+
+    private sealed class PostgresStorage(Func<DbConnection> factory):INationalTeamStorageProvider
+    {
+        public IMarketRepository OpenMarket(string directory,RawEvidenceStore raw,byte[] key)=>
+            new MarketRepository(directory,raw,approvalAuditKey:key,native:factory);
+        public ISourceRequestPolicy OpenSourcePolicy(string directory)=>new SourceRequestPolicy(directory,factory);
+    }
     private readonly Dictionary<string,Func<INationalTeamStorageProvider>> providers;
     public NationalTeamStorageProviders(IEnumerable<KeyValuePair<string,Func<INationalTeamStorageProvider>>>? additional=null)
     {

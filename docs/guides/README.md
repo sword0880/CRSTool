@@ -3,8 +3,7 @@
 按操作场景查找。这里描述当前可用流程和资料要求，尚未完成的能力以 [当前待办](../KNOWN_ISSUES.md) 为准。
 
 - [设置与目录](SETTINGS.md)
-- [IBKR 导入](IBKR_IMPORT_GUIDE.md)
-- [Flex 下载](IBKR_FLEX_AUTO_DOWNLOAD.md)
+- [IBKR 导入](IBKR_IMPORT_GUIDE.md) · [Flex 下载](IBKR_IMPORT_GUIDE.md#自动下载-activity-flex-xml)
 - [富途导入](FUTU_CSHARP_IMPORT_GUIDE.md)
 - [汇率来源](EXCHANGE_RATE_SOURCES.md)
 - [境外抵免复核](FOREIGN_CREDIT_REVIEW.md)

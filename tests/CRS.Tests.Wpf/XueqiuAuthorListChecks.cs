@@ -67,6 +67,7 @@ internal static class XueqiuAuthorListChecks
             throw new Exception("组合净值对比日期或基准错误。");
         Console.WriteLine("PASS 组合对比按共同观测日计算，拒绝重复日期和不足样本");
         CheckPortfolioMonitorAsync().GetAwaiter().GetResult();
+        CheckPortfolioMarketsAsync().GetAwaiter().GetResult();
         CheckPortfolioImport();
         CheckLargeExcelImport();
         foreach (var size in new[] { 800, 2000, 801, 2101 })
@@ -89,6 +90,49 @@ internal static class XueqiuAuthorListChecks
             AuthorListFilter.Filter([archived], true, "", null, null).Length != 1 || AuthorListFilter.PageCount(0) != 1)
             throw new Exception("作者归档或空列表状态错误。");
         Console.WriteLine("作者名单回归通过：800/801/2000/2101 位分页、搜索、组合筛选、归档与空列表。");
+    }
+
+    private static async Task CheckPortfolioMarketsAsync()
+    {
+        var filter = new PortfolioMarketFilter();
+        var headers = Enumerable.Range(0, 65).Select(i => new PortfolioHeader($"ZH{i:D6}", Guid.NewGuid(),
+            State: i == 64 ? "已归档" : i == 63 ? "待预览" : "跟踪中", Unread: i == 62 ? 1 : 0,
+            Synced: i == 63 ? null : DateTimeOffset.UtcNow)).ToArray();
+        var query = new PortfolioCommand("", Search: "组合", Group: "测试");
+        var details = 0;
+        Task<PortfolioPage> Read(PortfolioCommand request, CancellationToken token)
+        {
+            if (request.Action == "list")
+            {
+                if (request with { Offset = 0 } != query) throw new Exception("分组或检索条件未传递。");
+                return Task.FromResult(new PortfolioPage(headers.Skip(request.Offset).Take(30).ToArray(), headers.Length));
+            }
+            var i = int.Parse(request.Symbol[2..]);
+            if (request.Action != "detail" || i > 62 || request.Revision != headers[i].Revision) throw new Exception("读取了无效组合。");
+            details++;
+            PortfolioStock[] stocks = i switch
+            {
+                0 => [],
+                1 => [new("BRK.B", "", 50), new("HK.00700", "", 50), new("SH600000", "", 0)],
+                2 => [new("US.AAPL", "", 100)],
+                3 => [new("00700", "", 100)],
+                4 => [new("bj920001", "", 100)],
+                _ => [new(i % 2 == 0 ? "600000.SH" : "SZ000001", "", 100)]
+            };
+            return Task.FromResult(new PortfolioPage([headers[i]], Snapshot: new(stocks, 0, null, [])));
+        }
+        var a = await filter.ReadAsync(query, "A股", Read, default);
+        var rest = await filter.ReadAsync(query with { Offset = 30 }, "A股", Read, default);
+        var hk = await filter.ReadAsync(query, "港股", Read, default);
+        var us = await filter.ReadAsync(query, "美股", Read, default);
+        if (a.Total != 59 || a.New != 1 || !a.Items.Concat(rest.Items).SequenceEqual(headers[4..63]) ||
+            !hk.Items.SequenceEqual([headers[1], headers[3]]) || !us.Items.SequenceEqual([headers[1], headers[2]]) || details != 63)
+            throw new Exception("组合市场分类、跨页、缓存或空仓判断错误。");
+        headers[1] = headers[1] with { Revision = Guid.NewGuid() };
+        await filter.ReadAsync(query, "美股", Read, default);
+        var empty = await filter.ReadAsync(query, "港股", (_, _) => Task.FromResult(new PortfolioPage([])), default);
+        if (details != 64 || empty.Items.Length != 0 || empty.Total != 0) throw new Exception("组合修订或空列表未更新。");
+        Console.WriteLine("PASS 组合市场跨页、分组搜索、混合持仓、空仓、归档排除、修订和空列表");
     }
 
     private static async Task CheckPortfolioMonitorAsync()

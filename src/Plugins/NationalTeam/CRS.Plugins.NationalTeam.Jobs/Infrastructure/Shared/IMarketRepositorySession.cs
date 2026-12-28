@@ -1,5 +1,4 @@
 // 领域Store共享的SQLite会话合同，统一连接、取消、命令记录和存证；独立查询由只读会话及快照承接。
-using Microsoft.Data.Sqlite;
 using CRS.Plugins.NationalTeamWatch.Domain;
 
 namespace CRS.Plugins.NationalTeamWatch.Infrastructure;
@@ -10,14 +9,14 @@ namespace CRS.Plugins.NationalTeamWatch.Infrastructure;
 /// </summary>
 internal interface IMarketRepositorySession
 {
-    SqliteConnection Connection { get; }
+    DbConnection Connection { get; }
     bool IsReadSnapshot { get; }
     DateTimeOffset? ReadSnapshotCutoff {get;}
     RawEvidenceStore RawEvidence { get; }
     Action? BeforeWrite { get; }
     TimeProvider Clock { get; }
     CancellationToken OperationCancellation { get; }
-    SqliteCommand Command(string sql,params (string,object?)[] args);
+    DbCommand Command(string sql,params (string,object?)[] args);
     void Execute(string sql,params (string,object?)[] args);
     object? Scalar(string sql,params (string,object?)[] args);
     void CheckReadLimit(int count);

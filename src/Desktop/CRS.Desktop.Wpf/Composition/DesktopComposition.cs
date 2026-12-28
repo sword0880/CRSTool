@@ -30,6 +30,7 @@ internal static class DesktopComposition
         if(vault is null || !vault.IsUnlocked) throw new InvalidOperationException("保险库未解锁。");
         var manager=(VaultManager)vault;
         var repository = manager.Repository;
+        var workspace = (repository as LocalStore)?.OpenWorkspace(settings.Workspace);
         Logging.Configure(settings);
         var officialRates = smoke ? null : new OfficialAnnualExchangeRates(CRS.DesktopClient.Services.WorkerExchangeRatesGateway.ReadAsync, CRS.DesktopClient.Services.WorkerExchangeRatesGateway.RefreshAsync, CRS.DesktopClient.Services.WorkerExchangeRatesGateway.ReadLegacySnapshotAsync, CRS.DesktopClient.Services.WorkerExchangeRatesGateway.ReadLegacyAsync, CRS.DesktopClient.Services.WorkerExchangeRatesGateway.ImportLegacyAsync);
         var operations = new DesktopOperations(repository,Path.Combine(AppContext.BaseDirectory,"config"),manager,officialRates,Logging.Factory);
@@ -37,7 +38,7 @@ internal static class DesktopComposition
         var aiModels = smoke ? new AiModelService(directory) :
             new AiModelService(directory, (node, token) => WorkerVpnClient.OpenAsync(new(), node, token));
         return new(new DesktopWorkflow(operations,smoke?null:new CRS.DesktopClient.Services.WorkerNotificationSettingsGateway()),operations,settings.DatabaseDirectory,settingsStore,vault,manager.CreatePerformanceUseCases(!smoke,officialRates,smoke?null:new CRS.DesktopClient.Services.WorkerFinancialDataGateway()),aiModels,
-            (repository as LocalStore)?.CreateAiChatHistory());
+            workspace?.ChatHistory, workspace is null ? null : workspace.Plugin);
     }
     public static void LogStartupFailure(Exception error) => Logging.Factory.CreateLogger(typeof(DesktopComposition).FullName!)
         .LogError("程序启动失败；类别={Category:l}", SensitiveDiagnostics.FailureCategory(error.GetType().Name));
@@ -58,4 +59,4 @@ internal static class DesktopComposition
 }
 internal sealed record DesktopRuntime(IDesktopUseCases UseCases, IDesktopOperations Operations, string DirectoryPath,
     IDesktopSettingsService Settings,IVaultService Vault,CRS.Application.Performance.IPerformanceUseCases Performance,
-    IAiModelService AiModels, IAiChatHistory? AiHistory);
+    IAiModelService AiModels, IAiChatHistory? AiHistory, Func<string, IWorkspacePreferences>? PluginPreferences);

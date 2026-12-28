@@ -59,9 +59,9 @@ internal static class ImportHistoryIndex
           AND json_array_length(body,'$.Sources')>0
         """;
 
-    internal static void Add(SqliteConnection c, SqliteTransaction tx, string? id, bool allowDuplicate = true)
+    internal static void Add(DbConnection c, DbTransaction tx, string? id, bool allowDuplicate = true)
     {
-        foreach (var row in c.Query<Snapshot>(Projection, new { Id = id, PersistedResultLimits.MaxBytes }, tx, buffered: false))
+        foreach (var row in c.Query<Snapshot>(Projection, new { Id = id, PersistedResultLimits.MaxBytes }, tx, buffered: c is NativeSession))
         {
             var details = Read(row);
             if (details is null) continue;
@@ -78,7 +78,7 @@ internal static class ImportHistoryIndex
         }
     }
 
-    internal static ImportReview? Find(SqliteConnection c, SqliteTransaction tx, CalculationResult result, CancellationToken token)
+    internal static ImportReview? Find(DbConnection c, DbTransaction tx, CalculationResult result, CancellationToken token)
     {
         var current = Read(new Snapshot
         {
@@ -102,9 +102,9 @@ internal static class ImportHistoryIndex
             WHERE h.broker=$broker
             ORDER BY (identity=$key) DESC,archived,julianday(created_utc) DESC,calculations.id DESC
             """;
-        command.Parameters.AddWithValue("$broker", result.Broker);
-        command.Parameters.AddWithValue("$key", (object?)key ?? DBNull.Value);
-        command.Parameters.AddWithValue("$archiveGroup", archiveGroup);
+        command.Bind("$broker", result.Broker);
+        command.Bind("$key", (object?)key ?? DBNull.Value);
+        command.Bind("$archiveGroup", archiveGroup);
         using var rows = command.ExecuteReader();
         ImportReview? shared = null;
         ImportReview? overlapMatch = null;
@@ -114,7 +114,7 @@ internal static class ImportHistoryIndex
         {
             token.ThrowIfCancellationRequested();
             var existing = new HistoryItem(rows.GetString(0), rows.GetInt32(1), CRS.Timing.BeijingClock.NormalizeText(rows.GetString(2)),
-                rows.GetBoolean(3), rows.GetInt32(4), result.Broker) { IsArchived = rows.GetBoolean(5), ActiveCopies = rows.GetInt32(8) };
+                Convert.ToBoolean(rows.GetValue(3)), rows.GetInt32(4), result.Broker) { IsArchived = Convert.ToBoolean(rows.GetValue(5)), ActiveCopies = rows.GetInt32(8) };
             if (key is not null && !rows.IsDBNull(6) && rows.GetString(6) == key)
                 return new(ImportMatchKind.Identical, existing, Names(current.Sources), []);
 
@@ -143,7 +143,7 @@ internal static class ImportHistoryIndex
     private static string[] Names(IEnumerable<SourceReport> sources)
         => sources.Select(s => s.File).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
 
-    internal static IReadOnlyList<ImportHistoryComparison> Compare(SqliteConnection c, SqliteTransaction tx, string id, CancellationToken token)
+    internal static IReadOnlyList<ImportHistoryComparison> Compare(DbConnection c, DbTransaction tx, string id, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var rows = c.Query<ComparisonRow>("""

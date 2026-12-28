@@ -491,7 +491,19 @@ public partial class WatchPage : UserControl
 
     private async void OpenWatchSettings(object sender, RoutedEventArgs e) => await RunAsync(async () =>
     {
+        const string key = "settings.navigation.collapsed";
+        var read = TryFindResource("CRS.Preferences.Read.v1") as Func<string,CancellationToken,Task<string?>>;
+        var write = TryFindResource("CRS.Preferences.Write.v1") as Func<string,string,CancellationToken,Task>;
+        bool collapsed = false;
+        try { if (read != null) collapsed = await read(key, lifetime) == "1"; }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // 偏好库故障不能阻止打开设置，也不能把缺省值覆盖回原库。
+            write = null;
+        }
+        if (lifetime.IsCancellationRequested || !IsLoaded) return;
         var dialog = new WatchSettingsWindow(Window.GetWindow(this), client, lifetime, ActiveMarket.Market, PortfolioView.IsVisible);
+        dialog.SetNavigationExpanded(!collapsed);
         dialog.ShowDialog();
         if (dialog.LoginStatus is { } login) ShowLoginStatus(login);
         if (dialog.AuthorsChanged && await RefreshAuthorsAsync())
@@ -511,6 +523,17 @@ public partial class WatchPage : UserControl
             portfolioOffset = 0;
             preferred = dialog.LocateSymbol;
             if (PortfolioView.IsVisible) await RefreshPortfolioWorkspaceAsync();
+        }
+        if (write != null && dialog.NavigationCollapsed != collapsed)
+        {
+            try { await write(key, dialog.NavigationCollapsed ? "1" : "0", lifetime); }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                // 旧宿主没有此能力，外部数据库临时离线也不能让已完成的业务保存报错退出。
+                var feedback = PortfolioView.Visibility == Visibility.Visible ? ListFeedback :
+                    MessagesHost.Visibility == Visibility.Visible ? messages!.Feedback : Status;
+                feedback.Text = "未能保存设置目录的展开状态，请检查工作区数据库连接。";
+            }
         }
     });
 

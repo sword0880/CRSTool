@@ -7,6 +7,8 @@ namespace CRS.Infrastructure;
 public sealed class VaultStorageProviders
 {
     public const string DefaultProvider="sqlcipher";
+    public static VaultStorageProviders IsolatedPostgres(Func<DbConnection> factory) =>
+        new([new("postgresql", hello => new SqlCipherVaultBackend(hello) { NativeLedger = factory })]);
     private readonly Dictionary<string,Func<IWindowsHelloVerifier?,IVaultStorageBackend>> providers;
     public VaultStorageProviders(IEnumerable<KeyValuePair<string,Func<IWindowsHelloVerifier?,IVaultStorageBackend>>>? additional=null,
         ILoggerFactory? loggerFactory=null)

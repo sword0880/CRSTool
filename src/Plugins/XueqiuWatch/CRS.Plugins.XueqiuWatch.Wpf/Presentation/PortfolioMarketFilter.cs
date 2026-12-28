@@ -1,11 +1,18 @@
 using System.IO;
+using System.Text.RegularExpressions;
 using CRS.Plugins.XueqiuWatch.Core;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
 
 // 组合代码本身不含市场。只缓存当前修订对应的市场，持仓明细仍由本机 Worker 管理。
-internal sealed class PortfolioMarketFilter
+internal sealed partial class PortfolioMarketFilter
 {
+    [GeneratedRegex(@"^(?:(?:SH|SZ|BJ)[.:-]?[0-9]{6}|[0-9]{6}(?:\.(?:SH|SZ|BJ))?)$")]
+    private static partial Regex Mainland();
+    [GeneratedRegex(@"^(?:HK[.:-]?[0-9]{1,5}|[0-9]{5}|[0-9]{1,5}\.HK)$")]
+    private static partial Regex HongKong();
+    [GeneratedRegex(@"^(?:US[.:-])?[A-Z][A-Z0-9]{0,6}(?:[.-][A-Z0-9]{1,3})?$")]
+    private static partial Regex UnitedStates();
     private readonly Dictionary<string, (Guid Revision, HashSet<string> Markets)> cache = [];
 
     internal void Clear() => cache.Clear();
@@ -17,16 +24,9 @@ internal sealed class PortfolioMarketFilter
         {
             if (stock.Weight is not > 0) continue;
             var code = stock.Code.Trim().ToUpperInvariant();
-            if (code.Length == 6 && code.All(char.IsAsciiDigit))
-            {
-                markets.Add(WatchProtocol.AShareMarket);
-                continue;
-            }
-            // 同时接受行情接口的 HK.00700、US.AAPL 与雪球标签格式。
-            if (code.StartsWith("HK.") || code.StartsWith("US.")) code = code.Remove(2, 1);
-            if (code.Length > 32 || code.Contains('$') || code.Contains(')')) continue;
-            foreach (var (security, _, _) in WatchInput.StockTags($"$持仓({code})$"))
-                markets.Add(security.Market is "沪市" or "深市" or "北交所" ? WatchProtocol.AShareMarket : security.Market);
+            if (Mainland().IsMatch(code)) markets.Add(WatchProtocol.AShareMarket);
+            else if (HongKong().IsMatch(code)) markets.Add("港股");
+            else if (UnitedStates().IsMatch(code)) markets.Add("美股");
         }
         cache[header.Symbol] = (header.Revision, markets);
     }
@@ -52,7 +52,7 @@ internal sealed class PortfolioMarketFilter
         foreach (var header in headers)
         {
             token.ThrowIfCancellationRequested();
-            if (header.State is "已归档" or "待预览" && header.Synced == null) continue;
+            if (header.State == "已归档" || header.State == "待预览" && header.Synced == null) continue;
             if (!cache.TryGetValue(header.Symbol, out var entry) || entry.Revision != header.Revision)
             {
                 var detail = await read(new(header.Symbol, "detail", header.Revision), token);

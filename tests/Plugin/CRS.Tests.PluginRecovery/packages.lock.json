@@ -382,7 +382,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.AI.Contracts": "[0.1.0, )",
-          "CRS.Worker.Ipc": "[2.0.15, )"
+          "CRS.Worker.Ipc": "[2.0.17, )"
         }
       },
       "crs.application": {
@@ -417,7 +417,7 @@
           "CRS.Infrastructure": "[1.0.0, )",
           "CRS.Installer.Core": "[1.0.0, )",
           "CRS.PluginHost": "[1.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.15, )",
+          "CRS.Worker.Ipc": "[2.0.17, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "DataGridExtensions": "[2.9.1, )",
           "LiveChartsCore.SkiaSharpView.WPF": "[2.0.5, )",
@@ -452,6 +452,7 @@
           "CRS.Security": "[1.0.0, )",
           "Dapper": "[2.1.89, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
+          "Npgsql": "[10.0.4, )",
           "QRCoder": "[1.7.0, )",
           "SQLitePCLRaw.bundle_e_sqlcipher": "[2.1.11, )",
           "Serilog": "[4.4.0, )",
@@ -504,7 +505,7 @@
         "dependencies": {
           "CRS.Plugin.Wpf": "[1.0.0, )",
           "CRS.Plugins.NationalTeam.Core": "[2.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.15, )",
+          "CRS.Worker.Ipc": "[2.0.17, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "DataGridExtensions": "[2.9.1, )",
           "LiveChartsCore.SkiaSharpView.WPF": "[2.0.5, )",
@@ -594,6 +595,15 @@
         "contentHash": "2aL9eL5HQr0V4b8V909SD+jQAx6qnTTl7sT/v3D8dIvmr2UGdpZIQxqm1pj2Js3e4EYTvpw0oMH7DjapJJuPPw==",
         "dependencies": {
           "SQLitePCLRaw.core": "2.1.12"
+        }
+      },
+      "Npgsql": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.4, )",
+        "resolved": "10.0.4",
+        "contentHash": "m2VCpcU9MKD8lLxTn+YaNIRWd+Gz3y/9wIaM+2ifDF24xZ2Kvvjx4CDB2BIgobr1Gj6a/gsdmfz1sQ+kmd7liw==",
+        "dependencies": {
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.0"
         }
       },
       "NPOI": {

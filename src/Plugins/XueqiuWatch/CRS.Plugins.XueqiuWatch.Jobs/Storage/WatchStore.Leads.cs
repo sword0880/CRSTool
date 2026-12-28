@@ -1,5 +1,4 @@
 using CRS.Plugins.XueqiuWatch.Core;
-using Microsoft.Data.Sqlite;
 
 namespace CRS.Plugins.XueqiuWatch.Jobs;
 
@@ -165,7 +164,7 @@ internal sealed partial class WatchStore
         }).ToArray();
     }
 
-    private bool SaveLead(PostLead lead, SqliteTransaction transaction)
+    private bool SaveLead(PostLead lead, DbTransaction transaction)
     {
         var account = lead.Account;
         var url = lead.Url;

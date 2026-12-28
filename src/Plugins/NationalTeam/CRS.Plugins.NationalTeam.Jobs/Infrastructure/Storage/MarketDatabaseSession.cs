@@ -15,7 +15,7 @@ internal sealed class MarketDatabaseSession : IMarketRepositorySession,IDisposab
     private SqliteConnection? evaluationMonitor;
     internal object EvaluationOwner=>evaluationOwner;
     internal Action<string,(string,object?)[]>? RecordEvaluationMutation {get;set;}
-    public SqliteConnection Connection {get;}
+    public DbConnection Connection {get;}
     public RawEvidenceStore RawEvidence {get;}
     public Action? BeforeWrite {get;}
     public TimeProvider Clock {get;}
@@ -23,21 +23,23 @@ internal sealed class MarketDatabaseSession : IMarketRepositorySession,IDisposab
     public bool IsReadSnapshot {get;private set;}
     public DateTimeOffset? ReadSnapshotCutoff {get;private set;}
     public string Now=>CRS.Timing.BeijingClock.Read(Clock).ToString("O");
-    private MarketDatabaseSession(string path,RawEvidenceStore raw,Action? beforeWrite,TimeProvider clock,bool readOnly,MarketDatabaseSession? evaluationOwner=null)
+    private readonly Func<DbConnection>? native;
+    private MarketDatabaseSession(string path,RawEvidenceStore raw,Action? beforeWrite,TimeProvider clock,bool readOnly,MarketDatabaseSession? evaluationOwner=null,Func<DbConnection>? native=null)
     {
         this.evaluationOwner=evaluationOwner??this;
         this.path=path;RawEvidence=raw;Clock=clock;
         BeforeWrite=readOnly?()=>throw new InvalidOperationException("只读查询不允许写入。"):beforeWrite;
-        Connection=PublicResearchSqlite.Open(path,readOnly);
+        this.native=native;
+        Connection=native==null ? PublicResearchSqlite.Open(path,readOnly) : NativeSession.Connect(native,"national",readOnly:readOnly);
         fetches=new(this);
         try{Execute(readOnly?"PRAGMA query_only=ON; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"
             :"PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");}
         catch{Connection.Dispose();throw;}
     }
-    public static MarketDatabaseSession OpenWriter(string directory,RawEvidenceStore raw,Action? beforeWrite,TimeProvider clock)
-    {Directory.CreateDirectory(directory);return new(Path.Combine(directory,"market.db"),raw,beforeWrite,clock,false);}
+    public static MarketDatabaseSession OpenWriter(string directory,RawEvidenceStore raw,Action? beforeWrite,TimeProvider clock,Func<DbConnection>? native=null)
+    {Directory.CreateDirectory(directory);return new(Path.Combine(directory,"market.db"),raw,beforeWrite,clock,false,native:native);}
     public MarketDatabaseSession OpenReader()
-    {ThrowIfDisposed();return new(path,RawEvidence,null,Clock,true,evaluationOwner);}
+    {ThrowIfDisposed();return new(path,RawEvidence,null,Clock,true,evaluationOwner,native);}
     public void AttachIntegrity(EvidenceIntegrityStore value)
     {
         if(integrity is not null)throw new InvalidOperationException("完整性模块不可重复装配。");
@@ -45,11 +47,11 @@ internal sealed class MarketDatabaseSession : IMarketRepositorySession,IDisposab
     }
     public IReadOnlyDictionary<string,bool> ValidateEvidence(EtfKey? shareKey=null,bool includeCalendar=false,bool activityOnly=false,bool dashboardOnly=false,bool includeAttempts=false)
         =>(integrity??throw new InvalidOperationException("完整性模块尚未装配。")).Validate(shareKey,includeCalendar,activityOnly,dashboardOnly,includeAttempts);
-    public SqliteCommand Command(string sql,params (string,object?)[] args)
+    public DbCommand Command(string sql,params (string,object?)[] args)
     {
         ThrowIfDisposed();OperationCancellation.ThrowIfCancellationRequested();
         var command=Connection.CreateCommand();command.CommandText=sql;
-        foreach(var (name,value) in args)command.Parameters.AddWithValue(name,value??DBNull.Value);
+        foreach(var (name,value) in args)command.Bind(name,value??DBNull.Value);
         return command;
     }
     public void Execute(string sql,params (string,object?)[] args)
@@ -73,11 +75,15 @@ internal sealed class MarketDatabaseSession : IMarketRepositorySession,IDisposab
     {
         ThrowIfDisposed();token.ThrowIfCancellationRequested();
         var previous=OperationCancellation;OperationCancellation=token;
-        using var interrupt=token.Register(()=>SQLitePCL.raw.sqlite3_interrupt(Connection.Handle));
+        using var interrupt=token.Register(()=>
+        {
+            if(Connection is NativeSession pg) pg.Interrupt();
+            else SQLitePCL.raw.sqlite3_interrupt(((SqliteConnection)Connection).Handle);
+        });
         try{token.ThrowIfCancellationRequested();var result=work();token.ThrowIfCancellationRequested();return result;}
-        catch(SqliteException error) when(error.SqliteErrorCode==9&&token.IsCancellationRequested)
+        catch(DbException error) when(token.IsCancellationRequested)
         {throw new OperationCanceledException("市场查询已取消。",error,token);}
-        catch(SqliteException error){throw new IOException("插件市场仓储操作失败。",error);}
+        catch(DbException error){throw new IOException("插件市场仓储操作失败。",error);}
         finally{OperationCancellation=previous;}
     }
     public T ReadSnapshot<T>(Func<T> query,CancellationToken token)=>ExecuteOperation(()=>
@@ -92,8 +98,10 @@ internal sealed class MarketDatabaseSession : IMarketRepositorySession,IDisposab
     },token);
     public void Snapshot(string target)
     {
-        ThrowIfDisposed();using var destination=PublicResearchSqlite.Open(target);
-        Connection.BackupDatabase(destination);
+        ThrowIfDisposed();
+        if(Connection is not SqliteConnection local) throw new NotSupportedException("PostgreSQL 请使用独立数据库备份。");
+        using var destination=PublicResearchSqlite.Open(target);
+        local.BackupDatabase(destination);
         using var check=destination.CreateCommand();check.CommandText="PRAGMA integrity_check";
         if(check.ExecuteScalar() as string!="ok")throw new InvalidDataException("Snapshot integrity failure.");
     }
@@ -101,6 +109,7 @@ internal sealed class MarketDatabaseSession : IMarketRepositorySession,IDisposab
     internal long EvaluationVersion()
     {
         ThrowIfDisposed();if(!ReferenceEquals(this,evaluationOwner))throw new InvalidOperationException("只有写会话能签发和核对评价版本。");
+        if(Connection is NativeSession) return Convert.ToInt64(Scalar("SELECT revision FROM crs_meta WHERE id=1 FOR UPDATE"));
         evaluationMonitor??=PublicResearchSqlite.Open(path,true);
         using var command=evaluationMonitor.CreateCommand();command.CommandText="PRAGMA data_version";command.CommandTimeout=1;
         return Convert.ToInt64(command.ExecuteScalar());
@@ -115,11 +124,16 @@ internal sealed class MarketDatabaseSession : IMarketRepositorySession,IDisposab
         if(pages>snapshotLimit/pageBytes)throw new InvalidDataException("评价数据库快照超过1GiB，请先调整研究资料范围。");
         // SQLite 的空文件名创建连接关闭后自动清理的临时数据库，让大库使用有界的页缓存。
         var useTemporaryFile=pages>memoryLimit/pageBytes;
-        var copy=new MarketDatabaseSession(useTemporaryFile?"":":memory:",RawEvidence,null,Clock,false,evaluationOwner);
+        var copy=new MarketDatabaseSession(useTemporaryFile?"":":memory:",RawEvidence,null,Clock,false,evaluationOwner,native);
         try
         {
+            if(Connection is NativeSession source)
+            {
+                ((NativeSession)copy.Connection).CopySnapshot(source);
+                return copy;
+            }
             if(useTemporaryFile)copy.Execute("PRAGMA temp_store=FILE; PRAGMA cache_size=-16384;");
-            Connection.BackupDatabase(copy.Connection);
+            ((SqliteConnection)Connection).BackupDatabase((SqliteConnection)copy.Connection);
             // 副本结构校验由连接所有者完成，聚合仓储不再直接查询SQLite元数据。
             if(Convert.ToInt64(copy.Scalar("SELECT count(*) FROM sqlite_master WHERE type='trigger'"))!=0)
                 throw new InvalidDataException("评价副本包含未声明的触发器，拒绝准备不可复核的提交结果。");

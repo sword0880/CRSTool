@@ -1,6 +1,5 @@
 using System.Text;
 using CRS.Plugins.XueqiuWatch.Core;
-using Microsoft.Data.Sqlite;
 
 namespace CRS.Plugins.XueqiuWatch.Jobs;
 
@@ -40,7 +39,7 @@ internal sealed partial class WatchStore
         transaction.Commit();
     }
 
-    private void RefreshStockMentions(string account, string url, SqliteTransaction transaction)
+    private void RefreshStockMentions(string account, string url, DbTransaction transaction)
     {
         using var command = Command(MentionSources + " WHERE p.account=$a AND p.url=$u", transaction,
             ("$a", account), ("$u", url));
@@ -50,7 +49,7 @@ internal sealed partial class WatchStore
         IndexStockMentions(row, transaction, stockNames);
     }
 
-    private void IndexStockMentions(SqliteDataReader row, SqliteTransaction transaction, StockNameMatcher? matcher = null)
+    private void IndexStockMentions(DbDataReader row, DbTransaction transaction, StockNameMatcher? matcher = null)
     {
         var account = row.GetString(0);
         var url = row.GetString(1);

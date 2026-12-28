@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using Microsoft.Data.Sqlite;
 using Dapper;
 
 namespace CRS.Infrastructure;
@@ -8,7 +7,7 @@ namespace CRS.Infrastructure;
 internal static class ExecutionArchive
 {
     private const int MaxBytes=16*1024*1024;
-    internal static void Save(SqliteConnection c,SqliteTransaction tx,CalculationResult result)
+    internal static void Save(DbConnection c,DbTransaction tx,CalculationResult result)
     {
         var seal=result.EvidenceSeal??throw new CrsException("新任务缺少运行封存，不能归档。");
         foreach(var (role,path,expected) in Files(seal))
@@ -25,7 +24,7 @@ internal static class ExecutionArchive
             c.Execute("INSERT INTO run_execution_artifacts(snapshot_id,role,sha256) VALUES(@Id,@Role,@Hash)",new {Id=result.SnapshotId,Role=role,Hash=hash},tx);
         }
     }
-    internal static void Verify(SqliteConnection c,SqliteTransaction tx,string id,RunEvidenceSeal? seal)
+    internal static void Verify(DbConnection c,DbTransaction tx,string id,RunEvidenceSeal? seal)
     {
         if(seal is null) throw new CrsException("归档任务缺少运行封存，记录不一致。");
         var links=c.Query<Link>("SELECT role AS Role,sha256 AS Sha256 FROM run_execution_artifacts WHERE snapshot_id=@Id",new {Id=id},tx).ToArray();
@@ -37,7 +36,7 @@ internal static class ExecutionArchive
             VerifyContent(c,tx,link.Sha256,Path.GetFileNameWithoutExtension(path));
         }
     }
-    private static void VerifyContent(SqliteConnection c,SqliteTransaction tx,string hash,string name)
+    private static void VerifyContent(DbConnection c,DbTransaction tx,string hash,string name)
     {
         // 在读取 BLOB 之前核验长度，损坏库不能令客户端分配任意大小的正文。
         var size=c.ExecuteScalar<long?>("SELECT length(content) FROM execution_artifacts WHERE sha256=@Hash AND assembly_name=@Name AND byte_length=length(content)",new {Hash=hash,Name=name},tx);

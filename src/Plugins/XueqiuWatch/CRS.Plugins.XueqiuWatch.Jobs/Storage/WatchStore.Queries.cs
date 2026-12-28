@@ -23,7 +23,7 @@ internal sealed partial class WatchStore
         };
     }
 
-    private Author[] Authors(Microsoft.Data.Sqlite.SqliteTransaction? transaction = null)
+    private Author[] Authors(DbTransaction? transaction = null)
     {
         using var command = Command("SELECT body FROM authors ORDER BY rowid", transaction);
         using var reader = command.ExecuteReader();

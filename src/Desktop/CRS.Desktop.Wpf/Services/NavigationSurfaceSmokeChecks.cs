@@ -254,15 +254,20 @@ internal static class NavigationSurfaceSmokeChecks
             if (view.FindName("AsOfDate") != null || view.FindName("PortfolioFilter") != null ||
                 view.FindName("PortfolioSearch") is not System.Windows.Controls.TextBox { IsVisible: true })
                 throw new InvalidOperationException("组合筛选区异常。");
-            var archive = (ButtonBase)view.FindName("ArchiveToggle");
-            foreach (var expected in new[] { "返回组合", "已归档" })
-            {
-                archive.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, archive));
-                await Ready();
-                if (!Equals(archive.Content, expected)) throw new InvalidOperationException("归档切换失败。");
-            }
             Console.Error.WriteLine("smoke: 组合四个页签、窄屏返回列表与重新选中通过");
         }
+        var markets = (TabControl)view.FindName("PortfolioMarkets");
+        if (!markets.Items.Cast<string>().SequenceEqual(new[] { "全部", "A股", "港股", "美股" }) ||
+            view.FindName("ArchiveToggle") != null) throw new InvalidOperationException("组合市场或归档入口异常。");
+        foreach (var index in new[] { 1, 2, 3, 0 })
+        {
+            markets.SelectedIndex = index;
+            await Ready();
+            var count = ((System.Windows.Controls.TextBlock)view.FindName("PortfolioCount")).Text;
+            if (!count.StartsWith(index == 0 ? "我的组合" : (string)markets.SelectedItem) || tabs.IsVisible != (list.Items.Count > 0))
+                throw new InvalidOperationException("组合市场切换后清单与详情不一致。");
+        }
+        Console.Error.WriteLine("smoke: 组合市场分类和清单切换通过");
         if (new[] { "LoginButton", "AuthorsButton", "PortfolioLoginButton", "StockVisibilityButton", "DiagnosticToggle" }
             .Any(name => view.FindName(name) != null))
             throw new InvalidOperationException("仍存在分散的雪球设置入口。");
@@ -299,6 +304,16 @@ internal static class NavigationSurfaceSmokeChecks
                 !((FrameworkElement)dialog.FindName("DestinationGroup")).IsVisible)
                 throw new InvalidOperationException("缺少组合添加、Excel 导入或分组入口。");
             capture("portfolio-manager");
+            var scope = (System.Windows.Controls.ComboBox)dialog.FindName("ManageScope");
+            foreach (var archived in new[] { true, false })
+            {
+                scope.SelectedIndex = archived ? 1 : 0;
+                dialog.UpdateLayout();
+                if (((FrameworkElement)dialog.FindName("ArchiveSelected")).IsVisible == archived ||
+                    ((FrameworkElement)dialog.FindName("RestoreArchived")).IsVisible != archived ||
+                    ((FrameworkElement)dialog.FindName("DeleteArchived")).IsVisible != archived)
+                    throw new InvalidOperationException("组合归档管理操作显示异常。");
+            }
             items.Single(x => Equals(x.Header, "雪球登录")).IsSelected = true;
             await LoadedSection("雪球登录");
             if (Find<System.Windows.Controls.PasswordBox>(dialog) is not { } password || password.SecurePassword.Length > 0)
@@ -309,7 +324,6 @@ internal static class NavigationSurfaceSmokeChecks
                 throw new InvalidOperationException("缺少空搜索提示。");
             search.Text = "频率";
             await LoadedSection("后台采集");
-            search.Clear();
             await Task.Delay(250);
             var form = (ContentControl)dialog.FindName("FormHost");
             if (Find<System.Windows.Controls.TextBox>(form) is not { } interval)
@@ -317,6 +331,18 @@ internal static class NavigationSurfaceSmokeChecks
             capture("portfolio-collection");
             var original = interval.Text;
             interval.Text = "123";
+            var toggle = (ButtonBase)dialog.FindName("ToggleSettingsNavigation");
+            var width = form.ActualWidth;
+            foreach (var expanded in new[] { false, true })
+            {
+                toggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, toggle));
+                dialog.UpdateLayout();
+                if (!toggle.IsVisible || nav.IsVisible != expanded || search.IsVisible != expanded ||
+                    search.Text != "频率" || !interval.IsVisible || interval.Text != "123" ||
+                    (!expanded && form.ActualWidth <= width + 100))
+                    throw new InvalidOperationException("雪球目录收展未保留分类、检索和草稿。");
+            }
+            search.Clear();
             foreach (var title in new[] { "作者管理", "股票显示", "原帖浏览器", "组合接口诊断", "后台采集" })
             {
                 items.Single(x => Equals(x.Header, title)).IsSelected = true;
@@ -343,10 +369,15 @@ internal static class NavigationSurfaceSmokeChecks
             }
             if (interval.Text != "123" || !interval.IsVisible) throw new InvalidOperationException("切换丢失未保存的输入。");
             interval.Text = original;
+            toggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, toggle));
             Console.Error.WriteLine("smoke: 雪球设置七个分类、关键词搜索、保留草稿和只读诊断通过");
         }
         finally { dialog.Close(); }
         await Ready();
+        if (view.TryFindResource("CRS.Preferences.Read.v1") is not Func<string,CancellationToken,Task<string?>> read ||
+            await read("settings.navigation.collapsed", default) != "1")
+            throw new InvalidOperationException("插件未通过宿主偏好接口保存目录状态。");
+        Console.Error.WriteLine("smoke: 雪球设置收展偏好经宿主隔离保险库回读通过");
         ((System.Windows.Controls.TabControl)view.FindName("ViewTabs")).SelectedIndex = 0;
         await Ready();
         if (portfolio.IsVisible || !stocks.IsVisible) throw new InvalidOperationException("未正确返回标的跟踪。");

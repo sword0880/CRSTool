@@ -75,6 +75,36 @@ internal static class SettingsViewChecks
                     model.DatabaseDirectory="D:\\draft-data";
                     var documents=(DocumentSettingsView)window.FindName("DocumentsSection");
                     var documentPassword=(PasswordBox)documents.FindName("DocumentPasswordInput");documentPassword.Password="synthetic-document-only";
+                    var toggle = (Button)window.FindName("ToggleSettingsNavigation");
+                    var content = (ScrollViewer)window.FindName("SectionContentScroll");
+                    var initialWidth = content.ActualWidth;
+                    foreach (var expanded in new[] { false, true })
+                    {
+                        toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, toggle));
+                        window.UpdateLayout();
+                        if (!toggle.IsVisible || tree.IsVisible != expanded || model.SelectedSection?.Key != "documents" ||
+                            documentPassword.Password != "synthetic-document-only" || model.DatabaseDirectory != "D:\\draft-data" ||
+                            (!expanded && content.ActualWidth <= initialWidth + 100))
+                            throw new Exception("设置目录展开折叠丢失草稿或未调整内容区。");
+                    }
+                    Console.WriteLine("PASS 设置目录收展、内容区宽度及跨分类草稿保留");
+                    var storage = (StorageSettingsView)window.FindName("StorageSection");
+                    var providers = (ComboBox)storage.FindName("WorkspaceProvider");
+                    var credential = (PasswordBox)storage.FindName("ConnectionPassword");
+                    model.SelectedSection = model.Sections.Single(x => x.Key == "storage");
+                    window.UpdateLayout();
+                    if (providers.SelectedItem as string != "SQLite" || credential.IsVisible) throw new Exception("默认数据库应为 SQLite。");
+                    providers.SelectedItem = "PostgreSQL";
+                    window.UpdateLayout();
+                    if (!credential.IsVisible || !model.UsesPostgres) throw new Exception("未展开 PostgreSQL 配置。");
+                    credential.Password = "synthetic-workspace";
+                    model.DatabaseName = "draft";
+                    model.SelectedSection = model.Sections.Single(x => x.Key == "documents");
+                    if (credential.Password.Length == 0 || model.DatabaseName != "draft") throw new Exception("数据库草稿丢失。");
+                    model.ClearSecurityInputs();
+                    if (credential.Password.Length != 0) throw new Exception("数据库密码没有清空。");
+                    documentPassword.Password="synthetic-document-only";
+                    Console.WriteLine("PASS 工作区数据库默认选择、切换、设置草稿及口令清理");
                     foreach(var section in model.Sections)
                     {
                         model.SelectedSection=section;

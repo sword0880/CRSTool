@@ -4,6 +4,8 @@
 
 ## 1. 解决方案分层
 
+桌面工作区、加密保险库、Worker 任务与插件私有库各自选择存储实现。[数据库提供方边界](DATABASE_PORTABILITY.md)列出实际接入范围、事务和迁移限制。
+
 源码按职责组织在 `src/AI`、`src/Worker`、`src/Desktop`、`src/Core`、`src/Shared`、`src/PluginHost`、`src/Plugins`、`src/Installer` 和 `src/Update`。解决方案的 `src` 节点采用相同分组。
 
 | 领域 | 主要项目 | 职责与边界 |

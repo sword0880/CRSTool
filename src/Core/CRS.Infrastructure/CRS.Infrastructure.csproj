@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="../../Shared/CRS.Storage.Native/*.cs" Link="Storage/Native/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj" />
     <ProjectReference Include="../CRS.Domain/CRS.Domain.csproj" />
     <ProjectReference Include="../CRS.Application/CRS.Application.csproj" />
@@ -12,6 +15,7 @@
     <PackageReference Include="Serilog.Extensions.Logging" />
     <PackageReference Include="Serilog.Sinks.File" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" />
+    <PackageReference Include="Npgsql" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlcipher" />
     <PackageReference Include="Dapper" />
     <PackageReference Include="QRCoder" />

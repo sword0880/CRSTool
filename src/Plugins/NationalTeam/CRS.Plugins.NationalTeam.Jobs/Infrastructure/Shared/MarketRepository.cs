@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.IO;
-using Microsoft.Data.Sqlite;
 using CRS.Plugins.NationalTeamWatch.Application;
 using CRS.Plugins.NationalTeamWatch.Domain;
 namespace CRS.Plugins.NationalTeamWatch.Infrastructure;
@@ -10,7 +9,7 @@ public sealed partial class MarketRepository : IMarketRepository,IEtfDashboardRe
 {
     private readonly MarketDatabaseSession database;
     private readonly NationalTeamStores stores;
-    private SqliteConnection db=>database.Connection;
+    private DbConnection db=>database.Connection;
     private RawEvidenceStore raw=>database.RawEvidence;
     private Action? beforeWrite=>database.BeforeWrite;
     private TimeProvider clock=>database.Clock;
@@ -26,11 +25,11 @@ public sealed partial class MarketRepository : IMarketRepository,IEtfDashboardRe
     private EtfStore etfStore=>stores.Etf;
     private EtfEvidenceStore etfEvidenceStore=>stores.EtfEvidence;
     private EvidenceIntegrityStore evidenceIntegrityStore=>stores.Integrity;
-    public MarketRepository(string dataPath,RawEvidenceStore rawStore,Action? beforeWrite=null,byte[]? approvalAuditKey=null,TimeProvider? timeProvider=null,IMarketCycleApprovalWriteAuthority? approvalWriteAuthority=null)
+    public MarketRepository(string dataPath,RawEvidenceStore rawStore,Action? beforeWrite=null,byte[]? approvalAuditKey=null,TimeProvider? timeProvider=null,IMarketCycleApprovalWriteAuthority? approvalWriteAuthority=null,Func<DbConnection>? native=null)
     {
         if(approvalAuditKey is not {Length:32})throw new InvalidDataException("审批审计认证需要独立的32字节密钥；该密钥不用于加密国家队资料库。");
         marketCycleApprovalWriteAuthority=approvalWriteAuthority;
-        database=MarketDatabaseSession.OpenWriter(dataPath,rawStore,beforeWrite,timeProvider??TimeProvider.System);
+        database=MarketDatabaseSession.OpenWriter(dataPath,rawStore,beforeWrite,timeProvider??TimeProvider.System,native);
         try
         {
             marketCycleApprovalAuditKey=DeriveMarketCycleApprovalAuditKey(approvalAuditKey);
@@ -45,7 +44,7 @@ public sealed partial class MarketRepository : IMarketRepository,IEtfDashboardRe
         try{stores=new(database);}
         catch{System.Security.Cryptography.CryptographicOperations.ZeroMemory(marketCycleApprovalAuditKey);database.Dispose();throw;}
     }
-    private SqliteCommand Command(string sql,params (string,object?)[] args)=>database.Command(sql,args);
+    private DbCommand Command(string sql,params (string,object?)[] args)=>database.Command(sql,args);
     private void Execute(string sql,params (string,object?)[] args)=>database.Execute(sql,args);
     private object? Scalar(string sql,params (string,object?)[] args)=>database.Scalar(sql,args);
     private bool Committed(Guid? id)=>database.Committed(id);

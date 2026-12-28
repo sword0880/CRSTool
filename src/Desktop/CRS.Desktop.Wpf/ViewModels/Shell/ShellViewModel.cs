@@ -23,11 +23,13 @@ public sealed class ShellViewModel : ObservableObject
     public SettingsViewModel? Settings { get; }
     public AiAssistantViewModel AiAssistant { get; }
     public AiChatHistoryViewModel AiHistory { get; }
+    internal Func<string, IWorkspacePreferences>? PluginPreferences { get; }
     public PerformanceViewModel Performance {get;}
     public event Action<string>? NavigateRequested;
     public ShellViewModel(IDesktopUseCases useCases, IUserInteraction interaction, IDesktopSettingsService? settings = null,IVaultService? vault=null,CRS.Application.Performance.IPerformanceUseCases? performance=null,Func<string>? documentPassword=null,IDataCleanupGateway? cleanup=null,CRS.Worker.Ipc.BackgroundPipeClient? workerClient=null,
-        IAiModelService? aiModels=null, IAiChatHistory? aiHistory=null)
+        IAiModelService? aiModels=null, IAiChatHistory? aiHistory=null, Func<string, IWorkspacePreferences>? pluginPreferences=null)
     {
+        PluginPreferences = pluginPreferences;
         State = new(useCases, interaction,documentPassword ?? (vault is null?null:()=>vault.DocumentEncryptionPassword)); Results = new(State);
         History = new(State, () => NavigateRequested?.Invoke("tax"), () => NavigateRequested?.Invoke("import"));
         Performance=new(State,performance);

@@ -2,6 +2,11 @@
 
 Visual Studio 的 `tests → Plugin` 对应 `tests/Plugin`，包含插件宿主和业务插件专项测试。`Plugin/Fixtures` 存放可编译的 Worker 测试插件，共享样本仍从 `tests/fixtures` 读取。
 
+## 文档与数据库回归
+
+- 从仓库根目录运行 `./tests/Verify-Markdown.ps1`，增加 `-Inventory` 可查看各文件入链、出链数。只校验本地路径和 Markdown 锚点，外部链接不联网。
+- `dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --workspace` 使用合成 SQLCipher 保险库。Windows 上在[隔离 PostgreSQL 实例](../src/Worker/CRS.Worker.Storage.PostgreSql/README.md)准备好后，追加 `postgres` 运行桌面双库、插件偏好、私有记录与加密快照恢复。测试创建随机命名的新库，完成后随隔离实例回收。请勿指向共用或正式实例。
+
 ## UI-ARCH 统一视觉回归（Windows）
 
 联网采集并行：`CRS.Tests.NationalTeamWatch --market-sync-diagnostics`包含按日期/市场的有界下载、慢来源隔离、逐日及区间计数、取消、生产任务故障和连续游标检查；`CRS.Tests.Infrastructure --performance-market-concurrency`验证指数/汇率并行、同币种不多发请求、全实例最多4个在途HTTP、正文额度及失败取消。两项使用合成网络及隔离资料，不访问官网或已安装服务。实现见[ETF与成交](../docs/implementation/NATIONAL_TEAM_ETF.md)及[投资绩效](../docs/implementation/PERFORMANCE_ANALYTICS.md)。

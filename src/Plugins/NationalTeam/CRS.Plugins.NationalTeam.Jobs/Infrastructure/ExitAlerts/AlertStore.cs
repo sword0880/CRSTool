@@ -67,7 +67,7 @@ internal sealed partial class AlertStore
     }
     private static bool RouteId(string? value)=>value is {Length:>0 and <=40}&&value.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_');
     public List<ExitAlertEvent> AlertEvents(ExitAlertFilter filter)=>alertEventStore.AlertEvents(filter);
-    private static List<T> ReadJson<T>(Microsoft.Data.Sqlite.SqliteCommand command)
+    private static List<T> ReadJson<T>(DbCommand command)
     {
         using var reader=command.ExecuteReader();var result=new List<T>();while(reader.Read())result.Add(JsonSerializer.Deserialize<T>(reader.GetString(0))??throw new InvalidDataException("预警记录损坏。"));return result;
     }

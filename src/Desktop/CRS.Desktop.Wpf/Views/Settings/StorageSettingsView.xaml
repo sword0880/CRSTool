@@ -3,6 +3,30 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
  <StackPanel>
+   <TextBlock Text="工作区数据" FontSize="16" FontWeight="SemiBold"/>
+   <TextBlock Text="管理助手聊天记录和插件偏好。切换后重新打开工作区生效，已有记录留在原库。税务、交易和登录验证仍使用本机加密保险库，Worker 独立配置。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,6,0,10"/>
+   <ComboBox x:Name="WorkspaceProvider" ItemsSource="{Binding DatabaseProviders}" SelectedItem="{Binding DatabaseProvider}" HorizontalAlignment="Left" MinWidth="180" AutomationProperties.Name="工作区数据库"/>
+   <StackPanel Visibility="{Binding UsesPostgres, Converter={StaticResource BooleanVisibility}}">
+    <TextBlock Text="隔离试用仅支持本机回环地址和 SCRAM 认证。请使用独立空库，密码由当前 Windows 用户保护。留空沿用同一连接的密码。" TextWrapping="Wrap" Margin="0,10,0,6"/>
+    <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <StackPanel>
+        <TextBlock Text="主机" Style="{StaticResource InputLabel}"/>
+        <TextBox Text="{Binding DatabaseHost,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="主机"/>
+        <TextBlock Text="数据库" Style="{StaticResource InputLabel}"/>
+        <TextBox Text="{Binding DatabaseName,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="数据库名"/>
+      </StackPanel>
+      <StackPanel Grid.Column="2">
+        <TextBlock Text="端口" Style="{StaticResource InputLabel}"/>
+        <TextBox Text="{Binding DatabasePort,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="数据库端口"/>
+        <TextBlock Text="用户名" Style="{StaticResource InputLabel}"/>
+        <TextBox Text="{Binding DatabaseUser,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="数据库用户名"/>
+      </StackPanel>
+    </Grid>
+    <TextBlock Text="数据库密码" Style="{StaticResource InputLabel}"/>
+    <PasswordBox x:Name="ConnectionPassword" PasswordChanged="OnPassword" AutomationProperties.Name="数据库密码"/>
+   </StackPanel>
+   <DockPanel Margin="0,10,0,15"><ui:Button Content="测试连接" Command="{Binding TestDatabaseCommand}" Margin="0,0,10,0"/><TextBlock Text="{Binding DatabaseTestMessage}" TextWrapping="Wrap" VerticalAlignment="Center"/></DockPanel>
+   <TextBlock Text="本机加密保险库" FontSize="16" FontWeight="SemiBold"/>
 <ui:Button x:Name="DatabaseManagementButton" Content="数据库与备份管理" Click="OnDatabaseManagement" HorizontalAlignment="Left" Margin="0,10,0,6" Visibility="{Binding SecuritySettingsAvailable,Converter={StaticResource BooleanVisibility}}"/>
    <TextBlock Text="管理当前数据库位置、创建加密备份与恢复已有备份。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,0,0,8"/>
    <TextBlock Text="数据库目录（目录中的 crs.db）" Style="{StaticResource InputLabel}"/>

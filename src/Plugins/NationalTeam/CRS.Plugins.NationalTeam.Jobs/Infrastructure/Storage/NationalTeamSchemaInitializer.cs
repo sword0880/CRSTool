@@ -20,6 +20,8 @@ internal static class NationalTeamSchemaInitializer
         stores.EtfReports.InitializeSchema();
         stores.Breadth.InitializeSchema();
         stores.Southbound.InitializeSchema();
+        EvidenceSchema.InitializeRetention(session);
+        if(session.Connection is NativeSession pg) pg.TrackChanges();
         session.Execute("INSERT OR IGNORE INTO plugin_schema_migration VALUES(2,$now,'2.0.0'); PRAGMA user_version=2;",("$now",session.Now));
     }
 }

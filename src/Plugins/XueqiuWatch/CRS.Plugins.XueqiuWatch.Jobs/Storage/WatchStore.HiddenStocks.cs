@@ -1,5 +1,4 @@
 using CRS.Plugins.XueqiuWatch.Core;
-using Microsoft.Data.Sqlite;
 
 namespace CRS.Plugins.XueqiuWatch.Jobs;
 
@@ -15,7 +14,7 @@ internal sealed partial class WatchStore
         transaction.Commit();
     }
 
-    private void SaveStockVisibility(StockVisibilityChange? input, SqliteTransaction transaction)
+    private void SaveStockVisibility(StockVisibilityChange? input, DbTransaction transaction)
     {
         if (input?.Security is null) throw new ArgumentException("请先选择股票。");
         var security = WatchInput.CheckSecurity(input.Security);

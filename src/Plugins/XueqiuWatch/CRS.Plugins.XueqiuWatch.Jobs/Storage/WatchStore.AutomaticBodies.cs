@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using CRS.Plugins.XueqiuWatch.Core;
-using Microsoft.Data.Sqlite;
 
 namespace CRS.Plugins.XueqiuWatch.Jobs;
 
@@ -8,7 +7,7 @@ internal sealed partial class WatchStore
 {
     // 雪球原帖 API 正文只为已发现且尚无正文版本的原帖写入，避免覆盖人工核验结果。
     private bool TrySaveAutomaticBody(string account, string url, DateTimeOffset published, string body,
-        PostBodySource source, SqliteTransaction transaction)
+        PostBodySource source, DbTransaction transaction)
     {
         byte[] bytes;
         try { bytes = PostBody.Encode(body); }

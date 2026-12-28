@@ -36,11 +36,9 @@
 
 ### 3.1 Windows 发行形态与安装器状态（历史设计记录）
 
-- **已发布桌面版：** `desktop-v1.0.1` 是 Windows x64 框架依赖 ZIP，运行前需要安装 .NET 10 Desktop Runtime x64。发行资产只有 `CRS.Desktop.Wpf-1.0.1-win-x64.zip` 和 `SHA256SUMS.txt`；无桌面 Setup EXE、无 Authenticode 签名，也没有 main 新增的自动更新/独立插件更新功能。目标机必须先核对 SHA-256，再解压到新目录运行。
-- **当前桌面源码：** main 的 WPF 项目版本为 1.0.2。桌面发布工作流先生成 ZIP 和 SHA-256 清单，再使用 Inno Setup 6.7.4 生成 `CRS-Desktop-Setup-x64.exe`，并把安装程序哈希纳入清单。该安装器为 per-user 安装，不要求管理员权限，安装到当前用户的版本目录并创建开始菜单快捷方式；仍依赖 .NET 10 Desktop Runtime，不是 self-contained 单文件应用。1.0.2 尚未发布，不能把工作流配置当作已有 Release 资产。
-- **桌面应用内更新：** `DesktopUpdateService` 下载和校验官方 Release 的 ZIP，用户确认后直接安装到独立版本目录；它不启动 Inno Setup，也不覆盖当前正在运行的目录。旧版本目录保留，快捷方式切换到新版本。
-- **已发布 Windows Worker：** Worker 2.0.3 已提供无签名 `CRS-Worker-Setup-x64.exe`、部署 ZIP、Worker ZIP 和 SHA-256 清单。Worker 安装器走系统级部署流程，需要管理员授权；PowerShell 7.4+ 和 .NET 10 x64 运行时按部署指南准备。
-- 早期 self-contained 发布命令只作为备选评估，不代表当前 GitHub 发行形态。不要因为产物有安装器或 ZIP，就声称获得代码签名或公开产品放行。
+早期试验先验证了桌面 ZIP，后续增加安装器、机器级升级与插件独立发行。原设计的按用户安装、直接替换快捷方式和脚本部署已由[安装维护架构](../architecture/WINDOWS_INSTALLER_REFACTOR.md)取代。[独立打包方案](../architecture/DESKTOP_PLUGIN_PACKAGING_PLAN.md)记录宿主、插件基线和兼容性验收条件。
+
+按[版本准备与发布](../deployment/RELEASE_VERSION_MANAGEMENT.md)核对源码和正式资产。是否完成签名、真实升级、业务验收和放行分别见[发布验收](../validation/RELEASE_ACCEPTANCE.md)。历史版本、构建产物与门禁结果保留在验收记录及 Git 历史中。
 
 ### 3.2 V1.5 可选发行渠道（择一为主，不并行复杂化）
 

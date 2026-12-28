@@ -13,6 +13,8 @@
 | 是否允许发布 | [发布验收](validation/RELEASE_ACCEPTANCE.md) | ReleaseApproved 与 No-Go/Go 判断 |
 | 架构整改 | [唯一整改主计划](architecture/ARCHITECTURE_REMEDIATION_PLAN.md) | ARCH 编号、整改顺序和关闭条件 |
 | 版本升级设计 | [版本升级目标架构](architecture/UPDATE_ARCHITECTURE.md) | Desktop、Worker、插件的升级职责、兼容性与故障恢复 |
+| 独立发行 | [Desktop 插件独立打包方案](architecture/DESKTOP_PLUGIN_PACKAGING_PLAN.md) · [自动准备版本](deployment/RELEASE_VERSION_MANAGEMENT.md) | 宿主与插件拆包、基线、发行与回退 |
+| 数据存储 | [设置指南](guides/SETTINGS.md#工作区数据) · [提供方边界](architecture/DATABASE_PORTABILITY.md) | SQLCipher、本机 PostgreSQL 试用、Worker 与插件的数据归属 |
 | 安装目录治理 | [Windows 安装目录自动清理与分平台打包方案](architecture/INSTALLATION_DIRECTORY_CLEANUP_PLAN.md) | 本机审计、版本保留与隔离回收、Windows 和 Linux 发布包验收 |
 | Linux 迁移 | [Linux 兼容性审计与迁移计划](architecture/DEBIAN_MIGRATION_PLAN.md) | 代码复用边界、迁移顺序与验证门槛 |
 | AI 目标架构 | [AI Gateway / MCP 架构](architecture/AI_GATEWAY_MCP_ARCHITECTURE.md) | 双入口、安全域、外部连接与目标边界 |
@@ -52,5 +54,6 @@
 - 当前状态文件只保留当前事实和最后确认时点；日期化过程记录放在专项实施/验证文档或归档。
 - 合并文档时保留关键约束、失败记录和历史证据；对外链接需要兼容时使用短说明页指向新入口。
 - 移动或重命名 Markdown 文件时检查所有相对链接与锚点。不得把单次 CI 通过写成完整发布通过。
+- 在仓库根运行 `./tests/Verify-Markdown.ps1 -Inventory` 查看本地引用关系。历史快照和兼容入口即使没有入链也需保留。README 不跟随补丁号滚动更新。
 
 [返回项目首页](../README.md)

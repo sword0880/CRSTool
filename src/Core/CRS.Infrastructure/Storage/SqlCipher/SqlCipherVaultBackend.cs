@@ -14,6 +14,7 @@ internal sealed partial class SqlCipherVaultBackend : IVaultStorageBackend
 {
     private readonly IWindowsHelloVerifier? hello;
     private readonly ILoggerFactory? loggerFactory;
+    internal Func<DbConnection>? NativeLedger { get; init; }
     public SqlCipherVaultBackend(IWindowsHelloVerifier? hello = null, ILoggerFactory? loggerFactory = null)
     {
         this.hello = hello;
@@ -146,6 +147,7 @@ internal sealed partial class SqlCipherVaultBackend : IVaultStorageBackend
     // 单次调用的进度探针只供隔离故障验证，不引入全局开关或跳过认证。
     internal Task BackupCoreAsync(string path,CancellationToken cancellation=default,Action<CancellationToken>? afterStep=null)
     {
+        if (NativeLedger != null) throw new CrsException("独立 PostgreSQL 账本须与本机认证库分别备份，禁止生成不完整的单库备份。");
         var generation=CaptureOperation();
         return Task.Run(()=>
         {
