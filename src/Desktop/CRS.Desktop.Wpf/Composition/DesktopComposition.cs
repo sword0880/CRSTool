@@ -9,6 +9,9 @@ namespace CRS.DesktopClient.Composition;
 internal static class DesktopComposition
 {
     private static readonly DesktopLogging Logging = new();
+    internal static ILogger Log { get; } = Logging.Factory.CreateLogger("Desktop");
+    internal static int LogRevision => Volatile.Read(ref logRevision);
+    private static int logRevision;
     private static readonly VaultStorageProviders StorageProviders = new(loggerFactory: Logging.Factory);
 
     internal static void ConfigureLogging(IDesktopSettingsService settings) => Logging.Configure(settings.Load());
@@ -17,7 +20,9 @@ internal static class DesktopComposition
     public static IDesktopSettingsService CreateSettings(string? directory = null) => new DesktopSettingsStore(directory, settings =>
     {
         Logging.Configure(settings);
-        Logging.Factory.CreateLogger("DesktopSettings").LogInformation("桌面日志设置已应用。");
+        Interlocked.Increment(ref logRevision);
+        Log.LogInformation("桌面日志设置已应用。级别={Level:l} 版本={Version:l} 进程={Pid}",
+            settings.LogLevel, Services.DesktopUpdateService.CurrentVersion.ToString(3), Environment.ProcessId);
     });
 
     public static DesktopRuntime Create(bool smoke,IVaultService? vault=null,IDesktopSettingsService? userSettings=null)
@@ -40,16 +45,17 @@ internal static class DesktopComposition
         return new(new DesktopWorkflow(operations,smoke?null:new CRS.DesktopClient.Services.WorkerNotificationSettingsGateway()),operations,settings.DatabaseDirectory,settingsStore,vault,manager.CreatePerformanceUseCases(!smoke,officialRates,smoke?null:new CRS.DesktopClient.Services.WorkerFinancialDataGateway()),aiModels,
             workspace?.ChatHistory, workspace is null ? null : workspace.Plugin);
     }
-    public static void LogStartupFailure(Exception error) => Logging.Factory.CreateLogger(typeof(DesktopComposition).FullName!)
-        .LogError("程序启动失败；类别={Category:l}", SensitiveDiagnostics.FailureCategory(error.GetType().Name));
+    public static void LogFailure(string phase, Exception error) =>
+        Log.LogError("桌面操作失败 阶段={Phase:l} 类别={Category:l} 进程={Pid}",
+            phase, Services.DesktopDiagnostics.Category(error.GetType().Name), Environment.ProcessId);
     internal static void LogRuntimeFailure(string phase, Exception error, string? plugin = null)
     {
         try
         {
             // 异常消息、文件路径、堆栈和页面内容均不得写入。只记录已验证的插件标识和固定类别。
             var category = error is ArgumentException ? nameof(ArgumentException) :
-                SensitiveDiagnostics.FailureCategory(error.GetType().Name);
-            Logging.Factory.CreateLogger("Desktop").LogCritical(
+                Services.DesktopDiagnostics.Category(error.GetType().Name);
+            Log.LogCritical(
                 "桌面异常 阶段={Phase:l} 类别={Category:l} 插件={Plugin:l} 版本={Version:l} 进程={Pid}",
                 phase, category, plugin ?? "-", typeof(DesktopComposition).Assembly.GetName().Version?.ToString(3), Environment.ProcessId);
         }

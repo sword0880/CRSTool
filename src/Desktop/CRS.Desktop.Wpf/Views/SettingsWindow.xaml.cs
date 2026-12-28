@@ -9,12 +9,18 @@ public partial class SettingsWindow : FluentWindow
 {
     private bool locking;
     public bool RequiresPhoneEnrollment {get;private set;}
-    public bool OpenDatabaseManagement {get;private set;}
-    private void OnDatabaseManagementRequested(object? sender,EventArgs e) {OpenDatabaseManagement=true;Close();}
+    public void AttachBackup(DatabaseBackupViewModel model)=>StorageSection.AttachBackup(model);
+    private void StorageModeChanged()
+    {
+        var normal=StorageSection.NormalMode;
+        NavigationPane.IsEnabled=SaveSettingsButton.IsEnabled=normal;
+        ToggleSettingsNavigation.IsEnabled=normal;
+        if(!normal && !StorageSection.BackupBusy) SectionContentScroll.ScrollToTop();
+    }
     private void OnPhoneEnrollmentRequired() {RequiresPhoneEnrollment=true; Close();}
     public SettingsWindow(SettingsViewModel model)
     {
-        InitializeComponent(); DataContext=model; StorageSection.DatabaseManagementRequested+=OnDatabaseManagementRequested; Closing+=OnClosing; model.SecurityInputsCleared+=ClearSecurityInputs;
+        InitializeComponent(); DataContext=model; StorageSection.ModeChanged+=StorageModeChanged; Closing+=OnClosing; model.SecurityInputsCleared+=ClearSecurityInputs;
         // 新分类从顶部开始阅读；只改变视口，不重建表单或清除待保存字段。
         model.PropertyChanged+=OnModelPropertyChanged;
         model.DatabasePasswordCleared += StorageSection.ClearPassword;
@@ -30,7 +36,7 @@ public partial class SettingsWindow : FluentWindow
         model.DingTalk.InputsCleared+=ClearDingTalkInputs;
         model.WeChat.InputsCleared+=ClearWeChatInputs;
         Loaded+=async (_,_)=>{if(model.SelectedSection?.Key=="logging")await model.LoadWorkerLogSettingsAsync();await model.CheckHelloAvailabilityAsync();await model.LoadEmailSettingsAsync();await model.LoadWebhookSettingsAsync();};
-        Closed+=(_,_)=> {StorageSection.DatabaseManagementRequested-=OnDatabaseManagementRequested;model.PropertyChanged-=OnModelPropertyChanged;model.EmailInputCleared-=ClearEmailInput;model.DocumentInputsCleared-=ClearDocumentInputs;model.PhoneEnrollmentRequired-=OnPhoneEnrollmentRequired; model.SecurityInputsCleared-=ClearSecurityInputs; model.ClearSecurityInputs(); ClearSecurityInputs();ClearEmailInput();};
+        Closed+=(_,_)=> {StorageSection.ModeChanged-=StorageModeChanged;StorageSection.Shutdown();model.PropertyChanged-=OnModelPropertyChanged;model.EmailInputCleared-=ClearEmailInput;model.DocumentInputsCleared-=ClearDocumentInputs;model.PhoneEnrollmentRequired-=OnPhoneEnrollmentRequired; model.SecurityInputsCleared-=ClearSecurityInputs; model.ClearSecurityInputs(); ClearSecurityInputs();ClearEmailInput();};
     }
     private async void OnModelPropertyChanged(object? sender,PropertyChangedEventArgs e)
     {
@@ -77,7 +83,7 @@ public partial class SettingsWindow : FluentWindow
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
-        var model=(SettingsViewModel)DataContext;e.Cancel=!locking&&(model.State.IsBusy||model.DingTalk.Busy||model.WeChat.Busy||model.WorkerLogSettingsBusy);
+        var model=(SettingsViewModel)DataContext;e.Cancel=!locking&&(StorageSection.BackupBusy||model.State.IsBusy||model.DingTalk.Busy||model.WeChat.Busy||model.WorkerLogSettingsBusy);
         // 关闭设置或锁定工作区时，取消模型测试并清空尚未保存的密钥。
         if (!e.Cancel) { model.AiModels.CancelPending(); AiModelSection.ClearInputs(); }
         if(!e.Cancel){model.Cleanup.StopWaiting();model.DingTalk.InputsCleared-=ClearDingTalkInputs;model.WeChat.InputsCleared-=ClearWeChatInputs;ClearDingTalkInputs();ClearWeChatInputs();}

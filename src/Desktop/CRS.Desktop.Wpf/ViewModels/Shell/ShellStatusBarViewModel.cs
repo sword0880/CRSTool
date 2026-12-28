@@ -13,6 +13,7 @@ namespace CRS.DesktopClient.ViewModels;
 public partial class ShellStatusBarViewModel : ObservableObject
 {
     private readonly BackgroundPipeClient client;
+    private readonly WorkerConnectionLog connectionLog = new();
     private readonly DataCleanupViewModel? cleanup;
     private DispatcherTimer? timer;
     private CancellationTokenSource? polling;
@@ -72,15 +73,20 @@ public partial class ShellStatusBarViewModel : ObservableObject
             var health=await client.QueryAsync("GetHealth",token);
             token.ThrowIfCancellationRequested();
             latestHealth=health;
+            connectionLog.Health(health);
             if(health.Code!="Ok" || health.Health?.State is not ("Running" or "Degraded" or "Maintenance"))
             {verifiedActivity=null;connectionRevision++;Update(DescribeCurrent(health));return;}
             Update(DescribeCurrent(health));
             if(!activityRefreshing)_=RefreshActivityAsync(token,connectionRevision);
         }
         catch(OperationCanceledException) when(token.IsCancellationRequested){ }
-        catch(Exception)
+        catch(Exception error)
         {
-            if(!token.IsCancellationRequested){verifiedActivity=null;latestHealth=null;connectionRevision++;Update(Unavailable());}
+            if(!token.IsCancellationRequested)
+            {
+                connectionLog.Disconnected(error);
+                verifiedActivity=null;latestHealth=null;connectionRevision++;Update(Unavailable());
+            }
         }
         finally{refreshing=false;}
     }
@@ -92,13 +98,17 @@ public partial class ShellStatusBarViewModel : ObservableObject
             var snapshot=await WorkerTaskActivityReader.ReadAsync(client,token);
             token.ThrowIfCancellationRequested();
             if(revision!=connectionRevision||latestHealth is null)return;
+            connectionLog.Activity(snapshot is not null);
             verifiedActivity=snapshot;Update(DescribeCurrent(latestHealth));
         }
         catch(OperationCanceledException) when(token.IsCancellationRequested){}
-        catch(Exception)
+        catch(Exception error)
         {
-            if(revision==connectionRevision&&latestHealth is {} health)
-            {verifiedActivity=null;Update(DescribeCurrent(health));}
+            if(!token.IsCancellationRequested&&revision==connectionRevision&&latestHealth is {} health)
+            {
+                connectionLog.Activity(false, error);
+                verifiedActivity=null;Update(DescribeCurrent(health));
+            }
         }
         finally{activityRefreshing=false;}
     }

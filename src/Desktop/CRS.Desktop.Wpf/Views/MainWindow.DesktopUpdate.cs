@@ -258,6 +258,7 @@ public partial class MainWindow
 
     private void RecordDesktopUpdateError(Exception error)
     {
+        Composition.DesktopComposition.LogFailure("桌面更新", error);
         var version = readyDesktopUpdate?.Release.Version ?? availableDesktopUpdate?.Version ?? desktopInstallGate.InstalledUpdate?.Version;
         var context = version is null ? $"当前版本 {DesktopUpdateService.CurrentVersion}：" : $"版本 {version}：";
         desktopUpdateFailure = context + DesktopUpdateService.DescribeFailure(error);

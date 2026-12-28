@@ -5,6 +5,7 @@ using CRS.DesktopClient.ViewModels;
 using CRS.DesktopClient.Views.Pages;
 using CRS.DesktopClient.Views.Pages.AI;
 using Wpf.Ui.Controls;
+using Microsoft.Extensions.Logging;
 namespace CRS.DesktopClient.Views;
 /// <summary>导航壳只管理页面缓存和窗口生命周期。</summary>
 public partial class MainWindow : FluentWindow
@@ -25,11 +26,11 @@ public partial class MainWindow : FluentWindow
     private string? hotSwitchingPluginId;
     private readonly PageProvider pageProvider;
     private static readonly Dictionary<string,IReadOnlySet<string>> startupEnablement=[];
-    public event Action? DatabaseManagementRequested;
+    internal Action<SettingsWindow>? ShowSettings {get;set;}
     public event Action? LockRequested;
     private void OnLock(object sender,System.Windows.RoutedEventArgs e){CloseCompactNavigation();LockRequested?.Invoke();}
     /// <summary>安全锁定独立于普通关闭，取消请求、清空令牌并解除敏感页面引用。</summary>
-    public void PrepareLock()
+    public void PrepareLock(SettingsWindow? restoring=null)
     {
         forceClose=true;CloseCompactNavigation();
         if(DataContext is ShellViewModel activeShell)activeShell.StatusBar.Stop();
@@ -37,7 +38,8 @@ public partial class MainWindow : FluentWindow
         plugins?.Cancel(); HidePlugin();
         // 换手机限制会话与系统锁屏可能先后触发，已清理窗口应允许重复关闭。
         if(DataContext is not ShellViewModel shell) return;
-        foreach(var settings in OwnedWindows.OfType<SettingsWindow>().ToArray()) settings.AbortForLock();
+        foreach(var settings in OwnedWindows.OfType<SettingsWindow>().ToArray())
+            if(settings!=restoring) settings.AbortForLock();
         shell.Settings?.Cleanup.StopTaskMonitoring();
         shell.Settings?.ClearSecurityInputs();
         shell.Reports.ClearSensitiveInputs(); // 锁定也清空导出密码，不能随页面缓存继续保留。
@@ -106,6 +108,8 @@ public partial class MainWindow : FluentWindow
     }
     private async Task StartPluginsAsync()
     {
+        var loading = System.Diagnostics.Stopwatch.StartNew();
+        Composition.DesktopComposition.Log.LogDebug("开始加载桌面插件");
         // 登录后才建立插件会话；启停快照冻结到进程启动，重新解锁不提前应用禁用设置。
         var root=System.IO.Path.Combine(AppContext.BaseDirectory,"Plugins");
         var smoke=Environment.GetCommandLineArgs().Contains("--smoke-test");
@@ -131,7 +135,9 @@ public partial class MainWindow : FluentWindow
                 catch (Exception error) when (error is System.Net.Http.HttpRequestException or System.IO.IOException or System.IO.InvalidDataException or
                     System.Text.Json.JsonException or OperationCanceledException)
                 {
-                    System.Diagnostics.Trace.TraceWarning("Desktop plugin revocation feed unavailable; using last verified cache: {0}", error.GetType().Name);
+                    if (!token.IsCancellationRequested)
+                        Composition.DesktopComposition.Log.LogWarning("插件撤销目录刷新失败，沿用已验证缓存 类别={Category:l}",
+                            DesktopDiagnostics.Category(error.GetType().Name));
                 }
             }
             plugins=new(root,storage,enablement,ValidatePluginPageAsync,DesktopUpdateService.CurrentVersion,desktopPluginUpdates)
@@ -139,6 +145,7 @@ public partial class MainWindow : FluentWindow
             pluginHotSwapHost=plugins;
             await plugins.StartAsync();
             if(forceClose) {await plugins.DisposeAsync();return;}
+            DesktopDiagnostics.Plugins(plugins.Statuses, loading.ElapsedMilliseconds);
             foreach(var page in plugins.Pages) RegisterHostedPluginNavigation(page);
             ReportStartup(plugins.Statuses);
             var management=CreateMenuItem("插件管理",SymbolRegular.Settings24);management.ToolTip="插件启停在下次启动时生效";
@@ -148,6 +155,7 @@ public partial class MainWindow : FluentWindow
         catch(Exception error)
         {
             if (forceClose) return;
+            Composition.DesktopComposition.LogFailure("启动插件宿主", error);
             ReportStartup(null);
             System.Windows.MessageBox.Show(this,"插件宿主不可用，现有工作区可继续使用；类别："+error.GetType().Name,"插件状态");
         }
@@ -176,8 +184,14 @@ public partial class MainWindow : FluentWindow
                 Dispatcher.VerifyAccess(); PluginUiResources.Validate(System.Windows.Application.Current.Resources);
                 // Resolve by route, never retain a delegate or page from the previous session.
                 var current = plugins?.Pages.SingleOrDefault(p => p.Route == route);
-                if (current is null) return;
+                if (current is null)
+                {
+                    Composition.DesktopComposition.Log.LogWarning("插件页面未注册 插件={Plugin:l}", DesktopDiagnostics.PluginId(pluginId));
+                    return;
+                }
                 OpenNavigationGroup(direct ? null : ExtensionsGroup);
+                DesktopDiagnostics.Page(DesktopDiagnostics.PluginId(pluginId));
+                var opening = System.Diagnostics.Stopwatch.StartNew();
                 var view = current.Contribution.CreateView();
                 // 页级可选端口仅用 BCL 委托，旧插件和旧宿主都无需同步升级契约程序集。
                 if (DataContext is ShellViewModel { PluginPreferences: { } bind })
@@ -187,6 +201,8 @@ public partial class MainWindow : FluentWindow
                     view.Resources["CRS.Preferences.Write.v1"] = (Func<string,string,CancellationToken,Task>)preferences.WriteAsync;
                 }
                 ShowHostedPage(view, pluginId);
+                Composition.DesktopComposition.Log.LogDebug("插件页面已打开 插件={Plugin:l} 耗时毫秒={ElapsedMs}",
+                    DesktopDiagnostics.PluginId(pluginId), opening.ElapsedMilliseconds);
             }
             catch (Exception error) when (CRS.PluginHost.PluginRuntime.IsRecoverableUiFailure(error))
             {
@@ -239,6 +255,7 @@ public partial class MainWindow : FluentWindow
             desktopPluginUpdates is null ? null : UpdateDesktopPluginAsync, PluginUpdateAction, ReadPluginUpdateNotice);
         if (desktopPluginUpdates is not null) management.SetCatalog(ReadPluginCatalogAsync,InstallCatalogPluginAsync);
         ShowHostedPage(management);
+        DesktopDiagnostics.Page("插件管理");
     }
     /// <summary>左侧菜单和底栏共用任务中心，各入口选择对应页签。</summary>
     private async void OnTaskCenterClick(object sender,System.Windows.RoutedEventArgs e)=>await NavigateScheduledTasksAsync();
@@ -270,13 +287,16 @@ public partial class MainWindow : FluentWindow
             OpenNavigationGroup(TasksGroup);
             selectTab(page);
             ShowHostedPage(page);
+            DesktopDiagnostics.Page("任务中心");
             SetActiveNavigationItem(TaskCenterItem);
             if (prepare is not null) await prepare(model);
         }
         catch (OperationCanceledException) { /* 锁定或关闭后不回写页面。 */ }
         catch (Exception error)
         {
-            if (!forceClose) System.Windows.MessageBox.Show(this, "任务中心暂不可用。错误类别为 " + error.GetType().Name, "任务中心");
+            if (forceClose) return;
+            Composition.DesktopComposition.LogFailure("打开任务中心", error);
+            System.Windows.MessageBox.Show(this, "任务中心暂不可用。错误类别为 " + error.GetType().Name, "任务中心");
         }
     }
     /// <summary>候选升级实际载入页面和资源后才确认，不展示探测窗口或税务内容。</summary>
@@ -338,7 +358,16 @@ public partial class MainWindow : FluentWindow
         CloseCompactNavigation();
         var shell = (ShellViewModel)DataContext;
         if (!shell.State.IsIdle || shell.Settings is null) return;
-        try { shell.Settings.Reload(); var dialog=new SettingsWindow(shell.Settings) { Owner = this };dialog.ShowDialog();shell.AiAssistant.RefreshModel();if(dialog.RequiresPhoneEnrollment) LockRequested?.Invoke();else if(dialog.OpenDatabaseManagement) DatabaseManagementRequested?.Invoke(); }
+        try
+        {
+            shell.Settings.Reload();
+            DesktopDiagnostics.Page("设置");
+            var dialog=new SettingsWindow(shell.Settings) { Owner = this };
+            if(ShowSettings is null) dialog.ShowDialog(); else ShowSettings(dialog);
+            if(forceClose)return;
+            shell.AiAssistant.RefreshModel();
+            if(dialog.RequiresPhoneEnrollment) LockRequested?.Invoke();
+        }
         catch (Exception error) { shell.State.UseCases.LogFailure(error.GetType().Name); shell.State.Interaction.ShowError("无法读取设置，请检查本机设置文件和目录权限。"); }
     }
     private void OnClosing(object? sender, CancelEventArgs e)

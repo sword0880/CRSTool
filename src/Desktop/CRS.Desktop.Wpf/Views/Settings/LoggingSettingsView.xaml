@@ -4,7 +4,7 @@
  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
  <StackPanel>
   <TextBlock Text="桌面日志" FontWeight="SemiBold" FontSize="16" Margin="0,8,0,0"/>
-  <TextBlock Text="桌面日志设置保存后立即生效。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,8,0,0"/>
+  <TextBlock Text="保存后立即生效。Info 记录启动、锁定、插件加载汇总和后台状态变化。排查页面问题时选 Debug，可查看页面切换和各插件状态。日志文件为 crs.log 及其编号归档。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,8,0,0"/>
      <CheckBox Content="启用日志" IsChecked="{Binding LoggingEnabled}" Margin="0,12,0,4"/>
      <TextBlock Text="日志目录" Style="{StaticResource InputLabel}"/>
      <DockPanel><ui:Button DockPanel.Dock="Right" Content="浏览" Command="{Binding BrowseLogsCommand}" Margin="8,0,0,0"/><TextBox Text="{Binding LogDirectory, UpdateSourceTrigger=PropertyChanged}"/></DockPanel>

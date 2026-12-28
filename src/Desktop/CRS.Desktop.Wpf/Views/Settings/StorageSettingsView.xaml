@@ -2,12 +2,85 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+ <UserControl.Resources>
+  <Style x:Key="DataCard" TargetType="Border">
+   <Setter Property="Background" Value="{DynamicResource BrandSurfaceBrush}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="CornerRadius" Value="10"/>
+   <Setter Property="Padding" Value="18,16"/>
+   <Setter Property="Margin" Value="0,0,0,12"/>
+  </Style>
+  <Style x:Key="DataHeading" TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="16"/></Style>
+  <Style x:Key="DataNote" TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,6,0,10"/><Setter Property="Foreground" Value="{DynamicResource BrandTextHintBrush}"/></Style>
+ </UserControl.Resources>
  <StackPanel>
-   <TextBlock Text="工作区数据" FontSize="16" FontWeight="SemiBold"/>
-   <TextBlock Text="管理助手聊天记录和插件偏好。切换后重新打开工作区生效，已有记录留在原库。税务、交易和登录验证仍使用本机加密保险库，Worker 独立配置。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,6,0,10"/>
+  <Border Style="{StaticResource DataCard}" x:Name="SandboxEntry"><StackPanel>
+<DockPanel>
+     <ui:Button x:Name="EnterSandbox" DockPanel.Dock="Right" Content="进入隔离测试" Appearance="Primary" Click="OnEnter" Margin="12,0,0,0" VerticalAlignment="Center"/>
+     <StackPanel><TextBlock Text="PostgreSQL 隔离测试" Style="{StaticResource DataHeading}"/>
+<TextBlock Text="用临时库测试税务交易、雪球和国家队。仅写入合成样本，退出后清除。" Style="{StaticResource DataNote}"/></StackPanel>
+    </DockPanel>
+    <TextBlock x:Name="SandboxNotice" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+   </StackPanel></Border>
+  <StackPanel x:Name="SandboxPanel" Visibility="Collapsed">
+   <Border Style="{StaticResource DataCard}" ><StackPanel>
+<TextBlock Text="PostgreSQL · 隔离测试中" Style="{StaticResource DataHeading}"/>
+<TextBlock Text="本次使用独立的本机实例。每次测试添加一组样本，不读取或更改正式库。" Style="{StaticResource DataNote}"/>
+     <WrapPanel>
+      <ui:Button x:Name="TestAll" Content="测试全部" Appearance="Primary" Tag="all" Click="OnRun"/>
+      <ui:Button x:Name="ExitSandbox" Content="退出隔离测试" Click="OnExit" Margin="10,0,0,0"/>
+     </WrapPanel>
+     <ProgressBar x:Name="SandboxProgress" Margin="0,14,0,0" IsIndeterminate="True" Height="4"/>
+     <TextBlock x:Name="SandboxStatus" Margin="0,10,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+   </StackPanel></Border>
+   <StackPanel x:Name="Cases">
+<Border Style="{StaticResource DataCard}" ><StackPanel>
+<DockPanel>
+     <ui:Button DockPanel.Dock="Right" Content="测试" AutomationProperties.Name="测试税务交易" Tag="ledger" Click="OnRun" VerticalAlignment="Center" Margin="10,0,0,0"/>
+     <StackPanel><TextBlock Text="税务交易" Style="{StaticResource DataHeading}"/>
+<TextBlock Text="导入合成 IBKR 账单，核对税务汇总和交易原件。" Style="{StaticResource DataNote}"/>
+      <TextBlock x:Name="ledgerResult" Text="待测试" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+     </StackPanel>
+    </DockPanel>
+   </StackPanel></Border>
+<Border Style="{StaticResource DataCard}" ><StackPanel>
+<DockPanel>
+     <ui:Button DockPanel.Dock="Right" Content="测试" AutomationProperties.Name="测试雪球" Tag="watch" Click="OnRun" VerticalAlignment="Center" Margin="10,0,0,0"/>
+     <StackPanel><TextBlock Text="雪球" Style="{StaticResource DataHeading}"/>
+<TextBlock Text="新增测试作者和观点，重新打开仓储核对记录。" Style="{StaticResource DataNote}"/>
+      <TextBlock x:Name="watchResult" Text="待测试" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+     </StackPanel>
+    </DockPanel>
+   </StackPanel></Border>
+<Border Style="{StaticResource DataCard}" ><StackPanel>
+<DockPanel>
+     <ui:Button DockPanel.Dock="Right" Content="测试" AutomationProperties.Name="测试国家队" Tag="national" Click="OnRun" VerticalAlignment="Center" Margin="10,0,0,0"/>
+     <StackPanel><TextBlock Text="国家队" Style="{StaticResource DataHeading}"/>
+<TextBlock Text="重复写入一份成交数据，核对金额、成交量和原件。" Style="{StaticResource DataNote}"/>
+      <TextBlock x:Name="nationalResult" Text="待测试" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+     </StackPanel>
+    </DockPanel>
+   </StackPanel></Border>
+   </StackPanel>
+  </StackPanel>
+  <StackPanel x:Name="NormalPanel">
+   <Border Style="{StaticResource DataCard}" ><StackPanel>
+<TextBlock Text="本机加密保险库" Style="{StaticResource DataHeading}"/>
+<TextBlock Text="税务和交易默认使用 SQLCipher。更改目录后需要重新验证身份，原库保持不变。" Style="{StaticResource DataNote}"/>
+     <StackPanel x:Name="CurrentPanel" Visibility="Collapsed">
+      <TextBlock Text="当前数据库目录" Style="{StaticResource InputLabel}"/>
+      <TextBox Text="{Binding CurrentDirectory,Mode=OneWay}" IsReadOnly="True" AutomationProperties.Name="当前数据库目录"/>
+     </StackPanel>
+     <TextBlock Text="下次打开的数据库目录" Style="{StaticResource InputLabel}"/>
+     <DockPanel><ui:Button DockPanel.Dock="Right" Content="浏览" Command="{Binding BrowseDatabaseCommand}" Margin="8,0,0,0"/><TextBox Text="{Binding DatabaseDirectory, UpdateSourceTrigger=PropertyChanged}"/></DockPanel>
+   </StackPanel></Border>
+   <Border Style="{StaticResource DataCard}" ><StackPanel>
+<TextBlock Text="工作区数据" Style="{StaticResource DataHeading}"/>
+<TextBlock Text="仅设置助手聊天、截图和插件偏好的存储位置。保存后重新打开工作区生效，已有记录留在原库。" Style="{StaticResource DataNote}"/>
    <ComboBox x:Name="WorkspaceProvider" ItemsSource="{Binding DatabaseProviders}" SelectedItem="{Binding DatabaseProvider}" HorizontalAlignment="Left" MinWidth="180" AutomationProperties.Name="工作区数据库"/>
    <StackPanel Visibility="{Binding UsesPostgres, Converter={StaticResource BooleanVisibility}}">
-    <TextBlock Text="隔离试用仅支持本机回环地址和 SCRAM 认证。请使用独立空库，密码由当前 Windows 用户保护。留空沿用同一连接的密码。" TextWrapping="Wrap" Margin="0,10,0,6"/>
+    <TextBlock Text="仅支持本机回环地址和 SCRAM 认证。请使用独立空库，密码由当前 Windows 用户保护。留空沿用同一连接的密码。" TextWrapping="Wrap" Margin="0,10,0,6"/>
     <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
       <StackPanel>
         <TextBlock Text="主机" Style="{StaticResource InputLabel}"/>
@@ -26,11 +99,41 @@
     <PasswordBox x:Name="ConnectionPassword" PasswordChanged="OnPassword" AutomationProperties.Name="数据库密码"/>
    </StackPanel>
    <DockPanel Margin="0,10,0,15"><ui:Button Content="测试连接" Command="{Binding TestDatabaseCommand}" Margin="0,0,10,0"/><TextBlock Text="{Binding DatabaseTestMessage}" TextWrapping="Wrap" VerticalAlignment="Center"/></DockPanel>
-   <TextBlock Text="本机加密保险库" FontSize="16" FontWeight="SemiBold"/>
-<ui:Button x:Name="DatabaseManagementButton" Content="数据库与备份管理" Click="OnDatabaseManagement" HorizontalAlignment="Left" Margin="0,10,0,6" Visibility="{Binding SecuritySettingsAvailable,Converter={StaticResource BooleanVisibility}}"/>
-   <TextBlock Text="管理当前数据库位置、创建加密备份与恢复已有备份。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,0,0,8"/>
-   <TextBlock Text="数据库目录（目录中的 crs.db）" Style="{StaticResource InputLabel}"/>
-   <DockPanel><ui:Button DockPanel.Dock="Right" Content="浏览" Command="{Binding BrowseDatabaseCommand}" Margin="8,0,0,0"/><TextBox Text="{Binding DatabaseDirectory, UpdateSourceTrigger=PropertyChanged}"/></DockPanel>
-   <TextBlock Text="已有加密库需验证后访问；新目录进入首次创建或恢复向导，不会自动建库。原数据库不会自动迁移或删除。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,8,0,16"/>
+   </StackPanel></Border>
+  </StackPanel>
+  <StackPanel x:Name="BackupPanel" Visibility="Collapsed">
+   <StackPanel IsEnabled="{Binding IsIdle}">
+    <Border Style="{StaticResource DataCard}" x:Name="CreatePanel"><StackPanel>
+     <TextBlock Text="创建加密备份" Style="{StaticResource DataHeading}"/>
+     <TextBlock Text="{Binding CapacityHint}" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,8,0,12"/>
+     <TextBlock Text="备份保存位置（.crsbak）" Style="{StaticResource InputLabel}"/>
+     <DockPanel><ui:Button DockPanel.Dock="Right" Content="选择位置" Click="OnSelectBackup" Margin="8,0,0,0"/><TextBox Text="{Binding BackupDestination,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="备份保存位置"/></DockPanel>
+     <ui:Button Content="创建加密备份" Command="{Binding BackupCommand}" Appearance="Primary" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+     <StackPanel Visibility="{Binding ArchiveAvailable,Converter={StaticResource BooleanVisibility}}" Margin="0,16,0,0">
+      <TextBlock Text="本机 PostgreSQL 加密归档" Style="{StaticResource DataHeading}"/>
+      <TextBlock Text="手动写入完整保险库快照，含税务和交易资料。外部聊天和插件偏好需另行备份 PostgreSQL。请保留编号，提取到上方的新文件后再恢复。" TextWrapping="Wrap" Margin="0,6,0,10"/>
+      <TextBlock Text="归档编号" Style="{StaticResource InputLabel}"/>
+      <TextBox Text="{Binding ArchiveId,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="归档编号"/>
+      <WrapPanel Margin="0,10,0,0"><ui:Button Content="写入加密快照" Command="{Binding ArchiveCommand}"/>
+       <ui:Button Content="按编号提取" Command="{Binding ExtractCommand}" Margin="10,0,0,0"/></WrapPanel>
+     </StackPanel>
+    </StackPanel></Border>
+    <Border Style="{StaticResource DataCard}"><StackPanel>
+     <TextBlock Text="恢复加密备份" Style="{StaticResource DataHeading}"/>
+     <TextBlock Text="恢复前会关闭当前数据库。备份只恢复到新的空目录，原数据库保留。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,8,0,12"/>
+     <TextBlock Text="已有备份文件（.crsbak）" Style="{StaticResource InputLabel}"/>
+     <DockPanel><ui:Button DockPanel.Dock="Right" Content="选择文件" Click="OnSelectRestore" Margin="8,0,0,0"/><TextBox Text="{Binding RestoreSource,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="恢复备份文件"/></DockPanel>
+     <TextBlock Text="恢复目标（新的空目录）" Style="{StaticResource InputLabel}"/>
+     <DockPanel><ui:Button DockPanel.Dock="Right" Content="选择目录" Click="OnSelectTarget" Margin="8,0,0,0"/><TextBox Text="{Binding RestoreTarget,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="备份恢复目录"/></DockPanel>
+     <CheckBox Content="使用恢复密钥（默认使用备份时的主密码）" IsChecked="{Binding UseRecoveryKey}" Margin="0,12,0,8"/>
+     <TextBlock Text="备份恢复凭证" Style="{StaticResource InputLabel}"/><PasswordBox x:Name="RestoreSecretInput" PasswordChanged="OnSecret" AutomationProperties.Name="备份恢复凭证"/>
+     <TextBlock Text="恢复后使用的新主密码（至少12个字符）" Style="{StaticResource InputLabel}"/><PasswordBox x:Name="RestorePasswordInput" PasswordChanged="OnPasswordRestore" AutomationProperties.Name="恢复后的新主密码"/>
+     <ui:Button Content="关闭当前数据库并恢复" Command="{Binding RestoreCommand}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+    </StackPanel></Border>
+   </StackPanel>
+   <ProgressBar Height="6" IsIndeterminate="True" Visibility="{Binding IsBusy,Converter={StaticResource BooleanVisibility}}" Margin="0,16,0,0" AutomationProperties.Name="数据库操作进度"/>
+   <TextBlock x:Name="BackupStatus" Text="{Binding Status}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,14,0,0"/>
+
+  </StackPanel>
  </StackPanel>
 </UserControl>

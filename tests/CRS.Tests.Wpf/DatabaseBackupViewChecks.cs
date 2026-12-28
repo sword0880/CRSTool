@@ -24,28 +24,30 @@ internal static class DatabaseBackupViewChecks
             vault.CompleteEnrollmentAsync(true).GetAwaiter().GetResult();
             var model=new DatabaseBackupViewModel(vault,new DatabaseBackupChecks.Settings(),"D:/Synthetic/CurrentDatabase")
             {BackupDestination="D:/Synthetic/Backups/current.crsbak",RestoreSource="D:/Synthetic/Backups/previous.crsbak",RestoreTarget="D:/Synthetic/RestoredDatabase"};
-            var window=new DatabaseBackupWindow(model){ShowInTaskbar=false,ShowActivated=false,WindowStyle=WindowStyle.None};
+            var settings=SettingsViewChecks.ForBackup(vault,new DatabaseBackupChecks.Settings());
+            settings.SelectedSection=settings.Sections.Single(x=>x.Key=="storage");
+            var window=new SettingsWindow(settings){ShowInTaskbar=false,ShowActivated=false};
+            window.AttachBackup(model);
+            var storage=(CRS.DesktopClient.Views.Settings.StorageSettingsView)window.FindName("StorageSection");
             window.Loaded+=async(_,_)=>
             {
                 try
                 {
                     Directory.CreateDirectory(directory);await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-                    if(window.Title!="数据库与备份管理"||window.DataContext is not DatabaseBackupViewModel)
-                        throw new InvalidOperationException("管理入口未使用独立数据库窗口与模型。");
-                    var forbidden=new[]{"手机验证码","验证并解锁","进入工作区","更换手机","已有加密保险库"};
-                    if(Descendants(window).OfType<TextBlock>().Any(x=>forbidden.Any(text=>x.Text.Contains(text))))
-                        throw new InvalidOperationException("数据库窗口仍混有登录或手机验证内容。");
-                    var close=Descendants(window).OfType<Button>().Single(x=>Equals(x.Content,"关闭"));
-                    foreach(var size in new[]{(Width:560d,Height:680d),(Width:760d,Height:820d),(Width:1040d,Height:820d)})
+                    if(window.Title!="设置"||storage.FindName("BackupPanel") is not StackPanel{IsVisible:true} ||
+                        storage.FindName("DatabaseManagementButton")!=null || storage.FindName("EnterSandbox") is not Button{IsVisible:true})
+                        throw new InvalidOperationException("设置中未集成备份与隔离测试。");
+                    var close=(Button)window.FindName("SaveSettingsButton");
+                    foreach(var size in new[]{(Width:860d,Height:640d),(Width:1040d,Height:780d),(Width:1240d,Height:900d)})
                     {
                         window.Width=size.Width;window.Height=size.Height;window.UpdateLayout();
                         if(close.TranslatePoint(new Point(0,close.ActualHeight),window).Y>window.ActualHeight)
                             throw new InvalidOperationException("关闭按钮被滚动内容挤出窗口。");
                         Capture(window,Path.Combine(directory,$"database-backup-{size.Width:0}.png"));
                     }
-                    window.Width=760;Descendants(window).OfType<ScrollViewer>().First().ScrollToEnd();window.UpdateLayout();
-                    Capture(window,Path.Combine(directory,"database-restore-760.png"));
-                    var secret=(PasswordBox)window.FindName("RestoreSecretInput");var password=(PasswordBox)window.FindName("RestorePasswordInput");
+                    window.Width=940;((ScrollViewer)window.FindName("SectionContentScroll")).ScrollToEnd();window.UpdateLayout();
+                    Capture(window,Path.Combine(directory,"database-restore-940.png"));
+                    var secret=(PasswordBox)storage.FindName("RestoreSecretInput");var password=(PasswordBox)storage.FindName("RestorePasswordInput");
                     secret.Password="synthetic-secret";password.Password="synthetic-new-password";
                     await model.BackupCommand.ExecuteAsync(null);
                     if(vault.BackupRequests.Count!=1||secret.Password.Length!=0||password.Password.Length!=0)
@@ -62,8 +64,8 @@ internal static class DatabaseBackupViewChecks
             app.Run(window);
         });
         thread.SetApartmentState(ApartmentState.STA);thread.Start();thread.Join();
-        if(failure is not null)throw new InvalidOperationException("独立数据库窗口验收失败。",failure);
-        Console.WriteLine("PASS 独立数据库窗口：无登录/手机验证内容，560/760/1040 DIP布局、独立备份接线及锁定取消/凭证清理；4张合成渲染。");
+        if(failure is not null)throw new InvalidOperationException("设置内数据库管理验收失败。",failure);
+        Console.WriteLine("PASS 设置内数据库管理，860/1040/1240 DIP 布局、备份接线、锁定取消与凭证清理。");
     }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {

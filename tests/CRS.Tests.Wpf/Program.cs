@@ -50,6 +50,7 @@ if(args is ["--plugin-header-native",var headerDirectory]){PluginHeaderNativeChe
 if(args is ["--plugin-menu-focus",var strictFocusDirectory]){try{PluginHeaderNativeChecks.Run(strictFocusDirectory,requireFocus:true);}catch(KeyboardFocusUnavailableException){Console.Error.WriteLine("Unavailable：当前执行桌面没有交互前台，焦点验收未完成。");Environment.ExitCode=2;}return;}
 if(args is ["--plugin-header-focus-preview",var focusDirectory]){PluginHeaderNativeChecks.Run(focusDirectory,true);return;}
 if(args is ["--shell-status-checks"]){ShellStatusBarChecks.Run();return;}
+if(args is ["--desktop-log-checks"]){await DesktopLogChecks.RunAsync();return;}
 if(args is ["--worker-release-checks"]){await WorkerGitHubUpdateChecks.RunAsync();return;}
 if(args is ["--desktop-release-checks"]){await DesktopUpdateChecks.RunAsync();return;}
 if(args is ["--desktop-plugin-update-checks",var pluginUpdateBaseline])
@@ -153,6 +154,8 @@ await CanonicalViewChecks.RunAsync();
 await TaxAmountViewChecks.RunAsync();
 await PerformanceInteractionChecks.RunAsync();
 DatePickerStyleChecks.Run();
+// 本检查结束时释放进程级日志，放在其他桌面回归之后。
+await DesktopLogChecks.RunAsync();
 
 sealed class SilentInteraction : IUserInteraction
 {

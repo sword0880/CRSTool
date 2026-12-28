@@ -17,6 +17,8 @@ using CRS.Maintenance;
 /// <summary>使用隔离设置替身渲染真实窗口，不访问个人数据库或发送通知。</summary>
 internal static class SettingsViewChecks
 {
+    internal static SettingsViewModel ForBackup(CRS.Application.Abstractions.IVaultService vault,IDesktopSettingsService settings)
+        =>new(new WorkspaceState(new SettingsUseCases(),new SilentInteraction()),settings,vault,null,new ModelService());
     public static void Run(string directory,string? cleanupAudit=null)
     {
         Exception? failure=null;

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Core/CRS.Infrastructure/CRS.Infrastructure.csproj"/>
+    <ProjectReference Include="../../src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/CRS.Plugins.NationalTeam.Jobs.csproj"/>
+    <ProjectReference Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/CRS.Plugins.XueqiuWatch.Jobs.csproj" AdditionalProperties="DatabaseSandbox=true"/>
+    <PackageReference Include="Npgsql"/>
+    <PackageReference Include="Dapper"/>
+    <None Include="../../tests/fixtures/ibkr_activity.xml" Link="ibkr_activity.xml" CopyToOutputDirectory="PreserveNewest"/>
+  </ItemGroup>
+</Project>

@@ -162,11 +162,11 @@ internal static class SmokeCheck
             shell.Settings.SelectedSection = shell.Settings.Sections.Single(section => section.Key == "storage");
             settingsWindow.UpdateLayout();
             var storageSection = (Views.Settings.StorageSettingsView)settingsWindow.FindName("StorageSection");
-            if (storageSection.FindName("DatabaseManagementButton") is not Wpf.Ui.Controls.Button { IsVisible: true } managementButton)
-                throw new InvalidOperationException("设置中没有数据库与备份管理入口。");
+            if (storageSection.FindName("EnterSandbox") is not Wpf.Ui.Controls.Button { IsVisible: true } ||
+                storageSection.FindName("BackupPanel") is null)
+                throw new InvalidOperationException("数据库、备份或隔离测试未内嵌在设置中。");
             if(((Wpf.Ui.Controls.NavigationView)window.FindName("Navigation")).FooterMenuItems.OfType<Wpf.Ui.Controls.NavigationViewItem>().Any(i=>Equals(i.Content,"保险库与备份")))throw new InvalidOperationException("数据库与备份仍显示在左侧菜单。");
-            managementButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-            if(!settingsWindow.OpenDatabaseManagement)throw new InvalidOperationException("设置入口未请求数据库与备份管理。");
+            settingsWindow.Close();
             Task<List<HistoryItem>> useCasesForSettings() => shell.State.UseCases.HistoryAsync();
             foreach (var key in MainWindow.PageTypes.Keys)
             {

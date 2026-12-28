@@ -13,6 +13,7 @@
     <Compile Include="../../../Worker/CRS.Worker.Storage.SqlCipher/WorkerCipherConnection.cs" Link="Storage/WorkerCipherConnection.cs" />
     <InternalsVisibleTo Include="CRS.Tests.Background" />
     <InternalsVisibleTo Include="CRS.Tests.PostgreSql" />
+    <InternalsVisibleTo Include="CRS.DatabaseSandbox" Condition="'$(DatabaseSandbox)' == 'true'" />
     <ProjectReference Include="../CRS.Plugins.XueqiuWatch.Core/CRS.Plugins.XueqiuWatch.Core.csproj" />
     <ProjectReference Include="../../../Worker/CRS.Worker.Abstractions/CRS.Worker.Abstractions.csproj" Condition="'$(WorkerPluginHostDirectory)' == ''" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" />

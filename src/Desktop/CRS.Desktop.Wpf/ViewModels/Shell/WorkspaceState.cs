@@ -2,6 +2,7 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CRS.Application.Abstractions;
 using CRS.DesktopClient.Services;
+using Microsoft.Extensions.Logging;
 
 namespace CRS.DesktopClient.ViewModels;
 
@@ -70,16 +71,30 @@ public partial class WorkspaceState(IDesktopUseCases useCases, IUserInteraction 
         finally { PropertyChanged -= OnBusyChanged; }
     }
     /// <summary>防止跨页面重复操作，并统一显示取消和脱敏错误。</summary>
-    public async Task<bool> RunAsync(Func<Task> action)
+    public async Task<bool> RunAsync(Func<Task> action, [System.Runtime.CompilerServices.CallerMemberName] string caller = "")
     {
         if (IsBusy) return false;
         IsBusy = true;
-        try { await action(); return true; }
+        var operation = DesktopDiagnostics.Operation(caller);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        var log = Composition.DesktopComposition.Log;
+        try
+        {
+            log.LogDebug("操作开始 操作={Operation:l}", operation);
+            await action();
+            log.LogDebug("操作完成 操作={Operation:l} 耗时毫秒={ElapsedMs}", operation, timer.ElapsedMilliseconds);
+            return true;
+        }
         // 下载、计算和导出共用此入口，取消提示不再限定为计算。
-        catch (OperationCanceledException) { Status = "操作已取消。"; }
+        catch (OperationCanceledException)
+        {
+            log.LogDebug("操作取消 操作={Operation:l} 耗时毫秒={ElapsedMs}", operation, timer.ElapsedMilliseconds);
+            Status = "操作已取消。";
+        }
         catch (Exception error)
         {
-            UseCases.LogFailure(error.GetType().Name);
+            log.LogWarning("操作失败 操作={Operation:l} 类别={Category:l} 耗时毫秒={ElapsedMs}",
+                operation, DesktopDiagnostics.Category(error.GetType().Name), timer.ElapsedMilliseconds);
             Status = error is CrsException ? error.Message : "操作失败，请检查文件格式、配置和本地文件权限。";
             Interaction.ShowError(Status);
         }

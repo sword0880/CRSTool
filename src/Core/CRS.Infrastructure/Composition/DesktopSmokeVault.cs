@@ -6,9 +6,14 @@ namespace CRS.Infrastructure;
 public static class DesktopSmokeVault
 {
     public static async Task<VaultManager> CreateAsync(string temporaryRoot, VaultStorageProviders? providers = null)
+        =>await CreateNew(temporaryRoot,new VaultManager(providers:providers)).ConfigureAwait(false);
+
+    public static Task<VaultManager> CreateIsolatedAsync(string temporaryRoot,Func<DbConnection> factory)
+        =>CreateNew(temporaryRoot,new VaultManager(databaseProvider:"postgresql",providers:VaultStorageProviders.IsolatedPostgres(factory)));
+
+    private static async Task<VaultManager> CreateNew(string temporaryRoot,VaultManager vault)
     {
         var directory=Path.Combine(Path.GetFullPath(temporaryRoot),"synthetic-vault-"+Guid.NewGuid().ToString("N"));
-        var vault=new VaultManager(providers:providers);
         try
         {
             // 组合根同步等待时不捕获 WPF 上下文，避免启动线程与异步续体互相等待。
