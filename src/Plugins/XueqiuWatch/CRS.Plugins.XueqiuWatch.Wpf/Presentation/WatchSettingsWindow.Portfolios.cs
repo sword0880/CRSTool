@@ -14,6 +14,7 @@ internal partial class WatchSettingsWindow
     private PortfolioImportRow[] pendingImport = [];
     internal bool PortfoliosChanged { get; private set; }
     internal string? LocateSymbol { get; private set; }
+    private bool ArchivedScope => ManageScope.SelectedIndex == 1;
 
     private async Task LoadManagedPortfoliosAsync()
     {
@@ -42,15 +43,26 @@ internal partial class WatchSettingsWindow
     private void FilterManaged()
     {
         var query = ManageSearch.Text.Trim();
-        var result = managed.Where(h => $"{h.Symbol} {h.Name} {h.Manager} {h.Group ?? ""} {h.State}"
+        var archived = ArchivedScope;
+        var result = managed.Where(h => (h.State == "已归档") == archived)
+            .Where(h => $"{h.Symbol} {h.Name} {h.Manager} {h.Group ?? ""} {h.State}"
             .Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
         ManageList.ItemsSource = result;
-        ManageCount.Text = $"组合清单 · {result.Length}";
+        ManageCount.Text = $"共 {result.Length} 个";
+        ArchiveSelected.Visibility = ConfirmSelected.Visibility = Visible(!archived);
+        RestoreArchived.Visibility = DeleteArchived.Visibility = Visible(archived);
+        ManageHint.Text = archived ? "选择一个已归档组合可恢复跟踪或永久删除。永久删除会清除本地历史。"
+            : "按 Ctrl 或 Shift 多选。仅预览中的组合可确认跟踪。单选跟踪中或已暂停的组合可归档。";
         if (LocateSymbol != null && result.FirstOrDefault(h => h.Symbol == LocateSymbol) is { } row)
         {
             ManageList.SelectedItem = row;
             ManageList.ScrollIntoView(row);
         }
+    }
+
+    private void ChangeManagedScope(object sender, SelectionChangedEventArgs e)
+    {
+        if (ManageList != null) FilterManaged();
     }
 
     private void SearchManagedPortfolios(object sender, TextChangedEventArgs e)
@@ -76,6 +88,7 @@ internal partial class WatchSettingsWindow
         var header = reply.Items.Single();
         PortfoliosChanged = true;
         LocateSymbol = header.State == "已归档" ? null : symbol;
+        ManageScope.SelectedIndex = header.State == "已归档" ? 1 : 0;
         ManageSearch.Clear();
         PortfolioCode.Clear();
         if (reply.Created && reply.RestrictedUntil == null)
@@ -158,6 +171,7 @@ internal partial class WatchSettingsWindow
             if (reply.Created) { added++; PortfoliosChanged = true; }
         }
         ResetPortfolioImport();
+        ManageScope.SelectedIndex = 0;
         ManageSearch.Clear();
         await LoadManagedPortfoliosAsync();
         if (added > 0) await client.RequestPortfolioSyncAsync(lifetime);
@@ -168,7 +182,34 @@ internal partial class WatchSettingsWindow
     {
         MoveSelected.IsEnabled = ManageList.SelectedItems.Count != 0;
         ConfirmSelected.IsEnabled = ManageList.SelectedItems.OfType<PortfolioHeader>().Any(row => row.State == "预览");
+        var single = ManageList.SelectedItems.Count == 1 ? ManageList.SelectedItem as PortfolioHeader : null;
+        ArchiveSelected.IsEnabled = single?.State is "跟踪中" or "已暂停";
+        RestoreArchived.IsEnabled = DeleteArchived.IsEnabled = single?.State == "已归档";
     }
+
+    private async void ChangeArchive(object sender, RoutedEventArgs e) => await RunSettingsAsync(async () =>
+    {
+        if (ManageList.SelectedItems.Count != 1 || ManageList.SelectedItem is not PortfolioHeader row) return;
+        var (action, title, question) = sender switch
+        {
+            _ when sender == ArchiveSelected && row.State is "跟踪中" or "已暂停" =>
+                ("archive", "归档组合", "归档后停止同步，保留本地历史。确定归档吗？"),
+            _ when sender == RestoreArchived && row.State == "已归档" =>
+                ("follow", "恢复跟踪", "恢复后将重新开始定期同步。确定恢复吗？"),
+            _ when sender == DeleteArchived && row.State == "已归档" =>
+                ("delete", "永久删除", "将永久删除此组合及其全部本地历史，无法撤销。确定删除吗？"),
+            _ => throw new ArgumentException("请重新选择组合。")
+        };
+        if (MessageBox.Show(this, $"{row.Name}（{row.Symbol}）\n{question}", title, MessageBoxButton.YesNo,
+            action == "delete" ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        await client.PortfoliosAsync(new(row.Symbol, action, row.Revision), lifetime);
+        PortfoliosChanged = true;
+        LocateSymbol = action == "follow" ? row.Symbol : null;
+        if (action == "follow") { ManageScope.SelectedIndex = 0; ManageSearch.Clear(); }
+        await LoadManagedPortfoliosAsync();
+        if (action == "follow") await client.RequestPortfolioSyncAsync(lifetime);
+        Feedback.Text = $"{row.Symbol} 已{title}。";
+    });
 
     private async void MoveManagedPortfolios(object sender, RoutedEventArgs e) => await RunSettingsAsync(async () =>
     {

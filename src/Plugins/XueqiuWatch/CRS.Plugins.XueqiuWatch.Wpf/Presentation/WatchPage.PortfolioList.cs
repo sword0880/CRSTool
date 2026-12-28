@@ -24,6 +24,7 @@ public partial class WatchPage
     private readonly List<PortfolioEvent> timeline = [];
     private string? nextEvent;
     private int portfolioOffset;
+    private readonly PortfolioMarketFilter portfolioMarkets = new();
     private bool rebuilding;
     private bool detailOpen;
     private bool portfolioPaneOpen = true;
@@ -100,7 +101,7 @@ public partial class WatchPage
     private async Task RefreshPortfolioCoverageAsync(PortfolioPage result)
     {
         // 搜索和分组会缩小汇总范围，补读失败时仍保留已加载的组合清单。
-        if (filterText.Length > 0 || PortfolioGroup.SelectedIndex > 0)
+        if (filterText.Length > 0 || PortfolioGroup.SelectedIndex > 0 || PortfolioMarkets.SelectedIndex > 0)
         {
             try { result = await client.PortfoliosAsync(new(""), lifetime); }
             catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or
@@ -133,15 +134,17 @@ public partial class WatchPage
         try
         {
             PortfolioList.ItemsSource = null;
-            var condition = archivedOnly ? "归档" : "全部";
+            var market = PortfolioMarkets.SelectedItem as string;
             var group = PortfolioGroup.SelectedItem as string;
-            var query = new PortfolioCommand("", Offset: portfolioOffset, Search: filterText, Filter: condition,
+            var query = new PortfolioCommand("", Offset: portfolioOffset, Search: filterText,
                 Group: group switch { null or "全部分组" => null, "未分组" => "", _ => group });
-            var result = await client.PortfoliosAsync(query, lifetime);
+            Task<PortfolioPage> ReadAsync(PortfolioCommand request) =>
+                portfolioMarkets.ReadAsync(request, market, client.PortfoliosAsync, lifetime);
+            var result = await ReadAsync(query);
             if (portfolioOffset > 0 && result.Items.Length == 0)
             {
                 portfolioOffset = 0;
-                result = await client.PortfoliosAsync(query with { Offset = 0 }, lifetime);
+                result = await ReadAsync(query with { Offset = 0 });
             }
             PortfolioGroup.ItemsSource = new[] { "全部分组", "未分组" }.Concat(result.Groups ?? []).ToArray();
             PortfolioGroup.SelectedItem = group;
@@ -151,23 +154,25 @@ public partial class WatchPage
                 if (query.Group != null)
                 {
                     portfolioOffset = 0;
-                    result = await client.PortfoliosAsync(query with { Group = null, Offset = 0 }, lifetime);
+                    result = await ReadAsync(query with { Group = null, Offset = 0 });
                 }
             }
             await RefreshPortfolioCoverageAsync(result);
             var rows = result.Items.Select(x => new PortfolioRow(x)).ToArray();
-            PortfolioCount.Text = filterText.Length > 0 || condition != "全部"
+            PortfolioCount.Text = filterText.Length > 0
                 ? $"匹配 {result.Total} 个组合"
-                : $"我的组合 {result.All}   ·   未读 {result.New}   ·   异常 {result.Errors}";
+                : $"{(PortfolioMarkets.SelectedIndex > 0 ? market : "我的组合")} {result.All}   ·   未读 {result.New}   ·   异常 {result.Errors}";
             PortfolioList.ItemsSource = rows;
             PortfolioPaging.Visibility = result.Total > 30 ? Visibility.Visible : Visibility.Collapsed;
             EarlierPortfolio.IsEnabled = portfolioOffset > 0;
             LaterPortfolio.IsEnabled = portfolioOffset + rows.Length < result.Total;
             PortfolioPager.Text = $"{portfolioOffset / 30 + 1} / {Math.Max(1, (result.Total + 29) / 30)}";
             if (result.RestrictedUntil is { } until) ListFeedback.Text = $"组合访问暂停至 {until:MM-dd HH:mm:ss}。仍可浏览已保存的内容。";
-            if (result.All == 0 && filterText.Length == 0 && condition == "全部" && PortfolioGroup.SelectedIndex == 0)
-                ListFeedback.Text = "尚无组合，请点击右上角齿轮，在「组合管理」添加或导入组合。";
-            if (rows.Length == 0 && (condition != "全部" || filterText.Length > 0 || PortfolioGroup.SelectedIndex > 0)) ListFeedback.Text = "没有匹配的组合，请切换筛选条件或清空搜索。";
+            if (rows.Length == 0)
+                ListFeedback.Text = filterText.Length > 0 || PortfolioGroup.SelectedIndex > 0
+                    ? "没有匹配的组合，请切换筛选条件或清空搜索。"
+                    : PortfolioMarkets.SelectedIndex > 0 ? $"暂无持有{market}的组合，可切回「全部」查看其他组合。"
+                    : "尚无组合，请点击右上角齿轮，在「组合管理」添加或导入组合。";
             var chosen = rows.FirstOrDefault(x => x.Header.Symbol == previous) ?? rows.FirstOrDefault();
             if (PortfolioView.ActualWidth >= 760 || detailOpen) PortfolioList.SelectedItem = chosen;
             if (chosen != null && PortfolioList.SelectedItem != null)
@@ -199,6 +204,7 @@ public partial class WatchPage
         var page = await client.PortfoliosAsync(new(header.Symbol, "detail", header.Revision), lifetime);
         selectedPortfolio = page.Items.Single();
         snapshot = page.Snapshot;
+        portfolioMarkets.Remember(selectedPortfolio, snapshot);
         timeline.AddRange(page.Events ?? []);
         nextEvent = page.Next;
         originEvent = page.Events?.FirstOrDefault(x => x.Id == snapshot?.Source);
@@ -215,18 +221,16 @@ public partial class WatchPage
             PortfolioActions.Children.Add(button);
         }
         if (header.State == "预览") Action("确认跟踪", "follow", true);
-        if (header.State == "已归档") Action("恢复跟踪", "follow", true);
         if (header.State == "已暂停") Action("恢复同步", "resume", true);
         if (header.State is "跟踪中" or "待预览" or "预览" && !header.Queued) Action("立即同步", "refresh");
         if (header.Unread > 0) Action("标为已读", "read");
-        if (header.State != "已归档") Action(header.Pinned ? "取消置顶" : "置顶", "pin");
+        Action(header.Pinned ? "取消置顶" : "置顶", "pin");
         if (header.State == "跟踪中")
         {
             if (!header.Queued && header.History?.Complete != true && !header.Backfilling) Action("补采历史", "backfill");
             Action("暂停", "pause");
         }
-        if (header.State is "跟踪中" or "已暂停") Action("归档", "archive");
-        else Action(header.State == "已归档" ? "永久删除" : "移除预览", "delete");
+        if (header.State is "预览" or "待预览") Action("移除预览", "delete");
         if (page.AuthorAccount is { } account && AuthorFilter.Items.OfType<Author>().FirstOrDefault(a => a.Account == account) is { } author)
         {
             var button = PortfolioButton("查看主理人观点");
@@ -241,20 +245,6 @@ public partial class WatchPage
     }
 
     private PortfolioEvent? originEvent;
-
-    private bool archivedOnly;
-
-    private void SetArchiveMode(bool archived)
-    {
-        archivedOnly = archived;
-        ArchiveToggle.Content = archived ? "返回组合" : "已归档";
-    }
-
-    private async void ToggleArchived(object sender, RoutedEventArgs e)
-    {
-        SetArchiveMode(!archivedOnly);
-        await RunAsync(SearchPortfolioAsync);
-    }
 
     private void ReturnToLatest(object sender, RoutedEventArgs e)
     {
@@ -301,9 +291,8 @@ public partial class WatchPage
         if (action == "delete" && MessageBox.Show(Window.GetWindow(this), $"删除本地 {header.Symbol} 及其所有历史？无法撤销。", "删除组合",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         var reply = await client.PortfoliosAsync(new(header.Symbol, action, header.Revision), lifetime);
-        if (action is "follow" or "delete" or "archive")
+        if (action is "follow" or "delete")
         {
-            SetArchiveMode(false);
             PortfolioSearch.Text = filterText = "";
             portfolioOffset = 0;
         }
