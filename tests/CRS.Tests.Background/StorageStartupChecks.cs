@@ -63,6 +63,7 @@ internal static class StorageStartupChecks
             Check(phases.SequenceEqual(new[] { "SchedulerConnected", "SchedulerOpened", "IntegrityChecked", "SchemaReady", "TimesChecked", "LatestChecked" }),
                 "新库依次验证身份、完整性、模式及历史");
             using (provider.OpenBudgets(root, key)) { }
+            VerifyFirstOpen(provider,key).GetAwaiter().GetResult();
             VerifyPairedOpen(provider,root,key).GetAwaiter().GetResult();
             using var db = new SqliteConnection(new SqliteConnectionStringBuilder
                 { DataSource=System.IO.Path.Combine(root,"scheduler-config.db"),Password=Convert.ToHexString(key),Pooling=false }.ToString());
@@ -88,12 +89,24 @@ internal static class StorageStartupChecks
                 DELETE FROM task_latest WHERE job IN ('job-2','job-3');
                 UPDATE execution SET started='2026-01-02T00:00:00+00:00' WHERE id='id-3';
                 UPDATE execution SET result='Running' WHERE id='id-592';
+                INSERT INTO command_request VALUES('legacy','owner','RunNow','{}','test','job-2','Running',
+                    'CancellationRequested',NULL,'2026-01-01T16:00:00.0000000+00:00');
+                INSERT INTO execution_progress VALUES('id-592',1,'2026-01-01T16:00:00.0000000+00:00','{}');
+                DROP INDEX pending_command_time;
+                DROP INDEX pending_progress_time;
+                DROP INDEX running_manual_recovery;
                 """);
             using (provider.OpenRepository(root,key)) { }
             Check(Read("SELECT id FROM task_latest WHERE job='job-1'")=="retained","已有摘要不被裁剪后的历史替换");
             Check(Read("SELECT id||result FROM task_latest WHERE job='job-2'")=="id-592Interrupted",
                 "并列时间按行号选择且中断恢复更新摘要");
             Check(Read("SELECT id FROM task_latest WHERE job='job-3'")=="id-3","先归一历史时区再回填");
+            Check(Read("SELECT created||state||code FROM command_request WHERE request='legacy'") ==
+                "2026-01-02T00:00:00.0000000+08:00CompletedInterrupted", "补索引后仍转换旧命令且不重放已取消任务");
+            Check(Read("SELECT utc FROM execution_progress WHERE execution='id-592'") ==
+                "2026-01-02T00:00:00.0000000+08:00", "补索引后仍归一进度时间");
+            Check(Read("SELECT count(*) FROM sqlite_master WHERE type='index' AND name IN ('pending_command_time','pending_progress_time','running_manual_recovery')") == "3",
+                "旧库重开自动补齐三个部分索引");
             var before=Read("PRAGMA data_version");
             using (provider.OpenRepository(root,key)) { }
             Check(before==Read("PRAGMA data_version"),"无待恢复状态的重复打开不提交数据库写入");
@@ -136,6 +149,101 @@ internal static class StorageStartupChecks
             Check(Read("PRAGMA user_version")=="4","过新模式保持原样");
         }
         finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    private static async Task VerifyFirstOpen(IWorkerStorageProvider provider, byte[] key)
+    {
+        using var dir = new TestDirectory();
+        var phases = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var master = Path.Combine(dir.Path, "scheduler-config.db");
+        var budgets = Path.Combine(dir.Path, "source-budgets.db");
+        File.WriteAllText(budgets + "-wal", "retained");
+        try
+        {
+            await provider.OpenAsync(dir.Path, key, null, default);
+            throw new Exception("接受孤立日志");
+        }
+        catch (InvalidDataException)
+        {
+            Check(!File.Exists(master) && File.ReadAllText(budgets + "-wal") == "retained", "孤立日志存在时禁止创建双库");
+        }
+        File.Delete(budgets + "-wal");
+        var fresh = await provider.OpenAsync(dir.Path, key, phases.Enqueue, default);
+        using (fresh.Repository)
+        using (fresh.Budgets)
+        {
+            var trace = phases.ToList();
+            Check(trace.IndexOf("IntegrityChecked") >= 0 && trace.IndexOf("ParallelCreate") > trace.IndexOf("IntegrityChecked")
+                && trace.Contains("BudgetCreated"), "主库身份和完整性确认后才启动预算建库");
+            fresh.Budgets.Save("SSE", new(DateTimeOffset.Now, DateTimeOffset.Now, 2));
+        }
+        using (var reopened = provider.OpenBudgets(dir.Path, key))
+            Check(reopened.Read("SSE").Failures == 2, "首次并行建库后冷却状态可重开");
+
+        foreach (var fault in new[] { "SchedulerReady", "BudgetCreated" })
+        {
+            using var temp = new TestDirectory();
+            try
+            {
+                await provider.OpenAsync(temp.Path, key, phase => { if (phase == fault) throw new IOException(fault); }, default);
+                throw new Exception("未传播首次建库故障");
+            }
+            catch (IOException error) when (error.Message == fault) { }
+            foreach (var file in Directory.GetFiles(temp.Path, "*.db"))
+                using (File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+            var retry = await provider.OpenAsync(temp.Path, key, null, default);
+            using (retry.Repository)
+            using (retry.Budgets)
+                Check(retry.Repository.Plans().Count == 0, fault + " 故障后释放并可重试");
+        }
+
+        using var early = new TestDirectory();
+        using var cancellation = new CancellationTokenSource();
+        try
+        {
+            await provider.OpenAsync(early.Path, key, phase =>
+            {
+                if (phase == "IntegrityChecked") cancellation.Cancel();
+            }, cancellation.Token);
+            throw new Exception("首次核验后未响应取消");
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        var orphan = Path.Combine(early.Path, "source-budgets.db-journal");
+        File.WriteAllText(orphan, "retained");
+        try
+        {
+            await provider.OpenAsync(early.Path, key, null, default);
+            throw new Exception("单库缺失仍接受孤立日志");
+        }
+        catch (InvalidDataException) { Check(File.ReadAllText(orphan) == "retained", "缺少预算库时保留孤立日志"); }
+        File.Delete(orphan);
+        var recovered = await provider.OpenAsync(early.Path, key, null, default);
+        using (recovered.Repository)
+        using (recovered.Budgets)
+            Check(recovered.Repository.Plans().Count == 0, "首次核验后取消仍可安全重启");
+
+        using var bad = new TestDirectory();
+        File.WriteAllText(Path.Combine(bad.Path, "scheduler-config.db"), "invalid");
+        try
+        {
+            await provider.OpenAsync(bad.Path, key, null, default);
+            throw new Exception("接受损坏主库");
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException)
+        {
+            Check(!File.Exists(Path.Combine(bad.Path, "source-budgets.db")), "已有主库异常不能触发预算创建");
+        }
+        using var stop = new CancellationTokenSource();
+        using var cancelled = new TestDirectory();
+        try
+        {
+            await provider.OpenAsync(cancelled.Path, key, phase => { if (phase == "BudgetCreated") stop.Cancel(); }, stop.Token);
+            throw new Exception("首次建库未响应取消");
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        foreach (var file in Directory.GetFiles(cancelled.Path, "*.db"))
+            using (File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+        Check(true, "首次建库取消时排空后台连接");
     }
 
     private static async Task VerifyPairedOpen(IWorkerStorageProvider provider, string root, byte[] key)

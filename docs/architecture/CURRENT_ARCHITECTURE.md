@@ -168,7 +168,7 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Tests.IndustryPe | 行业公布PE、修订、来源与历史位置 |
 | CRS.Tests.SectorResearch | 行业质量、估值研究与反方规则 |
 | CRS.Tests.SectorUi | 行业研究界面、分类导航与查询取消 |
-| CRS.Storage.Transfer | 独立离线迁移库，SQLCipher 任务和预算到 PostgreSQL，默认回滚，不参与 Worker 发行 |
+| CRS.Storage.Transfer | 独立维护工具和 API，SQLCipher 迁移、PostgreSQL 加密备份、回滚演练与提交后复核。命令不启用目标，不参与 Worker 发行 |
 | CRS.Tests.PostgreSql | 本地 PostgreSQL 来源预算与 SQLCipher 任务库的联合契约、故障和重启验证 |
 | CRS.Tests.Background | Worker、管道、权限和调度 |
 | CRS.Tests.Installer | 安装管理器的发行校验、事务和恢复回归 |

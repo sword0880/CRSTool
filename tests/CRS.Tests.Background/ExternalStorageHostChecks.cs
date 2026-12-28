@@ -7,7 +7,7 @@ using CRS.Worker.Service;
 internal static class ExternalStorageHostChecks
 {
     // 只允许本机测试实例和由联合契约生成的数据库。子进程看不到正式插件、密钥或管道。
-    public static async Task RunAsync(string executable, Guid database, Guid binding)
+    public static async Task RunAsync(string executable, Guid database, Guid binding, params string[] fallbackHosts)
     {
         var dir = Directory.CreateTempSubdirectory("CRS.ExternalHost-");
         try
@@ -27,7 +27,7 @@ internal static class ExternalStorageHostChecks
             File.WriteAllText(trust, "[]");
             File.WriteAllText(Path.Combine(root, "storage-provider.json"), JsonSerializer.Serialize(new
             {
-                Host = "127.0.0.1", Port = 56339, Database = "crs_move_" + database.ToString("N"),
+                Host = "127.0.0.1", Port = 56339, Database = (fallbackHosts.Length == 0 ? "crs_move_" : "crs_restore_") + database.ToString("N"),
                 Username = "crstest", Scope = "隔离'-$1", Binding = binding
             }));
             var pipe = "CRS.Storage.Test." + Guid.NewGuid().ToString("N");
@@ -57,6 +57,30 @@ internal static class ExternalStorageHostChecks
             {
                 if (!child.HasExited) child.Kill();
                 await child.WaitForExitAsync();
+            }
+
+            // 两份开关同时缺失，直接用前一代和当前本地版尝试接管同一目录。
+            File.Delete(Path.Combine(root, "storage-provider.json"));
+            File.Delete(Path.Combine(root, "storage-provider.active"));
+            info.Environment.Remove("PGPASSWORD");
+            foreach (var host in fallbackHosts)
+            {
+                info.FileName = Path.GetFullPath(host);
+                info.RedirectStandardOutput = info.RedirectStandardError = true;
+                using var fallback = Process.Start(info)!;
+                var output = fallback.StandardOutput.ReadToEndAsync();
+                var errors = fallback.StandardError.ReadToEndAsync();
+                try { await fallback.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(45)); }
+                finally
+                {
+                    if (!fallback.HasExited) fallback.Kill();
+                    await fallback.WaitForExitAsync();
+                }
+                if (fallback.ExitCode != 1 || !(await output + await errors).Contains("InvalidDataException") ||
+                    File.Exists(Path.Combine(root, "source-budgets.db")))
+                    throw new Exception("回退保护未在数据库身份核验阶段拒绝旧计划。");
+                Console.WriteLine("PASS 删除双配置后本地宿主拒绝旧调度库 " +
+                    FileVersionInfo.GetVersionInfo(info.FileName).ProductVersion);
             }
         }
         finally { dir.Delete(true); }

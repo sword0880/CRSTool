@@ -1,7 +1,10 @@
+using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using CRS.Plugins.XueqiuWatch.Core;
+using CRS.Worker.Ipc;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
 
@@ -23,6 +26,7 @@ public partial class WatchPage
     private int portfolioOffset;
     private bool rebuilding;
     private bool detailOpen;
+    private bool portfolioPaneOpen = true;
     private string? preferred;
     private string filterText = "";
 
@@ -40,6 +44,13 @@ public partial class WatchPage
         LayoutPortfolio();
     }
 
+    private void TogglePortfolios(object sender, RoutedEventArgs e)
+    {
+        portfolioPaneOpen = !portfolioPaneOpen;
+        LayoutPortfolio();
+        if (portfolioPaneOpen) PortfolioSearch.Focus();
+    }
+
     private void LayoutPortfolio()
     {
         if (PortfolioMaster == null || PortfolioPane == null) return;
@@ -48,7 +59,12 @@ public partial class WatchPage
         PortfolioMaster.Visibility = showDetail ? Visibility.Collapsed : Visibility.Visible;
         PortfolioPane.Visibility = !narrow || showDetail ? Visibility.Visible : Visibility.Collapsed;
         PortfolioBack.Visibility = showDetail ? Visibility.Visible : Visibility.Collapsed;
-        PortfolioColumn.Width = narrow ? new GridLength(0) : new GridLength(Math.Clamp(PortfolioView.ActualWidth * .29, 280, 370));
+        // 单栏继续使用“返回组合列表”，不改变双栏的展开偏好。
+        var expanded = narrow || portfolioPaneOpen;
+        TogglePortfoliosButton.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        PortfolioCount.Visibility = PortfolioPaneContent.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePaneToggle(TogglePortfoliosButton, expanded, "组合清单");
+        PortfolioColumn.Width = new(narrow ? 0 : expanded ? Math.Clamp(PortfolioView.ActualWidth * .29, 280, 370) : CollapsedPaneWidth);
         Grid.SetColumnSpan(PortfolioMaster, narrow ? 2 : 1);
         PortfolioPane.Margin = new Thickness(narrow ? 0 : 12, 0, 0, 0);
     }
@@ -64,9 +80,52 @@ public partial class WatchPage
 
     private async void RefreshPortfolio(object sender, RoutedEventArgs e) => await RunAsync(RefreshPortfolioWorkspaceAsync);
 
+    private void OpenPortfolioCoverage(object sender, RoutedEventArgs e)
+    {
+        var dialog = new LeadCoverageDetails(Window.GetWindow(this), client, lifetime, portfolios: true);
+        dialog.ShowDialog();
+        if (dialog.PortfolioSnapshot is { } data) UpdatePortfolioCoverage(data);
+        else PortfolioCoverage.Update("状态暂不可用，请打开采集监控查看");
+    }
+
+    private void UpdatePortfolioCoverage(PortfolioMonitor data)
+    {
+        var errors = data.Rows.Count(row => row.State == PortfolioState.Abnormal);
+        var summary = data.LastSucceeded is { } time ? $"最近成功 {PortfolioMonitorRow.Time(time)}" : "暂无成功记录";
+        summary += $" · 组合 {data.Rows.Length} 个 · 异常 {errors} 个";
+        if (data.RestrictedUntil is { } until) summary += $" · 接口暂停至 {PortfolioMonitorRow.Time(until)}";
+        PortfolioCoverage.Update(summary, errors > 0 || data.RestrictedUntil != null, data.Active > 0 && data.Normal == data.Active);
+    }
+
+    private async Task RefreshPortfolioCoverageAsync(PortfolioPage result)
+    {
+        // 搜索和分组会缩小汇总范围，补读失败时仍保留已加载的组合清单。
+        if (filterText.Length > 0 || PortfolioGroup.SelectedIndex > 0)
+        {
+            try { result = await client.PortfoliosAsync(new(""), lifetime); }
+            catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or
+                InvalidOperationException or JsonException or BackgroundServiceException or UnauthorizedAccessException)
+            {
+                PortfolioCoverage.Update("状态暂不可用，请打开采集监控查看");
+                return;
+            }
+        }
+        // 仅在有完整名单时计算最近成功和正常覆盖情况。多页名单在打开监控时再读取全部明细。
+        if (result.Items.Length == result.All && result.Items.All(h => h.State != "已归档"))
+        {
+            UpdatePortfolioCoverage(new(result.Items.Select(h => new PortfolioMonitorRow(h)).ToArray(),
+                WatchProtocol.BeijingNow, result.RestrictedUntil));
+            return;
+        }
+        var summary = $"组合 {result.All} 个 · 暂停 {result.Paused} 个 · 异常 {result.Errors} 个";
+        if (result.RestrictedUntil is { } until) summary += $" · 接口暂停至 {PortfolioMonitorRow.Time(until)}";
+        PortfolioCoverage.Update(summary, result.Errors > 0 || result.RestrictedUntil != null);
+    }
+
     private async Task RefreshPortfolioWorkspaceAsync()
     {
         ListFeedback.Text = "";
+        PortfolioCoverage.Update("状态暂不可用，请打开采集监控查看");
         var previous = preferred ?? selectedPortfolio?.Symbol;
         preferred = null;
         ResetPortfolioPane();
@@ -95,6 +154,7 @@ public partial class WatchPage
                     result = await client.PortfoliosAsync(query with { Group = null, Offset = 0 }, lifetime);
                 }
             }
+            await RefreshPortfolioCoverageAsync(result);
             var rows = result.Items.Select(x => new PortfolioRow(x)).ToArray();
             PortfolioCount.Text = filterText.Length > 0 || condition != "全部"
                 ? $"匹配 {result.Total} 个组合"

@@ -8,6 +8,16 @@ using CRS.Worker.PluginHost;
 using CRS.Worker.Service;
 using Microsoft.Data.Sqlite;
 using CRS.Tests.Background.Gateway;
+if (args is ["--loaded-startup", var loadedPackage])
+{
+    await LoadedStartupChecks.RunAsync(loadedPackage);
+    return;
+}
+if (args is ["--restored-storage-host", var restoredHost, var restoreId, var restoredBinding, var previousHost, var localHost])
+{
+    await ExternalStorageHostChecks.RunAsync(restoredHost, Guid.ParseExact(restoreId, "N"), Guid.Parse(restoredBinding), previousHost, localHost);
+    return;
+}
 if (args is ["--external-storage-host", var executablePath, var fixtureId, var bindingId])
 {
     await ExternalStorageHostChecks.RunAsync(executablePath, Guid.ParseExact(fixtureId, "N"), Guid.Parse(bindingId));

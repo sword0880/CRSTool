@@ -121,8 +121,12 @@ internal static class DesktopStartupConfirmationChecks
         }
     }
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern uint GetShortPathName(string path, System.Text.StringBuilder buffer, int length);
+
     private static void CheckPersonalRollback(string root)
     {
+        root = Directory.CreateDirectory(Path.Combine(root, "桌面回退 验证")).FullName;
         var menu = Path.Combine(root, "isolated-menu");
         string Stub(string version)
         {
@@ -135,6 +139,16 @@ internal static class DesktopStartupConfirmationChecks
         var previous = Stub("7.1.1");
         var next = Stub("7.1.2");
         var other = Stub("7.1.3");
+        // 只有卷实际启用短文件名时才能构造 8.3 别名。使用未被 DirectoryInfo 展开的原始输入。
+        var shortRoot = new System.Text.StringBuilder(32768);
+        var length = GetShortPathName(root, shortRoot, shortRoot.Capacity);
+        if (length > 0 && length < shortRoot.Capacity && !string.Equals(root, shortRoot.ToString(), StringComparison.OrdinalIgnoreCase))
+        {
+            var alias = Path.Combine(shortRoot.ToString(), "7.1.2", DesktopRelease.Executable);
+            DesktopUpdateVerifier.UpdateStartMenuShortcut(next, menu);
+            DesktopUpdateVerifier.RestoreStartMenuShortcut(previous, menu, alias);
+            Console.WriteLine("PASS 8.3 别名与长路径指向同一目标时允许回退。");
+        }
         var request = new Attempt(Guid.NewGuid(),previous,next,"7.1.2");
         DesktopUpdateVerifier.UpdateStartMenuShortcut(next,menu);
         var restore = DesktopDefaultRollback.CapturePersonal(request,root,menu)
@@ -151,9 +165,14 @@ internal static class DesktopStartupConfirmationChecks
         catch (InvalidOperationException) { }
         if (UpgradeFiles.Hash(shortcut) != hash) throw new Exception("后续升级的快捷方式被改写。");
         DesktopUpdateVerifier.UpdateStartMenuShortcut(next,menu);
+        File.Delete(shortcut);
+        try { restore(); throw new Exception("回退重建了用户删除的快捷方式。"); }
+        catch (InvalidOperationException) { }
+        if (File.Exists(shortcut)) throw new Exception("已删除的快捷方式被重建。");
+        DesktopUpdateVerifier.UpdateStartMenuShortcut(next,menu);
         File.AppendAllText(previous,"changed");
         try { restore(); throw new Exception("恢复了被修改的旧版。"); }
         catch (InvalidDataException) { }
-        Console.WriteLine("PASS 个人默认入口回退、重复请求、后续版本保护及原版篡改。");
+        Console.WriteLine("PASS 个人默认入口回退、重复请求、后续版本保护、用户删除及原版篡改。");
     }
 }

@@ -29,6 +29,14 @@ public sealed class SqlCipherWorkerStorage(string schedulerFile, Action<string> 
         if (check.ExecuteScalar() is not string { Length: > 0 }) throw new InvalidDataException("缺少加密存储驱动。");
     }
 
+    public static void FenceLocalTasks(IWorkerRepository auxiliary) =>
+        Open(() =>
+        {
+            if (auxiliary is not EncryptedTaskRepository repository) throw new ArgumentException("本地配置库类型不匹配。");
+            repository.FenceLocalTasks();
+            return true;
+        });
+
     public IWorkerRepository OpenAuxiliary(string directory, byte[] key, Action<string>? stage = null) =>
         Open(() => new EncryptedTaskRepository(Guard(directory, schedulerFile), key, stage, auxiliary: true));
 
@@ -56,6 +64,7 @@ public sealed class SqlCipherWorkerStorage(string schedulerFile, Action<string> 
         string directory, byte[] key, Action<string>? stage, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (key.Length != 32) throw new ArgumentException("存储密钥必须为 32 字节。", nameof(key));
         var scheduler = Guard(directory, schedulerFile);
         var budgets = Guard(directory, "source-budgets.db");
         IWorkerRepository? repository = null;
@@ -64,11 +73,11 @@ public sealed class SqlCipherWorkerStorage(string schedulerFile, Action<string> 
         {
             if (File.Exists(scheduler) && File.Exists(budgets))
             {
-                // 仅两个既有文件允许并发。连接各自独占，等待两路完成后才交出所有权。
+                // 两个既有库并发解锁。连接各自独占，等待两路完成后才交出所有权。
                 // 调度库被拒绝时不新建预算库、不执行其模式迁移。
                 stage?.Invoke("ParallelOpen");
                 token.ThrowIfCancellationRequested();
-                var pending = Task.Run(() =>
+                var pending = StartConnection(() =>
                 {
                     var connection = Open(() => SqliteSourceBudgetStore.Connect(directory, key, existingOnly: true));
                     try { stage?.Invoke("BudgetConnected"); return connection; }
@@ -82,8 +91,7 @@ public sealed class SqlCipherWorkerStorage(string schedulerFile, Action<string> 
                 catch
                 {
                     // 保留主库原始异常，同时观察次库故障并释放已打开的连接。
-                    try { (await pending.ConfigureAwait(false)).Dispose(); }
-                    catch (Exception) when (!pending.IsCompletedSuccessfully) { }
+                    await DrainAsync(pending).ConfigureAwait(false);
                     throw;
                 }
                 var connection = await pending.ConfigureAwait(false);
@@ -96,10 +104,50 @@ public sealed class SqlCipherWorkerStorage(string schedulerFile, Action<string> 
             }
             else
             {
-                repository = Open(() => new EncryptedTaskRepository(scheduler, key, stage, token: token));
-                stage?.Invoke("SchedulerReady");
+                // 只有两个文件均不存在且无日志残留时，才允许两次首次加密写入重叠。
+                // 已有主库缺预算仍按顺序打开，主库被拒绝时绝不创建预算。
+                Task<ISourceBudgetStore>? creating = null;
+                void StartBudget()
+                {
+                    // 首次建库一旦开始，允许主库提交身份后再响应取消，避免遗留无身份的空文件。
+                    if (token.IsCancellationRequested) return;
+                    stage?.Invoke("ParallelCreate");
+                    creating = StartConnection(() =>
+                    {
+                        Guard(directory, "source-budgets.db");
+                        RequireCleanPath(budgets);
+                        using (File.Open(budgets, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
+                        var budget = Open(() => new SqliteSourceBudgetStore(
+                            SqliteSourceBudgetStore.Connect(directory, key, existingOnly: true)));
+                        try { stage?.Invoke("BudgetCreated"); return (ISourceBudgetStore)budget; }
+                        catch { budget.Dispose(); throw; }
+                    }, token);
+                }
+
+                var newScheduler = !File.Exists(scheduler);
+                var newBudget = !File.Exists(budgets);
+                if (newScheduler) RequireCleanPath(scheduler);
+                if (newBudget) RequireCleanPath(budgets);
+                var fresh = newScheduler && newBudget;
                 token.ThrowIfCancellationRequested();
-                store = OpenBudgets(directory, key);
+                try
+                {
+                    repository = Open(() => new EncryptedTaskRepository(scheduler, key, stage,
+                        token: fresh ? CancellationToken.None : token, newStoreReady: fresh ? StartBudget : null));
+                    stage?.Invoke("SchedulerReady");
+                }
+                catch
+                {
+                    // 和既有库路径相同，完成后才能交还调用方密钥，不能覆盖先发生的主库故障。
+                    if (creating != null) await DrainAsync(creating).ConfigureAwait(false);
+                    throw;
+                }
+                if (creating != null) store = await creating.ConfigureAwait(false);
+                else
+                {
+                    token.ThrowIfCancellationRequested();
+                    store = OpenBudgets(directory, key);
+                }
             }
             token.ThrowIfCancellationRequested();
             return (repository, store);
@@ -110,6 +158,22 @@ public sealed class SqlCipherWorkerStorage(string schedulerFile, Action<string> 
             finally { repository?.Dispose(); }
             throw;
         }
+    }
+
+    // 打开连接会同步占用线程。每个宿主只启动一条额外连接，不依赖繁忙的线程池扩容。
+    private static Task<T> StartConnection<T>(Func<T> open, CancellationToken token) =>
+        Task.Factory.StartNew(open, token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    private static async Task DrainAsync<T>(Task<T> pending) where T : IDisposable
+    {
+        try { (await pending.ConfigureAwait(false)).Dispose(); }
+        catch (Exception) when (!pending.IsCompletedSuccessfully) { }
+    }
+
+    private static void RequireCleanPath(string path)
+    {
+        foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" })
+            if (Path.Exists(path + suffix)) throw new InvalidDataException("新建存储发现已有文件或日志，需人工核验。");
     }
 
     private static T Open<T>(Func<T> create)

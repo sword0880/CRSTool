@@ -1,6 +1,6 @@
 # SQLCipher 任务和预算离线迁移
 
-`CRS.Storage.Transfer` 是独立的 .NET 10 类库，仅供可信维护进程调用。Worker、安装器和 Desktop 不引用它。它没有命令行密码参数，也不会自动寻找、停用或改写现用服务。完成对账后由管理员显式配置可选 Windows 宿主。
+`CRS.Storage.Transfer` 提供独立的 .NET 10 维护命令和可引用 API，仅供可信维护进程调用。Worker、安装器和 Desktop 不引用它。它没有命令行密码参数，也不会自动寻找、停用或改写现用服务。完成对账后由管理员显式配置可选 Windows 宿主。
 
 ## 输入与演练
 
@@ -38,3 +38,51 @@ var sealedResult = OfflineTransfer.Reconcile(snapshotDirectory, masterKey, conne
 - 第一次调用默认不写数据，成功返回每张表核实的行数。对账要求两套会话锁和目标表锁，不适用于在线流量。核验三组标识列时直接读取序列状态，不消耗序号。需要额外的序列 SELECT 权限。
 - 第二次调用在同一事务内重新执行九表逐行逐字段比较，按源序号核验下一值，再写入单行绑定。空标识、错作用域、不同绑定、数量相同但字段不同、缺行、多行或序列漂移都会失败。以同一标识重试要再次通过全部校验。绑定是本次部署身份，不能证明后续数据始终不变。
 - 已有 v1 模式须先由管理员按任务建表脚本补建 storage_binding，配置见[运行时说明](../../../src/Worker/CRS.Worker.Storage.PostgreSql/README.md)。运行角色不应持有迁移或改绑权限。
+
+## PostgreSQL 逻辑备份与恢复
+
+适用范围为一个已经绑定的任务库及对应作用域的预算。备份和恢复都使用独立的 Npgsql 物理连接，先取得任务、预算两把维护锁，再锁定绑定表和九张业务表。要求运行端停写，避免持有共用预算表的锁影响其他实例。使用独立的维护账号、受保护的目录和可信的同主版本 PostgreSQL，禁止连接池代理。运行角色不需要备份、DDL 或重置序列的权限。
+
+### 备份
+
+1. 保存源端部署记录、作用域及绑定标识。停用计划和写入者，确认实例退出并按同一停写窗口备份本机数据。另行保留数据库角色、服务器配置、备份密钥和安装材料。SQLCipher 辅助库、插件库、金融凭据、DPAPI 密钥和文件不在远程逻辑归档中。
+2. 使用独立的 32 字节随机备份密钥。通过可信维护进程调用下列方法。密钥不写在命令行或回执中，用完清零，恢复前从安全的密钥存储取回。
+3. 归档采用 SQLCipher 单文件容器，按固定表、列和排序键，通过 PostgreSQL 二进制 COPY 分块写入，保留已裁剪的最新摘要和序列下一值。临时文件关闭后才在同目录发布，不覆盖旧备份。可信回执中的文件 SHA-256、来源绑定和作用域必须独立保存。不要用待恢复文件自身重新生成回执。
+
+```csharp
+var receipt = PostgreSqlBackup.Create(sourceConnection, binding, scope, archivePath, backupKey, token);
+```
+
+### 恢复和切换
+
+1. 在独立的全新空库安装 [tasks-v1.sql](../../../src/Worker/CRS.Worker.Storage.PostgreSql/tasks-v1.sql) 和 [budget-v1.sql](../../../src/Worker/CRS.Worker.Storage.PostgreSql/budget-v1.sql)。要求相同 PostgreSQL 主版本、相同 v1 模式与默认标识列定义。维护角色需有表锁、COPY、序列查询、重启标识列及写绑定权限。归档不接受任意 SQL 或表名。
+2. 先演练。文件摘要、密钥、归档头、完整性和目标空库检查通过后才写入。恢复后重新导出全部九表，比对各表的二进制流摘要和自增序列。默认回滚，包括序列变更。只有显式提交才保留数据，提交仍不激活。
+3. 用新连接只读核对已恢复数据。检查业务时点、任务队列、最新事实及未结请求，确认源端已隔离，目标可安全接管，再用全新的绑定 UUID 重复核验并写入绑定。停写期间相同绑定重试幂等。以下调用分别属于不同操作步骤。
+
+```csharp
+PostgreSqlBackup.Restore(targetConnection, receipt, archivePath, backupKey);
+PostgreSqlBackup.Restore(targetConnection, receipt, archivePath, backupKey, commit: true);
+PostgreSqlBackup.VerifyRestored(targetConnection, receipt, archivePath, backupKey);
+PostgreSqlBackup.VerifyRestored(targetConnection, receipt, archivePath, backupKey, newBinding);
+```
+
+4. 依照[宿主配置说明](../../../src/Worker/CRS.Worker.Storage.PostgreSql/README.md)在服务停机期间受控更新配置，核对 IPC 和新写入。不同服务器之间的会话锁不互通，切换前必须隔离旧端，不能同时启动两套调度。回执证明归档身份和完整性，不能证明备份时间点之后没有新事实。
+5. 中断或提交结果未知时保持停写。先对原目标执行独立核验，不得清空或覆盖非空库。归档恢复不提供时间点恢复、增量日志或跨数据库原子切换。未完成的临时文件不具有可信回执，不能作为可恢复备份。
+
+## 灾备自动化入口
+
+在可信维护机执行 `dotnet publish tools/background/CRS.Storage.Transfer -c Release -o <工具目录>`。调度器直接启动 `dotnet <工具目录>/CRS.Storage.Transfer.dll drill`，禁用 shell 和参数回显，重定向标准输入、输出。每次只传一份无 BOM 的 UTF-8 JSON，最多 65536 字节，写完关闭输入管道。拒绝重复键与未知字段。不要把凭据拼接进脚本、命令行、任务说明或日志。
+
+各命令都需要区分大小写的字段 `ArchivePath`（受保护目录下的绝对路径）、`SourceBinding`（源 UUID）、`Scope`（原作用域）、`BackupKey`（独立 32 字节密钥的 Base64）。`Source` 和 `Target` 是单主机直连串，显式指定数据库和有限超时。除 127.0.0.1 和 ::1 外需设置 `SSL Mode=VerifyFull`。
+
+| 命令 | 额外字段 | 成功状态 |
+| --- | --- | --- |
+| `backup` | Source | Backup，生成新归档，禁止覆盖 |
+| `drill` | Source、Target | Drill，备份并在独立空目标上还原对账，最后回滚，可重复用该空库 |
+| `recover --commit` | Target、Sha256 | Verify，使用可信回执中的摘要，先演练再提交，最后通过新会话复核 |
+| `verify` | Target、Sha256 | Verify，独立复核已提交且尚未绑定的目标 |
+
+1. 定时任务只调用 `drill` 或 `backup`。提前协调停写并检查维护窗口，禁用并发实例，按 UTC 时间及随机编号分配新的归档名。工具不会停止 Worker，活动租约会拒绝维护。预先准备空的演练库，限定执行角色和目录 ACL，密钥由凭据管理器注入。
+2. 捕获单行 JSON 的 `Code`、`Stage` 和 `Receipt`，同时核对进程退出码、预期阶段和绑定。仅全部成功才计入本次成功记录。将备份命令生成的回执（SourceBinding、Scope、Sha256）、归档定位信息、时间和密钥引用存入独立可信记录，异地保存归档并校验副本。恢复命令返回的回执来自输入，不能作为新的信任来源。
+3. 退出码 2 表示输入不合法，3 表示备份失败，4 表示演练失败，5 表示提交阶段失败，6 表示独立复核失败，130 表示收到取消。缺少完整输出也视为失败。演练失败若已有新备份回执则单独保留，标记为未通过演练。失败告警，保留上次成功副本，禁止自动清库和自动切换。
+4. 提交期间中断或复核失败时保持隔离，使用相同可信回执执行 `verify`。只在确认数据时点、隔离源端并核对新事实后，按上一节单独授权新绑定。CLI 不会发放绑定、改写宿主配置或安装全机定时任务。

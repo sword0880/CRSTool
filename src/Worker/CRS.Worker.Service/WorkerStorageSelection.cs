@@ -53,6 +53,8 @@ internal static class WorkerStorageSelection
         {
             void Bind()
             {
+                // 即使两个配置文件同时丢失，旧调度库也不能成为新的任务来源。
+                SqlCipherWorkerStorage.FenceLocalTasks(local);
                 if (active != null) return;
                 // 必须在首次远端写入前持久化。写到一半断电时也会因配置不匹配而拒绝启动。
                 using var stream = File.Open(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None);

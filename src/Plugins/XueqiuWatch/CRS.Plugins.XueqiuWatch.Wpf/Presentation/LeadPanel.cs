@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
-using System.Windows.Shapes;
 using CRS.Plugins.XueqiuWatch.Core;
 using SymbolIcon = Wpf.Ui.Controls.SymbolIcon;
 using SymbolRegular = Wpf.Ui.Controls.SymbolRegular;
@@ -35,8 +34,7 @@ internal sealed class LeadPanel : UserControl
         DisplayMemberPath = nameof(DateRangeChoice.Label), Width = 135, Height = 30, FontSize = 13,
         Margin = new(0, 0, 8, 0), Padding = new(10, 3, 8, 3)
     };
-    private readonly Ellipse coverageSignal = new() { Width = 7, Height = 7, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button coverageToggle = new() { MinHeight = 28, Padding = new(8, 2, 8, 2), VerticalAlignment = VerticalAlignment.Center };
+    private readonly CoverageButton coverageToggle = new();
     private readonly PostList links = new();
     private readonly Button prior;
     private readonly Button next;
@@ -45,7 +43,6 @@ internal sealed class LeadPanel : UserControl
     private DateTimeOffset directoryReadAt;
     private int offset;
     private bool loadedMessages;
-    private string coverageSummary = "暂无检查";
 
     private sealed record DateRangeChoice(string Label, int Days = 0, int Months = 0, bool All = false)
     {
@@ -158,7 +155,7 @@ internal sealed class LeadPanel : UserControl
         return button;
     }
 
-private DockPanel CreateToolbar()
+    private DockPanel CreateToolbar()
     {
         var toolbar = new DockPanel { Margin = new(0, 0, 0, 7) };
         var refresh = AsyncAction("刷新消息", () => run(RefreshAsync));
@@ -171,15 +168,6 @@ private DockPanel CreateToolbar()
         refresh.ToolTip = "刷新消息";
         AutomationProperties.SetName(refresh, "刷新消息");
         refresh.SetResourceReference(StyleProperty, "UiGhostButton");
-        var title = new TextBlock { Text = "采集状态", FontSize = 12, Margin = new(5, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
-        title.SetResourceReference(TextBlock.ForegroundProperty, "BrandTextHintBrush");
-        coverageToggle.Content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Children = { coverageSignal, title }
-        };
-        coverageToggle.SetResourceReference(StyleProperty, "UiGhostButton");
-        coverageSignal.SetResourceReference(Shape.FillProperty, "BrandStatusInfoBrush");
-        SetCoverageButtonHint();
         coverageToggle.Click += (_, _) => new LeadCoverageDetails(Window.GetWindow(this), client, lifetime).ShowDialog();
         DockPanel.SetDock(coverageToggle, Dock.Right);
         toolbar.Children.Add(coverageToggle);
@@ -195,12 +183,6 @@ private DockPanel CreateToolbar()
             Children = { groupFilter, filter, dateLabel, dateFilter, refresh }
         });
         return toolbar;
-    }
-
-    private void SetCoverageButtonHint()
-    {
-        coverageToggle.ToolTip = $"打开采集监控（北京时间）\n{coverageSummary}";
-        AutomationProperties.SetName(coverageToggle, $"打开采集监控，{coverageSummary}");
     }
 
     private static MenuItem PostAction(string label, SymbolRegular icon, Func<LeadRow, Task> action)
@@ -291,17 +273,15 @@ private DockPanel CreateToolbar()
             if (data is null) return;
             var warnings = data.Counts.Where(c => c.State is CollectionState.Abnormal or CollectionState.Delayed).Sum(c => c.Count);
             var succeeded = data.LastSucceeded is { } time ? $"最近成功 {time:yyyy-MM-dd HH:mm}" : "暂无成功记录";
-            coverageSummary = warnings > 0 ? $"{succeeded} · {warnings} 位待关注" : succeeded;
             var active = data.Counts.Where(c => c.State != CollectionState.Paused).Sum(c => c.Count);
             var normal = data.Counts.FirstOrDefault(c => c.State == CollectionState.Normal)?.Count ?? 0;
-            coverageSignal.SetResourceReference(Shape.FillProperty, warnings > 0 ? "BrandStatusWarningBrush" : active > 0 && normal == active ? "BrandStatusSuccessBrush" : "BrandStatusInfoBrush");
+            coverageToggle.Update(warnings > 0 ? $"{succeeded} · {warnings} 位待关注" : succeeded,
+                warnings > 0, active > 0 && normal == active);
         }
         catch (Exception error) when (error is ArgumentException or IOException or CRS.Worker.Ipc.BackgroundServiceException)
         {
-            coverageSummary = "状态暂不可用，请打开采集监控查看";
-            coverageSignal.SetResourceReference(Shape.FillProperty, "BrandStatusInfoBrush");
+            coverageToggle.Update("状态暂不可用，请打开采集监控查看");
         }
-        SetCoverageButtonHint();
     }
 
     private sealed record GroupChoice(string? Group, string Label);

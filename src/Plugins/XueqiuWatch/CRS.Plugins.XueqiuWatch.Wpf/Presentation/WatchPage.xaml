@@ -225,7 +225,9 @@
   </Grid>
   <Grid x:Name="PortfolioView" Grid.Row="1" Visibility="Collapsed" SizeChanged="PortfolioResized">
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-   <WrapPanel Margin="0,4,0,6">
+   <DockPanel Margin="0,4,0,6">
+    <local:CoverageButton x:Name="PortfolioCoverage" DockPanel.Dock="Right" Click="OpenPortfolioCoverage"/>
+    <WrapPanel>
     <ComboBox x:Name="PortfolioGroup" MinWidth="160" MaxWidth="250" VerticalAlignment="Center"
               AutomationProperties.Name="组合分组" SelectionChanged="PortfolioFilterChanged" Margin="0,0,8,3"/>
     <TextBlock Text="调仓截至" VerticalAlignment="Center" Style="{DynamicResource UiHintText}" Margin="6,0,8,3"/>
@@ -234,7 +236,8 @@
     <Button Content="最新调仓" Click="ReturnToLatest" Style="{DynamicResource UiGhostButton}" Margin="0,0,8,3"/>
     <Button Content="刷新列表" Click="RefreshPortfolio" Style="{DynamicResource UiSecondaryButton}" Margin="0,0,8,3"/>
     <TextBlock Text="在右上角齿轮中添加或导入组合" VerticalAlignment="Center" Style="{DynamicResource UiHintText}" Margin="4,0,0,3"/>
-   </WrapPanel>
+    </WrapPanel>
+   </DockPanel>
    <TextBlock x:Name="ListFeedback" Grid.Row="1" TextWrapping="Wrap" Margin="2,0,0,5"
               Foreground="{DynamicResource BrandStatusWarningBrush}" AutomationProperties.LiveSetting="Polite">
     <TextBlock.Style>
@@ -249,9 +252,18 @@
     <Grid.ColumnDefinitions><ColumnDefinition x:Name="PortfolioColumn" Width="300"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <Border x:Name="PortfolioMaster" Background="{DynamicResource BrandSurfaceBrush}" BorderThickness="0,0,1,0"
             BorderBrush="{DynamicResource BrandBorderSubtleBrush}">
-     <DockPanel Margin="12">
+     <DockPanel Margin="10,8,10,12">
+      <DockPanel DockPanel.Dock="Top">
+       <Button x:Name="TogglePortfoliosButton" Click="TogglePortfolios" Style="{DynamicResource UiGhostButton}"
+               Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0" HorizontalAlignment="Left"
+               ToolTip="收起组合清单" AutomationProperties.Name="收起组合清单">
+        <ui:SymbolIcon Symbol="PanelLeftContract20" FontSize="20"/>
+       </Button>
+       <TextBlock x:Name="PortfolioCount" FontSize="14" FontWeight="SemiBold" Text="我的组合"
+                  VerticalAlignment="Center" TextWrapping="Wrap"/>
+      </DockPanel>
+      <DockPanel x:Name="PortfolioPaneContent">
       <StackPanel DockPanel.Dock="Top">
-       <TextBlock x:Name="PortfolioCount" FontSize="15" FontWeight="SemiBold" Text="我的组合"/>
        <Grid Margin="0,9,0,7">
         <TextBox x:Name="PortfolioSearch" MinHeight="32" Padding="8,4,32,4" KeyDown="SearchPortfolio"
                 MaxLength="100" AutomationProperties.Name="搜索组合、代码、主理人或持仓" ToolTip="输入组合名、代码、主理人或持仓，按回车搜索"/>
@@ -323,6 +335,7 @@
         </DataTemplate>
        </ListBox.ItemTemplate>
       </ListBox>
+      </DockPanel>
      </DockPanel>
     </Border>
     <Border Grid.Column="1" x:Name="PortfolioPane" Background="{DynamicResource BrandSurfaceBrush}" BorderThickness="0"

@@ -26,7 +26,7 @@ dotnet run -c Release --project tests/CRS.Tests.PostgreSql -- init $id
 dotnet run -c Release --project tests/CRS.Tests.PostgreSql -- reopen $id
 ```
 
-init 在两个新库运行。crs_test_<UUID> 用于双适配器契约和断线测试，crs_move_<UUID> 用于[离线迁移与回滚](../../../tools/background/CRS.Storage.Transfer/README.md)测试。已有同名库会中止。reopen 重新打开任务会话并核对已提交的任务及预算记录，同时在迁移库写入一条新的执行记录，验证自增序列。完成后停止临时实例并按本地策略回收临时数据。
+init 在三个新库运行。crs_restore_<UUID> 用于独立备份恢复、身份和序列回读。crs_test_<UUID> 用于双适配器契约和断线测试，crs_move_<UUID> 用于[离线迁移与回滚](../../../tools/background/CRS.Storage.Transfer/README.md)测试。已有同名库会中止。reopen 重新打开任务会话并核对已提交的任务及预算记录，同时在迁移库写入一条新的执行记录，验证自增序列。完成后停止临时实例并按本地策略回收临时数据。
 
 ## Windows 可选运行时
 
@@ -36,7 +36,7 @@ init 在两个新库运行。crs_test_<UUID> 用于双适配器契约和断线�
 dotnet build src/Worker/CRS.Worker.Service -c Release -p:EnablePostgreSql=true -p:RestoreLockedMode=true
 ```
 
-外部版本仍依赖本机 ACL、服务密钥和已有的 v3 SQLCipher 配置库。金融凭据与汇率继续使用原库，只检查本地模式、表和完整性，不做本地任务恢复。任务会话和来源预算统一使用同一个 PostgreSQL 数据库，由 Worker 持有两个独占会话。没有配置和激活记录时沿用本地联合打开。
+外部版本仍依赖本机 ACL、服务密钥和现有 SQLCipher 配置库（首次启用前 v3，外部专用 v4）。金融凭据与汇率继续使用原库，只检查本地模式、表和完整性，不做本地任务恢复。任务会话和来源预算统一使用同一个 PostgreSQL 数据库，由 Worker 持有两个独占会话。没有配置和激活记录时沿用本地联合打开。
 
 ### 切换步骤
 
@@ -61,3 +61,11 @@ dotnet build src/Worker/CRS.Worker.Service -c Release -p:EnablePostgreSql=true -
 ### 隔离宿主验证
 
 联合契约测试通过后，重启临时 PostgreSQL，读取 crs_move_<UUID> 的 crs_tasks.storage_binding.binding。用默认测试构建运行 `CRS.Tests.Background.exe --external-storage-host <可选宿主完整路径> <测试UUID的N格式> <绑定UUID>`。测试在独立目录生成 DPAPI 密钥、空本地库、空插件索引和专用管道，仅连接本机 56339 端口。断言健康 PID、已迁移历史和本地预算文件未创建，随后终止该测试子进程。测试密码通过 CRS_TEST_PG_PASSWORD 传入，禁止用于现用服务。
+
+## 切换保护与恢复接管
+
+首次成功核验外部任务锁、预算锁、作用域和绑定后，宿主先在现有加密调度库的单一事务中将 application_id 从 1129468738 改为 1129468739，user_version 从 3 改为 4。再落盘激活副本，最后才允许远端恢复未结任务。已封存的本地库仍供外部版读取金融配置和汇率，不能作为本地任务来源。未启用外部存储的用户保持原有标识和 v3 模式。
+
+- 两个配置文件丢失、回退到只识别旧库的程序或直接从存储适配器尝试重开，都不能重新调度封存库中的旧计划。激活写入失败时保持停机，核对迁移记录、外部绑定和配置后再启动。禁止手工修改库标识和版本，禁止用旧快照绕过保护。
+- [恢复独立目标](../../../tools/background/CRS.Storage.Transfer/README.md)必须保留服务账户及密钥、已封存的辅助库和对应插件数据。新目标通过独立核验且已分配新绑定后，隔离原端，在停机窗口由管理员备份旧配置与激活副本，按新目标、原作用域和新绑定更新两份文件，确认字节完全相同再启动。配置和激活副本均不含密码。旧库若已接收新结果，必须先对账。
+- 此保护依赖本地加密库和服务权限未被回滚。不能识别管理员恢复整套旧目录，也不能跨服务器阻止另一台机器运行旧服务。Windows 安装器的本地快照不涵盖 PostgreSQL，不能作为外部模式的完整灾备包。

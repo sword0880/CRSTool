@@ -15,6 +15,7 @@ internal static class XueqiuAuthorListChecks
             PortfolioComparison.Align(left, [.. right, right[0]]).Length != 0)
             throw new Exception("组合净值对比日期或基准错误。");
         Console.WriteLine("PASS 组合对比按共同观测日计算，拒绝重复日期和不足样本");
+        CheckPortfolioMonitorAsync().GetAwaiter().GetResult();
         CheckPortfolioImport();
         CheckLargeExcelImport();
         foreach (var size in new[] { 800, 2000, 801, 2101 })
@@ -37,6 +38,39 @@ internal static class XueqiuAuthorListChecks
             AuthorListFilter.Filter([archived], true, "", null, null).Length != 1 || AuthorListFilter.PageCount(0) != 1)
             throw new Exception("作者归档或空列表状态错误。");
         Console.WriteLine("作者名单回归通过：800/801/2000/2101 位分页、搜索、组合筛选、归档与空列表。");
+    }
+
+    private static async Task CheckPortfolioMonitorAsync()
+    {
+        var time = new DateTimeOffset(2026, 1, 2, 3, 4, 0, TimeSpan.Zero);
+        var rows = Enumerable.Range(1, 61).Select(i => new PortfolioHeader($"ZH{i:D6}", Guid.NewGuid(),
+            $"组合{i}", State: "跟踪中", Synced: time)).ToArray();
+        rows[0] = rows[0] with { State = "已暂停", Issue = "暂停前异常" };
+        rows[1] = rows[1] with { State = "预览" };
+        rows[2] = rows[2] with { Queued = true };
+        rows[3] = rows[3] with { Synced = null };
+        rows[30] = rows[30] with { Backfilling = true, Queued = true, Group = "测试分组", History = new(50, 10, 8, time, time, false) };
+        rows[60] = rows[60] with { Issue = "读取失败", Manager = "测试主理人", Backfilling = true };
+        var requests = new List<int>();
+        var data = await PortfolioMonitor.ReadAsync((command, _) =>
+        {
+            if (command.Action != "list" || command.Group != null || command.Search != null)
+                throw new Exception("采集状态应只读查询全部未归档组合。");
+            requests.Add(command.Offset);
+            return Task.FromResult(new PortfolioPage(rows.Skip(command.Offset).Take(30).ToArray(), rows.Length, RestrictedUntil: time));
+        }, default);
+        if (requests is not [0, 30, 60] || data.Rows.Length != 61 || data.RestrictedUntil != time ||
+            data.Rows[0].Id != rows[60].Symbol || !data.Rows[0].Details.Contains("读取失败") ||
+            data.Filter("主理人", PortfolioState.Abnormal).Length != 1 ||
+            data.Filter("测试分组", PortfolioState.Backfill) is not [var backfill] || !backfill.Details.Contains("10/50") ||
+            data.Filter("zh000001", PortfolioState.Paused).Length != 1 ||
+            data.Filter("", PortfolioState.Preview).Length != 1 || data.Filter("", PortfolioState.Waiting).Length != 2 ||
+            data.Filter("", PortfolioState.Normal).Length != 55 || data.Rows[0].SucceededTime != "01-02 11:04" ||
+            data.Normal != 55 || data.Active != 59 || data.LastSucceeded != time)
+            throw new Exception("组合采集状态跨页汇总、状态分类、时间或筛选错误。");
+        var empty = await PortfolioMonitor.ReadAsync((_, _) => Task.FromResult(new PortfolioPage([])), default);
+        if (empty.Rows.Length != 0 || empty.LastSucceeded != null || empty.Active != 0) throw new Exception("空组合名单应显示零项。");
+        Console.WriteLine("PASS 组合采集状态跨页汇总、状态筛选、异常与回补明细、北京时间和空名单");
     }
 
     private static void CheckPortfolioImport()

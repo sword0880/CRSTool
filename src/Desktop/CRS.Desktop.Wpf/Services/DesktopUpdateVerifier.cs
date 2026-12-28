@@ -81,6 +81,12 @@ internal static class DesktopUpdateVerifier
 
     private static void WriteShortcut(string executablePath,string programsDirectory,string? failed)
     {
+        // Shell 会把 Windows 8.3 别名展开为长路径，回退请求也须按同一规则规范化。
+        if (failed != null)
+        {
+            if (!Path.IsPathFullyQualified(failed)) throw new InvalidDataException("回退目标必须是绝对路径。");
+            failed = Path.GetFullPath(failed);
+        }
         var executable = Path.GetFullPath(executablePath);
         var directory = Path.GetDirectoryName(executable)
             ?? throw new InvalidDataException("桌面程序路径无效。");
@@ -100,12 +106,7 @@ internal static class DesktopUpdateVerifier
         {
             if (File.Exists(shortcutPath))
             {
-                var existingTarget = ReadShortcutTarget(shortcutPath, out shell, out shortcut);
-                ReleaseCom(shortcut);
-                shortcut = null;
-                ReleaseCom(shell);
-                shell = null;
-
+                var existingTarget = ReadShortcutTarget(shortcutPath);
                 var existingAssembly = Path.ChangeExtension(existingTarget, ".dll");
                 var nextAssembly = Path.ChangeExtension(executable, ".dll");
                 if (failed is not null && !string.Equals(existingTarget,failed,StringComparison.OrdinalIgnoreCase))
@@ -134,16 +135,14 @@ internal static class DesktopUpdateVerifier
             shell = null;
 
             if (failed is not null &&
-                !string.Equals(ReadShortcutTarget(shortcutPath,out shell,out shortcut),failed,StringComparison.OrdinalIgnoreCase))
+                !string.Equals(ReadShortcutTarget(shortcutPath),failed,StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("用户快捷方式在回退期间已变化。");
-            ReleaseCom(shortcut); shortcut = null;
-            ReleaseCom(shell); shell = null;
             if (File.Exists(shortcutPath))
                 File.Replace(temporaryPath, shortcutPath, null, ignoreMetadataErrors: true);
             else
                 File.Move(temporaryPath, shortcutPath);
             if (failed is not null &&
-                !string.Equals(ReadShortcutTarget(shortcutPath,out shell,out shortcut),executable,StringComparison.OrdinalIgnoreCase))
+                !string.Equals(ReadShortcutTarget(shortcutPath),executable,StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("用户快捷方式回退未通过核验。");
         }
         finally
@@ -154,17 +153,34 @@ internal static class DesktopUpdateVerifier
         }
     }
 
-    private static string ReadShortcutTarget(string path, out object? shell, out object? shortcut)
+    // 与安装器一致，直接读取 .lnk 中的 Unicode 路径。非交互环境的 WScript.TargetPath 可能为空。
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellLinkTarget
     {
-        var shellType = Type.GetTypeFromProgID("WScript.Shell", throwOnError: true)
-            ?? throw new InvalidOperationException("Windows 快捷方式组件不可用。");
-        shell = Activator.CreateInstance(shellType)
-            ?? throw new InvalidOperationException("无法读取 Windows 快捷方式。");
-        shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod,
-            null, shell, [path]);
-        if (shortcut is null) throw new InvalidDataException("现有开始菜单快捷方式无法读取。");
-        return (string?)shortcut.GetType().InvokeMember("TargetPath",
-            System.Reflection.BindingFlags.GetProperty, null, shortcut, null) ?? string.Empty;
+        [PreserveSig]
+        int GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder path,
+            int capacity, IntPtr findData, uint flags);
+    }
+
+    private static string ReadShortcutTarget(string path)
+    {
+        object? link = null;
+        try
+        {
+            var type = Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"), true)!;
+            link = Activator.CreateInstance(type) ?? throw new InvalidOperationException("无法读取开始菜单快捷方式。");
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(path, 0);
+            var target = new System.Text.StringBuilder(32768);
+            // 读取原始目标，禁止 Shell 跟踪已移动的程序并自行重新定位。
+            var hr = ((IShellLinkTarget)link).GetPath(target, target.Capacity, IntPtr.Zero, 0x4);
+            if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+            if (hr != 0 || target.Length == 0)
+                throw new InvalidDataException("无法确定开始菜单快捷方式的原始目标。");
+            var raw = target.ToString();
+            if (!Path.IsPathFullyQualified(raw)) throw new InvalidDataException("快捷方式目标必须是绝对路径。");
+            return Path.GetFullPath(raw);
+        }
+        finally { ReleaseCom(link); }
     }
 
     private static bool MatchesPublisher(X509Certificate2 certificate, string expected) =>

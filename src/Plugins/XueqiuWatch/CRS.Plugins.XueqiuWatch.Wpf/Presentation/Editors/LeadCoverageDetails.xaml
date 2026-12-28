@@ -10,7 +10,7 @@
   <DockPanel Margin="0,0,0,12">
    <Button x:Name="RefreshButton" DockPanel.Dock="Right" Content="刷新" Click="RefreshClicked" MinWidth="76" Height="32" Style="{DynamicResource UiGhostButton}"/>
    <StackPanel>
-    <TextBlock Text="采集状态" FontSize="20" FontWeight="SemiBold"/>
+    <TextBlock x:Name="Heading" Text="采集状态" FontSize="20" FontWeight="SemiBold"/>
     <TextBlock x:Name="Snapshot" Text="正在读取后台状态…" Style="{DynamicResource UiHintText}" Margin="0,4,0,0" TextWrapping="Wrap"/>
    </StackPanel>
   </DockPanel>
@@ -19,29 +19,29 @@
   </Border>
   <StackPanel Grid.Row="2" Margin="0,0,0,10">
    <Grid>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="140"/><ColumnDefinition Width="136"/><ColumnDefinition Width="100"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="140"/><ColumnDefinition x:Name="PriorityWidth" Width="136"/><ColumnDefinition Width="100"/></Grid.ColumnDefinitions>
     <StackPanel Margin="0,0,10,0">
-     <TextBlock Text="作者名称或账号 ID" Style="{DynamicResource UiHintText}" Margin="0,0,0,4"/>
+     <TextBlock x:Name="SearchLabel" Text="作者名称或账号 ID" Style="{DynamicResource UiHintText}" Margin="0,0,0,4"/>
      <TextBox x:Name="SearchBox" Height="34" MaxLength="100" VerticalContentAlignment="Center" TextChanged="SearchChanged" AutomationProperties.Name="搜索作者名称或账号 ID"/>
     </StackPanel>
     <StackPanel Grid.Column="1" Margin="0,0,10,0">
      <TextBlock Text="采集状态" Style="{DynamicResource UiHintText}" Margin="0,0,0,4"/>
      <ComboBox x:Name="StateFilter" Height="34" DisplayMemberPath="Label" SelectionChanged="FilterChanged" AutomationProperties.Name="筛选采集状态"/>
     </StackPanel>
-    <StackPanel Grid.Column="2" Margin="0,0,10,0">
+    <StackPanel x:Name="PriorityPanel" Grid.Column="2" Margin="0,0,10,0">
      <TextBlock Text="优先级" Style="{DynamicResource UiHintText}" Margin="0,0,0,4"/>
      <ComboBox x:Name="PriorityFilter" Height="34" DisplayMemberPath="Label" SelectionChanged="FilterChanged" AutomationProperties.Name="筛选优先级"/>
     </StackPanel>
     <StackPanel Grid.Column="3">
-     <TextBlock Text="每页人数" Style="{DynamicResource UiHintText}" Margin="0,0,0,4"/>
+     <TextBlock x:Name="PageSizeLabel" Text="每页人数" Style="{DynamicResource UiHintText}" Margin="0,0,0,4"/>
      <ComboBox x:Name="PageSizeFilter" Height="34" SelectionChanged="FilterChanged" AutomationProperties.Name="每页人数"/>
     </StackPanel>
    </Grid>
    <TextBlock x:Name="Notice" TextWrapping="Wrap" Style="{DynamicResource UiHintText}" Margin="0,8,0,0"/>
   </StackPanel>
   <Border Grid.Row="3" Style="{DynamicResource UiSurfaceCard}" Padding="4">
-   <DataGrid x:Name="Authors" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
-     CanUserSortColumns="False" CanUserReorderColumns="False" SelectionMode="Single" SelectionChanged="AuthorSelected"
+   <DataGrid x:Name="Entries" SelectedValuePath="Id" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+     CanUserSortColumns="False" CanUserReorderColumns="False" SelectionMode="Single" SelectionChanged="EntrySelected"
      HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeight="38" EnableRowVirtualization="True" EnableColumnVirtualization="True"
      VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AutomationProperties.Name="作者采集状态明细">
     <DataGrid.RowStyle>
@@ -86,13 +86,13 @@
      </Style>
     </DataGrid.CellStyle>
     <DataGrid.Columns>
-     <DataGridTemplateColumn Header="作者" Width="2*" MinWidth="140">
+     <DataGridTemplateColumn x:Name="NameColumn" Header="作者" Width="2*" MinWidth="140">
       <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel VerticalAlignment="Center" Margin="7,0">
        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
-       <TextBlock Text="{Binding Account}" FontSize="11" Style="{DynamicResource UiHintText}"/>
+       <TextBlock Text="{Binding Id}" FontSize="11" Style="{DynamicResource UiHintText}"/>
       </StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
      </DataGridTemplateColumn>
-     <DataGridTextColumn Header="优先级" Binding="{Binding PriorityLabel}" Width="76"/>
+     <DataGridTextColumn x:Name="CategoryColumn" Header="优先级" Binding="{Binding Category}" Width="76"/>
      <DataGridTemplateColumn Header="状态" Width="104">
       <DataGridTemplateColumn.CellTemplate><DataTemplate>
        <Border HorizontalAlignment="Left" VerticalAlignment="Center" CornerRadius="8" Padding="7,3" Margin="4,0">
@@ -108,10 +108,10 @@
        </Border>
       </DataTemplate></DataGridTemplateColumn.CellTemplate>
      </DataGridTemplateColumn>
-     <DataGridTextColumn Header="今日条数" Binding="{Binding TodayCount}" Width="72"/>
+     <DataGridTextColumn x:Name="CountColumn" Header="今日条数" Binding="{Binding Count}" Width="72"/>
      <DataGridTextColumn Header="最近成功" Binding="{Binding SucceededTime}" Width="130"/>
      <DataGridTextColumn Header="最近尝试" Binding="{Binding AttemptTime}" Width="130"/>
-     <DataGridTextColumn Header="预计最早到期" Binding="{Binding EligibleTime}" Width="140"/>
+     <DataGridTextColumn x:Name="DueColumn" Header="预计最早到期" Binding="{Binding EligibleTime}" Width="140"/>
     </DataGrid.Columns>
    </DataGrid>
   </Border>

@@ -26,31 +26,13 @@ public static class OfflineTransfer
         SQLitePCL.Batteries_V2.Init();
         using var tasks = new Snapshot(directory, masterKey, false);
         using var budget = new Snapshot(directory, masterKey, true);
-        var options = new NpgsqlConnectionStringBuilder(connectionString)
-        {
-            Pooling = false, Multiplexing = false, Enlist = false, IncludeErrorDetail = false, LogParameters = false
-        };
-        using var pg = new NpgsqlConnection(options.ConnectionString);
-        pg.Open();
-        using var tx = pg.BeginTransaction();
-        object? Query(string sql, bool scoped = false)
-        {
-            using var command = new NpgsqlCommand(sql, pg, tx);
-            if (scoped) command.Parameters.AddWithValue(scope);
-            return command.ExecuteScalar();
-        }
+        using var session = new MaintenanceSession(connectionString, scope);
+        var pg = session.Connection;
+        var tx = session.Transaction;
+        object? Query(string sql, bool scoped = false) =>
+            scoped ? session.Query(sql, scope) : session.Query(sql);
 
-        Query("SET LOCAL search_path=pg_catalog; SET LOCAL synchronous_commit=on; SET LOCAL lock_timeout='5s'");
-        if (Query("SELECT pg_try_advisory_xact_lock(771401,1)") is not true ||
-            Query("SELECT pg_try_advisory_xact_lock(hashtextextended($1,771401))", true) is not true)
-            throw new IOException("目标任务仓储或预算仍有活动会话。");
-        if (Query("SELECT version FROM crs_tasks.schema_version WHERE singleton FOR SHARE") is not 1 ||
-            Query("SELECT version FROM crs_budget.schema_version WHERE singleton FOR SHARE") is not 1)
-            throw new InvalidDataException("不支持的目标库版本。");
-
-        var tables = Table.Tasks.Append(Table.Budget).ToArray();
-        // 即使其他写入者未使用适配器的会话锁，也不能在空库检查之后插入数据。
-        Query("LOCK TABLE " + string.Join(",", tables.Select(t => t.Target)) + " IN SHARE ROW EXCLUSIVE MODE NOWAIT");
+        var tables = MaintenanceSession.Tables;
         var counts = new Dictionary<string, long>();
         if (!compareOnly)
         {

@@ -4,8 +4,11 @@ using CRS.Worker.Service;
 using CRS.Worker.Storage.PostgreSql;
 using Npgsql;
 
+if (args is ["large"]) { LargeOpenChecks.Run(); return; }
+if (args is ["large-child"]) { LargeOpenChecks.Sample(); return; }
+if (args is ["first"]) { await ColdOpenChecks.RunAsync(first: true); return; }
 if (args is ["cold"]) { await ColdOpenChecks.RunAsync(); return; }
-if (args is ["cold-child", "warm" or "base"]) { await ColdOpenChecks.SampleAsync(args[1]); return; }
+if (args is ["cold-child", "warm" or "base" or "serial" or "parallel"]) { await ColdOpenChecks.SampleAsync(args[1]); return; }
 
 // 只连接本机临时实例。每次初始化使用新库，复验模式仅打开指定测试库。
 if (args.Length != 2 || args[0] is not ("init" or "reopen") || !Guid.TryParseExact(args[1], "N", out var id))
@@ -27,10 +30,14 @@ void Sql(string sql)
 }
 
 var migration = "crs_move_" + id.ToString("N");
+var drill = "crs_drill_" + id.ToString("N");
+var restore = "crs_restore_" + id.ToString("N");
 if (args[0] == "init")
 {
     Sql($"CREATE DATABASE {database}");
     Sql($"CREATE DATABASE {migration}");
+    Sql($"CREATE DATABASE {restore}");
+    Sql($"CREATE DATABASE {drill}");
 }
 cfg.Database = database;
 var dir = Directory.CreateTempSubdirectory("crs-contract-");
@@ -45,6 +52,13 @@ try
 {
     TransferChecks.Run(new NpgsqlConnectionStringBuilder(cfg.ConnectionString) { Database = migration }.ConnectionString,
         args[0] == "reopen", key);
+    BackupChecks.Run(new NpgsqlConnectionStringBuilder(cfg.ConnectionString) { Database = migration }.ConnectionString,
+        new NpgsqlConnectionStringBuilder(cfg.ConnectionString) { Database = restore }.ConnectionString,
+        dir.FullName, args[0] == "reopen");
+    if (args[0] == "init")
+        await DisasterCommandChecks.RunAsync(
+            new NpgsqlConnectionStringBuilder(cfg.ConnectionString) { Database = migration }.ConnectionString,
+            new NpgsqlConnectionStringBuilder(cfg.ConnectionString) { Database = drill }.ConnectionString, dir.FullName);
     ITaskRepositoryProvider scheduler = new PostgreSqlTaskProvider(cfg.ConnectionString);
     ITaskRepositorySession OpenTasks() => scheduler.OpenTasks(dir.FullName, key);
     if (args[0] == "reopen")

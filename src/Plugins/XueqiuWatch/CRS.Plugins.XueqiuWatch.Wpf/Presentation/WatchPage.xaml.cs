@@ -17,7 +17,7 @@ public partial class WatchPage : UserControl
 {
     private const double MinimumStockWidth = 254;
     private const double MinimumDetailWidth = 440;
-    private const double CollapsedStockWidth = 54;
+    private const double CollapsedPaneWidth = 54;
     private const double SplitterWidth = 10;
     private readonly WorkerWatchClient client;
     private readonly CancellationToken lifetime;
@@ -124,17 +124,22 @@ public partial class WatchPage : UserControl
         var stockOnly = showStockPane && compactLayout;
         StockColumn.MinWidth = showBoth ? MinimumStockWidth : 0;
         StockColumn.MaxWidth = showBoth ? availableWidth - MinimumDetailWidth - SplitterWidth : double.PositiveInfinity;
-        StockColumn.Width = new(showBoth ? stockPaneWidth : stockOnly ? 0 : CollapsedStockWidth);
+        StockColumn.Width = new(showBoth ? stockPaneWidth : stockOnly ? 0 : CollapsedPaneWidth);
         SplitterColumn.Width = new(stockOnly ? 0 : SplitterWidth);
         Grid.SetColumnSpan(StockPane, stockOnly ? 3 : 1);
         StockHeaderActions.Visibility = StockPaneContent.Visibility =
             showStockPane ? Visibility.Visible : Visibility.Collapsed;
         StockSplitter.Visibility = showBoth ? Visibility.Visible : Visibility.Collapsed;
         DetailPane.Visibility = stockOnly ? Visibility.Collapsed : Visibility.Visible;
-        ((SymbolIcon)ToggleStocksButton.Content).Symbol = showStockPane ? SymbolRegular.PanelLeftContract20 : SymbolRegular.PanelLeftExpand20;
-        var label = showStockPane ? "收起股票清单" : "展开股票清单";
-        ToggleStocksButton.ToolTip = label;
-        AutomationProperties.SetName(ToggleStocksButton, label);
+        UpdatePaneToggle(ToggleStocksButton, showStockPane, "股票清单");
+    }
+
+    private static void UpdatePaneToggle(Button button, bool expanded, string name)
+    {
+        ((SymbolIcon)button.Content).Symbol = expanded ? SymbolRegular.PanelLeftContract20 : SymbolRegular.PanelLeftExpand20;
+        var label = (expanded ? "收起" : "展开") + name;
+        button.ToolTip = label;
+        AutomationProperties.SetName(button, label);
     }
 
     private async Task RunAsync(Func<Task> action)

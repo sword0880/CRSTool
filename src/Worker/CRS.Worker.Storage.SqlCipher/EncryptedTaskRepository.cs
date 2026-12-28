@@ -16,29 +16,58 @@ public sealed partial class EncryptedTaskRepository : RelationalTaskRepository, 
     protected override System.Data.Common.DbConnection TaskConnection => db;
     protected override Exception TranslateFailure(System.Data.Common.DbException error) => new IOException("任务仓储持久化失败。", error);
     private readonly byte[] key;
+    private readonly bool auxiliaryOnly;
+    private const int LocalId = 1129468738;
+    private const int ExternalId = 1129468739;
+
+    // 仅在外部两套租约和迁移身份已验证后调用。v4 永久禁止按本地任务库重开，
+    // 包括仍只识别 v3 的旧版程序。该事务必须先于远端中断恢复。
+    internal void FenceLocalTasks()
+    {
+        if (!auxiliaryOnly) throw new InvalidOperationException("只能封存已核验的外部配置库。");
+        lock (gate)
+        {
+            using var tx = db.BeginTransaction();
+            if (Convert.ToInt32(Scalar("PRAGMA user_version")) == 3)
+                Execute($"PRAGMA application_id={ExternalId}; PRAGMA user_version=4;");
+            if (Convert.ToInt32(Scalar("PRAGMA user_version")) != 4 ||
+                Convert.ToInt32(Scalar("PRAGMA application_id")) != ExternalId)
+                throw new InvalidDataException("本地调度封存失败。");
+            tx.Commit();
+        }
+    }
     public EncryptedTaskRepository(string path, byte[] encryptionKey) : this(path, encryptionKey, null) { }
 
-    internal EncryptedTaskRepository(string path, byte[] encryptionKey, Action<string>? stage, bool auxiliary = false, CancellationToken token = default)
+    internal EncryptedTaskRepository(string path, byte[] encryptionKey, Action<string>? stage, bool auxiliary = false, CancellationToken token = default, Action? newStoreReady = null)
     {
         var existed = File.Exists(path);
+        if (newStoreReady != null)
+        {
+            using var reservation = File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        }
+        auxiliaryOnly = auxiliary;
         key = encryptionKey.ToArray();
         try
         {
             SqlCipherRuntime.Initialize();
-            db = Open(path, key, stage, existingOnly: existed || auxiliary);
+            db = Open(path, key, stage, existingOnly: existed || auxiliary || newStoreReady != null);
             token.ThrowIfCancellationRequested();
             stage?.Invoke("SchedulerOpened");
-            if (existed && Convert.ToInt32(Scalar("PRAGMA application_id")) != 1129468738)
-                throw new InvalidDataException("数据库不属于此后台服务，拒绝改写。");
             var version = Convert.ToInt32(Scalar("PRAGMA user_version"));
-            if (version > 3) throw new InvalidDataException("调度库版本过新。");
+            var identity = existed ? Convert.ToInt32(Scalar("PRAGMA application_id")) : 0;
+            if (identity == ExternalId && !auxiliary)
+                throw new InvalidDataException("已切至外部任务库，禁止重新调度本地历史。");
+            var external = auxiliary && identity == ExternalId && version == 4;
+            if (existed && identity != LocalId && !external)
+                throw new InvalidDataException("数据库不属于此后台服务，拒绝改写。");
+            if (version > 3 && !external) throw new InvalidDataException("调度库版本过新。");
             if (!string.Equals(Scalar("PRAGMA quick_check")?.ToString(), "ok", StringComparison.Ordinal)) throw new InvalidDataException("调度库完整性核验失败。");
             stage?.Invoke("IntegrityChecked");
             token.ThrowIfCancellationRequested();
             if (auxiliary)
             {
                 // 外部任务库启用后，只校验本地配置表，不回填、迁移或恢复旧调度事实。
-                if (!existed || version != 3 || Convert.ToInt32(Scalar("""
+                if (!existed || version is not (3 or 4) || Convert.ToInt32(Scalar("""
                     SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN
                     ('futu_settings','financial_data_settings','exchange_rate_snapshot','exchange_rate_quote',
                      'legacy_annual_exchange_rate','exchange_rate_migration')
@@ -46,6 +75,8 @@ public sealed partial class EncryptedTaskRepository : RelationalTaskRepository, 
                 Execute("PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
                 return;
             }
+            // 新库首次加密写入发生在建表阶段。此时主库身份与完整性已经核验完毕。
+            if (!existed) newStoreReady?.Invoke();
             if (existed && version is > 0 and < 3)
             {
                 // 在 Schema 迁移前取得含 WAL 的加密快照；旧程序见新版本会拒绝打开，禁止隐式降级。
@@ -69,6 +100,13 @@ public sealed partial class EncryptedTaskRepository : RelationalTaskRepository, 
                 DROP INDEX IF EXISTS audit_request;
                 CREATE TABLE IF NOT EXISTS command_request(request TEXT PRIMARY KEY,sid TEXT NOT NULL,command TEXT NOT NULL,payload TEXT NOT NULL,plugin TEXT,job TEXT,state TEXT NOT NULL,code TEXT NOT NULL,execution TEXT,created TEXT NOT NULL);
                 CREATE UNIQUE INDEX IF NOT EXISTS one_pending_manual ON command_request(plugin,job) WHERE command='RunNow' AND state IN ('Pending','Running');
+                -- 只索引需要归一或恢复的异常行，避免每次重开扫描全部进度和历史命令。
+                CREATE INDEX IF NOT EXISTS pending_command_time ON command_request(created)
+                    WHERE created IS NOT NULL AND substr(created,-6)<>'+08:00';
+                CREATE INDEX IF NOT EXISTS pending_progress_time ON execution_progress(utc)
+                    WHERE utc IS NOT NULL AND substr(utc,-6)<>'+08:00';
+                CREATE INDEX IF NOT EXISTS running_manual_recovery ON command_request(state)
+                    WHERE state='Running' AND command='RunNow';
                 CREATE TABLE IF NOT EXISTS task_latest(plugin TEXT NOT NULL,job TEXT NOT NULL,id TEXT NOT NULL,started TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(plugin,job));
                 CREATE TABLE IF NOT EXISTS task_failure_notice(id TEXT PRIMARY KEY,plugin TEXT NOT NULL,job TEXT NOT NULL,result TEXT NOT NULL,utc TEXT NOT NULL,attempted TEXT NOT NULL DEFAULT '[]');
                 CREATE TRIGGER IF NOT EXISTS task_latest_begin AFTER INSERT ON execution BEGIN
@@ -122,7 +160,7 @@ public sealed partial class EncryptedTaskRepository : RelationalTaskRepository, 
                     imported_rows INTEGER NOT NULL CHECK(imported_rows>=0));
                 """);
             // 重写相同的页头也会产生 WAL 和持久化开销。仅在创建或实际迁移时写版本。
-            if (!existed) Execute("PRAGMA application_id=1129468738");
+            if (!existed) Execute($"PRAGMA application_id={LocalId}");
             if (version != 3) Execute("PRAGMA user_version=3");
             stage?.Invoke("SchemaReady");
             NormalizeStoredTimes();

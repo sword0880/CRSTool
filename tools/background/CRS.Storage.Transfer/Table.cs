@@ -74,12 +74,14 @@ internal sealed record Table(string Name, string Columns, string Order, string? 
         writer.Complete();
     }
 
+    internal string PgOrder => string.Join(",", Order.Split(',').Select(f => f == Identity || f == "sequence" ? f : f + " COLLATE \"C\""));
+
     internal long Verify(SqliteConnection source, NpgsqlConnection target, string scope, CancellationToken token)
     {
         // SQLite 默认按 UTF-8 字节排序。目标文本键显式用 C 排序，避免受本地语言影响。
-        var order = string.Join(",", Order.Split(',').Select(f => f == Identity || f == "sequence" ? f : f + " COLLATE \"C\""));
+
         using var cmd = new NpgsqlCommand($"SELECT {Columns} FROM {Target}" +
-            (this == Budget ? " WHERE scope=$1" : "") + $" ORDER BY {order}", target);
+            (this == Budget ? " WHERE scope=$1" : "") + $" ORDER BY {PgOrder}", target);
         if (this == Budget) cmd.Parameters.AddWithValue(scope);
         using var rows = cmd.ExecuteReader();
         long count = 0;

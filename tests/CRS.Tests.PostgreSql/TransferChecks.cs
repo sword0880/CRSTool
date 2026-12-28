@@ -130,17 +130,21 @@ internal static class TransferChecks
             Check(Compare(binding).Committed && Compare(binding).Committed, "显式绑定成功且同一标识幂等");
             Reject<InvalidDataException>(() => Compare(Guid.NewGuid()), "拒绝覆盖已有绑定");
             Check(before == Fingerprint(), "重连对账不更改快照");
-            var config = Path.Combine(dir, "storage-provider.json");
-            var marker = Path.Combine(dir, "storage-provider.active");
+            // 启用只作用于运行目录副本，保持原始离线证据完整。
+            var runtime = Directory.CreateDirectory(Path.Combine(dir, "runtime")).FullName;
+            foreach (var name in new[] { "scheduler-config.db", "source-budgets.db" })
+                File.Copy(Path.Combine(dir, name), Path.Combine(runtime, name));
+            var config = Path.Combine(runtime, "storage-provider.json");
+            var marker = Path.Combine(runtime, "storage-provider.active");
             void Configure(PostgreSqlEndpoint e) => File.WriteAllText(config, System.Text.Json.JsonSerializer.Serialize(e));
             (IWorkerRepository Local, ITaskRepositorySession? Remote, ISourceBudgetStore Budgets) OpenSelected() =>
-                WorkerStorageSelection.OpenAsync(local, dir, key, _ => { }, null, default).GetAwaiter().GetResult();
+                WorkerStorageSelection.OpenAsync(local, runtime, key, _ => { }, null, default).GetAwaiter().GetResult();
 
             Configure(endpoint with { Binding = Guid.NewGuid() });
             Reject<InvalidDataException>(() => OpenSelected(), "错误迁移身份拒绝启动");
             Check(!File.Exists(marker), "未授权连接不留下激活标记");
             Configure(endpoint);
-            var budgetPath = Path.Combine(dir, "source-budgets.db");
+            var budgetPath = Path.Combine(runtime, "source-budgets.db");
             using (File.Open(budgetPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             {
                 var session = OpenSelected();
@@ -153,6 +157,11 @@ internal static class TransferChecks
             }
             File.Delete(config);
             Reject<InvalidDataException>(() => OpenSelected(), "丢失配置时禁止自动切回本地");
+            var activeBytes = File.ReadAllBytes(marker);
+            File.Delete(marker);
+            Reject<InvalidDataException>(() => OpenSelected(), "两份配置同时丢失时加密库仍阻止本地调度");
+            Reject<InvalidDataException>(() => local.OpenTasks(runtime, key), "绕过宿主直接打开也拒绝封存库");
+            File.WriteAllBytes(marker, activeBytes);
             Configure(endpoint with { Scope = "other" });
             Reject<InvalidDataException>(() => OpenSelected(), "配置漂移时拒绝改绑");
             Configure(endpoint);
