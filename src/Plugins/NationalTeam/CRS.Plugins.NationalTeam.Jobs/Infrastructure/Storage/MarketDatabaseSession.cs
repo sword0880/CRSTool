@@ -1,5 +1,6 @@
 using System.IO;
 using Microsoft.Data.Sqlite;
+using Dapper;
 using CRS.Plugins.NationalTeamWatch.Domain;
 
 namespace CRS.Plugins.NationalTeamWatch.Infrastructure;
@@ -30,6 +31,7 @@ internal sealed class MarketDatabaseSession : IMarketRepositorySession,IDisposab
         this.path=path;RawEvidence=raw;Clock=clock;
         BeforeWrite=readOnly?()=>throw new InvalidOperationException("只读查询不允许写入。"):beforeWrite;
         this.native=native;
+        if(native!=null && File.Exists(path)) throw new InvalidDataException("禁止对已有市场库启用隔离提供方。");
         Connection=native==null ? PublicResearchSqlite.Open(path,readOnly) : NativeSession.Connect(native,"national",readOnly:readOnly);
         fetches=new(this);
         try{Execute(readOnly?"PRAGMA query_only=ON; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"
@@ -55,9 +57,16 @@ internal sealed class MarketDatabaseSession : IMarketRepositorySession,IDisposab
         return command;
     }
     public void Execute(string sql,params (string,object?)[] args)
-    {using var command=Command(sql,args);command.ExecuteNonQuery();RecordEvaluationMutation?.Invoke(sql,args);}
+    {
+        ThrowIfDisposed(); OperationCancellation.ThrowIfCancellationRequested();
+        Connection.Execute(Relational.Statement(sql,args,token:OperationCancellation));
+        RecordEvaluationMutation?.Invoke(sql,args);
+    }
     public object? Scalar(string sql,params (string,object?)[] args)
-    {using var command=Command(sql,args);return command.ExecuteScalar();}
+    {
+        ThrowIfDisposed(); OperationCancellation.ThrowIfCancellationRequested();
+        return Connection.ExecuteScalar(Relational.Statement(sql,args,token:OperationCancellation));
+    }
     public bool Committed(Guid? id)=>id is {} value&&Convert.ToInt64(Scalar("SELECT count(*) FROM worker_business_command WHERE request=$r",("$r",value.ToString("N"))))>0;
     public void RecordCommand(Guid? id,string operation)
     {if(id is {} value)Execute("INSERT INTO worker_business_command VALUES($r,$o,$now)",("$r",value.ToString("N")),("$o",operation),("$now",Now));}

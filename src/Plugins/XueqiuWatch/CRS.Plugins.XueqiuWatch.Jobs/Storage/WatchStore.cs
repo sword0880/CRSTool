@@ -3,7 +3,7 @@ using CRS.Worker.Abstractions;
 using System.Security.Cryptography;
 using System.Text;
 using CRS.Plugins.XueqiuWatch.Core;
-using Microsoft.Data.Sqlite;
+using Dapper;
 
 namespace CRS.Plugins.XueqiuWatch.Jobs;
 
@@ -11,6 +11,7 @@ internal sealed partial class WatchStore : IDisposable
 {
     private const int ApplicationId = 1481723735;
     private readonly DbConnection db;
+    private readonly byte[]? cookieKey;
 
     public WatchStore(string directory, byte[] key, IBackgroundStartupDiagnostics? diagnostics = null, Func<DbConnection>? native = null)
     {
@@ -25,11 +26,13 @@ internal sealed partial class WatchStore : IDisposable
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "opinions.db");
         var existing = File.Exists(path);
+        if(native!=null && existing) throw new InvalidDataException("禁止对已有观点库启用隔离提供方。");
         if (native == null) SQLitePCL.Batteries_V2.Init();
         Mark(BackgroundStartupPhase.StorageDriver);
         db = native == null ? CRS.Storage.WorkerCipherConnection.Open(path, key, existing) : NativeSession.Connect(native,"watch",key);
         try
         {
+            if (native != null) cookieKey=HKDF.DeriveKey(HashAlgorithmName.SHA256,key,32,info:"CRS.Watch.Login.v1"u8.ToArray());
             Mark(BackgroundStartupPhase.StorageOpen);
             if (native == null && string.IsNullOrEmpty(Scalar("PRAGMA cipher_version")?.ToString()))
                 throw new InvalidDataException("未能启用观点库加密。");
@@ -63,7 +66,7 @@ internal sealed partial class WatchStore : IDisposable
         }
         catch
         {
-            db.Dispose();
+            Dispose();
             throw;
         }
     }
@@ -260,14 +263,12 @@ internal sealed partial class WatchStore : IDisposable
 
     private object? Scalar(string sql, DbTransaction? transaction = null, params (string Name, object Value)[] parameters)
     {
-        using var command = Command(sql, transaction, parameters);
-        return command.ExecuteScalar();
+        return db.ExecuteScalar(Relational.Statement(sql, parameters, transaction));
     }
 
     private void Execute(string sql, DbTransaction? transaction = null, params (string Name, object Value)[] parameters)
     {
-        using var command = Command(sql, transaction, parameters);
-        command.ExecuteNonQuery();
+        db.Execute(Relational.Statement(sql, parameters, transaction));
     }
 
     private DbCommand Command(string sql, DbTransaction? transaction, params (string Name, object Value)[] parameters)
@@ -280,5 +281,9 @@ internal sealed partial class WatchStore : IDisposable
         return command;
     }
 
-    public void Dispose() => db.Dispose();
+    public void Dispose()
+    {
+        if (cookieKey!=null) CryptographicOperations.ZeroMemory(cookieKey);
+        db.Dispose();
+    }
 }

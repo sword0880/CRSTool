@@ -450,6 +450,7 @@
           "CRS.Domain": "[1.0.0, )",
           "CRS.ExchangeRates": "[1.0.0, )",
           "CRS.Security": "[1.0.0, )",
+          "CRS.Storage.Native": "[1.0.0, )",
           "Dapper": "[2.1.89, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "Npgsql": "[10.0.4, )",
@@ -523,6 +524,13 @@
       },
       "crs.storage.files": {
         "type": "Project"
+      },
+      "crs.storage.native": {
+        "type": "Project",
+        "dependencies": {
+          "Dapper": "[2.1.89, )",
+          "Microsoft.Data.Sqlite.Core": "[10.0.12, )"
+        }
       },
       "crs.text": {
         "type": "Project"

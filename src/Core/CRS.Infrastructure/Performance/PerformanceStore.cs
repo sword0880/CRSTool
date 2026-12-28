@@ -4,7 +4,7 @@ using Dapper;
 
 namespace CRS.Infrastructure;
 
-/// <summary>绩效独立模块格式，所有原件、修订和历史快照进入同一 SQLCipher 库及加密备份。</summary>
+/// <summary>原件、修订和历史快照与税务共用账本连接和导入事务。</summary>
 internal sealed class PerformanceStore : IPerformanceStore
 {
     private readonly VaultSession session;
@@ -123,6 +123,13 @@ internal sealed class PerformanceStore : IPerformanceStore
             Coverage=docs.SelectMany(d=>d.Coverage).ToArray()
         };
     }
+    private static Stream OpenOriginal(DbConnection c,DbTransaction tx,long id)
+    {
+        if(c is Microsoft.Data.Sqlite.SqliteConnection local)
+            return new Microsoft.Data.Sqlite.SqliteBlob(local,"performance_documents","raw",id,readOnly:true);
+        var bytes=c.ExecuteScalar<byte[]>("SELECT raw FROM performance_documents WHERE rowid=@id AND length(raw) BETWEEN 1 AND 26214400",new{id},tx);
+        return new MemoryStream(bytes??throw new CrsException("绩效原件不可用。"),false);
+    }
     private void VerifyOriginals(DbConnection c,DbTransaction tx)
     {
         // 对恢复后的原件逐个流式复核，不将整个原件集合读入内存，也不写明文临时文件。
@@ -130,7 +137,7 @@ internal sealed class PerformanceStore : IPerformanceStore
         {
             session.Lifetime.ThrowIfCancellationRequested();
             if(row.Length is <=0 or >26214400)throw new CrsException("绩效原件大小无效。");
-            using var blob=Relational.OpenOriginal(c,tx,row.Id);
+            using var blob=OpenOriginal(c,tx,row.Id);
             var hash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(blob));
             if(hash!=row.Hash)throw new CrsException("绩效原件摘要不一致，停止读取，请恢复可信备份。");
         }

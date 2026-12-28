@@ -1,4 +1,6 @@
 using CRS.Plugins.XueqiuWatch.Core;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace CRS.Plugins.XueqiuWatch.Jobs;
 
@@ -24,7 +26,37 @@ internal sealed partial class WatchStore
         transaction.Commit();
     }
 
-    internal string? ReadLoginCookie() => Scalar("SELECT cookie FROM login_session WHERE id=1") as string;
+    internal string? ReadLoginCookie() => ReadLoginCookie(null);
+    private string? ReadLoginCookie(DbTransaction? tx)
+    {
+        var stored=Scalar("SELECT cookie FROM login_session WHERE id=1",tx) as string;
+        if(stored==null || cookieKey==null)return stored;
+        var bytes=Convert.FromBase64String(stored);
+        if(bytes.Length<28)throw new InvalidDataException("登录会话密文不完整。");
+        using var aes=new AesGcm(cookieKey,16);
+        var plain=new byte[bytes.Length-28];
+        try
+        {
+            aes.Decrypt(bytes.AsSpan(0,12),bytes.AsSpan(28),bytes.AsSpan(12,16),plain);
+            return Encoding.UTF8.GetString(plain);
+        }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+
+    private string ProtectCookie(string value)
+    {
+        if(cookieKey==null)return value;
+        using var aes=new AesGcm(cookieKey,16);
+        var plain=Encoding.UTF8.GetBytes(value);
+        try
+        {
+            var bytes=new byte[plain.Length+28];
+            RandomNumberGenerator.Fill(bytes.AsSpan(0,12));
+            aes.Encrypt(bytes.AsSpan(0,12),plain,bytes.AsSpan(28),bytes.AsSpan(12,16));
+            return Convert.ToBase64String(bytes);
+        }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+    }
 
     private WatchLoginStatus ReadLoginStatus() => ReadLoginStatus(WatchProtocol.BeijingNow);
 
@@ -83,10 +115,15 @@ internal sealed partial class WatchStore
         else
         {
             var cookie = XueqiuLoginCookie.Normalize(request.Login?.Cookie);
+            if(cookieKey!=null && cookie==ReadLoginCookie(transaction))
+            {
+                transaction.Commit();
+                return new() { Login = ReadLoginStatus() };
+            }
             Execute("""
                 INSERT INTO login_session(id,cookie,updated) VALUES(1,$cookie,$updated)
                 ON CONFLICT(id) DO UPDATE SET cookie=excluded.cookie,updated=excluded.updated WHERE cookie<>excluded.cookie
-                """, transaction, ("$cookie", cookie), ("$updated", WatchProtocol.BeijingNow.ToUnixTimeSeconds()));
+                """, transaction, ("$cookie", ProtectCookie(cookie)), ("$updated", WatchProtocol.BeijingNow.ToUnixTimeSeconds()));
         }
         if (request.Operation == "login-save" &&
             Convert.ToInt32(Scalar("SELECT changes()", transaction)) > 0)

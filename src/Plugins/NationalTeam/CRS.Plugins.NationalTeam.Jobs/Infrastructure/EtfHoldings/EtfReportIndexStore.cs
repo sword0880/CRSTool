@@ -75,7 +75,7 @@ internal sealed class EtfReportIndexStore(IMarketRepositorySession session)
             FROM nt_etf_report_page p JOIN source_fetch f ON f.fetch_id=p.fetch_id WHERE p.search_id=$s ORDER BY p.page_no
             """,("$s",id)))
         using(var reader=command.ExecuteReader())while(reader.Read())
-        {session.CheckReadLimit(references.Count+1);references.Add((reader.GetInt32(0),reader.GetString(1),reader.GetString(2),reader.GetString(3),reader.GetString(4),reader.GetString(5),reader.GetString(6),reader.GetString(7),reader.GetString(8),reader.GetString(9),reader.GetInt32(10)!=0));}
+        {session.CheckReadLimit(references.Count+1);references.Add((reader.GetInt32(0),reader.GetString(1),reader.GetString(2),reader.GetString(3),reader.GetString(4),reader.GetString(5),reader.GetString(6),reader.GetString(7),reader.GetString(8),reader.GetString(9),reader.GetBoolean(10)));}
         var now=CRS.Timing.BeijingClock.Read(session.Clock);
         var validTime=DateTimeOffset.TryParseExact(captured,"O",CultureInfo.InvariantCulture,DateTimeStyles.None,out var capturedAt)&&capturedAt<=now;
         var healthy=references.Count==count&&validTime;

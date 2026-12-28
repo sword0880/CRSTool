@@ -1,16 +1,33 @@
-global using System.Data.Common;
-global using CRS.Storage.Native;
+using System.Data.Common;
+using System.Text.RegularExpressions;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
+using Dapper;
 
 namespace CRS.Storage.Native;
 
 /// <summary>共用 ADO.NET 会话。宿主注入驱动工厂，业务插件不携带或加载第二套驱动。</summary>
 internal static class Relational
 {
+    private static readonly Regex Parameter = new(@"'(?:''|[^'])*'|\$([a-zA-Z_]\w*)", RegexOptions.Compiled);
+    private static string NormalizeParameters(string sql) => !sql.Contains('$') ? sql :
+        Parameter.Replace(sql,m=>m.Groups[1].Success ? "@"+m.Groups[1].Value : m.Value);
+    // 旧仓储的 $name 和 Dapper 的 @name 统一在此绑定，参数值从不拼入 SQL。
+    internal static CommandDefinition Statement<T>(string sql, IEnumerable<(string Name,T Value)> values,
+        DbTransaction? transaction=null, CancellationToken token=default)
+    {
+        var args = new DynamicParameters();
+        foreach (var (name,value) in values)
+        {
+            var key=name.TrimStart('$','@');
+            args.Add(key,value is DBNull ? null : (object?)value);
+        }
+        return new CommandDefinition(NormalizeParameters(sql),args,transaction,cancellationToken:token);
+    }
+
     internal static DbTransaction BeginTransaction(this DbConnection connection, bool deferred) =>
         connection is SqliteConnection sqlite ? sqlite.BeginTransaction(deferred) :
         connection.BeginTransaction(deferred ? IsolationLevel.RepeatableRead : IsolationLevel.ReadCommitted);
@@ -23,15 +40,7 @@ internal static class Relational
         command.Parameters.Add(p);
     }
 
-    internal static Stream OpenOriginal(DbConnection c, DbTransaction tx, long id)
-    {
-        if (c is SqliteConnection local) return new SqliteBlob(local,"performance_documents","raw",id,readOnly:true);
-        using var command = c.CreateCommand();
-        command.Transaction = tx;
-        command.CommandText = "SELECT raw FROM performance_documents WHERE rowid=@id AND length(raw) BETWEEN 1 AND 26214400";
-        command.Bind("@id", id);
-        return new MemoryStream(command.ExecuteScalar() as byte[] ?? throw new InvalidDataException("绩效原件不可用。"),false);
-    }
+
 }
 
 /// <summary>隔离验收入口只接受本机专用的空测试数据库。标识绑定失败时不创建替代库。</summary>
@@ -45,19 +54,29 @@ internal sealed class NativeSession : DbConnection
     internal void Track(DbCommand? command) => Volatile.Write(ref executing,command);
     private NativeSession(DbConnection inner,string area) { this.inner=inner; this.area=area; }
 
-    internal static NativeSession Connect(Func<DbConnection> factory,string area,byte[]? key=null,bool readOnly=false)
+    // 连接工厂必须返回尚未打开的本机测试连接。仅将非敏感的库名存入本地绑定。
+    internal static string Target(DbConnection c)
+    {
+        if(c.GetType().FullName!="Npgsql.NpgsqlConnection" || c.State!=ConnectionState.Closed ||
+           !c.Database.StartsWith("crs_isolated_",StringComparison.Ordinal) ||
+           !Guid.TryParseExact(c.Database[13..],"N",out _))
+            throw new InvalidOperationException("只允许新建的本机 PostgreSQL 隔离测试库。");
+        var options=new DbConnectionStringBuilder { ConnectionString=c.ConnectionString };
+        if (!options.TryGetValue("Host",out var host) || !Equals(host,"127.0.0.1") ||
+            !(options.TryGetValue("Require Auth",out var auth)||options.TryGetValue("RequireAuth",out auth)) ||
+            !string.Equals(auth.ToString(),"ScramSHA256",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("测试连接须使用本机回环地址和 SCRAM 认证。");
+        return c.Database;
+    }
+
+    internal static NativeSession Connect(Func<DbConnection> factory,string area,byte[]? key=null,bool readOnly=false,string? expected=null)
     {
         if (area is not ("ledger" or "watch" or "national" or "sources")) throw new ArgumentException(nameof(area));
         var c=factory();
         try
         {
-            if(c.GetType().FullName!="Npgsql.NpgsqlConnection" || c.State!=ConnectionState.Closed ||
-               !c.Database.StartsWith("crs_isolated_",StringComparison.Ordinal) ||
-               !Guid.TryParseExact(c.Database[13..],"N",out _))
-                throw new InvalidOperationException("只允许新建的本机 PostgreSQL 隔离测试库。");
-            var options=new DbConnectionStringBuilder { ConnectionString=c.ConnectionString };
-            if (!options.TryGetValue("Host",out var host) || !Equals(host,"127.0.0.1"))
-                throw new InvalidOperationException("禁止远程数据库。");
+            var target=Target(c);
+            if(expected!=null && target!=expected) throw new InvalidDataException("隔离账本目标不一致。");
             c.Open();
             var schema="crs_"+area;
             var identity=key==null ? "public" : Convert.ToHexString(HMACSHA256.HashData(key,Encoding.UTF8.GetBytes("CRS.Native.v1/"+area)));
@@ -92,7 +111,17 @@ internal sealed class NativeSession : DbConnection
         catch { c.Dispose();throw; }
     }
 
-    internal string Translate(string sql)=>PostgresDialect.Translate(sql,area,Affected);
+    // 作业反复执行同一参数化查询。仅缓存本会话的短模板，依赖上一条写入计数的查询逐次翻译。
+    private readonly Dictionary<string,string> templates=new(StringComparer.Ordinal);
+    internal string Translate(string sql)
+    {
+        if(sql.Length>8192 || sql.Contains("changes(",StringComparison.OrdinalIgnoreCase))
+            return PostgresDialect.Translate(sql,area,Affected);
+        if(templates.TryGetValue(sql,out var translated)) return translated;
+        translated=PostgresDialect.Translate(sql,area,Affected);
+        if(templates.Count<256) templates.Add(sql,translated);
+        return translated;
+    }
     internal void TrackChanges()
     {
         using var command=inner.CreateCommand();
@@ -119,10 +148,17 @@ internal sealed class NativeSession : DbConnection
         copy.CommandText=$"SET TRANSACTION SNAPSHOT '{id}'";
         copy.ExecuteNonQuery();
         copy.CommandText="""
-            DO $$ DECLARE t record; BEGIN
+            DO $$ DECLARE t record; col record; last_id bigint; BEGIN
             FOR t IN SELECT name FROM crs_catalog WHERE type='table' LOOP
                 EXECUTE format('CREATE TEMPORARY TABLE %I (LIKE crs_national.%I INCLUDING ALL)', t.name,t.name);
                 EXECUTE format('INSERT INTO pg_temp.%I OVERRIDING SYSTEM VALUE SELECT * FROM crs_national.%I',t.name,t.name);
+                FOR col IN SELECT attname FROM pg_attribute
+                    WHERE attrelid=to_regclass('pg_temp.'||quote_ident(t.name)) AND attidentity<>'' LOOP
+                    EXECUTE format('SELECT max(%I) FROM pg_temp.%I',col.attname,t.name) INTO last_id;
+                    IF last_id IS NOT NULL THEN
+                        PERFORM setval(pg_get_serial_sequence('pg_temp.'||quote_ident(t.name),col.attname),last_id,true);
+                    END IF;
+                END LOOP;
             END LOOP; END $$;
             """;
         copy.ExecuteNonQuery();
@@ -157,6 +193,13 @@ internal sealed class NativeCommand(NativeSession session, DbCommand command) : 
     public override void Prepare(){command.CommandText=session.Translate(CommandText);command.Prepare();}
     private T Run<T>(Func<T> run)
     {
+        // 现有表将布尔值约束为 0/1。Dapper 和显式 ADO 参数走同一映射。
+        foreach (DbParameter parameter in command.Parameters)
+            if (parameter.Value is bool flag)
+            {
+                parameter.DbType=DbType.Int32;
+                parameter.Value=flag?1:0;
+            }
         command.CommandText=session.Translate(CommandText);
         session.Track(command);
         try { return run(); }

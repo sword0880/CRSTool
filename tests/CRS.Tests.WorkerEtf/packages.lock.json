@@ -570,7 +570,9 @@
           "CRS.Documents": "[1.0.0, )",
           "CRS.Plugin.Abstractions": "[1.0.0, )",
           "CRS.Plugins.NationalTeam.Core": "[2.0.0, )",
+          "CRS.Storage.Native": "[1.0.0, )",
           "CRS.Worker.Abstractions": "[2.0.0, )",
+          "Dapper": "[2.1.89, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "SQLitePCLRaw.bundle_e_sqlcipher": "[2.1.11, )"
         }
@@ -580,7 +582,7 @@
         "dependencies": {
           "CRS.Plugin.Wpf": "[1.0.0, )",
           "CRS.Plugins.NationalTeam.Core": "[2.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.15, )",
+          "CRS.Worker.Ipc": "[2.0.17, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "DataGridExtensions": "[2.9.1, )",
           "LiveChartsCore.SkiaSharpView.WPF": "[2.0.5, )",
@@ -592,6 +594,13 @@
       },
       "crs.storage.files": {
         "type": "Project"
+      },
+      "crs.storage.native": {
+        "type": "Project",
+        "dependencies": {
+          "Dapper": "[2.1.89, )",
+          "Microsoft.Data.Sqlite.Core": "[10.0.12, )"
+        }
       },
       "crs.text": {
         "type": "Project"
@@ -613,7 +622,7 @@
       "crs.worker.etffixture": {
         "type": "Project",
         "dependencies": {
-          "CRS.Plugins.NationalTeam.Jobs": "[2.0.6, )"
+          "CRS.Plugins.NationalTeam.Jobs": "[2.0.8, )"
         }
       },
       "crs.worker.ipc": {
@@ -635,7 +644,7 @@
           "CRS.Notifications": "[1.0.0, )",
           "CRS.Storage.Files": "[1.0.0, )",
           "CRS.Update.Core": "[1.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.15, )",
+          "CRS.Worker.Ipc": "[2.0.17, )",
           "CRS.Worker.PluginHost": "[2.0.0, )",
           "CRS.Worker.Storage.Contracts": "[1.0.0, )",
           "CRS.Worker.Storage.SqlCipher": "[1.0.0, )",
@@ -652,7 +661,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.ExchangeRates": "[1.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.15, )"
+          "CRS.Worker.Ipc": "[2.0.17, )"
         }
       },
       "crs.worker.storage.relational": {
@@ -674,6 +683,12 @@
         "requested": "[8.4.2, )",
         "resolved": "8.4.2",
         "contentHash": "WadCzGEc2U+3e20avRLng4qNtt4zoOGWrdUISqJWrHe3/FSnrYjuM5Sb4yQb09LhkBXrrI4Zt3dLKgRMbItsrg=="
+      },
+      "Dapper": {
+        "type": "CentralTransitive",
+        "requested": "[2.1.89, )",
+        "resolved": "2.1.89",
+        "contentHash": "1VjFE664wnxvuhlgP8kS4PeFFF4jqD3VkbIHW6Zlc52zuibgcz5ICnIHcQXlTp6pURpPNGLV0ZpNe5x9KePJnA=="
       },
       "DataGridExtensions": {
         "type": "CentralTransitive",

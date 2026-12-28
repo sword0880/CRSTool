@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <Compile Include="../../Shared/CRS.Storage.Native/*.cs" Link="Storage/Native/%(Filename)%(Extension)" />
+    <ProjectReference Include="../../Shared/CRS.Storage.Native/CRS.Storage.Native.csproj" />
+    <Using Include="System.Data.Common" />
+    <Using Include="CRS.Storage.Native" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj" />

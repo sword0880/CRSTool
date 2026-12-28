@@ -29,12 +29,21 @@ internal sealed class VaultSession(string directory,SecretKey key) : IDisposable
     internal byte[] CopyKey()=>Use(key.Copy);
     internal SecretKey CloneKey()=>Use(key.Clone);
     private Func<DbConnection>? native;
-    internal void BindLedger(Func<DbConnection> factory) => native=factory;
+    private string? expected;
+    internal void BindLedger(Func<DbConnection>? factory)
+    {
+        using var local=Open();
+        var isolated=local.ExecuteScalar<int>("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='isolated_ledger'")==1;
+        if(isolated!=(factory!=null)) throw new CrsException("保险库与账本提供方不匹配，禁止切换或迁移已有资料。");
+        if(!isolated) return;
+        expected=local.QuerySingle<string>("SELECT target FROM isolated_ledger WHERE id=1");
+        native=factory;
+    }
     internal DbConnection OpenLedger()
     {
         if(native is null) return Open();
         var binding=CopyKey();
-        try { return NativeSession.Connect(native,"ledger",binding); }
+        try { return NativeSession.Connect(native,"ledger",binding,expected:expected); }
         finally { CryptographicOperations.ZeroMemory(binding); }
     }
     internal SqliteConnection Open(string? path=null,bool create=false)

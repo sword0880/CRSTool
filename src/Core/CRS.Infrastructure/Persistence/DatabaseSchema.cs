@@ -17,8 +17,7 @@ internal static class DatabaseSchema
             c.Execute(BaseTables+ArchiveTables+ImportHistoryIndex.Schema+$"PRAGMA user_version={CurrentVersion};",transaction:tx);
         }
         else if(version!=CurrentVersion) throw new CrsException("PostgreSQL 账本版本不兼容。");
-        if(c.ExecuteScalar<int>("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('calculations','reviews','execution_artifacts','run_execution_artifacts','calculation_import_history')",transaction:tx)!=5)
-            throw new CrsException("PostgreSQL 账本结构不完整。");
+        Validate(c,tx,CurrentVersion);
         tx.Commit();
     }
     private const string BaseTables="""
@@ -80,7 +79,7 @@ internal static class DatabaseSchema
         tx.Commit();
     }
 
-    private static void Validate(SqliteConnection c,SqliteTransaction tx,int version)
+    private static void Validate(DbConnection c,DbTransaction tx,int version)
     {
         // 比较实际列而非仅信任 user_version；未知结构不能被当作旧版自动修补。
         Columns("calculations",new[]{("id","TEXT",0L,1L),("year","INTEGER",1L,0L),("created_utc","TEXT",1L,0L),
@@ -104,7 +103,10 @@ internal static class DatabaseSchema
         void Columns(string table,(string Name,string Type,long Required,long PrimaryKey)[] expected)
         {
             var actual=c.Query<Column>("SELECT name AS Name,type AS Type,\"notnull\" AS Required,pk AS PrimaryKey FROM pragma_table_info(@Table)",new {Table=table},tx).ToArray();
-            if(actual.Length!=expected.Length || expected.Any(e=>!actual.Any(a=>a.Name==e.Name && a.Type.Equals(e.Type,StringComparison.OrdinalIgnoreCase) && a.Required==e.Required && a.PrimaryKey==e.PrimaryKey)))
+            // PostgreSQL 主键列隐含 NOT NULL，SQLite 只报告显式约束。
+            if(actual.Length!=expected.Length || expected.Any(e=>!actual.Any(a=>a.Name==e.Name &&
+                a.Type.Equals(e.Type,StringComparison.OrdinalIgnoreCase) && a.PrimaryKey==e.PrimaryKey &&
+                a.Required==(c is NativeSession && e.PrimaryKey!=0 ? 1 : e.Required))))
                 throw new CrsException("保险库业务表结构无效，不会自动重建或覆盖。");
         }
         void References(string table,(string Source,string Target,string Column)[] expected)

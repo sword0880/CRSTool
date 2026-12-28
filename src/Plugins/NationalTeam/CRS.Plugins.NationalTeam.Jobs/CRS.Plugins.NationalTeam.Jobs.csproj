@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <Compile Include="../../../Shared/CRS.Storage.Native/*.cs" Link="Storage/Native/%(Filename)%(Extension)" />
+    <ProjectReference Include="../../../Shared/CRS.Storage.Native/CRS.Storage.Native.csproj" />
+    <Using Include="System.Data.Common" />
+    <Using Include="CRS.Storage.Native" />
   </ItemGroup>
   <!-- 后台应用与仓储实体代码归 Jobs，不依赖 WPF。 -->
   <PropertyGroup><Version>2.0.8</Version></PropertyGroup>
@@ -13,6 +15,7 @@
     <EmbeddedResource Include="Resources/equity-reviewed-subsets-20261104.json" LogicalName="CRS.NationalTeam.ReviewedEquitySubsets.json" />
     <ProjectReference Include="../CRS.Plugins.NationalTeam.Core/CRS.Plugins.NationalTeam.Core.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" /><PackageReference Include="SQLitePCLRaw.bundle_e_sqlcipher" />
+    <PackageReference Include="Dapper" />
   </ItemGroup>
   <ItemGroup Condition="'$(WorkerPluginHostDirectory)' == ''">
     <ProjectReference Include="../../../Worker/CRS.Worker.Abstractions/CRS.Worker.Abstractions.csproj" />

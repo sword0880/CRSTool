@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" />
+    <InternalsVisibleTo Include="CRS.Infrastructure" />
+    <InternalsVisibleTo Include="CRS.Plugins.NationalTeam.Jobs" />
+    <InternalsVisibleTo Include="CRS.Plugins.XueqiuWatch.Jobs" />
+    <InternalsVisibleTo Include="CRS.Tests.PostgreSql" />
+  </ItemGroup>
+</Project>

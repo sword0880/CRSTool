@@ -4,6 +4,8 @@ Visual Studio 的 `tests → Plugin` 对应 `tests/Plugin`，包含插件宿主�
 
 ## 文档与数据库回归
 
+- 原生仓储使用 `dotnet run --project tests/CRS.Tests.PostgreSql -c Release -- native`。只在本机专用 PostgreSQL 17 测试实例运行，地址为 `127.0.0.1:56339`，角色为 `crstest`，需允许建库并使用 SCRAM。临时口令由当前进程环境变量 `CRS_TEST_PG_PASSWORD` 提供，不写入脚本或参数。测试新建随机数据库和临时目录，使用合成 IBKR 样本，并对照 SQLite 结果。整库副本只验证同实例复制，未验证跨实例灾备。
+
 - 从仓库根目录运行 `./tests/Verify-Markdown.ps1`，增加 `-Inventory` 可查看各文件入链、出链数。只校验本地路径和 Markdown 锚点，外部链接不联网。
 - `dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --workspace` 使用合成 SQLCipher 保险库。Windows 上在[隔离 PostgreSQL 实例](../src/Worker/CRS.Worker.Storage.PostgreSql/README.md)准备好后，追加 `postgres` 运行桌面双库、插件偏好、私有记录与加密快照恢复。测试创建随机命名的新库，完成后随隔离实例回收。请勿指向共用或正式实例。
 

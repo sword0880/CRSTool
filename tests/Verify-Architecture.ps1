@@ -26,7 +26,7 @@ Assert-Boundary ($appReferences.Count -eq 3 -and @($appReferences | Where-Object
 }).Count -eq 0) 'Application 只能引用 Domain、Common、维护与金融数据契约。'
 [xml]$infraProject = Get-Content -Raw (Join-Path $infra 'CRS.Infrastructure.csproj')
 foreach ($reference in $infraProject.SelectNodes('//ProjectReference')) {
-    Assert-Boundary ($reference.Include -match 'CRS\.(Domain|Application|Security|Documents|ExchangeRates)/CRS\.\1\.csproj$') 'Infrastructure 出现未登记依赖。'
+    Assert-Boundary ($reference.Include -match 'CRS\.(Domain|Application|Security|Documents|ExchangeRates|Storage\.Native)/CRS\.\1\.csproj$') 'Infrastructure 出现未登记依赖。'
 }
 foreach ($root in @($domain,$app)) {
     foreach ($file in Get-ChildItem $root -Filter '*.cs' -Recurse | Where-Object FullName -NotMatch '[\\/](bin|obj)[\\/]') {
@@ -90,7 +90,9 @@ foreach ($projectFile in Get-ChildItem (Join-Path $RepositoryRoot 'src') -Filter
                 $reference.GetAttribute('DevelopmentPlugin') -eq 'true'
             Assert-Boundary ($reference.Include -notmatch 'Plugins|CRS\.Plugins\.' -or $developmentBuildOnly) "宿主/税务静态引用业务插件：$($projectFile.Name)"
         } else {
-            Assert-Boundary ($reference.Include -match 'CRS\.Plugin\.(Wpf|Abstractions)/|CRS\.(Common|Documents)/|CRS\.Feed/|CRS\.Worker\.(Abstractions|Ipc)/|CRS\.Plugins\.(NationalTeam|XueqiuWatch)\.Core/') "业务插件反向依赖宿主或税务：$($projectFile.Name)"
+            $storage = $projectFile.Name -in @('CRS.Plugins.NationalTeam.Jobs.csproj','CRS.Plugins.XueqiuWatch.Jobs.csproj') -and
+                $reference.Include -eq '../../../Shared/CRS.Storage.Native/CRS.Storage.Native.csproj'
+            Assert-Boundary ($storage -or $reference.Include -match 'CRS\.Plugin\.(Wpf|Abstractions)/|CRS\.(Common|Documents)/|CRS\.Feed/|CRS\.Worker\.(Abstractions|Ipc)/|CRS\.Plugins\.(NationalTeam|XueqiuWatch)\.Core/') "业务插件反向依赖宿主或税务：$($projectFile.Name)"
         }
     }
 }

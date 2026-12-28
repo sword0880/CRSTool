@@ -3,6 +3,7 @@ using CRS.Worker.Abstractions;
 using CRS.Worker.Service;
 using CRS.Worker.Storage.PostgreSql;
 using Npgsql;
+if (args is ["native"]) { await NativeStoreChecks.Run(); return; }
 
 if (args is ["large"]) { LargeOpenChecks.Run(); return; }
 if (args is ["large-child"]) { LargeOpenChecks.Sample(); return; }

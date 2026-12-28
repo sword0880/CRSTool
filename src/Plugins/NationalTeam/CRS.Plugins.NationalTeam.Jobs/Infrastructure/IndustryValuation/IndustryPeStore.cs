@@ -136,7 +136,7 @@ internal sealed class IndustryPeStore
             _session.OperationCancellation.ThrowIfCancellationRequested();
             var id=reader.GetString(0);if(!wanted.Contains(id))continue;_session.CheckReadLimit(captures.Count+1);
             var expectedDay=DateOnly.ParseExact(reader.GetString(4),"yyyy-MM-dd",CultureInfo.InvariantCulture);
-            captures.Add(id,(reader.GetString(1),reader.GetString(2),reader.GetString(4),reader.GetInt32(5)==1&&OfficialIndustryPeSource.Matches(reader.GetString(3),expectedDay),reader.GetInt32(6)==1));
+            captures.Add(id,(reader.GetString(1),reader.GetString(2),reader.GetString(4),reader.GetBoolean(5)&&OfficialIndustryPeSource.Matches(reader.GetString(3),expectedDay),reader.GetBoolean(6)));
         }
         // 禁用留存并非原件通过验证。仍检查官方来源、日期、解析版本、时间、质量问题与登记摘要。
         var structuredOnly=_session.RawEvidence.DiscardsPayloads;

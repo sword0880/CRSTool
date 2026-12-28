@@ -13,6 +13,8 @@ public sealed class SourceRequestPolicy : ISourceRequestPolicy
     public SourceRequestPolicy(string directory, Func<DbConnection>? native=null)
     {
         Directory.CreateDirectory(directory);
+        if(native!=null && File.Exists(Path.Combine(directory,"source-policy.db")))
+            throw new InvalidDataException("禁止对已有来源策略库启用隔离提供方。");
         db = native==null ? CRS.Plugins.NationalTeamWatch.Infrastructure.PublicResearchSqlite.Open(Path.Combine(directory,"source-policy.db"))
             : NativeSession.Connect(native,"sources");
         try

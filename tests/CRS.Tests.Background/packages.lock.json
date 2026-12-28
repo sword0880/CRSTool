@@ -368,7 +368,9 @@
         "type": "Project",
         "dependencies": {
           "CRS.Plugins.XueqiuWatch.Core": "[1.0.0, )",
+          "CRS.Storage.Native": "[1.0.0, )",
           "CRS.Worker.Abstractions": "[2.0.0, )",
+          "Dapper": "[2.1.89, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "SQLitePCLRaw.bundle_e_sqlcipher": "[2.1.11, )"
         }
@@ -378,6 +380,13 @@
       },
       "crs.storage.files": {
         "type": "Project"
+      },
+      "crs.storage.native": {
+        "type": "Project",
+        "dependencies": {
+          "Dapper": "[2.1.89, )",
+          "Microsoft.Data.Sqlite.Core": "[10.0.12, )"
+        }
       },
       "crs.text": {
         "type": "Project"
@@ -421,7 +430,7 @@
           "CRS.Notifications": "[1.0.0, )",
           "CRS.Storage.Files": "[1.0.0, )",
           "CRS.Update.Core": "[1.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.15, )",
+          "CRS.Worker.Ipc": "[2.0.17, )",
           "CRS.Worker.PluginHost": "[2.0.0, )",
           "CRS.Worker.Storage.Contracts": "[1.0.0, )",
           "CRS.Worker.Storage.SqlCipher": "[1.0.0, )",
@@ -439,7 +448,7 @@
         "type": "Project",
         "dependencies": {
           "CRS.ExchangeRates": "[1.0.0, )",
-          "CRS.Worker.Ipc": "[2.0.15, )"
+          "CRS.Worker.Ipc": "[2.0.17, )"
         }
       },
       "crs.worker.storage.relational": {
@@ -455,6 +464,12 @@
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "SQLitePCLRaw.bundle_e_sqlcipher": "[2.1.11, )"
         }
+      },
+      "Dapper": {
+        "type": "CentralTransitive",
+        "requested": "[2.1.89, )",
+        "resolved": "2.1.89",
+        "contentHash": "1VjFE664wnxvuhlgP8kS4PeFFF4jqD3VkbIHW6Zlc52zuibgcz5ICnIHcQXlTp6pURpPNGLV0ZpNe5x9KePJnA=="
       },
       "MailKit": {
         "type": "CentralTransitive",

@@ -36,7 +36,7 @@ internal sealed partial class SqlCipherVaultBackend : IVaultStorageBackend
         {
             lock(gate)
             {
-                if (session is null) return null;
+                if (session is null || NativeLedger!=null) return null;
                 return session.Use(() =>
                 {
                     using var connection=session.Open();
@@ -73,6 +73,13 @@ internal sealed partial class SqlCipherVaultBackend : IVaultStorageBackend
                 using(var temporary=new VaultSession(staging,created.Key))
                 {
                     _=new LocalStore(temporary,true);
+                    if(NativeLedger!=null)
+                    {
+                        using var target=NativeLedger();
+                        using var local=temporary.Open();
+                        local.Execute("CREATE TABLE isolated_ledger(id INTEGER PRIMARY KEY CHECK(id=1), target TEXT NOT NULL)");
+                        local.Execute("INSERT INTO isolated_ledger VALUES(1,@name)",new{name=NativeSession.Target(target)});
+                    }
                     VaultFiles.AtomicWrite(VaultFiles.EnvelopePath(staging),JsonSerializer.SerializeToUtf8Bytes(created.Envelope));
                     temporary.Verify();
                     using var check=VaultKeyManager.Unlock(created.Envelope,password);
@@ -164,6 +171,7 @@ internal sealed partial class SqlCipherVaultBackend : IVaultStorageBackend
     /// <summary>恢复先认证容器、核对摘要和加密库完整性，成功后才将暂存目录提交到新空位置。</summary>
     public Task RestoreAsync(string backupPath,string targetDirectory,string secret,bool useRecovery,string newPassword,CancellationToken cancellation=default)
     {
+        if(NativeLedger!=null) throw new CrsException("本机单库备份只能恢复至独立 SQLCipher 保险库。");
         var generation=CaptureOperation();
         return Task.Run(()=>
         {

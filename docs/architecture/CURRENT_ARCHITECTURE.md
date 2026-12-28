@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 领域与应用 | CRS.Domain、CRS.Application | 业务规则、用例和应用端口；不依赖 WPF、MCP 或具体数据库 |
 | 基础设施与安全 | CRS.Infrastructure、CRS.Security | 数据访问、加密、安全机制和外部基础设施适配 |
-| 通用能力 | CRS.Common、CRS.Timing、CRS.Serialization、CRS.Text、CRS.Net.Http、CRS.Concurrency、CRS.Storage.Files、CRS.Documents、CRS.Feed、CRS.ExchangeRates、CRS.Maintenance.Contracts、CRS.FinancialData.Contracts | Common 保留通用机制和旧类型转发。Documents 处理文档，ExchangeRates 读取和校验报价，Maintenance.Contracts 定义清理任务和日志设置 |
+| 通用能力 | CRS.Common、CRS.Timing、CRS.Serialization、CRS.Text、CRS.Net.Http、CRS.Concurrency、CRS.Storage.Files、CRS.Storage.Native、CRS.Documents、CRS.Feed、CRS.ExchangeRates、CRS.Maintenance.Contracts、CRS.FinancialData.Contracts | Common 保留通用机制和旧类型转发。Documents 处理文档，ExchangeRates 读取和校验报价，Maintenance.Contracts 定义清理任务和日志设置 |
 | WPF 桌面 | CRS.Desktop.Wpf、CRS.Plugin.Abstractions、CRS.Plugin.Wpf、CRS.PluginHost、src/Plugins | 主窗口、导航、设置、插件 UI、用户交互及 Worker 更新客户端协调 |
 | Worker 后台 | CRS.Worker.Abstractions、CRS.Worker.Ipc、CRS.Worker.PluginHost、CRS.Worker.PluginRunner、CRS.Worker.Service | 后台契约、授权 IPC、插件执行、Quartz 调度、持久任务、健康和维护 |
 | AI | CRS.AI.Contracts、CRS.AI.Query、CRS.AI.Adapters、CRS.AI.Infrastructure、CRS.AI.Transport、CRS.AI.Gateway、CRS.AI.Client、CRS.AI.Models | 统一只读工具契约、查询、协议适配、审计、Gateway、MCP/Responses 入口和模型供应商适配 |
@@ -106,7 +106,7 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Domain | 无 | 交易事实、FIFO、税务及绩效规则 |
 | CRS.Application | CRS.Common, CRS.Domain, CRS.Maintenance.Contracts | 用例、端口、冻结结果、DesktopWorkflow |
 | CRS.Security | 无 | 密码学、认证和保险库机制 |
-| CRS.Infrastructure | CRS.ExchangeRates, CRS.Domain, CRS.Application, CRS.Security, CRS.Documents | 券商解析、持久化、汇率、导出、装配 |
+| CRS.Infrastructure | CRS.Storage.Native, CRS.ExchangeRates, CRS.Domain, CRS.Application, CRS.Security, CRS.Documents | 券商解析、持久化、汇率、导出、装配 |
 | CRS.Desktop.Wpf | CRS.Application, CRS.Infrastructure, CRS.Installer.Core, CRS.PluginHost, CRS.Worker.Ipc, CRS.AI.Models | 桌面进程，具体基础设施仅由 Composition 装配 |
 | CRS.Plugin.Abstractions | CRS.Common | 桌面插件的 BCL 契约 |
 | CRS.Concurrency | 无 | 查询优先级、公平调度、等待上限及读取作用域。纯 BCL |
@@ -116,6 +116,7 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Net.Http | 无 | 有界 HTTP 正文读取、Retry-After 解析。纯 BCL |
 | CRS.Common | CRS.Timing, CRS.Serialization, CRS.Text, CRS.Net.Http, CRS.Concurrency, CRS.FinancialData.Contracts, CRS.Maintenance.Contracts, CRS.Storage.Files | 通用机制与旧类型转发 |
 | CRS.Storage.Files | 无 | 物理路径、已核验原件、认证文件与暂存文档。纯 BCL，无数据库依赖 |
+| CRS.Storage.Native | 无 | Dapper 参数绑定、SQLite 和隔离 PostgreSQL 会话、方言及事务。宿主注入驱动工厂，Jobs 可独立打包 |
 | CRS.FinancialData.Contracts | 无 | 金融数据读取网关、设置和请求响应类型。纯 BCL，无供应商实现 |
 | CRS.Maintenance.Contracts | 无 | 清理任务、日志设置和原件保留标记。纯 BCL，无宿主依赖 |
 | CRS.ExchangeRates | 无 | 官方汇率读取、报价快照校验和历史年度汇率格式。只引用 BCL |
@@ -152,10 +153,10 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Plugins.Demo | CRS.Plugin.Wpf | 桌面页面验证插件 |
 | CRS.Plugins.Heartbeat | CRS.Worker.Abstractions | 后台心跳插件 |
 | CRS.Plugins.NationalTeam.Core | CRS.Common | ETF 领域与只读契约文件实体归属 Core；无跨项目源码链接 |
-| CRS.Plugins.NationalTeam.Jobs | CRS.Plugins.NationalTeam.Core, CRS.Worker.Abstractions, CRS.Plugin.Abstractions, CRS.Common, CRS.Documents | 后台采集、市场库、来源策略及查询 |
+| CRS.Plugins.NationalTeam.Jobs | CRS.Storage.Native, CRS.Plugins.NationalTeam.Core, CRS.Worker.Abstractions, CRS.Plugin.Abstractions, CRS.Common, CRS.Documents | 后台采集、市场库、来源策略及查询 |
 | CRS.Plugins.NationalTeamWatch | CRS.Plugins.NationalTeam.Core, CRS.Worker.Ipc, CRS.Plugin.Wpf | ETF 桌面展示，经 IPC 读取及提交管理命令 |
 | CRS.Plugins.XueqiuWatch.Core | 无 | 雪球观点模型、验证、证券候选与数据契约 |
-| CRS.Plugins.XueqiuWatch.Jobs | CRS.Plugins.XueqiuWatch.Core, CRS.Worker.Abstractions | 通过 Worker 管理员管道访问插件 SQLCipher 观点库；直接调用雪球作者与原帖 API |
+| CRS.Plugins.XueqiuWatch.Jobs | CRS.Storage.Native, CRS.Plugins.XueqiuWatch.Core, CRS.Worker.Abstractions | 通过 Worker 管理员管道访问插件 SQLCipher 观点库；直接调用雪球作者与原帖 API |
 | CRS.Plugins.XueqiuWatch.Wpf | CRS.Documents, CRS.Plugins.XueqiuWatch.Core, CRS.Worker.Ipc, CRS.Plugin.Wpf | 观察名单及 Excel 导入、观点录入、横向股票矩阵与个股明细 |
 | CRS.Tests.Domain | 领域和复杂度门禁 |
 | CRS.Tests.Application | 用例和历史复算 |
@@ -171,7 +172,7 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Tests.SectorResearch | 行业质量、估值研究与反方规则 |
 | CRS.Tests.SectorUi | 行业研究界面、分类导航与查询取消 |
 | CRS.Storage.Transfer | 独立维护工具和 API，SQLCipher 迁移、PostgreSQL 加密备份、定时回滚演练、失败告警与提交后复核。命令不启用目标，不参与 Worker 发行 |
-| CRS.Tests.PostgreSql | 本地 PostgreSQL 来源预算与 SQLCipher 任务库的联合契约、故障和重启验证 |
+| CRS.Tests.PostgreSql | 任务和预算联合契约、故障和重启验证。另用合成税务交易、雪球和国家队资料做双库仓储回归 |
 | CRS.Tests.Background | Worker、管道、权限和调度 |
 | CRS.Tests.Installer | 安装管理器的发行校验、事务和恢复回归 |
 | CRS.Tests.DesktopInstaller | 隔离 Windows 实际快捷方式、安装中断与重复恢复验证 |

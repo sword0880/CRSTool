@@ -9,7 +9,21 @@
 - 页资源 `CRS.Preferences.Read.v1` 和 `CRS.Preferences.Write.v1` 只提供宿主绑定插件标识后的 BCL 委托。旧宿主没有端口时仍可开关目录，不持久化偏好。插件卸载不删库，端口不持有插件程序集。宿主锁定后旧仓储失效。进程内插件没有操作系统沙箱。
 - 工作区使用独立版本表，首次创建时事务建表，未知版本拒绝打开。数据按保险库和用途派生独立密钥，记录正文采用 AES-GCM，认证范围含记录键与修订。数据库仍可见不透明作用域、键、修订和数据大小。禁止把隐私信息放入插件键名。外部库需自行防止旧快照回放并独立备份。
 - 切换只改连接，不复制历史。SQLCipher 保险库继续统一负责密钥、认证、历史计算、绩效与完整备份。`IEncryptedVaultArchive` 只写用户主动创建的已验证加密容器，分块回读校验后提交。提取、恢复至新目录并复核后才能选择新库。详细见[备份管理](../implementation/DATABASE_BACKUP_MANAGEMENT.md)。
-- 既有 SQLCipher 主账本、雪球 Worker 私有库与国家队 SQLite 市场库未改为 PostgreSQL 原生表。若需替换，按仓储逐项实现等价事务、密钥恢复与离线迁移，保留原库并以独立金额和资料对账作为切换依据。禁止用桌面选项隐式改绑后台。
+- 主账本、雪球和国家队的 PostgreSQL 原生表只开放给隔离测试装配。桌面工作区选项不改绑这些仓储，正式库仍保留原提供方和备份方式。
+
+## Dapper 和原生仓储
+
+[CRS.Storage.Native](../../src/Shared/CRS.Storage.Native/NativeSession.cs) 负责共用连接、Dapper 参数绑定和事务。逐行处理和 SQLite 增量读取保留 ADO.NET。宿主注入未打开的连接，Jobs 独立携带存储程序集，无需引用税务层。业务和插件用例使用原仓储接口，切换提供方无需改查询。
+
+| 入口 | 默认 | 隔离 PostgreSQL |
+| --- | --- | --- |
+| `VaultStorageProviders.IsolatedPostgres` | SQLCipher | `crs_ledger` 保存计算、复核、执行归档、导入历史和绩效原件。SQLCipher 保留本机认证和目标绑定 |
+| `WatchStore` 的 `native` 工厂 | SQLCipher | `crs_watch` 复用观点库版本升级。登录 Cookie 单独派生密钥并以 AES-GCM 加密 |
+| `NationalTeamStorageProviders.IsolatedPostgres` | SQLite | `crs_national` 保存市场数据，`crs_sources` 保存来源策略。原件继续由本地文件仓储管理 |
+
+[PostgresDialect](../../src/Shared/CRS.Storage.Native/PostgresDialect.cs) 只适配仓储已使用的语法，涵盖元数据、标识列、二进制、日期、JSON、分页和冲突写入。Dapper 不会自动转换方言。增加 SQL Server 或 MySQL 等提供方时，数据层仍需接入驱动、建表及版本处理、查询方言、异常映射和恢复流程，并通过相同的契约测试。
+
+隔离入口限定本机 IPv4 回环、SCRAM 和 `crs_isolated_<32位随机十六进制>` 库名。测试创建新库和新目录，仅使用合成输入。主账本与观点库会验证密钥绑定。普通 PostgreSQL 原生表中的税务金额、交易原件和观点正文仍可由数据库管理员读取，绑定不能替代加密。隔离账本禁止生成仅含本机认证库的单库备份。正式启用前须验证静态数据保护、主库与认证库联合恢复、完整业务查询、并发、故障及独立金额对账。
 
 ## 必须遵循的边界
 
@@ -24,10 +38,10 @@
 
 | 范围 | 当前边界 | 仍需处理 |
 | --- | --- | --- |
-| 绩效 | Application的IPerformanceStore屏蔽具体数据库；导入及版本元数据在实现内同事务 | PerformanceStore内部仍含SQLite方言、DDL、容量PRAGMA和VaultSession；替换时应整体提供另一适配器并复用仓储契约验收 |
+| 绩效 | IPerformanceStore 屏蔽具体数据库，双库共用导入、原件校验和税务提交事务 | 补齐跨库金额对账、容量边界与历史全量重放 |
 | Worker 任务和共享来源预算 | 默认 SQLCipher，Windows 可选构建按任务仓储和预算契约装配 [PostgreSQL 适配器](../../src/Worker/CRS.Worker.Storage.PostgreSql/README.md) | 独立工具迁移、复核、绑定。单写者租约和断线锁定仍须遵守，隔离测试不等同于正式部署 |
-| 保险库 | VaultManager转发IVaultStorageBackend；SQLCipher认证、计算/绩效仓储、锁定和备份属于同一适配器族 | 新提供方必须完整实现会话与安全能力并验证数据迁移；当前只内置SQLCipher |
-| 国家队插件 | NationalTeamStorageProviders以sqlite族提供市场仓储和来源策略；EtfStore拥有ETF核心，MarketDatabaseSession拥有连接，初始化独立 | 旧加密库须显式离线保留式导出和正式维护回读；新提供方仍需完整契约与迁移验收 |
+| 保险库 | VaultManager 转发 IVaultStorageBackend，认证仍由 SQLCipher 管理 | 隔离原生账本仍缺联合备份和正式迁移验收 |
+| 国家队插件 | 市场仓储和来源策略同组选择，预警准备使用独立快照 | 需覆盖完整采集与预警数据、旧库离线迁移和维护恢复 |
 
 ISourceBudgetStore由注册表串行调用并接管释放。Save必须持久、原子，损坏/未知状态必须拒绝使用；当前本地实现保留原数据库格式、密钥派生、冷却与故障锁定。内存替身仅用于验证规则独立性，不是生产替代数据库。
 

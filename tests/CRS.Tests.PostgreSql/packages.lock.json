@@ -184,6 +184,7 @@
           "CRS.Domain": "[1.0.0, )",
           "CRS.ExchangeRates": "[1.0.0, )",
           "CRS.Security": "[1.0.0, )",
+          "CRS.Storage.Native": "[1.0.0, )",
           "Dapper": "[2.1.89, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "Npgsql": "[10.0.4, )",
@@ -220,7 +221,9 @@
           "CRS.Documents": "[1.0.0, )",
           "CRS.Plugin.Abstractions": "[1.0.0, )",
           "CRS.Plugins.NationalTeam.Core": "[2.0.0, )",
+          "CRS.Storage.Native": "[1.0.0, )",
           "CRS.Worker.Abstractions": "[2.0.0, )",
+          "Dapper": "[2.1.89, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "SQLitePCLRaw.bundle_e_sqlcipher": "[2.1.11, )"
         }
@@ -232,7 +235,9 @@
         "type": "Project",
         "dependencies": {
           "CRS.Plugins.XueqiuWatch.Core": "[1.0.0, )",
+          "CRS.Storage.Native": "[1.0.0, )",
           "CRS.Worker.Abstractions": "[2.0.0, )",
+          "Dapper": "[2.1.89, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "SQLitePCLRaw.bundle_e_sqlcipher": "[2.1.11, )"
         }
@@ -248,6 +253,13 @@
       },
       "crs.storage.files": {
         "type": "Project"
+      },
+      "crs.storage.native": {
+        "type": "Project",
+        "dependencies": {
+          "Dapper": "[2.1.89, )",
+          "Microsoft.Data.Sqlite.Core": "[10.0.12, )"
+        }
       },
       "crs.storage.transfer": {
         "type": "Project",
