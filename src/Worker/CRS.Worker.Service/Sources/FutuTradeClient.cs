@@ -62,12 +62,13 @@ internal sealed record FutuTradeQuery(string Endpoint, string Path, string Query
     internal static readonly string[] Markets = ["HK", "US", "HKCC"];
 
     public static FutuTradeQuery Accounts() => new("accounts", Root + "authorized_trd_accs", "");
+    public static FutuTradeQuery Funds(string account) => new("funds", $"{Root}{Id(account)}/funds", "currency=USD");
     public static FutuTradeQuery Positions(string account) => new("positions", $"{Root}{Id(account)}/positions", "");
     public static FutuTradeQuery Fills(string account, string market, long start, long end, string? page = null) =>
         new("fills", $"{Root}{Id(account)}/fills_history",
             (page is null ? "" : $"page_flag={Cursor(page)}&") + $"page_size=50&start={Time(start)}&end={Time(end)}&trd_market={Market(market)}");
-    public static FutuTradeQuery CashLogs(string account, long start, long end) =>
-        new("cash-logs", $"{Root}{Id(account)}/cash_logs", $"begin_time={Time(start)}&end_time={Time(end)}&page_size=20");
+    public static FutuTradeQuery CashLogs(string account, long start, long end, string? page = null) =>
+        new("cash-logs", $"{Root}{Id(account)}/cash_logs", $"begin_time={Time(start)}&end_time={Time(end)}&page_size=20" + (page is null ? "" : $"&page_flag={Cursor(page)}"));
     public static FutuTradeQuery Fees(string account, string order) => new("fees", $"{Root}{Id(account)}/orders/{Id(order)}/fees", "");
 
     /// <summary>分页游标原样放进查询串并参与签名，所以只接受无需 URL 编码的字符。</summary>

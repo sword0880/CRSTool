@@ -115,6 +115,57 @@ internal static class FutuTradingProbeChecks
                       sources.Snapshot().Single(x => x.Source == "FUTU").State == "Cooldown", "限流停止并冷却");
             }
 
+            using (var sources = Budget(root,key))
+            {
+                var service = Service(repo,sources,handler);
+                const string owner = "S-1-5-21-123";
+                Check((await service.ReadAccountAsync(owner,new("accounts"),default)).Status=="NotConfigured","行情授权不能读取个人账户");
+                handler.PublicKey = repo.SavePersonalFutu(owner,new(0,Generate:true)).PublicKey;
+                repo.SavePersonalFutu(owner,new(1,true,AppKey));
+                handler.Reset(("authorized_trd_accs",AccountsBody),("/positions",PositionsBody),("/cash_logs",CashBody),
+                    ("/funds","""{"s":"ok","d":{"currency":"USD","cash":"15.5","total_assets":"120.00"}}"""));
+                var list = await service.ReadAccountAsync(owner,new("accounts"),default);
+                var account = list.Accounts!.Single();
+                Check(!JsonSerializer.Serialize(list).Contains(AccountId) && account.Label.Contains(AccountId[^4..]),"账户遮罩");
+                var other = "S-1-5-21-124";
+                repo.SavePersonalFutu(other,new(0,Generate:true));
+                repo.SavePersonalFutu(other,new(1,true,AppKey));
+                Check((await service.ReadAccountAsync(other,new("positions",account.Reference),default)).Status=="Expired","其他 SID 不可复用引用");
+                var funds = await service.ReadAccountAsync(owner,new("funds",account.Reference),default);
+                Check(funds.Rows![0].Value==120m && funds.Rows[1].Value==15.5m,"只读资金");
+                var positions = await service.ReadAccountAsync(owner,new("positions",account.Reference),default);
+                Check(positions.Rows!.Single() is { Symbol:"HK.00700", Quantity:2100, Cost:null },"未确认有效的成本留空");
+                var cash = await service.ReadAccountAsync(owner,new("cash",account.Reference),default);
+                Check(cash.Cursor!=null && cash.Rows!.Single().Value==-38858.71m,"资金首页");
+                Check((await service.ReadAccountAsync(owner,new("US",account.Reference,cash.Cursor),default)).Status=="Expired","游标绑定数据集");
+                Check((await service.ReadAccountAsync(owner,new("cash",account.Reference,cash.Cursor),default)).Status=="InvalidCursor","拒绝重复游标");
+                foreach (var (dataset,section,size,route) in new[] { ("US","order_fills",50,"/fills_history"),("cash","cash_logs",20,"/cash_logs") })
+                {
+                    string Page(int start,int count,bool complete) => JsonSerializer.Serialize(new { s="ok",d=new Dictionary<string,object>
+                    {
+                        ["completed"]=complete, ["page_flag"]=complete ? "" : "next1",
+                        [section]=Enumerable.Range(start,count).Select(i=>new { deal_id="d"+i,code="US.TEST",qty=i,
+                            create_time=1709251210000000,cash_change=i,created_time="01/01/2026 10:00:00" })
+                    }});
+                    handler.Reset((route,Page(1,size,false)));
+                    var original=await service.ReadAccountAsync(owner,new(dataset,account.Reference),default);
+                    handler.Reset((route,Page(size+1,1,true)));
+                    var values=new List<decimal?>();
+                    while (true)
+                    {
+                        Check(original.Status=="Ok" && original.Rows!.Length<=10,"本机管道每页上限");
+                        values.AddRange(original.Rows!.Select(x=>x.Quantity??x.Value));
+                        if (original.Cursor==null) break;
+                        original=await service.ReadAccountAsync(owner,new(dataset,account.Reference,original.Cursor),default);
+                    }
+                    Check(values.SequenceEqual(Enumerable.Range(1,size+1).Select(n=>(decimal?)n)) &&
+                        handler.Queries.Single().Contains("page_flag=next1"),"上下游拆页无重漏");
+                }
+                Console.WriteLine("PASS 富途账户资金、持仓、SID 隔离、重复游标拦截、51 笔成交与 21 笔流水分页");
+                repo.SavePersonalFutu(owner,new(2,true));
+                Check((await service.ReadAccountAsync(owner,new("positions",account.Reference),default)).Status=="Expired","配置修订号失效");
+            }
+
             // 停用后不再请求。
             repo.SaveFutu(new(2, false));
             using (var sources = Budget(root, key))

@@ -43,6 +43,7 @@ public partial class MainWindow : FluentWindow
         shell.Settings?.Cleanup.StopTaskMonitoring();
         shell.Settings?.ClearSecurityInputs();
         shell.Reports.ClearSensitiveInputs(); // 锁定也清空导出密码，不能随页面缓存继续保留。
+        shell.Accounts.ClearForLock();
         shell.Performance.ClearForLock(); // 绩效与税务同样属于敏感会话，锁定时取消并清理。
         shell.Dashboard.ClearForLock();
         CloseAiForLock(shell);
@@ -54,7 +55,7 @@ public partial class MainWindow : FluentWindow
         ["dashboard"] = typeof(DashboardPage), ["import"] = typeof(ImportPage), ["trades"] = typeof(TradesPage),
         ["fifo"] = typeof(FifoPage), ["rates"] = typeof(ExchangeRatesPage), ["tax"] = typeof(TaxCalculationPage),
         ["review"] = typeof(ReconciliationPage), ["reports"] = typeof(ReportsPage), ["history"] = typeof(HistoryPage),
-        ["performance"] = typeof(PerformancePage), ["ai-history"] = typeof(AiChatHistoryPage)
+        ["accounts"] = typeof(InvestmentAccountsPage), ["performance"] = typeof(PerformancePage), ["ai-history"] = typeof(AiChatHistoryPage)
     };
     public MainWindow(ShellViewModel shell,bool startWorkspace=true)
     {
@@ -74,6 +75,7 @@ public partial class MainWindow : FluentWindow
 
     private async Task CleanupClosedWorkspaceAsync(ShellViewModel shell)
     {
+        shell.Accounts.ClearForLock();
         forceClose=true;shell.StatusBar.Stop();shell.Settings?.Cleanup.StopTaskMonitoring();taskPageLifetime.Cancel();
         ClearPluginHeader();PluginContent.Content=null;ExtensionsGroup.MenuItems.Clear();
         foreach (var item in pluginItems)
@@ -360,16 +362,24 @@ public partial class MainWindow : FluentWindow
     {
         Navigation.IsPaneOpen=!Navigation.IsPaneOpen;
     }
-    private void OnSettings(object sender, System.Windows.RoutedEventArgs e)
+    private void OnSettings(object sender, System.Windows.RoutedEventArgs e) => OpenSettings(null);
+    internal void OpenSettings(string? broker)
     {
         CloseCompactNavigation();
         var shell = (ShellViewModel)DataContext;
         if (!shell.State.IsIdle || shell.Settings is null) return;
         try
         {
+            shell.Accounts.BeforeSettings();
             shell.Settings.Reload();
             DesktopDiagnostics.Page("设置");
             var dialog=new SettingsWindow(shell.Settings) { Owner = this };
+            if (broker!=null)
+            {
+                shell.Settings.SectionSearch="";
+                shell.Settings.SelectedSection=shell.Settings.Sections.Single(x=>x.Key=="financial-data");
+                dialog.SelectAccount(broker);
+            }
             if(ShowSettings is null) dialog.ShowDialog(); else ShowSettings(dialog);
             if(forceClose)return;
             shell.AiAssistant.RefreshModel();

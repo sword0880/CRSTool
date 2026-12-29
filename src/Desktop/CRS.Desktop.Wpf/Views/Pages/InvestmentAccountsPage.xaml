@@ -1,0 +1,131 @@
+<Page x:Class="CRS.DesktopClient.Views.Pages.InvestmentAccountsPage"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <Page.Resources>
+  <BooleanToVisibilityConverter x:Key="Show"/>
+  <Style TargetType="Border" x:Key="Summary">
+   <Setter Property="Background" Value="{DynamicResource BrandSurfaceAltBrush}"/>
+   <Setter Property="CornerRadius" Value="7"/><Setter Property="Padding" Value="14,10"/>
+  </Style>
+  <Style TargetType="TextBlock" x:Key="Metric">
+   <Setter Property="FontSize" Value="17"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Margin" Value="0,5,0,0"/><Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+ </Page.Resources>
+ <Grid Margin="{DynamicResource UiPageInset}">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+   <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <DockPanel Margin="0,0,0,12">
+   <CheckBox DockPanel.Dock="Right" Content="隐藏金额和数量" IsChecked="{Binding Hidden}" VerticalAlignment="Center"/>
+   <TextBlock Text="投资账户" Style="{StaticResource PageTitle}" Margin="0,0,16,0"/>
+   <TextBlock Text="只读 · 本机保险库" Style="{StaticResource UiHintText}" VerticalAlignment="Center"/>
+  </DockPanel>
+  <WrapPanel Grid.Row="1" IsEnabled="{Binding Ready}">
+   <ComboBox ItemsSource="{Binding Scopes}" SelectedItem="{Binding Scope}" DisplayMemberPath="Label" Width="165" Height="32" Margin="0,0,8,6" AutomationProperties.Name="账户范围"/>
+   <Button Content="读取富途" Command="{Binding FutuCommand}" Style="{DynamicResource UiPrimaryButton}" Padding="14,5" Margin="0,0,6,6"/>
+   <Button Content="读取 IBKR" Command="{Binding IbkrCommand}" Padding="14,5" Margin="0,0,6,6"/>
+   <Button Content="打开报表" Command="{Binding ImportCommand}" Padding="12,5" Margin="0,0,6,6"/>
+   <Button Content="富途设置" Tag="FUTU" Click="Configure" Padding="12,5" Margin="0,0,6,6"/>
+   <Button Content="IBKR 设置" Tag="IBKR" Click="Configure" Padding="12,5" Margin="0,0,6,6"/>
+   <Button Content="移除快照" Click="Remove" Padding="12,5" Margin="0,0,0,6" Visibility="{Binding HasAccount,Converter={StaticResource Show}}"/>
+  </WrapPanel>
+  <DockPanel Grid.Row="2" Margin="0,4,0,10">
+   <Button DockPanel.Dock="Right" Content="取消读取" Command="{Binding CancelCommand}" Visibility="{Binding Busy,Converter={StaticResource Show}}" Padding="12,4"/>
+   <TextBlock Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center"/>
+  </DockPanel>
+  <Border Grid.Row="3" Style="{StaticResource Summary}" Margin="0,0,0,10" Visibility="{Binding Choosing,Converter={StaticResource Show}}" IsEnabled="{Binding Ready}">
+   <StackPanel>
+    <WrapPanel>
+     <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Choice}" DisplayMemberPath="Label" AutomationProperties.Name="待确认账户" Width="290" Margin="0,0,8,0"/>
+     <Button Content="{Binding ConfirmText}" Command="{Binding AcceptCommand}" Style="{DynamicResource UiPrimaryButton}" Padding="16,5"/>
+     <Button Content="放弃" Command="{Binding CancelCommand}" Padding="12,5" Margin="8,0,0,0"/>
+    </WrapPanel>
+    <TextBlock Text="{Binding Preview}" TextWrapping="Wrap" Margin="0,7,0,0"/>
+   </StackPanel>
+  </Border>
+  <UniformGrid Grid.Row="4" Columns="3" Margin="0,0,0,12">
+   <Border Style="{StaticResource Summary}" Margin="0,0,6,0"><StackPanel>
+    <TextBlock Text="已报告净资产 · 分币种" Style="{StaticResource UiHintText}"/><TextBlock Text="{Binding Net}" Style="{StaticResource Metric}"/>
+   </StackPanel></Border>
+   <Border Style="{StaticResource Summary}" Margin="3,0"><StackPanel>
+    <TextBlock Text="已报告现金" Style="{StaticResource UiHintText}"/><TextBlock Text="{Binding Cash}" Style="{StaticResource Metric}"/>
+   </StackPanel></Border>
+   <Border Style="{StaticResource Summary}" Margin="6,0,0,0"><StackPanel>
+    <TextBlock Text="当前范围" Style="{StaticResource UiHintText}"/><TextBlock Text="{Binding Count}" Style="{StaticResource Metric}"/>
+   </StackPanel></Border>
+  </UniformGrid>
+  <Grid Grid.Row="5">
+   <TabControl x:Name="Details" Background="Transparent" BorderThickness="0" Padding="0,8,0,0">
+    <TabItem Header="账户汇总" Padding="18,7">
+     <DataGrid x:Name="OverviewGrid" ItemsSource="{Binding Overview}" AutoGenerateColumns="False" IsReadOnly="True" ClipboardCopyMode="None" FrozenColumnCount="1" CanUserAddRows="False" RowHeight="34" HeadersVisibility="Column" Style="{StaticResource UiReadOnlyDataGrid}">
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="账户" Binding="{Binding Label}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="净资产" Binding="{Binding Nav}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="现金" Binding="{Binding Cash}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="持仓 / 成交 / 流水" Binding="{Binding Counts}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="来源" Binding="{Binding Source}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="覆盖期间" Binding="{Binding Period}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="读取时间" Binding="{Binding Updated}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="覆盖说明" Binding="{Binding Coverage}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+      </DataGrid.Columns>
+     </DataGrid>
+    </TabItem>
+    <TabItem Header="持仓" Padding="18,7">
+     <DataGrid x:Name="PositionsGrid" ItemsSource="{Binding Positions}" AutoGenerateColumns="False" IsReadOnly="True" ClipboardCopyMode="None" FrozenColumnCount="1" CanUserAddRows="False" RowHeight="34" HeadersVisibility="Column" Style="{StaticResource UiReadOnlyDataGrid}">
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="证券" Binding="{Binding Symbol}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="账户" Binding="{Binding Account}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="类型 / 方向" Binding="{Binding Kind}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="币种" Binding="{Binding Currency}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="数量" Binding="{Binding Quantity}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="单位成本" Binding="{Binding Cost}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="标记价" Binding="{Binding Price}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="市值" Binding="{Binding Value}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+      </DataGrid.Columns>
+     </DataGrid>
+    </TabItem>
+    <TabItem Header="成交明细" Padding="18,7">
+     <DataGrid x:Name="TradesGrid" ItemsSource="{Binding Trades}" AutoGenerateColumns="False" IsReadOnly="True" ClipboardCopyMode="None" FrozenColumnCount="1" CanUserAddRows="False" RowHeight="34" HeadersVisibility="Column" Style="{StaticResource UiReadOnlyDataGrid}">
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="证券" Binding="{Binding Symbol}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="来源时间" Binding="{Binding Time}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="账户" Binding="{Binding Account}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="类型 / 方向" Binding="{Binding Kind}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="币种" Binding="{Binding Currency}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="数量" Binding="{Binding Quantity}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="成交价" Binding="{Binding Price}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="成交额" Binding="{Binding Value}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="费用" Binding="{Binding Fee}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+      </DataGrid.Columns>
+     </DataGrid>
+    </TabItem>
+    <TabItem Header="资金流水" Padding="18,7">
+     <DataGrid x:Name="MovementsGrid" ItemsSource="{Binding Movements}" AutoGenerateColumns="False" IsReadOnly="True" ClipboardCopyMode="None" FrozenColumnCount="1" CanUserAddRows="False" RowHeight="34" HeadersVisibility="Column" Style="{StaticResource UiReadOnlyDataGrid}">
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="来源时间" Binding="{Binding Time}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="账户" Binding="{Binding Account}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="类型 / 方向" Binding="{Binding Kind}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="证券" Binding="{Binding Symbol}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="币种" Binding="{Binding Currency}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="变动金额" Binding="{Binding Value}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+      </DataGrid.Columns>
+     </DataGrid>
+    </TabItem>
+    <TabItem Header="对账与同步" Padding="18,7">
+     <DataGrid x:Name="CoverageGrid" ItemsSource="{Binding Overview}" AutoGenerateColumns="False" IsReadOnly="True" ClipboardCopyMode="None" FrozenColumnCount="1" CanUserAddRows="False" RowHeight="34" HeadersVisibility="Column" Style="{StaticResource UiReadOnlyDataGrid}">
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="账户" Binding="{Binding Label}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="覆盖说明" Binding="{Binding Coverage}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="覆盖期间" Binding="{Binding Period}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="读取时间" Binding="{Binding Updated}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+      </DataGrid.Columns>
+     </DataGrid>
+    </TabItem>
+   </TabControl>
+   <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,45,0,0" Visibility="{Binding Empty,Converter={StaticResource Show}}">
+    <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" FontSize="16" Text="尚未添加投资账户"/>
+    <TextBlock Margin="0,8,0,0" Text="读取富途、IBKR，或打开富途年度 XLSX 和 Activity Flex XML。" Style="{StaticResource UiHintText}"/>
+   </StackPanel>
+  </Grid>
+  <TextBlock Grid.Row="6" Margin="0,8,0,0" Style="{StaticResource UiHintText}" TextWrapping="Wrap" Text="按来源时间展示，IBKR 截至报表日。币种分别列示，时点可能不同。— 表示未提供，空表请核对覆盖说明。"/>
+ </Grid>
+</Page>

@@ -200,6 +200,15 @@ public partial class ImportViewModel : ObservableObject
         RefreshFlexStatus();
     }
 
+    internal void ReloadFlex()
+    {
+        QueryId = "";
+        TokenExpiry = null;
+        Token = "";
+        TokenCleared?.Invoke();
+        RefreshFlexStatus();
+    }
+
     private void RefreshFlexStatus()
     {
         if (vault is null) { FlexStatusLabel = "服务令牌仅本次会话使用"; return; }

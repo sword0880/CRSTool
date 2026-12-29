@@ -45,13 +45,26 @@ public sealed partial class BackgroundRuntime
             return Reply("Ok",await financialData.FetchAsync("performance",query,token));
         }
         if (!caller.CanManage) return Reply("Forbidden");
-        if (request.Command == "SaveFutuSettings")
+        if (request.Command == "GetPersonalFutu")
+        {
+            using var personal = financialData.ReadPersonalFutu(caller.Sid);
+            return Reply("Ok", personal.Settings);
+        }
+        if (request.Command == "ReadFutuAccount")
+        {
+            var read = JsonSerializer.Deserialize<FutuAccountRead>(request.Payload ?? "");
+            if (read is null) return Reply("InvalidRequest");
+            var page = await financialData.ReadAccountAsync(caller.Sid, read, token);
+            return Reply("Ok", page);
+        }
+        if (request.Command is "SaveFutuSettings" or "SavePersonalFutu")
         {
             try
             {
                 var edit = JsonSerializer.Deserialize<FutuEdit>(request.Payload ?? "");
                 if (edit is null) return Reply("InvalidSettings");
-                var saved = financialData.SaveFutu(edit);
+                var saved = request.Command == "SavePersonalFutu"
+                    ? financialData.SavePersonalFutu(caller.Sid, edit) : financialData.SaveFutu(edit);
                 repository.Audit(caller.Sid, request.RequestId, request.Command, "Ok");
                 return Reply("Ok", saved);
             }

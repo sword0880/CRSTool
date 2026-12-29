@@ -11,6 +11,9 @@ public partial class SettingsViewModel : ObservableObject
 {
     private readonly IDesktopSettingsService service;
     private readonly IVaultService? vault;
+    internal IVaultService? AccountVault => vault;
+    internal event Action? FlexChanged;
+    internal void NotifyFlexChanged() => FlexChanged?.Invoke();
     public WorkspaceState State { get; }
     public DataCleanupViewModel Cleanup{get;}
     public AiModelSettingsViewModel AiModels { get; }

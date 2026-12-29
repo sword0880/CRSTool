@@ -525,7 +525,7 @@ internal static class SettingsViewChecks
         model.SelectedSection=model.Sections[0];
         Console.WriteLine("PASS 登录方式：真实单选控件32轮切换、清理页面中的刷新、组内取消选中均无递归；未保存时不修改验证方式。");
     }
-    private sealed class Settings:IDesktopSettingsService
+    internal sealed class Settings:IDesktopSettingsService
     {
         public DesktopSettings Load()=>new("D:\\CRS\\data","D:\\CRS\\logs");
         public Task SaveAsync(DesktopSettings settings)=>Task.CompletedTask;

@@ -61,5 +61,46 @@
         <TextBlock x:Name="FutuMessage" TextWrapping="Wrap" Margin="0,8,0,0" FontWeight="SemiBold"/>
        </StackPanel>
       </TabItem>
+      <TabItem Header="富途账户" Padding="16,8">
+       <StackPanel x:Name="TradePane" IsVisibleChanged="TradeVisibility" Margin="0,14,0,0">
+        <TextBlock Text="富途账户 · 只读" Style="{DynamicResource UiSectionTitle}"/>
+        <TextBlock Margin="0,8,0,14" TextWrapping="Wrap" Text="使用独立的 RSA-SHA256 AppKey。私钥保存在本机 Worker 加密库，按 Windows 用户隔离。配置和读取需要管理员权限。"/>
+        <WrapPanel>
+         <Button x:Name="CreatePair" Click="GenerateTrade" Content="生成公钥" Padding="14,6"/>
+         <Button x:Name="CopyPair" Click="CopyTrade" Content="复制公钥" Padding="14,6"/>
+         <TextBlock VerticalAlignment="Center" Margin="14,0,0,0"><Hyperlink Click="OpenFutu">打开富途控制台 ↗</Hyperlink></TextBlock>
+        </WrapPanel>
+        <TextBlock Margin="0,16,0,6" Text="AppKey ID · 已保存时留空保留"/>
+        <PasswordBox x:Name="TradeKey" AutomationProperties.Name="富途账户 AppKey ID" MaxLength="256" Height="32"/>
+        <CheckBox x:Name="TradeEnabled" Content="启用账户读取" Margin="0,12,0,4"/>
+        <CheckBox x:Name="TradeConfirmed" Content="已在控制台核对，仅授权 trade:read，未授权交易写入"/>
+        <WrapPanel Margin="0,14,0,12">
+         <Button Content="保存配置" x:Name="TradeSave" Style="{DynamicResource UiPrimaryButton}" Click="SaveTrade" Padding="14,6"/>
+         <Button Content="测试账户读取" Click="TestTrade" Padding="14,6" Margin="8,0"/>
+         <Button Content="清除配置" Click="DeleteTrade" Padding="14,6"/>
+        </WrapPanel>
+        <TextBlock x:Name="TradeStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+       </StackPanel>
+      </TabItem>
+      <TabItem Header="盈透 IBKR" Padding="16,8">
+       <StackPanel x:Name="IbkrPane" IsVisibleChanged="IbkrVisibility" Margin="0,14,0,0">
+        <TextBlock Text="盈透证券 · Activity Flex" Style="{DynamicResource UiSectionTitle}"/>
+        <TextBlock Margin="0,8,0,14" TextWrapping="Wrap" Text="在 IBKR 客户端门户的 Flex Queries 中创建 Activity 查询并启用 Flex Web Service。投资账户和数据导入共用此配置。"/>
+        <TextBlock Text="查询 ID（Query ID）"/>
+        <TextBox x:Name="IbkrQuery" AutomationProperties.Name="IBKR 查询 ID" MaxLength="20" Height="32" Margin="0,5,0,12"/>
+        <TextBlock Text="服务令牌（Token） · 已保存时留空保留"/>
+        <PasswordBox x:Name="IbkrToken" AutomationProperties.Name="IBKR 服务令牌" MaxLength="128" Height="32" Margin="0,5,0,12"/>
+        <TextBlock Text="声明到期日（可选，仅用于提醒）"/>
+        <DatePicker x:Name="IbkrExpiry" AutomationProperties.Name="令牌到期日" Width="180" HorizontalAlignment="Left" Margin="0,5,0,12"/>
+        <TextBlock x:Name="IbkrState" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <WrapPanel Margin="0,14,0,12">
+         <Button x:Name="IbkrSave" Content="保存到保险库" Style="{DynamicResource UiPrimaryButton}" Click="SaveIbkr" Padding="14,6"/>
+         <Button Content="测试下载" Click="TestIbkr" Padding="14,6" Margin="8,0"/>
+         <Button Content="清除配置" Click="DeleteIbkr" Padding="14,6"/>
+        </WrapPanel>
+        <TextBlock x:Name="IbkrStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        <TextBlock Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,10,0,0" Text="测试使用当前输入或已保存的令牌，请求截至昨天的近 30 天报表。只核对模板，不保存报表。令牌仅存入个人加密保险库，不发送至 Worker。"/>
+       </StackPanel>
+      </TabItem>
     </TabControl>
 </UserControl>

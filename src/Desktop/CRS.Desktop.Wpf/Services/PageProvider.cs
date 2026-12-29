@@ -22,6 +22,7 @@ internal sealed class PageProvider(ShellViewModel shell) : INavigationViewPagePr
             : pageType == typeof(ReconciliationPage) ? new ReconciliationPage(shell)
             : pageType == typeof(ReportsPage) ? new ReportsPage(shell)
             : pageType == typeof(HistoryPage) ? new HistoryPage(shell)
+            : pageType == typeof(InvestmentAccountsPage) ? new InvestmentAccountsPage(shell)
             : pageType == typeof(PerformancePage) ? new PerformancePage(shell)
             : pageType == typeof(AiChatHistoryPage) ? new AiChatHistoryPage(shell) : null;
         // 所有内置页共享同一有限视口，避免表格和图表在导航外层滚动器中无限扩高。

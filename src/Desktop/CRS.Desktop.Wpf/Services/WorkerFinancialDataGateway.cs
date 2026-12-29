@@ -23,6 +23,10 @@ internal sealed class WorkerFinancialDataGateway : IFinancialDataGateway
     public Task<FutuSettings> SaveFutuAsync(FutuEdit edit) => SendAsync<FutuSettings>("SaveFutuSettings", edit, CancellationToken.None);
     public Task<FutuResult> QueryFutuAsync(string? code) => SendAsync<FutuResult>(
         code is null ? "TestFutuSettings" : "FetchFutuSnapshot", code, CancellationToken.None);
+    internal Task<FutuSettings> PersonalAsync(FutuEdit? edit,CancellationToken token) =>
+        SendAsync<FutuSettings>(edit == null ? "GetPersonalFutu" : "SavePersonalFutu",edit,token);
+    internal Task<FutuAccountPage> AccountsAsync(FutuAccountRead read,CancellationToken token) =>
+        SendAsync<FutuAccountPage>("ReadFutuAccount",read,token);
     private async Task<T> SendAsync<T>(string command,object? data,CancellationToken token)
     {
         var reply=await client.SendAsync(new(WorkerProtocol.Version,Guid.NewGuid(),command,Payload:data is string raw ? raw : data is null ? null : JsonSerializer.Serialize(data)),token);

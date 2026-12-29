@@ -13,6 +13,7 @@ public sealed class ShellViewModel : ObservableObject
     /// <summary>独立 Worker 的只读全局状态，不覆盖业务页面操作提示。</summary>
     public ShellStatusBarViewModel StatusBar { get; }
     internal CRS.Worker.Ipc.BackgroundPipeClient WorkerClient { get; }
+    public InvestmentAccountsViewModel Accounts { get; }
     public ImportViewModel Import { get; }
     public ResultsViewModel Results { get; }
     public HistoryViewModel History { get; }
@@ -41,6 +42,8 @@ public sealed class ShellViewModel : ObservableObject
         WorkerClient = workerClient ?? new();
         StatusBar = new(WorkerClient, Settings?.Cleanup);
         Import = new(State, () => { NavigateRequested?.Invoke("tax"); _ = History.RefreshCommand.ExecuteAsync(null); }, vault);
+        Accounts = new(State,vault);
+        if (Settings != null) Settings.FlexChanged += Import.ReloadFlex;
         Dashboard = new(State, Performance, settings, page => NavigateRequested?.Invoke(page), year =>
         {
             Import.Year = year;

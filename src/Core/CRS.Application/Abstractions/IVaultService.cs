@@ -21,6 +21,9 @@ public interface IVaultService : IDisposable
     IbkrFlexCredential? IbkrFlexCredential=>null;
     /// <summary>保存或替换 Flex 配置。token 为空时保留原令牌；clear 删除本机副本。</summary>
     Task SaveIbkrFlexAsync(IbkrFlexEdit edit)=>throw new CrsException("当前不支持保存 IBKR Flex 令牌。");
+    Task<AccountSnapshot[]> ReadAccountsAsync(CancellationToken token) => Task.FromResult<AccountSnapshot[]>([]);
+    Task StoreAccountAsync(string key, AccountSnapshot? snapshot, CancellationToken token) =>
+        throw new CrsException("当前工作区不支持投资账户缓存。");
     VaultBackupCapacity? BackupCapacity { get; }
     bool PhoneVerificationEnabled { get; }
     AuthenticationState Authentication { get; }

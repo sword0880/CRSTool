@@ -16,7 +16,7 @@ public partial class FinancialDataSettingsView : UserControl
         HithinkPane.IsVisibleChanged+=async (_,_)=>{if(HithinkPane.IsVisible) await RunAsync(()=>gateway.ReadSettingsAsync(CancellationToken.None));else ClearInputs();};
         Loaded+=async (_,_)=>{if(HithinkPane.IsVisible) await RunAsync(()=>gateway.ReadSettingsAsync(CancellationToken.None));};
     }
-    public void ClearInputs(){FutuAppKey.Clear();KeyBox.Clear();ClearBox.IsChecked=false;}
+    public void ClearInputs(){ClearBrokerInputs();FutuAppKey.Clear();KeyBox.Clear();ClearBox.IsChecked=false;}
     private async void RefreshClick(object sender,RoutedEventArgs e)=>await RunAsync(()=>gateway.ReadSettingsAsync(CancellationToken.None));
     private async void SaveClick(object sender,RoutedEventArgs e)
     {

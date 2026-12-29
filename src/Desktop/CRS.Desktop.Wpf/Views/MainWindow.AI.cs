@@ -106,6 +106,11 @@ public partial class MainWindow
                 Navigation.SelectedItem is Wpf.Ui.Controls.NavigationViewItem { TargetPageType: { } pageType }
                     ? pageProvider.FindCreatedPage(pageType) : null;
 
+            if (surface is Pages.InvestmentAccountsPage)
+            {
+                shell.AiAssistant.Status = "投资账户包含个人财务数据，此页不提供助手截图。";
+                return;
+            }
             if (surface is not { IsVisible: true })
             {
                 shell.AiAssistant.Status = "当前页面尚未完成布局，请稍后再截取。";

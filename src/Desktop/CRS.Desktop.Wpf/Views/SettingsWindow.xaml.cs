@@ -7,6 +7,7 @@ namespace CRS.DesktopClient.Views;
 
 public partial class SettingsWindow : FluentWindow
 {
+    internal void SelectAccount(string broker) => FinancialDataSection.SelectAccount(broker);
     private bool locking;
     public bool RequiresPhoneEnrollment {get;private set;}
     public void AttachBackup(DatabaseBackupViewModel model)=>StorageSection.AttachBackup(model);

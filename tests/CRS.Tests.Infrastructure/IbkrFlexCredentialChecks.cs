@@ -36,6 +36,26 @@ internal static class IbkrFlexCredentialChecks
         Check(!saved.ToString().Contains(Token) && !new IbkrFlexEdit("1", Token, null).ToString().Contains(Token), "ToString 不含令牌");
         Check(saved.Status(new(2027, 12, 20)) is { ExpiresSoon: true, Expired: false } && saved.Status(new(2028, 1, 1)).Expired, "到期提醒");
 
+        var xml = Path.Combine(path,"synthetic.xml");
+        await File.WriteAllTextAsync(xml, """
+          <FlexQueryResponse type="AF"><FlexStatements><FlexStatement accountId="U1234567" fromDate="20261201" toDate="20261220">
+          <AccountInformation currency="USD"/>
+          <EquitySummaryInBase><EquitySummaryByReportDateInBase reportDate="20261220" total="3000"/></EquitySummaryInBase>
+          <Trades><Trade levelOfDetail="EXECUTION" tradeID="1" symbol="EXAMPLE" quantity="10" tradePrice="25"/>
+          <Trade levelOfDetail="EXECUTION" tradeID="1" symbol="EXAMPLE" quantity="10" tradePrice="25"/>
+          <Trade levelOfDetail="ORDER" tradeID="1" quantity="10"/></Trades>
+          <OpenPositions><OpenPosition levelOfDetail="SUMMARY" symbol="EXAMPLE" currency="USD" position="10" positionValue="278"/></OpenPositions>
+          <CashReport><CashReportCurrency levelOfDetail="Currency" currency="USD" endingCash="2722"/></CashReport>
+          </FlexStatement></FlexStatements></FlexQueryResponse>
+          """);
+        var snapshot=(await AccountReports.FileAsync(xml,default)).Single();
+        Check(snapshot.NetAssets==3000 && snapshot.Lines.Length==3 && snapshot.Coverage.Contains("流水") &&
+            !snapshot.Label.Contains("U1234567"),"账户投影、缺口、汇总过滤、成交去重、账号遮罩");
+        await vault.StoreAccountAsync(snapshot.Key,snapshot,default);
+        await vault.StoreAccountAsync(snapshot.Key,snapshot,default);
+        await Reject(()=>vault.StoreAccountAsync(snapshot.Key,snapshot with { To=snapshot.To.AddDays(-1) },default),"旧报表不覆盖");
+        Check((await vault.ReadAccountsAsync(default)).Single().Lines.Length==3,"快照幂等入库");
+        File.Delete(xml);
         // 令牌为空表示保留原令牌，只改查询 ID 与到期日。
         await vault.SaveIbkrFlexAsync(new("778900", "  ", null));
         Check(vault.IbkrFlexCredential is { QueryId: "778900", Token: Token, DeclaredExpiry: null }, "留空保留原令牌");
@@ -45,6 +65,9 @@ internal static class IbkrFlexCredentialChecks
         Check(vault.IbkrFlexCredential is null, "锁定后不可读取令牌");
         await vault.UnlockAsync(path, password); now += 30; await vault.VerifyTotpAsync(vault.CodeForTest());
         Check(vault.IbkrFlexCredential?.Token == Token, "重新解锁后令牌仍在");
+        Check((await vault.ReadAccountsAsync(default)).Single().NetAssets==3000,"重新解锁后恢复快照");
+        await vault.StoreAccountAsync(snapshot.Key,null,default);
+        Check((await vault.ReadAccountsAsync(default)).Length==0,"移除账户缓存");
 
         await vault.SaveIbkrFlexAsync(new("778900", Replacement, null));
         Check(vault.IbkrFlexCredential?.Token == Replacement, "替换令牌");
