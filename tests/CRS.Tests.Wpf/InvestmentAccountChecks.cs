@@ -7,6 +7,7 @@ using CRS.DesktopClient.Views.Pages;
 using CRS.DesktopClient.Views.Settings;
 using CRS.DesktopClient.ViewModels;
 using CRS.Infrastructure;
+using CRS.Worker.Ipc;
 
 internal static partial class WorkspaceWindowChecks
 {
@@ -46,6 +47,61 @@ internal static partial class WorkspaceWindowChecks
             vm.Hidden=true;
             if (vm.Trades.Any(x=>x.Quantity!="••••" || x.Price!="••••") || grid.ClipboardCopyMode!=DataGridClipboardCopyMode.None)
                 throw new Exception("金额遮罩错误");
+            vm.Hidden=false;
+            var day=ibkr.To;
+            var a=ibkr with {Currency="USD",NetAssets=10000,Coverage="已读取报表",
+                Rates=[new(day,"USD","CNY",7m,"IBKR"),new(day,"HKD","CNY",0.875m,"IBKR")],
+                Lines=[..ibkr.Lines,new("持仓","DEMO","STK NASDAQ","USD",20,Value:2000),new("余额","","期末现金","USD",Value:8000)]};
+            var b=ibkr with {Key="futu-api",Source="富途 API",Label="富途 ••••9001",Currency="USD",NetAssets=15000,
+                Coverage="现金折美元",Lines=[new("持仓","US.DEMO","LONG STOCK","USD",30,Value:3000),
+                new("持仓","HK.00700","LONG STOCK","HKD",100,Value:40000),new("余额","","现金折合","USD",Value:7000),
+                new("成交","US.DEMO","BUY OK","USD",30,100,Time:"2025-01-01 13:30:00")]};
+            vm.Display([a,b]);
+            if (vm.Net!="CNY 175,000.00" || vm.Securities!="CNY 70,000.00" || vm.Cash!="CNY 105,000.00" ||
+                vm.Combined.Single(x=>x.Symbol=="US.DEMO") is not {Quantity:"50.00",Report:"CNY 35,000.00"})
+                throw new Exception("跨账户折算或数量错误");
+            tabs.SelectedIndex=1;
+            window.Width=1280;
+            await Task.Delay(350);
+            if (((DataGrid)page.FindName("CombinedGrid")).Items.Count!=2) throw new Exception("合并持仓表格未绑定");
+            Capture(window,Path.Combine(directory,"combined.png"));
+            tabs.SelectedItem=page.FindName("HistoryTab");
+            await Task.Delay(350);
+            Capture(window,Path.Combine(directory,"history.png"));
+            vm.Currency="USD";
+            if (vm.Net!="USD 25,000.00" || vm.Securities!="USD 10,000.00" ||
+                vm.Positions.Single(x=>x.Symbol=="HK.00700").Converted!="USD 5,000.00") throw new Exception("切换报告币失败");
+            vm.Search="us.demo";
+            if (vm.Trades.Length!=1) throw new Exception("代码过滤错误");
+            vm.HistoryFrom=new DateTime(2025,1,2);
+            if (vm.Trades.Length!=0) throw new Exception("日期过滤错误");
+            vm.ClearHistoryFilterCommand.Execute(null);
+            if (vm.Trades.Length!=3 || vm.Trades.Last().Source!="富途 API") throw new Exception("历史合并排序错误");
+            vm.Hidden=true;
+            if (vm.Combined.Any(x=>x.Quantity!="••••" || x.Report!="••••" || x.Weight!="••••")) throw new Exception("合并持仓遮罩错误");
+            vm.Hidden=false;
+            vm.Currency="CNY";
+            vm.Display([a,b with {To=day.AddDays(-1)}]);
+            if (!vm.Net.Contains("小计") || vm.Combined.Any(x=>x.Weight!="—")) throw new Exception("异日或缺率误报");
+            vm.Display([a,b,..futu]);
+            if (!vm.CanLink || !vm.ValuationHint.Contains("待关联")) throw new Exception("未关联年报重复合计");
+            tabs.SelectedIndex=6;
+            window.Width=1040;
+            await Task.Delay(350);
+            vm.RateDate=day;
+            vm.Usd="7.1";
+            vm.Hkd="0.875";
+            await vm.SaveRatesCommand.ExecuteAsync(null);
+            if (!vm.Net.StartsWith("CNY 177,500.00") || vault.AccountOptions.Rates.Length!=2) throw new Exception("手工汇率未生效");
+            await Task.Delay(450);
+            var rates=(DataGrid)page.FindName("RatesGrid");
+            if (!rates.IsVisible || rates.Items.Count!=vm.Rates.Length ||
+                !rates.Items.OfType<ValuationRateRow>().Any(r=>r.Source=="手工" && r.Rate=="7.1"))
+                throw new Exception("汇率表格未正确绑定");
+            Capture(window,Path.Combine(directory,"rates.png"));
+            vm.ApiAccount=vm.ApiAccounts.Last();
+            await vm.LinkCommand.ExecuteAsync(null);
+            if (!vm.ValuationHint.Contains("已关联") || vault.AccountOptions.FileLinks.Count!=1) throw new Exception("账户关联未保存");
             var settings = new SettingsWindow(shell.Settings!){ Owner=window,ShowActivated=false };
             shell.Settings!.SelectedSection=shell.Settings.Sections.Single(s=>s.Key=="financial-data");
             settings.SelectAccount("IBKR");
@@ -64,8 +120,85 @@ internal static partial class WorkspaceWindowChecks
                 throw new Exception("IBKR 设置未同步导入");
             Capture(settings,Path.Combine(directory,"ibkr.png"));
             settings.Close();
+            tabs.SelectedIndex=5;
+            window.Width=1200;
+            var today=DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).DateTime);
+            var since=today.AddDays(-210);
+            vm.SyncStart=since.ToDateTime(TimeOnly.MinValue);
+            vm.SyncOnOpen=true;
+            await vm.SaveSyncCommand.ExecuteAsync(null);
+            if (!vault.AccountOptions.SyncOnOpen || vault.AccountOptions.SyncFrom!=since) throw new Exception("自动同步设置未保存");
+            var flexCalls=new List<TransactionWindow>();
+            var interrupt=true;
+            vm.ReadFlex=(c,w,t)=>
+            {
+                flexCalls.Add(w);
+                if (interrupt && flexCalls.Count==3) throw new CRS.Domain.CrsException("模拟报表中断");
+                return Task.FromResult(new[]{a with {From=w.From,To=w.To,ExecutionSection=true,
+                    Lines=[..a.Lines,new("成交","DEMO","BUY","USD",1,Time:w.From.ToString("yyyy-MM-dd"),EventKey:"fill-"+w.From.DayNumber)]}});
+            };
+            vm.Display([]);
+            await vm.IbkrCommand.ExecuteAsync(null);
+            vm.Choice=vm.Choices.Single();
+            if (vault.Accounts.Count!=0) throw new Exception("预览阶段写库");
+            await vm.AcceptCommand.ExecuteAsync(null);
+            if (flexCalls.Count!=3 || !vm.Status.Contains("未完成") || vault.Accounts[a.Key].Sync?.Windows.Single().From!=flexCalls[1].From)
+                throw new Exception("中断后进度错误 "+vm.Status);
+            interrupt=false;
+            var failed=flexCalls.Last();
+            flexCalls.Clear();
+            await vm.OpenAsync();
+            if (flexCalls.Count!=3 || flexCalls[1]!=failed || vault.Accounts[a.Key].Sync?.Windows.Single().From!=since)
+                throw new Exception("自动续传重读已完成区间 "+vm.Status);
+            var executions=vm.Trades.Length;
+            flexCalls.Clear();
+            await vm.SyncHistoryCommand.ExecuteAsync(null);
+            if (flexCalls.Count!=1 || vm.Trades.Length!=executions) throw new Exception("IBKR 增量重复入库");
+            var queries=new List<FutuAccountRead>();
+            var stamp=DateTimeOffset.UtcNow;
+            var expired=true;
+            var partial=true;
+            vm.ReadFutuPage=(request,t)=>
+            {
+                queries.Add(request);
+                if (request.Dataset=="accounts") return Task.FromResult(new FutuAccountPage("Ok",
+                    Accounts:[new("ref",b.Label,["US","HK"],b.Key,1)]));
+                if (request.To<today && expired) { expired=false; return Task.FromResult(new FutuAccountPage("Expired")); }
+                if (request.To<today && partial && request.Dataset=="cash") return Task.FromResult(new FutuAccountPage("Unavailable"));
+                FutuAccountRow[] rows=request.Dataset switch
+                {
+                    "funds"=>[new("","净资产","USD",Value:15000),new("","现金折合","USD",Value:7000)],
+                    "positions"=>[new("US.DEMO","LONG STOCK","USD",30,Value:3000)],
+                    "US"=>[new("US.DEMO","BUY OK","USD",1,100,Time:request.From!.Value.ToString("yyyy-MM-dd"),EventKey:"f"+request.From.Value.DayNumber)],
+                    _=>[]
+                };
+                return Task.FromResult(new FutuAccountPage("Ok",Rows:rows,AccountKey:b.Key,AsOf:stamp,From:request.From,To:request.To));
+            };
+            await vm.FutuCommand.ExecuteAsync(null);
+            vm.Choice=vm.Choices.Single();
+            await vm.AcceptCommand.ExecuteAsync(null);
+            await vm.AcceptCommand.ExecuteAsync(null);
+            if (!vm.Status.Contains("未完成") || queries.Count(q=>q.Dataset=="accounts")!=2 ||
+                vault.Accounts[b.Key].Lines.Count(x=>x.Section=="成交")!=1) throw new Exception("富途授权续期或半段误入库 "+vm.Status);
+            partial=false;
+            queries.Clear();
+            await vm.SyncHistoryCommand.ExecuteAsync(null);
+            if (queries.Count(q=>q.Dataset=="positions")!=1 || queries.Count(q=>q.Dataset=="US")!=8 ||
+                vault.Accounts[b.Key].Sync?.Windows.Single()!=new TransactionWindow(since,today.AddDays(-1)) ||
+                vault.Accounts[b.Key].NetAssets!=15000 || !vm.Status.Contains("同步完成")) throw new Exception("富途历史补齐失败 "+vm.Status);
+            queries.Clear();
+            await vm.SyncHistoryCommand.ExecuteAsync(null);
+            if (queries.Count(q=>q.Dataset=="US")!=1 || vault.Accounts[b.Key].Lines.Count(l=>l.Section=="成交")!=8)
+                throw new Exception("富途重复回填");
+            await Task.Delay(400);
+            if (!((DatePicker)page.FindName("SyncStartPicker")).IsVisible || ((DataGrid)page.FindName("CoverageGrid")).Items.Count!=2)
+                throw new Exception("同步界面未绑定");
+            Capture(window,Path.Combine(directory,"sync.png"));
+            Console.WriteLine("PASS WPF 模拟双券商首次补齐、授权续期、失败窗口回滚、进页续传、跨账户增量幂等");
             window.PrepareLock();
-            if (vm.Trades.Length!=0 || vm.Overview.Length!=0 || vm.Scopes.Length!=0) throw new Exception("锁定后残留");
+            if (vm.Trades.Length!=0 || vm.Overview.Length!=0 || vm.Scopes.Length!=0 || vm.Combined.Length!=0 ||
+                vm.Rates.Length!=0 || vm.Usd!="" || vm.FileAccount!=null || vm.ApiAccount!=null) throw new Exception("锁定后残留");
+            Console.WriteLine("PASS WPF 跨账户合并、报告币切换、历史筛选、异日小计、汇率保存与富途关联");
             Console.WriteLine("PASS 投资账户双券商文件、WPF 汇总与成交、账户筛选、金额遮罩、IBKR 设置与锁定清理");
         }
         finally { window.PrepareLock(); window.Close(); }

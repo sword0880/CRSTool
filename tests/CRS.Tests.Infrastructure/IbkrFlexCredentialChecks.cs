@@ -58,14 +58,17 @@ internal static class IbkrFlexCredentialChecks
         Check((await vault.ReadAccountsAsync(default)).Single().Lines.Length==3,"快照幂等入库");
         var execution=snapshot.Lines.Single(x=>x.Section=="成交");
         Check(execution.EventKey?.Length==64 && snapshot.Rates?.Single().Rate==0.125m,"成交编号及报表汇率");
-        var earlier=snapshot with {To=snapshot.To.AddDays(-1),NetAssets=12,
+        var earlier=snapshot with {To=snapshot.To.AddDays(-1),NetAssets=12,Sync=new("test",[new(snapshot.From,snapshot.To.AddDays(-1))],DateTimeOffset.UtcNow),
             Lines=[execution,execution with {EventKey="other"},new("流水","","利息","USD",Value:1,Time:"2026-12-05")]};
         await vault.StoreAccountAsync(snapshot.Key,earlier,default);
         await vault.StoreAccountAsync(snapshot.Key,earlier,default);
         var history=(await vault.ReadAccountsAsync(default)).Single();
+        Check(history.Sync?.Windows.Single()==new TransactionWindow(snapshot.From,snapshot.To.AddDays(-1)),"旧报表同步进度与成交原子保存");
         Check(history.To==snapshot.To && history.NetAssets==3000 && history.Lines.Length==5 &&
             history.Lines.Count(x=>x.Section=="成交")==2 && history.Lines.Single(x=>x.Section=="持仓").Quantity==10,"历史补录保留较新资产和同秒两笔成交");
-        await Reject(()=>vault.StoreAccountAsync(snapshot.Key,snapshot with {Lines=[execution with {Quantity=999}]},default),"冲突不能静默覆盖");
+        await Reject(()=>vault.StoreAccountAsync(snapshot.Key,snapshot with {Lines=[execution with {Quantity=999}],
+            Sync=new("test",[new(snapshot.From,snapshot.To)],DateTimeOffset.UtcNow)},default),"冲突不能静默覆盖");
+        Check((await vault.ReadAccountsAsync(default)).Single().Sync?.Windows.Single().To==snapshot.To.AddDays(-1),"冲突回滚查询进度");
         var options=new AccountPreferences{Currency="HKD",Rates=[new(snapshot.To,"USD","CNY",7.25m,"手工")],FileLinks=new(){{snapshot.Key,"other"}}};
         await vault.SaveAccountPreferencesAsync(options,default);
         PortfolioChecks.Run(snapshot);

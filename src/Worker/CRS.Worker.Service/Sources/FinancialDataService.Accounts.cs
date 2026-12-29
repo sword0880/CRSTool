@@ -15,7 +15,7 @@ public sealed partial class FinancialDataService
 
     private sealed record Grant(string Sid, long Revision, string Id, string Key, string[] Markets, DateTimeOffset End);
     private sealed record Continuation(string Reference, string Dataset, FutuAccountRow[] Rows, int Offset, string? Next,
-        HashSet<string> Seen);
+        HashSet<string> Seen, DateOnly? From, DateOnly? To);
     private readonly ConcurrentDictionary<string, Grant> grants = new();
     private readonly ConcurrentDictionary<string, Continuation> continuations = new();
     private static string Digest(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
@@ -45,7 +45,7 @@ public sealed partial class FinancialDataService
         }
         try
         {
-            if (request is { Dataset:"accounts", Reference:null, Cursor:null })
+            if (request is { Dataset:"accounts", Reference:null, Cursor:null, From:null, To:null })
             {
                 var result = await Fetch(FutuTradeQuery.Accounts());
                 if (result.Status != "Ok") return new(result.Status);
@@ -62,22 +62,36 @@ public sealed partial class FinancialDataService
                     var key = Digest($"FUTU/{firm}/{id}");
                     var grant = new Grant(sid, config.Revision, id, key, markets, DateTimeOffset.UtcNow);
                     var mask = id.Length > 4 ? id[^4..] : "";
-                    choices.Add(new(Keep(grants, grant), $"富途 ••••{mask}  {firm} {Label(Text(row,"acc_type"))}", markets));
+                    choices.Add(new(Keep(grants, grant), $"富途 ••••{mask}  {firm} {Label(Text(row,"acc_type"))}", markets,key,config.Revision));
                 }
                 return Valid() ? new("Ok", Accounts:choices.ToArray()) : new("ConfigurationChanged");
             }
             if (request.Reference is not { } reference || !grants.TryGetValue(reference, out var account) ||
                 account.Sid != sid || account.Revision != config.Revision) return new("Expired");
-            var page = new Continuation(reference, request.Dataset, [], 0, null, []);
+            // 只接受历史数据集的显式日期。以北京时间零点分窗，今日止于授权快照时间。
+            long end = account.End.ToUnixTimeMilliseconds() * 1000, start = end - 30L * 86400000000;
+            if (request.From!=null || request.To!=null)
+            {
+                var zone=TimeSpan.FromHours(8);
+                if (request.Dataset is not ("HK" or "US" or "cash") ||
+                    request.From is not {} from || request.To is not {} to || from.Year<2000 || from>to ||
+                    to>DateOnly.FromDateTime(account.End.ToOffset(zone).DateTime) || to.DayNumber-from.DayNumber>=30)
+                    return new("InvalidRequest");
+                long Midnight(DateOnly date) => new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue),zone).ToUnixTimeMilliseconds()*1000;
+                start=Midnight(from);
+                end=Math.Min(end,Midnight(to.AddDays(1)));
+                if (end<=start) return new("InvalidRequest");
+            }
+            var page = new Continuation(reference, request.Dataset, [], 0, null, [],request.From,request.To);
             if (request.Cursor is { } cursor)
             {
                 if (!continuations.TryGetValue(cursor, out var saved) || saved.Reference != reference ||
-                    saved.Dataset != request.Dataset || !continuations.TryRemove(cursor, out _)) return new("Expired");
+                    saved.Dataset != request.Dataset || saved.From!=request.From || saved.To!=request.To ||
+                    !continuations.TryRemove(cursor, out _)) return new("Expired");
                 page = saved;
             }
             if (page.Offset == page.Rows.Length)
             {
-                long end = account.End.ToUnixTimeMilliseconds() * 1000, start = end - 30L * 86400000000;
                 var query = request.Dataset switch
                 {
                     "funds" => FutuTradeQuery.Funds(account.Id),
@@ -108,7 +122,7 @@ public sealed partial class FinancialDataService
             var offset = page.Offset + batch.Length;
             var more = offset < page.Rows.Length || page.Next != null;
             return new("Ok", Rows:batch, Cursor:more ? Keep(continuations,page with { Offset = offset }) : null,
-                AccountKey:account.Key, AsOf:account.End);
+                AccountKey:account.Key, AsOf:account.End,From:request.From,To:request.To);
         }
         catch (SourceBudgetUnavailableException) { return new("RateLimited"); }
         catch (CryptographicException) { return new("AuthorizationFailed"); }

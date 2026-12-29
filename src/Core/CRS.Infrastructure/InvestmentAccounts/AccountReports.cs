@@ -20,14 +20,20 @@ public static class AccountReports
         };
     },token);
 
-    public static async Task<AccountSnapshot[]> DownloadAsync(IbkrFlexCredential credential, CancellationToken token)
+    // 设置页只做小范围连接测试，投资账户页按计划传入明确的报表区间。
+    public static Task<AccountSnapshot[]> DownloadAsync(IbkrFlexCredential credential, CancellationToken token)
+    {
+        var end=DateOnly.FromDateTime(DateTime.Today).AddDays(-1);
+        return DownloadAsync(credential,new(end.AddDays(-2),end),token);
+    }
+
+    public static async Task<AccountSnapshot[]> DownloadAsync(IbkrFlexCredential credential, TransactionWindow window, CancellationToken token)
     {
         using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect=false, UseCookies=false })
             { Timeout=TimeSpan.FromSeconds(30) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("CRS/1.0");
-        var end = DateOnly.FromDateTime(DateTime.Today).AddDays(-1);
         var bytes = await new FlexClient(client).DownloadAsync(IbkrFlexEdit.ValidQueryId(credential.QueryId),
-            IbkrFlexEdit.ValidToken(credential.Token),end.AddDays(-29),end,token).ConfigureAwait(false);
+            IbkrFlexEdit.ValidToken(credential.Token),window.From,window.To,token).ConfigureAwait(false);
         try { return Ibkr(FrozenInput.FromBytes("Activity.xml",bytes),token); }
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
@@ -105,8 +111,8 @@ public static class AccountReports
                             Rate(Optional(row,"fromCurrency"),Optional(row,"toCurrency"),Amount(row,"rate"));
                             break;
                         case ("OpenPositions","OpenPosition" or "OpenPositionsSummary") when detail=="SUMMARY":
-                            if (Optional(row,"reportDate")=="" || Date(Required(row,"reportDate"))==to)
-                                Rate(ccy,currency,Amount(row,"fxRateToBase"));
+                            if (Optional(row,"reportDate")!="" && Date(Required(row,"reportDate"))!=to) break;
+                            Rate(ccy,currency,Amount(row,"fxRateToBase"));
                             lines.Add(new("持仓",symbol,Optional(row,"assetCategory")+" "+Optional(row,"listingExchange"),ccy,
                                 Amount(row,"position"),Amount(row,"markPrice"),Amount(row,"positionValue"),Amount(row,"costBasisPrice"),Market:Optional(row,"listingExchange")));
                             break;
@@ -151,7 +157,9 @@ public static class AccountReports
             if (!lines.Any(x=>x.Section=="余额")) gaps.Add("期末现金");
             if (nav==null) gaps.Add("期末净值");
             snapshots.Add(new(Key("IBKR",id),"IBKR "+Mask(id),"Activity Flex",from,to,currency,nav,
-                lines.ToArray(),gaps.Count==0 ? "已读取报表" : "待核对 · "+string.Join("、",gaps.Distinct()),DateTimeOffset.Now,rates.ToArray()));
+                lines.ToArray(),gaps.Count==0 ? "已读取报表" : "待核对 · "+string.Join("、",gaps.Distinct()),DateTimeOffset.Now,rates.ToArray(),
+                HistoryOnly:nav==null && s.Section("OpenPositions") is not {HasElements:false} && lines.All(AccountHistory.IsEvent),
+                ExecutionSection:s.Section("Trades") is {} trades && (!trades.HasElements || lines.Any(l=>l.Section=="成交"))));
         }
         return snapshots.ToArray();
     }
@@ -189,7 +197,8 @@ public static class AccountReports
             var gaps = "年度文件 · 无统一净值"+(lines.Any(x=>x.Section=="持仓" && x.Value==null)?" · 市值不全":"") + (source.HasPositions?"":" · 缺持仓") +
                 (source.HasCash?"":" · 缺流水") + (data.Issues.Count>0?" · 部分记录待核对":"");
             result.Add(new(Key("FUTU-XLSX",id),"富途 "+Mask(id.Replace("FUTU:","")),"年度 XLSX",source.Start,source.End,
-                "",null,lines.ToArray(),gaps,DateTimeOffset.Now));
+                "",null,lines.ToArray(),gaps,DateTimeOffset.Now,CashYears:source.HasCash?[source.End.Year]:[],
+                HistoryOnly:!source.HasPositions && lines.All(AccountHistory.IsEvent)));
         }
         return result.ToArray();
     }

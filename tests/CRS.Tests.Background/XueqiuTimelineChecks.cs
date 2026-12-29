@@ -600,6 +600,11 @@ internal static class XueqiuTimelineChecks
         var bounded = metrics.Append(new string('测', 1100), TimeSpan.FromMinutes(5));
         Check(bounded.Length == 1024 && bounded.Contains("/1条") && bounded.EndsWith("下次等待300秒。"),
             "长错误摘要保留耗时和退避信息，并遵守 Worker 1024 字符限制");
+        // 摘要预算刚好耗尽或为负时，只截取指标，不能因切片长度为负抛异常。
+        var metricsOnly = metrics.Append("", null).Length;
+        Check(metrics.Append(new string('测', 1024 - metricsOnly), null).Length == 1024 &&
+              metrics.Append(new string('测', 1025 - metricsOnly), null).Length == 1024,
+            "摘要刚好填满或多出一个字符时，结果都是 1024 字符");
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
         var token = deadline.Token;
         var context = new FixtureContext(Path.Combine(Path.GetTempPath(), "CRS.XueqiuFrequency", Guid.NewGuid().ToString("N")));

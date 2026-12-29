@@ -28,6 +28,12 @@ internal sealed record WorkerCommand(string Name, bool Management, WorkerCommand
 /// </summary>
 internal static class WorkerCommands
 {
+    /// <summary>
+    /// 单条命令可登记的最长处理期限。Windows 管道客户端的总期限按"读请求 + 本值 + 回写"推算，
+    /// 定义在这里而不是管道服务里，是因为 Linux 管理端也链接本文件，而它不编译 Windows 管道服务。
+    /// </summary>
+    internal static readonly TimeSpan MaximumProcessingTimeout = TimeSpan.FromSeconds(24);
+
     private static WorkerCommand Query(string name, WorkerCommandRoute route) => new(name, false, route);
     private static WorkerCommand Manage(string name, WorkerCommandRoute route) => new(name, true, route);
 
@@ -82,7 +88,7 @@ internal static class WorkerCommands
         // 年度汇率。刷新会等待官方来源，期限略长于默认值。
         // 导入桌面快照会写入数据，但按调用者 SID 授权，普通用户通道可用。
         Query(WorkerProtocol.GetAnnualExchangeRates, WorkerCommandRoute.AnnualRates),
-        Query(WorkerProtocol.RefreshAnnualExchangeRates, WorkerCommandRoute.AnnualRates) with { Timeout = TimeSpan.FromSeconds(24) },
+        Query(WorkerProtocol.RefreshAnnualExchangeRates, WorkerCommandRoute.AnnualRates) with { Timeout = MaximumProcessingTimeout },
         Query(WorkerProtocol.GetLegacyAnnualExchangeRates, WorkerCommandRoute.AnnualRates),
         Query(WorkerProtocol.GetLegacyAnnualExchangeRateSnapshot, WorkerCommandRoute.AnnualRates),
         Query(WorkerProtocol.ImportAnnualExchangeRateSnapshot, WorkerCommandRoute.AnnualRates) with { PayloadLimit = 80000 },

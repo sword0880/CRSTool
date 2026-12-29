@@ -47,8 +47,11 @@ internal sealed class CollectionMetrics
             + $"历史分页{History.Milliseconds}/{History.Count}页，历史正文{HistoricalBody.Milliseconds}/{HistoricalBody.Count}条，"
             + $"最慢请求{Math.Max(Math.Max(Live.Slowest, Original.Slowest), Math.Max(History.Slowest, HistoricalBody.Slowest))}，"
             + $"主动间隔{Wait.Milliseconds}，写库{Save.Milliseconds}，其他{other}。{retry}";
-        // Worker 对超长摘要会把整轮改判为失败，保留错误类别和本轮性能数据。
-        var available = 1024 - metrics.Length;
-        return (summary.Length > available ? summary[..(available - 1)] + "…" : summary) + metrics;
+        // 摘要放前面、性能数据放后面。超出 1024 字符时先截短摘要，保住本轮耗时和退避信息。
+        // 旧版 Worker 会把超长摘要整轮改判为失败，所以插件侧仍自行控制长度。
+        const int limit = 1024;
+        if (metrics.Length >= limit) return metrics[..limit];
+        var available = limit - metrics.Length;
+        return (summary.Length > available ? summary[..Math.Max(0, available - 1)] + "…" : summary) + metrics;
     }
 }

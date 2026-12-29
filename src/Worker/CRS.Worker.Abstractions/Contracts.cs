@@ -58,7 +58,20 @@ public sealed record BackgroundJobDescriptor(string JobId, string Name, string D
 /// <summary>可预期的数据源结果使用分类返回，服务据此执行退避。</summary>
 public sealed record BackgroundJobResult(string Status, string? Checkpoint = null, TimeSpan? RetryAfter = null)
 {
+    /// <summary>执行摘要上限。Worker 对超长摘要截断并以 <see cref="TruncationMarker"/> 结尾，结果状态保持不变。</summary>
+    public const int MaximumCheckpointLength = 1024;
+    public const string TruncationMarker = "…（摘要已截断）";
+
     public static BackgroundJobResult Success(string? checkpoint = null) => new("Succeeded", checkpoint);
+
+    /// <summary>保留摘要开头并追加截断标记，结果不超过 <see cref="MaximumCheckpointLength"/>，且不拆开代理对。</summary>
+    public static string TruncateCheckpoint(string checkpoint)
+    {
+        if (checkpoint.Length <= MaximumCheckpointLength) return checkpoint;
+        var keep = MaximumCheckpointLength - TruncationMarker.Length;
+        if (char.IsHighSurrogate(checkpoint[keep - 1])) keep--;
+        return string.Concat(checkpoint.AsSpan(0, keep), TruncationMarker);
+    }
 }
 
 /// <summary>服务和管理端共用的只读计划快照，修订号用于并发编辑检测。</summary>

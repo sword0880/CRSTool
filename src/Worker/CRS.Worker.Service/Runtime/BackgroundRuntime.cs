@@ -446,7 +446,10 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
         }
         // 仅记录异常类型，不能把插件异常消息中的凭据、地址参数或本机路径写入公开日志。
         catch (Exception error) { result = ClassifyExecutionFailure(error); }
-        if (result.Status is not ("Succeeded" or "NotPublished" or "AccessBlocked" or "SourceSchemaChanged" or "RetryDeferred" or "Rejected" or "Failed" or "Cancelled") || result.Checkpoint?.Length > 1024) result = new("Failed");
+        if (result.Status is not ("Succeeded" or "NotPublished" or "AccessBlocked" or "SourceSchemaChanged" or "RetryDeferred" or "Rejected" or "Failed" or "Cancelled")) result = new("Failed");
+        // 摘要只用于展示和诊断，超长时截断并标记，不能把已成功的执行改判为失败。
+        else if (result.Checkpoint is { Length: > BackgroundJobResult.MaximumCheckpointLength } longCheckpoint)
+            result = result with { Checkpoint = BackgroundJobResult.TruncateCheckpoint(longCheckpoint) };
         await gate.WaitAsync(CancellationToken.None);
         try
         {

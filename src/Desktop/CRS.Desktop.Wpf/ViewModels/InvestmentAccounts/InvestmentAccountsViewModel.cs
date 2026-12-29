@@ -10,14 +10,15 @@ using System.IO;
 namespace CRS.DesktopClient.ViewModels;
 
 public sealed record AccountChoice(string Label, int Index);
-public sealed record AccountOverview(string Label,string Source,string Period,string Nav,string Cash,string Counts,string Coverage,string Updated,string ReportNav,string ReportCash,string History);
+public sealed record AccountOverview(string Label,string Source,string Period,string Nav,string Cash,string Counts,string Coverage,string Updated,string ReportNav,string ReportCash,string History,string Synced);
 public sealed record AccountDetail(string Account,string Symbol,string Kind,string Currency,string Quantity,
     string Price,string Value,string Cost,string Time,string Fee,string Converted,string Source);
 
 public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultService? vault,
     CRS.Application.Performance.IPerformanceUseCases? performance=null) : ObservableObject
 {
-    private readonly WorkerFinancialDataGateway gateway = new();
+    internal Func<FutuAccountRead,CancellationToken,Task<FutuAccountPage>> ReadFutuPage {get;set;} = new WorkerFinancialDataGateway().AccountsAsync;
+    internal Func<IbkrFlexCredential,TransactionWindow,CancellationToken,Task<AccountSnapshot[]>> ReadFlex {get;set;} = AccountReports.DownloadAsync;
     private AccountSnapshot[] saved = [], pending = [];
     private FutuAccountChoice[] authorized = [];
     private CancellationTokenSource? active;
@@ -37,7 +38,7 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
     public bool HasAccount => Scope is {Index:>=0};
     public bool Empty => Overview.Length==0;
     public string Preview => Choice==null ? "请选择要读取的账户" : authorized.Length>0
-        ? "仅读取所选账户的资金、持仓及近 30 天港美股成交和资金流水。"
+        ? "先预览资金、持仓和近期交易，确认后自动分段补齐历史。"
         : Describe(pending[Choice.Index]);
     private static string Describe(AccountSnapshot a) =>
         $"{a.From:yyyy-MM-dd} 至 {a.To:yyyy-MM-dd} · 持仓 {Rows(a,"持仓")} 行 · 成交 {Rows(a,"成交")} 笔 · 流水 {Rows(a,"流水")} 笔 · {a.Coverage}";
@@ -55,17 +56,21 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
 
     public async Task OpenAsync()
     {
-        if (loaded || closed || vault?.IsUnlocked!=true) return;
+        if (closed || vault?.IsUnlocked!=true) return;
         await Run(async token =>
         {
+            if (loaded) { await AutoSyncAsync(token); return; }
             var accounts = await vault.ReadAccountsAsync(token);
             token.ThrowIfCancellationRequested();
             preferences=await vault.ReadAccountPreferencesAsync(token);
             token.ThrowIfCancellationRequested();
             Currency=preferences.Currency;
+            SyncStart=(preferences.SyncFrom??Today.AddYears(-1)).ToDateTime(TimeOnly.MinValue);
+            SyncOnOpen=preferences.SyncOnOpen;
             await LoadRatesAsync(accounts,token);
             Display(accounts);
             loaded=true;
+            await AutoSyncAsync(token);
         });
     }
 
@@ -85,6 +90,9 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         (string.IsNullOrWhiteSpace(currency)?"":currency+" ")+number.Value.ToString("#,##0.00######",CultureInfo.InvariantCulture);
     private void ResetPreview()
     {
+        previewWindow=null;
+        previewPartition=null;
+        previewFutu=null;
         Choice=null;
         pending=[];
         authorized=[];
@@ -117,12 +125,14 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
     private Task IbkrAsync() => Run(async token =>
     {
         ResetPreview();
-        var credential=vault!.IbkrFlexCredential ?? throw new CrsException("请在 IBKR 设置中保存查询 ID 和服务令牌。");
-        Status="正在请求截至昨天的近 30 天 Activity Flex 报表…";
-        var reports=await AccountReports.DownloadAsync(credential,token);
-        token.ThrowIfCancellationRequested();
-        if (vault.IbkrFlexCredential!=credential) throw new CrsException("IBKR 配置已变化，请重新读取。");
+        var credential=Credential();
+        var window=TransactionCoverage.Recent(StartDate,Yesterday);
+        Status=$"正在请求 IBKR 预览 · {window}…";
+        var reports=await DownloadFlexAsync(credential,window,token);
         PreviewReports(reports);
+        previewWindow=window;
+        previewPartition=FlexPartition(credential);
+        Status=PreviewHint;
     });
 
     [RelayCommand]
@@ -130,7 +140,7 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
     {
         ResetPreview();
         Status="正在读取富途授权账户…";
-        var list=await gateway.AccountsAsync(new("accounts"),token);
+        var list=await ReadFutuPage(new("accounts"),token);
         token.ThrowIfCancellationRequested();
         RequireSuccess(list);
         if (list.Accounts is not {Length:>0}) throw new CrsException("没有可读取的富途账户，请检查授权范围。");
@@ -145,13 +155,37 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         if (Choice==null) { Status="请先选择账户。"; return; }
         if (authorized.Length>0)
         {
-            var result=await FetchFutu(authorized[Choice.Index],token);
+            var selected=authorized[Choice.Index];
+            var window=TransactionCoverage.Recent(StartDate,Today);
+            var result=await FetchFutu(selected,window,true,token);
             token.ThrowIfCancellationRequested();
             PreviewReports([result]);
+            previewFutu=selected;
+            previewWindow=window;
+            previewPartition=FutuPartition(selected);
+            Status=PreviewHint;
             Choice=Choices[0];
             return;
         }
         var current=pending[Choice.Index];
+        if (previewWindow is {} range)
+        {
+            var choice=previewFutu;
+            var partition=previewPartition;
+            if (choice==null && partition!=FlexPartition(Credential())) throw new CrsException("IBKR 查询已变化，请重新读取。");
+            if (choice==null && !current.ExecutionSection)
+            {
+                await vault!.StoreAccountAsync(current.Key,current,token);
+                ResetPreview();
+                Display(await vault.ReadAccountsAsync(token));
+                Status="已保存 IBKR 快照。缺少 Trades / EXECUTION，未标记成交覆盖，请检查模板。";
+                return;
+            }
+            if (choice==null) TransactionCoverage.CheckFlex(pending,current.Key,range);
+            ResetPreview();
+            await SynchronizeAsync([current],token,current,choice,range);
+            return;
+        }
         await vault!.StoreAccountAsync(current.Key,current,token);
         token.ThrowIfCancellationRequested();
         var previous=saved.FirstOrDefault(x=>x.Key==current.Key);
@@ -190,27 +224,34 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         });
     }
 
-    private async Task<AccountSnapshot> FetchFutu(FutuAccountChoice choice,CancellationToken token)
+    private async Task<AccountSnapshot> FetchFutu(FutuAccountChoice choice,TransactionWindow window,bool assetsRequired,CancellationToken token)
     {
+        if (choice.AccountKey==null) throw new CrsException("请升级本机 Worker 后再同步历史成交。");
+        if (choice.Markets.Length==0) throw new CrsException("富途账户未授权港美股成交查询。");
         string? key=null;
         DateTimeOffset? timestamp=null;
         var lines=new List<AccountLine>();
         var seen=new Dictionary<string,FutuAccountRow>();
         decimal? assets=null;
-        foreach (var dataset in new[]{"funds","positions"}.Concat(choice.Markets).Append("cash"))
+        foreach (var dataset in (assetsRequired?new[]{"funds","positions"}:[]).Concat(choice.Markets).Append("cash"))
         {
             string? cursor=null;
             var pages=0;
             do
             {
                 token.ThrowIfCancellationRequested();
-                Status=$"正在读取富途账户 · {dataset} · 第 {++pages} 页";
+                Status=$"{choice.Label} · {window} · {dataset} · 第 {++pages} 页";
                 if (pages>600) throw new CrsException("账户记录超过单次读取上限。");
-                var page=await gateway.AccountsAsync(new(dataset,choice.Reference,cursor),token);
+                var history=dataset is not ("funds" or "positions");
+                var request=new FutuAccountRead(dataset,choice.Reference,cursor,history?window.From:null,history?window.To:null);
+                var page=await ReadFutuPage(request,token);
+                token.ThrowIfCancellationRequested();
+                if (page.Status=="Expired") throw new ReferenceExpiredException();
                 RequireSuccess(page);
                 key??=page.AccountKey;
                 timestamp??=page.AsOf;
-                if (key==null || page.AccountKey!=key || timestamp==null || timestamp!=page.AsOf || page.Rows==null)
+                if (key!=choice.AccountKey || page.AccountKey!=key || timestamp==null || timestamp!=page.AsOf || page.Rows==null ||
+                    page.From!=request.From || page.To!=request.To)
                     throw new InvalidDataException();
                 cursor=page.Cursor;
                 foreach (var row in page.Rows)
@@ -230,10 +271,10 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
                 }
             } while (cursor!=null);
         }
-        var end=DateOnly.FromDateTime(timestamp!.Value.LocalDateTime);
+        if (assetsRequired && assets==null) throw new InvalidDataException();
         var markets=choice.Markets.Length==0?"成交未覆盖":string.Join("/",choice.Markets)+" 成交按更新时间";
-        return new(key!,choice.Label,"富途 API",end.AddDays(-30),end,"USD",assets,lines.ToArray(),
-            markets+" · 现金折美元 · 流水时区未声明 · 不含订单费用",DateTimeOffset.Now);
+        return new(key!,choice.Label,"富途 API",window.From,window.To,"USD",assets,lines.ToArray(),
+            markets+" · 现金折美元 · 流水时区未声明 · 不含订单费用",timestamp!.Value,HistoryOnly:!assetsRequired);
     }
 
     private async Task Run(Func<CancellationToken,Task> work)
@@ -275,6 +316,9 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         ResetPreview();
         saved=[];
         preferences=new();
+        SyncStart=null;
+        SyncOnOpen=false;
+        lastAutomatic=null;
         cached=[];
         HistoryFrom=HistoryTo=null;
         Search="";

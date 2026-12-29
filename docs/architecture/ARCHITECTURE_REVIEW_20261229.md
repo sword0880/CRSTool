@@ -79,6 +79,13 @@ PostgreSQL：
 
 建议：在 `BackgroundJobResult` 上增加结构化指标字段（键值或 JSON，单独设上限）。Worker 遇到超长 Checkpoint 时截断并标记，而不是改判失败。
 
+**整改状态（2026-12-29，修复缺陷部分已实施，未部署）：**
+
+- [Contracts.cs](../../src/Worker/CRS.Worker.Abstractions/Contracts.cs) 的 `BackgroundJobResult` 新增 `MaximumCheckpointLength`（1024）和 `TruncateCheckpoint`：保留开头，以"…（摘要已截断）"结尾，截断点落在代理对中间时退一位。[BackgroundRuntime.cs](../../src/Worker/CRS.Worker.Service/Runtime/BackgroundRuntime.cs) 遇到超长摘要改为截断，结果状态不变；未知状态仍改判为 `Failed`。
+- [CollectionMetrics.cs](../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/Feeds/CollectionMetrics.cs) 在指标串达到上限时只截取指标，不再因切片长度为负抛异常。插件仍自行控制长度，因为已安装的旧版 Worker 依然会改判。
+- 新增夹具 `LongCheckpointEntry` 返回 2,000 字符的成功摘要，`WorkerSchedulingChecks.LongCheckpoint` 通过真实 Quartz 运行时验证结果仍为 `Succeeded`、摘要被截断且带标记，并覆盖代理对和上限内原样保留。`XueqiuTimelineChecks` 增加摘要预算临界值用例。
+- 未实施：结构化指标字段。它要改插件契约和桌面诊断展示，涉及插件与 Worker 的发版配对，收益是统计更可靠，不是修复缺陷，留待契约下次升级时一起做。
+
 ## A4 多层超时独立定义（中）
 
 - 客户端总时限 32 秒，连接 3 秒，见 [BackgroundPipeClient.cs](../../src/Worker/CRS.Worker.Ipc/BackgroundPipeClient.cs) 第 26、38 行。
@@ -87,6 +94,8 @@ PostgreSQL：
 - 插件执行的 15 分钟（`BackgroundRuntime.cs` 第 400 行）是任务时限，不在请求链上，与上述数值不冲突。
 
 建议：用同一组常量派生这些值，或把每个命令的处理时限放进 A1 的命令描述表，客户端时限由服务端时限加固定余量算出。
+
+**整改状态（2026-12-29，已实施，未部署）：** [BackgroundPipeServer.cs](../../src/Worker/CRS.Worker.Ipc/BackgroundPipeServer.cs) 定义读请求 5 秒、回写 3 秒两个常量，单条命令最长处理期限 24 秒放在 [WorkerCommands.cs](../../src/Worker/CRS.Worker.Ipc/WorkerCommands.cs)（Linux 也链接这个文件），汇率刷新直接引用它。`ClientDeadline` 由三段相加得出，[BackgroundPipeClient.cs](../../src/Worker/CRS.Worker.Ipc/BackgroundPipeClient.cs) 改用它，数值仍为 32 秒，与已安装的 Worker 一致。`--command-table` 检查断言客户端期限为 32 秒，且所有命令的期限都不超过处理段上限。
 
 ## A5 Linux 项目通配链接 Windows 源码（中）
 

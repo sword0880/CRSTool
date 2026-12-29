@@ -23,9 +23,32 @@ internal static class WorkerSchedulingChecks
     public static async Task RunAsync(string root)
     {
         var key = RandomNumberGenerator.GetBytes(32);
-        try { Settings(root); await Isolation(root, key); await Parallel(root, key); await EightPlugins(root,key);await GroupIsolation(root,key); await DeferredCommand(root,key); await ManualImmediateChecks.RunAsync(root,key); }
+        try { Settings(root); await Isolation(root, key); await Parallel(root, key); await EightPlugins(root,key);await GroupIsolation(root,key); await DeferredCommand(root,key); await LongCheckpoint(root,key); await ManualImmediateChecks.RunAsync(root,key); }
         finally { CryptographicOperations.ZeroMemory(key); }
         Console.WriteLine($"Worker公平调度通过：{passed}项。");
+    }
+    /// <summary>超长执行摘要只截断展示内容，已成功的执行不能被改判为失败。</summary>
+    internal static async Task LongCheckpoint(string root,byte[] key)
+    {
+        var package=WorkerRemediationChecks.Package(root,("crs.long-checkpoint","LongCheckpointEntry"));
+        await using var catalog=new BackgroundPluginCatalog();await catalog.LoadAsync(package.Root,package.Trust,default);
+        using var repository=new EncryptedTaskRepository(Path.Combine(root,"long-checkpoint.db"),key);
+        await using var runtime=new BackgroundRuntime(repository,catalog);
+        await runtime.StartAsync(default);
+        var run=await runtime.HandleAsync(Request("RunNow","crs.long-checkpoint"),Admin,default);
+        Check(run.Code=="Accepted","超长摘要夹具受理");
+        await Until(()=>Task.FromResult(repository.History().Any(x=>x.PluginId=="crs.long-checkpoint"&&x.Result!="Running")));
+        var record=repository.History().Single(x=>x.PluginId=="crs.long-checkpoint");
+        Check(record.Result=="Succeeded","超长摘要不把成功执行改判为失败");
+        Check(record.Checkpoint is {Length:<=CRS.Worker.Abstractions.BackgroundJobResult.MaximumCheckpointLength} text
+              &&text.StartsWith("head;",StringComparison.Ordinal)&&text.EndsWith(CRS.Worker.Abstractions.BackgroundJobResult.TruncationMarker,StringComparison.Ordinal),
+            "超长摘要保留开头并以截断标记结尾，长度不超过上限");
+        var exact=new string('a',CRS.Worker.Abstractions.BackgroundJobResult.MaximumCheckpointLength-CRS.Worker.Abstractions.BackgroundJobResult.TruncationMarker.Length-1)+"🐂"+new string('b',10);
+        var cut=CRS.Worker.Abstractions.BackgroundJobResult.TruncateCheckpoint(exact);
+        Check(cut.Length<=CRS.Worker.Abstractions.BackgroundJobResult.MaximumCheckpointLength&&!char.IsHighSurrogate(cut[^(CRS.Worker.Abstractions.BackgroundJobResult.TruncationMarker.Length+1)]),
+            "截断位置落在代理对中间时整体退一位，不留下半个字符");
+        var fits=new string('c',CRS.Worker.Abstractions.BackgroundJobResult.MaximumCheckpointLength);
+        Check(ReferenceEquals(CRS.Worker.Abstractions.BackgroundJobResult.TruncateCheckpoint(fits),fits),"上限内的摘要原样保留");
     }
     private static async Task GroupIsolation(string root,byte[] key)
     {

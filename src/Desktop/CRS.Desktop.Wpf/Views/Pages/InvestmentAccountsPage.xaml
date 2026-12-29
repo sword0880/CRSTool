@@ -27,6 +27,7 @@
    <ComboBox ItemsSource="{Binding Scopes}" SelectedItem="{Binding Scope}" DisplayMemberPath="Label" Width="165" Height="32" Margin="0,0,8,6" AutomationProperties.Name="账户范围"/>
    <Button Content="读取富途" Command="{Binding FutuCommand}" Style="{DynamicResource UiPrimaryButton}" Padding="14,5" Margin="0,0,6,6"/>
    <Button Content="读取 IBKR" Command="{Binding IbkrCommand}" Padding="14,5" Margin="0,0,6,6"/>
+   <Button Content="同步历史" Command="{Binding SyncHistoryCommand}" Padding="12,5" Margin="0,0,6,6" ToolTip="更新所选范围内的账户，补齐缺口并回看最近三天"/>
    <Button Content="打开报表" Command="{Binding ImportCommand}" Padding="12,5" Margin="0,0,6,6"/>
    <Button Content="富途设置" Tag="FUTU" Click="Configure" Padding="12,5" Margin="0,0,6,6"/>
    <Button Content="IBKR 设置" Tag="IBKR" Click="Configure" Padding="12,5" Margin="0,0,6,6"/>
@@ -109,7 +110,8 @@
     <TabItem Header="历史成交" Padding="14,7" x:Name="HistoryTab">
      <DockPanel>
       <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-       <TextBox Text="{Binding Search,UpdateSourceTrigger=PropertyChanged,Delay=250}" Width="125" ToolTip="证券代码" AutomationProperties.Name="搜索成交证券"/>
+       <TextBlock Text="证券代码" Margin="0,0,6,0" VerticalAlignment="Center"/>
+       <TextBox Text="{Binding Search,UpdateSourceTrigger=PropertyChanged,Delay=250}" Width="115" ToolTip="证券代码" AutomationProperties.Name="搜索成交证券"/>
        <TextBlock Text="来源日期" Margin="12,0,6,0" VerticalAlignment="Center"/>
        <DatePicker SelectedDate="{Binding HistoryFrom}" Width="135" AutomationProperties.Name="成交起日"/>
        <TextBlock Text="至" Margin="6,0" VerticalAlignment="Center"/>
@@ -142,19 +144,36 @@
        <DataGridTextColumn Header="证券" Binding="{Binding Symbol}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
        <DataGridTextColumn Header="币种" Binding="{Binding Currency}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
        <DataGridTextColumn Header="变动金额" Binding="{Binding Value}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="来源" Binding="{Binding Source}" Width="Auto" MinWidth="74" ElementStyle="{DynamicResource UiGridText}"/>
       </DataGrid.Columns>
      </DataGrid>
     </TabItem>
     <TabItem Header="对账与同步" Padding="14,7">
+     <DockPanel>
+      <StackPanel DockPanel.Dock="Top" Margin="4,4,4,10" IsEnabled="{Binding Ready}">
+       <WrapPanel>
+        <TextBlock Text="历史起点" VerticalAlignment="Center" Margin="0,0,8,0"/>
+        <DatePicker x:Name="SyncStartPicker" SelectedDate="{Binding SyncStart}" Width="138" AutomationProperties.Name="历史同步起点"/>
+        <CheckBox Content="进入页面时自动更新" IsChecked="{Binding SyncOnOpen}" VerticalAlignment="Center" Margin="16,0"/>
+        <Button Content="保存设置" Command="{Binding SaveSyncCommand}" Padding="12,5" Margin="0,0,8,0"/>
+        <Button Content="立即同步" Command="{Binding SyncHistoryCommand}" Style="{DynamicResource UiPrimaryButton}" Padding="12,5"/>
+       </WrapPanel>
+       <TextBlock Style="{StaticResource UiHintText}" TextWrapping="Wrap" Margin="0,8,0,0"
+          Text="按顶部账户范围分段补齐，回看最近 3 天。富途按北京时间的更新时间查询至当前，IBKR 查至昨天。中断后再次同步可续传。"/>
+       <TextBlock Style="{StaticResource UiHintText}" TextWrapping="Wrap" Margin="0,3,0,0"
+          Text="设置对全部账户生效。自动更新只处理已在线同步的账户。成交查询区间包含无成交日，不代表流水完整。"/>
+      </StackPanel>
      <DataGrid x:Name="CoverageGrid" ItemsSource="{Binding Overview}" AutoGenerateColumns="False" IsReadOnly="True" ClipboardCopyMode="None" FrozenColumnCount="1" CanUserAddRows="False" RowHeight="34" HeadersVisibility="Column" Style="{StaticResource UiReadOnlyDataGrid}">
       <DataGrid.Columns>
        <DataGridTextColumn Header="账户" Binding="{Binding Label}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="已同步成交查询区间" Binding="{Binding Synced}" Width="Auto" MinWidth="165" ElementStyle="{DynamicResource UiGridText}"/>
        <DataGridTextColumn Header="覆盖说明" Binding="{Binding Coverage}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
        <DataGridTextColumn Header="历史首末日" Binding="{Binding History}" Width="Auto" MinWidth="74" ElementStyle="{DynamicResource UiGridText}"/>
        <DataGridTextColumn Header="最新报表区间" Binding="{Binding Period}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
        <DataGridTextColumn Header="读取时间" Binding="{Binding Updated}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
       </DataGrid.Columns>
      </DataGrid>
+     </DockPanel>
     </TabItem>
     <TabItem Header="汇率与关联" Padding="14,7">
      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -183,7 +202,7 @@
        </Border>
        <StackPanel Visibility="{Binding CanLink,Converter={StaticResource Show}}" Margin="0,14,0,4">
         <TextBlock Text="富途年报与 API 账户关系" FontWeight="SemiBold"/>
-        <TextBlock Text="请核对账户。关联后，全部账户视图采用较新的资产，年报覆盖的整年成交和流水以年报为准，其余年份使用 API。原始数据可按账户单独查看。" TextWrapping="Wrap" Style="{StaticResource UiHintText}" Margin="0,4,0,8"/>
+        <TextBlock Text="关联后采用较新的资产。年报覆盖的整年成交和流水以年报为准，缺少流水表或未覆盖的年份使用 API。可按账户查看原始数据。" TextWrapping="Wrap" Style="{StaticResource UiHintText}" Margin="0,4,0,8"/>
         <WrapPanel>
          <ComboBox ItemsSource="{Binding FileAccounts}" SelectedItem="{Binding FileAccount}" DisplayMemberPath="Label" Width="180" AutomationProperties.Name="富途年报账户"/>
          <ComboBox ItemsSource="{Binding ApiAccounts}" SelectedItem="{Binding ApiAccount}" DisplayMemberPath="Label" Width="265" Margin="8,0" AutomationProperties.Name="账户对应关系"/>
@@ -194,7 +213,21 @@
      </ScrollViewer>
     </TabItem>
    </TabControl>
-   <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,45,0,0" Visibility="{Binding Empty,Converter={StaticResource Show}}">
+   <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,45,0,0" IsHitTestVisible="False">
+    <StackPanel.Style>
+     <Style TargetType="StackPanel">
+      <Setter Property="Visibility" Value="Collapsed"/>
+      <Style.Triggers>
+       <MultiDataTrigger>
+        <MultiDataTrigger.Conditions>
+         <Condition Binding="{Binding Empty}" Value="True"/>
+         <Condition Binding="{Binding SelectedIndex,ElementName=Details}" Value="0"/>
+        </MultiDataTrigger.Conditions>
+        <Setter Property="Visibility" Value="Visible"/>
+       </MultiDataTrigger>
+      </Style.Triggers>
+     </Style>
+    </StackPanel.Style>
     <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" FontSize="16" Text="尚未添加投资账户"/>
     <TextBlock Margin="0,8,0,0" Text="读取富途、IBKR，或打开富途年度 XLSX 和 Activity Flex XML。" Style="{StaticResource UiHintText}"/>
    </StackPanel>

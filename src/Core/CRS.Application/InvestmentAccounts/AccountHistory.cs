@@ -11,7 +11,9 @@ public static class AccountHistory
     {
         if (previous!=null && (previous.Key!=incoming.Key || previous.Source!=incoming.Source))
             throw new CrsException("账户或来源不一致，无法合并。");
-        var latest = previous!=null && (previous.To>incoming.To || previous.To==incoming.To && previous.Received>incoming.Received)
+        // 纯交易报表只补历史。明确报送的空持仓仍可更新资产。
+        var latest = previous!=null && (previous.HistoryOnly!=incoming.HistoryOnly ? incoming.HistoryOnly :
+            previous.To>incoming.To || previous.To==incoming.To && previous.Received>incoming.Received)
             ? previous : incoming;
         var events = new List<AccountLine>();
         var ids = new Dictionary<(string Section,string Id),int>();
@@ -78,17 +80,23 @@ public static class AccountHistory
                 events[index]=row;
             }
         }
-        var years=latest.Source=="年度 XLSX"
-            ? new[]{previous,incoming}.OfType<AccountSnapshot>().SelectMany(x=>x.FileYears??[x.To.Year]).Distinct().Order().ToArray()
-            : null;
-        return latest with { Lines=[..latest.Lines.Where(x=>!IsEvent(x)),..events], FileYears=years };
+        int[]? Years(Func<AccountSnapshot,int[]> select) => latest.Source=="年度 XLSX"
+            ? new[]{previous,incoming}.OfType<AccountSnapshot>().SelectMany(select).Distinct().Order().ToArray() : null;
+        return latest with { Lines=[..latest.Lines.Where(x=>!IsEvent(x)),..events],
+            Sync=TransactionCoverage.Merge(previous?.Sync,incoming.Sync),
+            FileYears=Years(x=>x.FileYears??[x.To.Year]), CashYears=Years(CashCoverage) };
     }
+
+    internal static int[] CashCoverage(AccountSnapshot file) => file.CashYears ??
+        (file.Coverage.Contains("缺流水") ? [] : [file.To.Year]);
 }
 
 public sealed record InvestmentRate(DateOnly Date,string From,string To,decimal Rate,string Source);
 public sealed record AccountPreferences
 {
     public string Currency { get; init; } = "CNY";
+    public DateOnly? SyncFrom { get; init; }
+    public bool SyncOnOpen { get; init; }
     public InvestmentRate[] Rates { get; init; } = [];
     // 年报键 -> API 键。值为自身表示已确认独立账户，未登记时全局视图暂不纳入可能重复的年报。
     public Dictionary<string,string> FileLinks { get; init; } = new();

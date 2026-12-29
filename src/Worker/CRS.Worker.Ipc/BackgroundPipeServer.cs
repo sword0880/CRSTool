@@ -19,6 +19,13 @@ public sealed class BackgroundPipeServer(IBackgroundControl control, string pipe
     private readonly Dictionary<string, (DateTimeOffset Started, int Count)> uploads = [];
     private readonly Dictionary<string, (DateTimeOffset Started, int Count)> gatewayQueries = [];
     private static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(20);
+    // 一次请求在服务端的三段期限。客户端总期限由这三段相加得出，改任何一段都会同步生效。
+    internal static readonly TimeSpan ReadRequestTimeout = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan WriteReplyTimeout = TimeSpan.FromSeconds(3);
+    /// <summary>单条命令登记的处理期限上限，见 <see cref="WorkerCommands.MaximumProcessingTimeout"/>。</summary>
+    internal static TimeSpan MaximumProcessingTimeout => WorkerCommands.MaximumProcessingTimeout;
+    /// <summary>客户端等待完整回复的期限：读请求、最长处理和回写三段之和，当前为 32 秒。</summary>
+    internal static TimeSpan ClientDeadline => ReadRequestTimeout + MaximumProcessingTimeout + WriteReplyTimeout;
     // 命令名、权限和限额统一在 WorkerCommands 登记。
     internal static bool IsMutation(string command) => WorkerCommands.IsManagement(command);
     public Task RunAsync(CancellationToken token) =>
@@ -70,7 +77,7 @@ public sealed class BackgroundPipeServer(IBackgroundControl control, string pipe
     }
     private async Task HandleConnectionAsync(NamedPipeServerStream pipe, Channel channel, CancellationToken token)
     {
-        using var reading=CancellationTokenSource.CreateLinkedTokenSource(token);reading.CancelAfter(TimeSpan.FromSeconds(5));
+        using var reading=CancellationTokenSource.CreateLinkedTokenSource(token);reading.CancelAfter(ReadRequestTimeout);
         var request = await Framing.ReadAsync<BackgroundRequest>(pipe, reading.Token);
         BackgroundCaller? caller = null;
         pipe.RunAsClient(() =>
@@ -110,7 +117,7 @@ public sealed class BackgroundPipeServer(IBackgroundControl control, string pipe
             await control.HandleAsync(request with { Command = "AuditDenied" }, caller, token);
         // 消息上限是最后防线；超限返回协议错误，不把服务伪装成断线。
         if (JsonSerializer.SerializeToUtf8Bytes(response).Length > 131072) response = new(WorkerProtocol.Version, request.RequestId, "PayloadTooLarge");
-        using var replying=CancellationTokenSource.CreateLinkedTokenSource(token);replying.CancelAfter(TimeSpan.FromSeconds(3));
+        using var replying=CancellationTokenSource.CreateLinkedTokenSource(token);replying.CancelAfter(WriteReplyTimeout);
         await Framing.WriteAsync(pipe, response, replying.Token);
     }
     private async Task<BackgroundResponse> ExecuteConnectedQueryAsync(NamedPipeServerStream pipe,BackgroundRequest request,BackgroundCaller caller,CancellationToken token)

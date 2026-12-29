@@ -26,8 +26,9 @@ internal static class WorkerCommandTableChecks
         // 管道服务拒绝超过 40 字符的命令名，登记了也无法调用。
         Check(all.All(x => x.Name.Length is > 0 and <= 40), "命令名长度在管道上限内");
         Check(all.All(x => x.PayloadLimit is > 0 and < 131072 && x.MaxPageSize >= 1), "载荷与分页上限低于 128KiB 帧上限");
-        // 客户端总期限 32 秒，扣除服务端读请求 5 秒和回写 3 秒后，处理期限不能超过 24 秒。
-        Check(all.All(x => x.Timeout is null || x.Timeout <= TimeSpan.FromSeconds(24)), "处理期限不超过客户端剩余等待时间");
+        // 客户端总期限由服务端三段期限相加得出；任何命令的处理期限都不能超过其中的处理段。
+        Check(all.All(x => x.Timeout is null || x.Timeout <= BackgroundPipeServer.MaximumProcessingTimeout), "处理期限不超过客户端剩余等待时间");
+        Check(BackgroundPipeServer.ClientDeadline == TimeSpan.FromSeconds(32), "客户端期限仍为 32 秒，与已安装 Worker 一致");
         var expected = UserChannel.ToHashSet(StringComparer.Ordinal);
         Check(UserChannel.All(x => WorkerCommands.Find(x) is not null), "固定的普通用户命令均已登记");
         Check(all.Where(x => !x.Management).Select(x => x.Name).ToHashSet(StringComparer.Ordinal).SetEquals(expected),

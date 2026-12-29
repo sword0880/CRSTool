@@ -23,7 +23,7 @@ public sealed class BackgroundPipeClient
     public async Task<BackgroundResponse> SendAsync(BackgroundRequest request, CancellationToken token = default)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(32));
+        deadline.CancelAfter(BackgroundPipeServer.ClientDeadline);
         using var identity = WindowsIdentity.GetCurrent();
         var mutation = !aiGateway && BackgroundPipeServer.IsMutation(request.Command);
         var management = mutation && new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);

@@ -37,7 +37,8 @@ public partial class InvestmentAccountsViewModel
     partial void OnHkdChanged(string value) => draftSource="手工";
     partial void OnFileAccountChanged(AccountChoice? value)
     {
-        var key=value==null ? null : preferences.FileLinks.GetValueOrDefault(saved[value.Index].Key);
+        if (value==null) { ApiAccount=null; return; }
+        var key=preferences.FileLinks.GetValueOrDefault(saved[value.Index].Key);
         ApiAccount=ApiAccounts.FirstOrDefault(a=>a.Index>=0 && saved[a.Index].Key==key)
             ?? ApiAccounts.FirstOrDefault(a=>a.Index==(key==null?-1:-2));
     }
@@ -194,13 +195,16 @@ public partial class InvestmentAccountsViewModel
         Overview=accounts.Select((a,i)=>new AccountOverview(a.Label,a.Source,$"{a.From:yyyy-MM-dd} 至 {a.To:yyyy-MM-dd}",
             Format(a.NetAssets,a.Currency),string.Join(" / ",a.Lines.Where(l=>l.Section=="余额").Select(l=>Format(l.Value,l.Currency)).DefaultIfEmpty("—")),
             $"{Rows(a,"持仓")} / {Rows(a,"成交")} / {Rows(a,"流水")}",a.Coverage,a.Received.ToLocalTime().ToString("MM-dd HH:mm"),
-            Format(fx.Convert(a.To,a.Currency,a.NetAssets),Currency),Show(balances[i]),HistoryPeriod(a))).ToArray();
+            Format(fx.Convert(a.To,a.Currency,a.NetAssets),Currency),Show(balances[i]),HistoryPeriod(a),
+            a.Sync is {} sync?string.Join("、",sync.Windows.Select(w=>w.ToString()))+
+                (a.Source.StartsWith("富途")?$"（另至 {sync.Checked.ToOffset(TimeSpan.FromHours(8)):MM-dd HH:mm}）":"")
+                :a.Source=="年度 XLSX"?"文件导入":"未记录")).ToArray();
         AccountDetail[] Lines(string section)=>details.Where(x=>x.line.Section==section && (section!="成交" || Matches(x.line)))
             .OrderByDescending(x=>x.line.Time,StringComparer.Ordinal).ThenBy(x=>x.a.Key,StringComparer.Ordinal)
             .Select(x=>new AccountDetail(x.a.Label,x.line.Symbol,x.line.Kind,x.line.Currency==""?"—":x.line.Currency,
                 Format(x.line.Quantity),Format(x.line.Price),Format(section=="成交" && x.line.Value is {} total ? Math.Abs(total) : x.line.Value),
                 Format(x.line.Cost),x.line.Time??"",Format(x.line.Commission,x.line.CommissionCurrency),
-                section=="持仓"?Format(fx.Convert(x.a.To,x.line.Currency,x.line.Value),Currency):"",x.a.Source)).ToArray();
+                section=="持仓"?Format(fx.Convert(x.a.To,x.line.Currency,x.line.Value),Currency):"",x.line.Origin??x.a.Source)).ToArray();
         Positions=Lines("持仓"); Trades=Lines("成交"); Movements=Lines("流水");
         TradeCount=HistoryFrom>HistoryTo?"日期范围无效":$"{Trades.Length} 笔";
         OnPropertyChanged(nameof(Empty));

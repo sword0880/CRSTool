@@ -127,6 +127,24 @@ internal static class VaultInteractionChecks
         public string DocumentEncryptionPassword {get;private set;}="";
         public Task SetDocumentEncryptionPasswordAsync(string password){DocumentEncryptionPassword=password;return Task.CompletedTask;}
         public IbkrFlexCredential? IbkrFlexCredential {get;set;}
+        public CRS.Application.AccountPreferences AccountOptions {get;private set;}=new();
+        public Dictionary<string,CRS.Application.AccountSnapshot> Accounts {get;}=new();
+        public Task<CRS.Application.AccountSnapshot[]> ReadAccountsAsync(CancellationToken token) => Task.FromResult(Accounts.Values.ToArray());
+        public Task StoreAccountAsync(string key,CRS.Application.AccountSnapshot? value,CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (value==null) Accounts.Remove(key);
+            else Accounts[key]=CRS.Application.AccountHistory.Merge(Accounts.GetValueOrDefault(key),value,token);
+            return Task.CompletedTask;
+        }
+        public Task<CRS.Application.AccountPreferences> ReadAccountPreferencesAsync(CancellationToken token) =>
+            Task.FromResult(AccountOptions);
+        public Task SaveAccountPreferencesAsync(CRS.Application.AccountPreferences value,CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            AccountOptions=value;
+            return Task.CompletedTask;
+        }
         public int FlexSaves {get;private set;}
         public Task SaveIbkrFlexAsync(IbkrFlexEdit edit)
         {

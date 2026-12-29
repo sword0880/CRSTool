@@ -139,6 +139,22 @@ internal static class FutuTradingProbeChecks
                 Check(cash.Cursor!=null && cash.Rows!.Single().Value==-38858.71m,"资金首页");
                 Check((await service.ReadAccountAsync(owner,new("US",account.Reference,cash.Cursor),default)).Status=="Expired","游标绑定数据集");
                 Check((await service.ReadAccountAsync(owner,new("cash",account.Reference,cash.Cursor),default)).Status=="InvalidCursor","拒绝重复游标");
+                var from=new DateOnly(2022,1,1);
+                var to=from.AddDays(29);
+                handler.Reset(("/cash_logs",CashBody));
+                var history=new FutuAccountRead("cash",account.Reference,From:from,To:to);
+                foreach (var invalid in new[]{history with {From=null},history with {To=from.AddDays(-1)},
+                    history with {To=to.AddDays(1)},history with {Dataset="funds"},history with {From=DateOnly.MaxValue,To=DateOnly.MaxValue}})
+                    Check((await service.ReadAccountAsync(owner,invalid,default)).Status=="InvalidRequest","查询范围校验");
+                var old=await service.ReadAccountAsync(owner,history,default);
+                Check(account.AccountKey==funds.AccountKey && account.Revision>0 && old.Cursor!=null &&
+                    old.From==from && old.To==to && handler.Queries.Single().Contains("begin_time=1640966400000000&end_time=1643558400000000"),
+                    "账户标识及北京时间历史区间");
+                Check((await service.ReadAccountAsync(owner,history with {Cursor=old.Cursor,From=from.AddDays(1)},default)).Status=="Expired",
+                    "拒绝跨区间游标");
+                Check((await service.ReadAccountAsync(owner,history with {Cursor=old.Cursor},default)).Status=="InvalidCursor",
+                    "原区间游标仍有效且拦截上游重复");
+                Console.WriteLine("PASS 富途历史日期、微秒边界、游标区间隔离");
                 foreach (var (dataset,section,size,route) in new[] { ("US","order_fills",50,"/fills_history"),("cash","cash_logs",20,"/cash_logs") })
                 {
                     string Page(int start,int count,bool complete) => JsonSerializer.Serialize(new { s="ok",d=new Dictionary<string,object>
@@ -148,7 +164,9 @@ internal static class FutuTradingProbeChecks
                             create_time=1709251210000000,cash_change=i,created_time="01/01/2026 10:00:00" })
                     }});
                     handler.Reset((route,Page(1,size,false)));
-                    var original=await service.ReadAccountAsync(owner,new(dataset,account.Reference),default);
+                    var request=history with {Dataset=dataset};
+                    var original=await service.ReadAccountAsync(owner,request,default);
+                    Check(handler.Queries.Single().Contains("1640966400000000"),"历史翻页首窗");
                     handler.Reset((route,Page(size+1,1,true)));
                     var values=new List<decimal?>();
                     while (true)
@@ -156,10 +174,10 @@ internal static class FutuTradingProbeChecks
                         Check(original.Status=="Ok" && original.Rows!.Length<=10,"本机管道每页上限");
                         values.AddRange(original.Rows!.Select(x=>x.Quantity??x.Value));
                         if (original.Cursor==null) break;
-                        original=await service.ReadAccountAsync(owner,new(dataset,account.Reference,original.Cursor),default);
+                        original=await service.ReadAccountAsync(owner,request with {Cursor=original.Cursor},default);
                     }
                     Check(values.SequenceEqual(Enumerable.Range(1,size+1).Select(n=>(decimal?)n)) &&
-                        handler.Queries.Single().Contains("page_flag=next1"),"上下游拆页无重漏");
+                        handler.Queries.Single().Contains("page_flag=next1") && handler.Queries.Single().Contains("1640966400000000"),"上下游拆页无重漏");
                 }
                 Console.WriteLine("PASS 富途账户资金、持仓、SID 隔离、重复游标拦截、51 笔成交与 21 笔流水分页");
                 repo.SavePersonalFutu(owner,new(2,true));

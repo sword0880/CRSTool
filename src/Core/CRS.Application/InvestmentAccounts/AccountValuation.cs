@@ -23,13 +23,16 @@ public static class AccountPortfolio
             if (link==null || !apis.TryGetValue(link,out var api) || !assigned.Add(link)) { pending++; continue; }
             linked++;
             var years=file.FileYears??[file.To.Year];
-            var latest=api.To>=file.To ? api : file;
+            var cashYears=AccountHistory.CashCoverage(file);
+            var latest=api.To>=file.To || file.HistoryOnly ? api : file;
             var apiEvents=api.Lines.Where(l=>AccountHistory.IsEvent(l) &&
-                (EventDate(l) is not {} day || !years.Contains(day.Year)));
+                (EventDate(l) is not {} day || !(l.Section=="流水"?cashYears:years).Contains(day.Year)));
             apis[link]=latest with
             {
-                Key=link, Label=api.Label, Source="富途 API + 年报",
-                Lines=[..latest.Lines.Where(l=>!AccountHistory.IsEvent(l)),..apiEvents,..file.Lines.Where(AccountHistory.IsEvent)],
+                Key=link, Label=api.Label, Source="富途 API + 年报", Sync=api.Sync,
+                Lines=[..latest.Lines.Where(l=>!AccountHistory.IsEvent(l)).Select(l=>l with {Origin=latest.Source}),
+                    ..apiEvents.Select(l=>l with {Origin=api.Source}),
+                    ..file.Lines.Where(AccountHistory.IsEvent).Select(l=>l with {Origin=file.Source})],
                 Coverage=latest.Coverage+" · 历史以 "+string.Join("、",years)+" 年报为准"
             };
         }
@@ -52,8 +55,9 @@ public static class AccountPortfolio
             venue=code[..2];
             code=code[3..];
         }
-        if (category.Any(x=>x is "OPT" or "OPTION" or "FUT" or "FUTURE" or "BOND" or "WARRANT" or "SHORT") ||
-            row.Quantity is <0 || !category.Any(x=>x is "STK" or "STOCK" or "ETF" || Market(x)!=null)) return null;
+        var listed=category is ["STK" or "STOCK" or "ETF", ..] or ["LONG","STOCK" or "ETF"] ||
+            category.Length==1 && Market(category[0])!=null;
+        if (!listed || row.Quantity is <0) return null;
         if (venue=="HK" && row.Currency=="HKD" && code.Length is >0 and <=5 && code.All(char.IsAsciiDigit))
             return "HK."+code.PadLeft(5,'0');
         if (venue=="US" && row.Currency=="USD" && Regex.IsMatch(code,@"^[A-Z][A-Z0-9.\-]{0,13}$"))

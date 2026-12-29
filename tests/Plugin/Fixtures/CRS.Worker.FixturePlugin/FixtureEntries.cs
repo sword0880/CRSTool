@@ -71,6 +71,7 @@ public sealed class FloodEntry : IBackgroundPluginEntry { public IBackgroundPlug
 public sealed class ParallelEntry : IBackgroundPluginEntry { public IBackgroundPluginSession CreateSession() => new Session("Parallel"); }
 public sealed class InvalidConcurrencyEntry : IBackgroundPluginEntry { public IBackgroundPluginSession CreateSession() => new Session("InvalidConcurrency"); }
 public sealed class DeferredEntry : IBackgroundPluginEntry { public IBackgroundPluginSession CreateSession() => new Session("Deferred"); }
+public sealed class LongCheckpointEntry : IBackgroundPluginEntry { public IBackgroundPluginSession CreateSession() => new Session("LongCheckpoint"); }
 internal sealed class Session(string mode) : IBackgroundPluginSession,IProgressBackgroundSession,IBackgroundQuerySession,IConcurrentBackgroundSession
 {
     public int MaximumConcurrentExecutions => mode == "Parallel" ? 2 : mode == "InvalidConcurrency" ? 33 : 1;
@@ -132,6 +133,8 @@ internal sealed class Session(string mode) : IBackgroundPluginSession,IProgressB
             if ((jobId == "one" || mode == "Parallel") && hold is not null)
                 while (File.Exists(hold)) await Task.Delay(25, mode == "HangingJob" ? CancellationToken.None : cancellationToken);
             await Task.Delay(150, cancellationToken);
+            // 2000 字符的成功摘要，末尾是代理对，验证 Worker 截断而不改判结果、不拆开字符。
+            if (mode == "LongCheckpoint") return BackgroundJobResult.Success("head;" + new string('长', 2000) + "🐂");
             return BackgroundJobResult.Success("maximum=" + maximum);
         }
         finally { Interlocked.Decrement(ref concurrent); }
