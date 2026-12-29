@@ -86,6 +86,9 @@ internal sealed partial class WorkerWatchClient
         return reply;
     }
 
+    internal Task<CollectionLogReport> ReadCollectionLogAsync(CancellationToken token) =>
+        CollectionLogExport.ReadAsync(CommandAsync, DateTimeOffset.UtcNow, token);
+
     private async Task<BackgroundResponse> CommandAsync(BackgroundRequest request, CancellationToken token)
     {
         using var sample = Trace.Begin("接口", request.Command, request.RequestId);

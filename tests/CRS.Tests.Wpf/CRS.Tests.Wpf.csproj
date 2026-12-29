@@ -21,6 +21,7 @@
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/AuthorSelector.cs" Link="AuthorSelector.cs"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/Editors/WatchEditor.cs" Link="WatchEditor.cs"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/WorkerWatchClient.cs" Link="WorkerWatchClient.cs"/>
+  <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/CollectionLogExport.cs" Link="CollectionLogExport.cs"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/AuthorListFilter.cs" Link="AuthorListFilter.cs"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/Editors/AuthorExcelImport.cs" Link="AuthorExcelImport.cs"/>
   <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/Editors/PortfolioExcelImport.cs" Link="PortfolioExcelImport.cs"/>

@@ -142,6 +142,25 @@
          </StackPanel>
         </Grid>
        </Border>
+       <Border x:Name="CollectionLogs" Visibility="Collapsed" Padding="18,16" CornerRadius="8" BorderThickness="1"
+               BorderBrush="{DynamicResource BrandBorderSubtleBrush}" Background="{DynamicResource BrandSurfaceBrush}">
+        <StackPanel>
+         <TextBlock Text="作者采集日志" Style="{DynamicResource UiSectionTitle}"/>
+         <TextBlock Text="包含检查人数、请求耗时、等待时间和接口错误码，最多 500 条。旧版后台可能只有执行摘要。"
+                    TextWrapping="Wrap" Margin="0,6,0,8"/>
+         <TextBlock Text="仅在本机生成 TXT 文件，不会自动上传。文件不含登录凭据、作者账号或帖子正文。"
+                    Style="{DynamicResource UiHintText}" TextWrapping="Wrap"/>
+         <WrapPanel Margin="0,16,0,0">
+          <Button x:Name="ExportCollectionLogButton" Style="{DynamicResource UiPrimaryButton}" Content="导出到桌面"
+                  Click="ExportCollectionLog" AutomationProperties.Name="导出采集日志到桌面"/>
+          <Button x:Name="CopyCollectionLogButton" Style="{DynamicResource UiSecondaryButton}" Content="复制文件"
+                  Click="CopyCollectionLog" Margin="8,0,0,0" Visibility="Collapsed" ToolTip="复制刚导出的文件，可粘贴到聊天窗口"/>
+         </WrapPanel>
+         <TextBlock x:Name="LogExportStatus" TextWrapping="Wrap" Margin="0,12,0,0" AutomationProperties.LiveSetting="Polite"
+                    Text="反馈问题时，请附上导出的文件和变慢的大致时段。"/>
+         <TextBlock x:Name="LogExportFile" Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        </StackPanel>
+       </Border>
        <Grid x:Name="PortfolioDiagnostic" Visibility="Collapsed">
         <StackPanel>
          <Border Padding="18,15" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource BrandBorderSubtleBrush}"

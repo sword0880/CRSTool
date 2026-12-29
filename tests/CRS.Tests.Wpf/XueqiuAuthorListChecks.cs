@@ -58,6 +58,7 @@ internal static class XueqiuAuthorListChecks
 
     internal static void Run()
     {
+        XueqiuCollectionLogChecks.RunAsync().GetAwaiter().GetResult();
         var day = new DateOnly(2026, 1, 1);
         PortfolioNav[] left = [new(day, 1), new(day.AddDays(1), 2), new(day.AddDays(3), 2.4m)];
         PortfolioNav[] right = [new(day.AddDays(1), 1), new(day.AddDays(2), 3), new(day.AddDays(3), 0.95m)];

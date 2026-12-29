@@ -5,6 +5,7 @@
     <AssemblyName>CRS.XueqiuDiagnostics</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/CollectionLogExport.cs" Link="CollectionLogExport.cs" />
     <ProjectReference Include="../../src/Worker/CRS.Worker.Ipc/CRS.Worker.Ipc.csproj" />
   </ItemGroup>
 </Project>

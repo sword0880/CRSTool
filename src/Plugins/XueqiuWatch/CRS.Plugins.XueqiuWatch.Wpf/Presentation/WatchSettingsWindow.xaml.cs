@@ -18,6 +18,7 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
         new("追踪与阅读", "作者管理", "维护观察名单、作者分组和采集优先级。", "作者 添加 导入 暂停 归档 分组"),
         new("追踪与阅读", "股票显示", "管理各市场在标的追踪清单中显示的证券。", "显示 隐藏 股票 市场 标的"),
         new("追踪与阅读", "原帖浏览器", "调整雪球原帖的阅读区域和隐藏规则。", "CSS 导航 侧栏 AI 助手"),
+        new("诊断", "采集日志", "导出最近 24 小时的作者动态和原帖采集记录，帮助排查刷新慢、消息延迟或正文缺失。", "日志 导出 耗时 性能 限流 TXT"),
         new("诊断", "组合接口诊断", "查看本机验证记录，或使用当前登录会话手动验证公开组合。", "组合 ZH162137 接口 验证 限流 HTTP")
     ];
     private readonly WorkerWatchClient client;
@@ -126,11 +127,14 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
         SectionScroll.ScrollToTop();
         bool diagnostic = current == "组合接口诊断";
         bool directory = current is "作者管理" or "股票显示";
-        Card.Visibility = Visible(!diagnostic);
+        var logs = current == "采集日志";
+        Card.Visibility = Visible(!diagnostic && !logs);
+        CollectionLogs.Visibility = Visible(logs);
         PortfolioDiagnostic.Visibility = Visible(diagnostic);
         PortfolioManager.Visibility = Visible(current == "组合管理");
         FormHost.Content = null;
         UpdateActions();
+        if (logs) return;
         if (current == "组合管理")
         {
             await RunSettingsAsync(LoadManagedPortfoliosAsync);
