@@ -4,8 +4,11 @@ using CRS.Common.Net;
 namespace CRS.Worker.Service;
 
 /// <summary>Worker owns the provider key and shares its request budget across callers.</summary>
-public sealed partial class FinancialDataService(IFinancialDataSettingsStore store, SourceBudgetRegistry sources, HithinkHttpClient? client = null, FutuQuoteClient? futu = null)
+public sealed partial class FinancialDataService(IFinancialDataSettingsStore store, SourceBudgetRegistry sources, HithinkHttpClient? client = null, FutuQuoteClient? futu = null, FutuTradeClient? futuTrade = null)
 {
+    private readonly IFinancialDataSettingsStore store = store;
+    private readonly SourceBudgetRegistry sources = sources;
+    private readonly FutuTradeClient? futuTrade = futuTrade;
     public FinancialDataSettings Read() => store.ReadFinancialData().Settings;
     public FinancialDataSettings Save(FinancialDataEdit edit) => store.SaveFinancialData(edit);
 

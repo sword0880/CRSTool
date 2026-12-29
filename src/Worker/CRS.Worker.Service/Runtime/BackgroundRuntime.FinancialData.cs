@@ -64,6 +64,16 @@ public sealed partial class BackgroundRuntime
             repository.Audit(caller.Sid, request.RequestId, request.Command, query.Status);
             return Reply("Ok", query);
         }
+        if (request.Command == "ProbeFutuTrading")
+        {
+            FutuTradeProbeRequest? probe;
+            try { probe = JsonSerializer.Deserialize<FutuTradeProbeRequest>(request.Payload ?? ""); }
+            catch (JsonException) { probe = null; }
+            if (probe is null) return Reply("InvalidRequest");
+            var report = await financialData.ProbeFutuTradingAsync(probe, token);
+            repository.Audit(caller.Sid, request.RequestId, request.Command, report.Status);
+            return Reply("Ok", report);
+        }
         if (request.Command=="SaveFinancialDataSettings")
         {
             var edit=JsonSerializer.Deserialize<FinancialDataEdit>(request.Payload??"")??throw new InvalidDataException();
