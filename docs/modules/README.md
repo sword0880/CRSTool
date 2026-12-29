@@ -4,7 +4,9 @@
 
 ## 模块
 
+- [投资账户中心设计方案](INVESTMENT_ACCOUNT_CENTER_DESIGN.md) — 富途、IBKR 只读同步与对账，雪球组合及作者观点关联复盘，包含开发工单与验收矩阵
 - [国家队与市场研究](national-team/README.md) — ETF份额、机构直接持股、披露证据、NAV、减持预警和南向研究
 - [雪球观点追踪](XUEQIU_OPINION_TRACKING_DESIGN.md) — 股票观点追踪设计与首版范围
+- [雪球组合追踪](XUEQIU_PORTFOLIO_TRACKING_PLAN.md) — 组合调仓、持仓快照、净值及采集覆盖
 
 新增模块前，先确认它是否拥有独立的业务模型、数据边界、生命周期或验收标准；纯公共能力和小型功能不应为了目录整齐而机械拆成模块。
