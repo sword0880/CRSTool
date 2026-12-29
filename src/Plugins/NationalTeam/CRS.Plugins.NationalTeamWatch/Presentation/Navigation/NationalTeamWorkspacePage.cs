@@ -17,6 +17,7 @@ public sealed class NationalTeamWorkspacePage : UserControl, IPluginShellHeader
     public FrameworkElement HeaderContent=>header;
     public string? SelectedRouteKey { get; private set; }
     public int CategoryCount { get; }
+    internal PageTrace Trace { get; init; } = new();
 
     public NationalTeamWorkspacePage(IReadOnlyList<NationalTeamWorkspaceItem> entries)
     {
@@ -72,7 +73,11 @@ public sealed class NationalTeamWorkspacePage : UserControl, IPluginShellHeader
         if (!items.TryGetValue(routeKey, out var item)) throw new InvalidDataException("国家队研究功能路由不存在。");
         if (SelectedRouteKey == routeKey) return;
         // 新页面构造成功后再提交正文、菜单及当前位置；失败时保留原页面和选中态。
-        var page = item.CreateView() ?? throw new InvalidDataException("插件研究功能无法创建页面。");
+        Trace.Open(routeKey);
+        using var sample = Trace.Begin("操作", routeKey);
+        FrameworkElement page;
+        try { page = item.CreateView() ?? throw new InvalidDataException("插件研究功能无法创建页面。"); }
+        catch (Exception error) { sample.Fail(error); throw; }
         content.Content = page;
         SelectedRouteKey = routeKey;
         navigation.Select(routeKey);
@@ -80,5 +85,6 @@ public sealed class NationalTeamWorkspacePage : UserControl, IPluginShellHeader
         location.Text = category.Title + " / " + item.Title;
         location.ToolTip = location.Text;
         header.ToolTip=location.Visibility==Visibility.Collapsed?location.Text:null;
+        sample.Complete();
     }
 }

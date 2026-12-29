@@ -43,6 +43,17 @@ internal static class DesktopLogChecks
             await workspace.RunAsync(() => throw new OperationCanceledException(secret), secret);
             await workspace.RunAsync(() => throw new IOException(secret), "ExportAsync");
             DesktopDiagnostics.Page("DashboardPage");
+            const string watch = "crs.xueqiu-watch";
+            DesktopDiagnostics.LoadPhase(watch, "加载程序集", 1074, null);
+            DesktopDiagnostics.LoadPhase(watch, "验证页面", 89, new InvalidDataException(secret));
+            DesktopDiagnostics.PageSample(watch, false, ("导航", "组合追踪", "Ok", 0, null, 0, default));
+            DesktopDiagnostics.PageSample(watch, false, ("接口", "portfolio-list", "Ok", 140, 13, 2, Guid.NewGuid()));
+            DesktopDiagnostics.PageSample(watch, true, ("接口", "overview", "PluginBusy", 2900, null, 3, Guid.NewGuid()));
+            DesktopDiagnostics.PageSample(watch, false, ("加载", "加载组合", "Ok", 340, 0, 0, default));
+            DesktopDiagnostics.PageSample(secret, false, ("接口", secret, secret, 0, null, 0, default));
+            DesktopDiagnostics.PageSample(watch, true, (secret, "overview", "Ok", 0, null, 0, default));
+            tracker.Disconnected(new BackgroundServiceException("ResponseTimedOut", Guid.NewGuid(), false, secret));
+            tracker.Disconnected(new BackgroundServiceException("ResponseTimedOut", Guid.NewGuid(), false, secret));
             DesktopDiagnostics.Plugins([
                 new("crs.xueqiu-watch", secret) { State = PluginState.Started, Version = "1.2.3" },
                 new(secret, secret) { State = PluginState.Failed, Error = "FileLoadException", Version = secret }
@@ -68,6 +79,13 @@ internal static class DesktopLogChecks
             Expect("|Info|Worker 任务快照 状态=正常");
             Expect("|Warn|Worker 健康 状态=ProtocolMismatch");
             Expect("|Debug|打开页面 页面=DashboardPage");
+            Expect("|Info|插件加载 插件=crs.xueqiu-watch 阶段=加载程序集 耗时毫秒=1074 结果=Ok");
+            Expect("|Warn|插件加载 插件=crs.xueqiu-watch 阶段=验证页面 耗时毫秒=89 结果=InvalidDataException");
+            Expect("场景=运行 操作=组合追踪 结果=Ok");
+            Expect("操作=portfolio-list 结果=Ok 耗时毫秒=140 条数=13 重试=2");
+            Expect("|Warn|插件接口 插件=crs.xueqiu-watch 场景=预检 操作=overview 结果=PluginBusy");
+            Expect("操作=加载组合 结果=Ok 耗时毫秒=340 条数=0");
+            Expect("|Warn|Worker 健康 状态=ResponseTimedOut");
             Expect("|Debug|操作完成 操作=导入核算 耗时毫秒=");
             Expect("|Debug|操作取消 操作=工作区操作 耗时毫秒=");
             Expect("|Warn|操作失败 操作=导出表格 类别=IOException 耗时毫秒=");

@@ -12,6 +12,7 @@ namespace CRS.Plugins.NationalTeamWatch;
 public sealed partial class WorkerEtfWorkspace(BackgroundPipeClient? connection=null):INationalTeamWorkspace
 {
     private readonly Action<EtfQueryPageMeasurement>? pageMeasurement;
+    internal PageTrace Trace { get; init; } = new();
     /// <summary>可选只读测量入口，保留原构造签名；仅记录阶段耗时/行数，不携带账户、URL、金融值或凭据。</summary>
     public WorkerEtfWorkspace(BackgroundPipeClient connection,Action<EtfQueryPageMeasurement> pageMeasurement):this(connection)
         =>this.pageMeasurement=pageMeasurement??throw new ArgumentNullException(nameof(pageMeasurement));
@@ -28,16 +29,33 @@ public sealed partial class WorkerEtfWorkspace(BackgroundPipeClient? connection=
     public bool CanManage=>new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
 
     /// <summary>限流后有界等待令牌；连接失败不以桌面空库代替。</summary>
-    private async Task<BackgroundResponse> SendAsync(BackgroundRequest request,CancellationToken token)
+    private async Task<BackgroundResponse> SendAsync(BackgroundRequest request,CancellationToken token, string? operation = null)
+    {
+        using var sample = Trace.Begin("接口", operation ?? request.Command, request.RequestId);
+        try
+        {
+            var response = await SendCoreAsync(request, token, sample);
+            sample.Complete(response.History?.Count, response.Code);
+            return response;
+        }
+        catch (Exception error)
+        {
+            sample.Fail(error, error is BackgroundServiceException service ? service.Code :
+                error is InvalidDataException ? sample.LastResponse : null);
+            throw;
+        }
+    }
+    private async Task<BackgroundResponse> SendCoreAsync(BackgroundRequest request,CancellationToken token, PageTrace.Measurement sample)
     {
         var started=Stopwatch.GetTimestamp();
         while(true)
         {
             var response=await client.SendAsync(request,token);
+            sample.LastResponse = response.Code;
             if(response.Code=="RateLimited"||request.Command=="QueryPlugin"&&response.Code=="PluginBusy")
             {
                 if(Stopwatch.GetElapsedTime(started)>=TimeSpan.FromSeconds(response.Code=="RateLimited"?10:2))throw new InvalidDataException("后台繁忙，等待预算已用完，请稍后重试。");
-                await Task.Delay(250,token);continue;
+                await Task.Delay(250,token);sample.Retries++;continue;
             }
             if(response.Code=="Forbidden")throw new InvalidDataException("操作需要管理员权限；查询公开结果无需管理员权限。");
             return response;
@@ -51,7 +69,7 @@ public sealed partial class WorkerEtfWorkspace(BackgroundPipeClient? connection=
         var admission=shortRead?shortQueries:queryCapabilities?.ShortReadOperations is null?legacyQueries:researchQueries;
         using(await EnterClientAsync(admission,token))
         {
-            var reply=await SendAsync(new(WorkerProtocol.Version,Guid.NewGuid(),"QueryPlugin",Plugin,Payload:EtfBusinessProtocol.WriteRequest(query)),token);
+            var reply=await SendAsync(new(WorkerProtocol.Version,Guid.NewGuid(),"QueryPlugin",Plugin,Payload:EtfBusinessProtocol.WriteRequest(query)),token,query.Operation);
             if(query.Operation=="dashboard"&&reply.Code=="UnknownQuery")throw new UnsupportedDashboardException();
             if(query.Operation=="query-capabilities"&&reply.Code=="UnknownQuery")throw new UnsupportedQueryCapabilitiesException();
             // 旧后台存在且可通信，只是缺少新指标；不能误报未安装，也不能回退到旧买入曲线。
@@ -98,15 +116,23 @@ public sealed partial class WorkerEtfWorkspace(BackgroundPipeClient? connection=
         if(caps?.Capabilities.Contains(ResearchRowBlock.Capability,StringComparer.Ordinal)!=true)
             return await ReadPagesAsync<T>(query,token);
         var packed=await ReadPagesAsync<ResearchRowBlock>(query with{UseRowBlocks=true},token);
-        try{return(ResearchRowBlock.Unpack<T>(packed.Rows,token),packed.Metadata);}
+        using var sample = Trace.Begin("解包",query.Operation);
+        try
+        {
+            var rows = ResearchRowBlock.Unpack<T>(packed.Rows,token);
+            sample.Complete(rows.Count);
+            return(rows,packed.Metadata);
+        }
         catch(Exception e) when(e is FormatException or JsonException)
-        {throw new InvalidDataException("后台研究数据块格式无效。",e);}
+        {sample.Fail(e);throw new InvalidDataException("后台研究数据块格式无效。",e);}
+        catch(Exception error) { sample.Fail(error); throw; }
     }
 
     /// <summary>同一次读取沿用快照，任何分页失败都不把半份结果交给页面。</summary>
     private async Task<(List<T> Rows,string? Metadata)> ReadPagesAsync<T>(EtfRequest query,CancellationToken token)
     {
         var rows=new List<T>();string? metadata=null;int? totalRows=null;
+        using var load = Trace.Begin(query.UseRowBlocks == true ? "数据块" : "加载", query.Operation);
         string? snapshot=null;
         try
         {
@@ -130,6 +156,7 @@ public sealed partial class WorkerEtfWorkspace(BackgroundPipeClient? connection=
                 if(page.NextOffset is not { } next)
                 {
                     if(totalRows.HasValue&&rows.Count!=totalRows)throw new InvalidDataException("分页提前结束，拒绝不完整结果。");
+                    load.Complete(rows.Count);
                     return(rows,metadata);
                 }
                 if(next<=query.Offset||next!=query.Offset+received.Count)throw new InvalidDataException("分页游标未连续前进，拒绝缺行结果。");
@@ -137,8 +164,10 @@ public sealed partial class WorkerEtfWorkspace(BackgroundPipeClient? connection=
                 query=query with{Snapshot=page.Snapshot,Offset=next,Count=page.MaximumPageCount??query.Count};
             }
         }
-        catch
+        catch(Exception error)
         {
+            load.Fail(error, error is BackgroundServiceException service ? service.Code :
+                error.InnerException is EtfContractException contract ? contract.Code : null);
             if(snapshot is not null)_=ReleaseSnapshotAsync(snapshot);
             throw;
         }

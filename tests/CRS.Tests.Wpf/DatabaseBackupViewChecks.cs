@@ -7,10 +7,10 @@ using System.Windows.Threading;
 using CRS.DesktopClient.ViewModels;
 using CRS.DesktopClient.Views;
 
-/// <summary>仅用合成服务检查独立数据库窗口；不打开真实数据库、不执行真实备份或恢复。</summary>
+/// <summary>用合成服务渲染设置，隔离测试选项显式启动专用 PostgreSQL 实例。</summary>
 internal static class DatabaseBackupViewChecks
 {
-    public static void Run(string directory)
+    public static void Run(string directory,bool sandbox=false)
     {
         Exception? failure=null;
         var thread=new Thread(()=>
@@ -38,6 +38,44 @@ internal static class DatabaseBackupViewChecks
                         storage.FindName("DatabaseManagementButton")!=null || storage.FindName("EnterSandbox") is not Button{IsVisible:true})
                         throw new InvalidOperationException("设置中未集成备份与隔离测试。");
                     var close=(Button)window.FindName("SaveSettingsButton");
+                    if(sandbox)
+                    {
+                        void Click(string name)
+                        {
+                            var button=(Button)storage.FindName(name);
+                            if(!button.IsEnabled||!button.IsVisible)throw new InvalidOperationException(name);
+                            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,button));
+                        }
+                        async Task Wait(Func<bool> condition)
+                        {
+                            using var deadline=new CancellationTokenSource(TimeSpan.FromMinutes(5));
+                            while(!condition())await Task.Delay(150,deadline.Token);
+                            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                        }
+                        var panel=(FrameworkElement)storage.FindName("SandboxPanel");
+                        var backup=(FrameworkElement)storage.FindName("BackupPanel");
+                        var run=(Button)storage.FindName("TestAll");
+                        var draft=settings.DatabaseDirectory;
+                        Click("EnterSandbox");
+                        await Wait(()=>run.IsEnabled||!panel.IsVisible);
+                        if(!panel.IsVisible)throw new Exception(((TextBlock)storage.FindName("SandboxNotice")).Text);
+                        if(backup.IsVisible||close.IsEnabled)throw new Exception("隔离期间仍可操作正式设置。");
+                        Click("TestAll");
+                        await Wait(()=>run.IsEnabled||!panel.IsVisible);
+                        Capture(window,Path.Combine(directory,"sandbox.png"));
+                        foreach(var name in new[]{"ledgerResult","watchResult","nationalResult"})
+                        {
+                            var result=((TextBlock)storage.FindName(name)).Text;
+                            if(!result.StartsWith("通过"))throw new Exception(name+" 测试失败。");
+                            Console.WriteLine(result);
+                        }
+                        Click("ExitSandbox");
+                        await Wait(()=>!panel.IsVisible);
+                        if(!backup.IsVisible||!close.IsEnabled||settings.DatabaseDirectory!=draft||
+                            !((TextBlock)storage.FindName("SandboxNotice")).Text.Contains("已清除"))throw new Exception("未返回原设置。");
+                        Console.WriteLine("PASS 实例启动、三项读写、关闭清理及设置恢复。");
+                        return;
+                    }
                     foreach(var size in new[]{(Width:860d,Height:640d),(Width:1040d,Height:780d),(Width:1240d,Height:900d)})
                     {
                         window.Width=size.Width;window.Height=size.Height;window.UpdateLayout();
@@ -65,7 +103,7 @@ internal static class DatabaseBackupViewChecks
         });
         thread.SetApartmentState(ApartmentState.STA);thread.Start();thread.Join();
         if(failure is not null)throw new InvalidOperationException("设置内数据库管理验收失败。",failure);
-        Console.WriteLine("PASS 设置内数据库管理，860/1040/1240 DIP 布局、备份接线、锁定取消与凭证清理。");
+        if(!sandbox)Console.WriteLine("PASS 设置内数据库管理，860/1040/1240 DIP 布局、备份接线、锁定取消与凭证清理。");
     }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {

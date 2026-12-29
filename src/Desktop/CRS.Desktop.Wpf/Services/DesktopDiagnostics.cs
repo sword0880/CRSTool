@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace CRS.DesktopClient.Services;
 
 /// <summary>只记录固定事件和经过筛选的元数据。不要传入界面文本、异常正文或服务响应正文。</summary>
-internal static class DesktopDiagnostics
+internal static partial class DesktopDiagnostics
 {
     // 只将已知调用点映射到固定操作名，不输出委托、调用路径或任何参数。
     internal static string Operation(string caller) => caller switch
@@ -98,7 +98,7 @@ internal sealed class WorkerConnectionLog
     }
 
     internal void Disconnected(Exception error) =>
-        Write(new(DesktopComposition.LogRevision, DesktopDiagnostics.Category(error.GetType().Name), "-", null, false, null, null));
+        Write(new(DesktopComposition.LogRevision, DesktopDiagnostics.Failure(error), "-", null, false, null, null));
 
     private void Write(Snapshot current)
     {
@@ -114,7 +114,7 @@ internal sealed class WorkerConnectionLog
 
     internal void Activity(bool available, Exception? error = null)
     {
-        var state = available ? "正常" : error is null ? "无快照" : DesktopDiagnostics.Category(error.GetType().Name);
+        var state = available ? "正常" : error is null ? "无快照" : DesktopDiagnostics.Failure(error);
         if (state == activity) return;
         DesktopComposition.Log.Log(!available ? LogLevel.Warning : activity is null ? LogLevel.Debug : LogLevel.Information,
             "Worker 任务快照 状态={State:l}", state);

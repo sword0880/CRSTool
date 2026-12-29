@@ -34,6 +34,7 @@ if(args is ["--data-cleanup-model"]){await DataCleanupViewChecks.RunAsync();retu
 if(args is ["--data-cleanup-gateway"]){await DataCleanupGatewayChecks.RunAsync();return;}
 if(args is ["--database-backup-model"]){await DatabaseBackupChecks.RunAsync();await VaultInteractionChecks.RunAsync();return;}
 if(args is ["--database-backup-ui",var databaseBackupDirectory]){DatabaseBackupViewChecks.Run(databaseBackupDirectory);return;}
+if(args is ["--database-sandbox-ui",var sandboxDirectory]){DatabaseBackupViewChecks.Run(sandboxDirectory,true);return;}
 if(args is ["--data-cleanup-progress-ui",var progressDirectory]){CleanupTaskViewChecks.Run(progressDirectory);return;}
 if(args is ["--cleanup-task-model"]){await CleanupTaskModelChecks.RunAsync();return;}
 if(args is ["--cleanup-task-status-probe"]){await CleanupTaskModelChecks.ProbeAsync();return;}

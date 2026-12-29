@@ -9,9 +9,11 @@
 - 页资源 `CRS.Preferences.Read.v1` 和 `CRS.Preferences.Write.v1` 只提供宿主绑定插件标识后的 BCL 委托。旧宿主没有端口时仍可开关目录，不持久化偏好。插件卸载不删库，端口不持有插件程序集。宿主锁定后旧仓储失效。进程内插件没有操作系统沙箱。
 - 工作区使用独立版本表，首次创建时事务建表，未知版本拒绝打开。数据按保险库和用途派生独立密钥，记录正文采用 AES-GCM，认证范围含记录键与修订。数据库仍可见不透明作用域、键、修订和数据大小。禁止把隐私信息放入插件键名。外部库需自行防止旧快照回放并独立备份。
 - 切换只改连接，不复制历史。SQLCipher 保险库继续统一负责密钥、认证、历史计算、绩效与完整备份。`IEncryptedVaultArchive` 只写用户主动创建的已验证加密容器，分块回读校验后提交。提取、恢复至新目录并复核后才能选择新库。详细见[备份管理](../implementation/DATABASE_BACKUP_MANAGEMENT.md)。
-- 主账本、雪球和国家队的 PostgreSQL 原生表只开放给隔离测试装配。桌面工作区选项不改绑这些仓储，正式库仍保留原提供方和备份方式。
+- 主账本、雪球和国家队的 PostgreSQL 原生表可从[设置内的隔离测试](../guides/SETTINGS.md#postgresql-隔离测试)访问。临时切换仅影响测试页命令，正式库仍保留原提供方和备份方式。
 
 ## Dapper 和原生仓储
+
+设置页通过标准输入输出控制 [CRS.DatabaseSandbox](../../tools/CRS.DatabaseSandbox/Program.cs)。这个独立测试进程在新的本机 PostgreSQL 实例中使用三个真实仓储及合成样本，不读取登录保险库或已有 PostgreSQL 配置，不连接正式 Worker。独立组件和桌面分别构建，组件缺失或启动失败时停止测试。详见[安装和生命周期](../implementation/DATABASE_BACKUP_MANAGEMENT.md#隔离测试组件)。
 
 [CRS.Storage.Native](../../src/Shared/CRS.Storage.Native/NativeSession.cs) 负责共用连接、Dapper 参数绑定和事务。逐行处理和 SQLite 增量读取保留 ADO.NET。宿主注入未打开的连接，Jobs 独立携带存储程序集，无需引用税务层。业务和插件用例使用原仓储接口，切换提供方无需改查询。
 

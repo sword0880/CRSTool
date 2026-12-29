@@ -79,6 +79,7 @@ public partial class WatchPage : UserControl
     {
         if (loaded) return;
         loaded = true;
+        client.Trace.Open("标的跟踪");
         Status.Text = "正在读取股票清单和作者…";
         var pending = opening!;
         opening = null;
@@ -97,6 +98,7 @@ public partial class WatchPage : UserControl
         if (!loaded || e.Source != ViewTabs) return;
         var showMessages = ViewTabs.SelectedItem == MessagesTab;
         var showPortfolio = ViewTabs.SelectedItem == PortfolioTab;
+        client.Trace.Open(showMessages ? "最近消息" : showPortfolio ? "组合追踪" : "标的跟踪");
         // 保留每页的筛选、页码和阅读位置。
         PortfolioView.Visibility = showPortfolio ? Visibility.Visible : Visibility.Collapsed;
         StockView.Visibility = showMessages || showPortfolio ? Visibility.Collapsed : Visibility.Visible;
@@ -188,11 +190,14 @@ public partial class WatchPage : UserControl
             ListFeedback :
             inMessages ? messages!.Feedback : Status;
         if (inMessages) feedback.Text = "";
-        try { await action(); }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        using var sample = client.Trace.Begin("操作", inMessages ? "最近消息" :
+            PortfolioView.Visibility == Visibility.Visible ? "组合追踪" : "标的跟踪");
+        try { await action(); sample.Complete(); }
+        catch (OperationCanceledException error) when (lifetime.IsCancellationRequested) { sample.Fail(error); }
         catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or JsonException or
             InvalidOperationException or BackgroundServiceException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
+            sample.Fail(error, error is WatchAccessException access ? access.Code : (error as BackgroundServiceException)?.Code);
             if (inMessages) feedback.SetResourceReference(TextBlock.ForegroundProperty, "BrandStatusErrorBrush");
             feedback.Text = error switch
             {
@@ -271,6 +276,7 @@ public partial class WatchPage : UserControl
 
     private async Task RefreshStocksAsync(bool resetPosition = false, WatchOverview? prefetched = null)
     {
+        using var sample = client.Trace.Begin("加载", "加载标的");
         var market = ActiveMarket;
         var filter = StockFilters();
         var overview = prefetched ?? await ReadOverviewAsync(filter);
@@ -303,6 +309,7 @@ public partial class WatchPage : UserControl
             ? "当前范围内没有可显示的股票。请打开右上角「雪球设置 → 股票显示」。"
             : overview.StockCount == 0 && StockCoverage.Text.Length == 0 ? "可切换到「最近消息」查看已抓取的原帖。" : "";
         await RefreshDetailsAsync();
+        sample.Complete(rows.Count);
     }
 
     private async Task<WatchOverview> ReadOverviewAsync(ReviewFilter filter)
@@ -333,6 +340,7 @@ public partial class WatchPage : UserControl
 
     private Task SelectStockAsync(StockSummary stock) => RunAsync(async () =>
     {
+        client.Trace.Open("选择标的");
         selected = stock;
         detailOffset = 0;
         await RefreshDetailsAsync();
@@ -451,6 +459,7 @@ public partial class WatchPage : UserControl
     private async void MarketChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!loaded || e.Source != MarketTabs) return;
+        client.Trace.Open("切换市场");
         await RunAsync(async () =>
         {
             selected = null;
@@ -463,6 +472,7 @@ public partial class WatchPage : UserControl
 
     private Task ReloadFiltersAsync() => RunAsync(async () =>
     {
+        client.Trace.Open("筛选标的");
         detailOffset = 0;
         await RefreshStocksAsync(resetPosition: true);
     });
@@ -491,6 +501,7 @@ public partial class WatchPage : UserControl
 
     private async void OpenWatchSettings(object sender, RoutedEventArgs e) => await RunAsync(async () =>
     {
+        client.Trace.Open("雪球设置");
         const string key = "settings.navigation.collapsed";
         var read = TryFindResource("CRS.Preferences.Read.v1") as Func<string,CancellationToken,Task<string?>>;
         var write = TryFindResource("CRS.Preferences.Write.v1") as Func<string,string,CancellationToken,Task>;

@@ -22,7 +22,7 @@
 
 | 功能 | 内容 |
 | --- | --- |
-| [数据库与备份管理](DATABASE_BACKUP_MANAGEMENT.md) | 独立维护窗口、当前位置、备份与恢复 |
+| [数据库与备份管理](DATABASE_BACKUP_MANAGEMENT.md) | 设置页内管理、隔离测试、备份与恢复 |
 | [运行资料清理](RUNTIME_DATA_CLEANUP.md) | 扫描及清理进度、保留范围、预览与执行 |
 | [加密数据库升级](DATABASE_UPGRADE.md) | 私人业务库结构升级、升级前备份与程序集归档 |
 | [备份容量](BACKUP_CAPACITY.md) | 分块加密容器、资源配额与读取保护 |

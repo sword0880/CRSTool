@@ -53,6 +53,21 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
     public bool IsEnabledForNextStart(string id)=>!disabled.Contains(id);
     // 空宿主无需等待在线撤销目录。预装和独立安装共用一次加载前检查。
     public Func<CancellationToken, Task>? BeforeFirstPluginLoadAsync { private get; init; }
+    public Action<string, bool, (string Kind, string Operation, string Result, long Milliseconds, int? Rows, int Retries, Guid Request)>? ObservePage { private get; init; }
+    public Action<string, string, long, Exception?>? ObserveLoad { private get; init; }
+
+    private sealed class LoadTimer(PluginRuntime host, string id, string phase)
+    {
+        private long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        private string current = phase;
+        public void Next(string next, Exception? error = null)
+        {
+            try { host.ObserveLoad?.Invoke(id, current, (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds, error); }
+            catch (Exception) { /* 计时器不能干扰激活或回退。 */ }
+            current = next;
+            start = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+    }
     public Task StartAsync(CancellationToken cancellationToken=default)
     {
         if(startup is not null || stopped)throw new InvalidOperationException("宿主会话不能重复启动。");
@@ -61,9 +76,11 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
     private async Task StartCoreAsync(CancellationToken external)
     {
         using var linked=CancellationTokenSource.CreateLinkedTokenSource(external,runtimeLifetime.Token);var token=linked.Token;
+        var timer = new LoadTimer(this, "", "读取插件索引");
         var index=Path.Combine(releaseRoot,"trusted-plugins.json");
         var packages=File.Exists(index)
             ? JsonSerializer.Deserialize<TrustedPackage[]>(await File.ReadAllTextAsync(index,token),PackageVerifier.Json)??[] : [];
+        timer.Next("预检预装包");
         var verified=new List<(TrustedPackage Package,PluginManifest Manifest)>();
         // 只并行预检独立安装包。按可信索引顺序合并结果，加载前仍逐包复核并串行启动。
         foreach(var batch in packages.Chunk(3))
@@ -77,6 +94,7 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
                 catch(Exception error) {Statuses.Add(new(package.Directory,package.Directory){State=PluginState.Failed,Error=error.GetType().Name,Failure=error});}
             }
         }
+        timer.Next("发现独立插件");
         Task? preparation = null;
         Task PrepareAsync() => preparation ??= BeforeFirstPluginLoadAsync?.Invoke(token) ?? Task.CompletedTask;
         if (verified.Count > 0) await PrepareAsync();
@@ -88,7 +106,10 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
             if(token.IsCancellationRequested)return;
             try
             {
-                if (!store.HasSelectionForThisProcess()) continue;
+                var discovery = new LoadTimer(this, store.Channel.Id, "检查安装选择");
+                var selected = store.HasSelectionForThisProcess();
+                discovery.Next("");
+                if (!selected) continue;
                 await PrepareAsync();
                 token.ThrowIfCancellationRequested();
                 await StartPluginAsync(store.Channel.Id,store.Channel.Name,[],token);
@@ -99,6 +120,7 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
     }
     private async Task StartPluginAsync(string id,string name,List<(TrustedPackage Package,PluginManifest Manifest)> versions,CancellationToken token)
     {
+        var timer = new LoadTimer(this, id, "检查存储与恢复");
         var status=new PluginStatus(id,name){Version=versions.Count==1?versions[0].Manifest.Version:null};Statuses.Add(status);
         IDisposable? lease=null;VerifiedPluginLoad? load=null;IPluginSession? session=null;CancellationTokenSource? lifetime=null;PublicHttpGateway? http=null;
         var layout=new PluginStorageLayout(storageRoot,id);var coordinator=layout.Coordinator;var candidateStarting=false;
@@ -122,6 +144,7 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
                 if(journal?.Stage==UpgradeStage.RequiresRecovery)throw new InvalidDataException("指针与新事实不一致，停止自动恢复。");
             }
             candidateStarting=journal?.Stage==UpgradeStage.Switched;
+            timer.Next("选择版本");
             var selected=active is null
                 ?versions.Count switch { 0=>default, 1=>versions[0], _=>throw new InvalidDataException("多个预装版本必须有明确的当前版本指针。") }
                 :versions.SingleOrDefault(x=>x.Manifest.Version==active.PackageVersion);
@@ -132,9 +155,10 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
                 TrustedPackage? update=null;
                 try {update=desktopUpdate.Select(bundledVersion,out var recovery);status.RecoveryMessage=recovery;}
                 catch (Exception error) when (error is InvalidDataException or IOException or JsonException or UnauthorizedAccessException)
-                {status.RecoveryMessage="插件更新记录不可用，已加载预装版本。";}
+                {timer.Next("回退预装版本",error);status.RecoveryMessage="插件更新记录不可用，已加载预装版本。";}
                 while (update is not null)
                 {
+                    timer.Next("校验独立包");
                     try
                     {
                         var manifest=await Task.Run(()=>desktopUpdate.VerifySelected(update),token);
@@ -146,12 +170,14 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
                     }
                     catch (Exception error) when (error is InvalidDataException or IOException or JsonException or UnauthorizedAccessException)
                     {
+                        timer.Next("回退插件版本",error);
                         desktopUpdate.Reject(update,canLoadPreviousInThisProcess:true);
                         status.RecoveryMessage="新版插件校验失败，已恢复上一个可用版本。";
                         update=desktopUpdate.PreviousForThisProcess;
                     }
                 }
             }
+            timer.Next("检查撤销与存储代次");
             if(selected.Manifest is null)throw new InvalidDataException("没有通过验证的插件安装包。");
             if(desktopUpdate is not null && !desktopUpdate.HasRevocationSnapshot)
                 throw new InvalidDataException("无法取得管理员撤销清单且本机没有已验证缓存，已阻止加载桌面插件。");
@@ -162,8 +188,13 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
             if(active is not null && !File.Exists(layout.Database(generation)))throw new InvalidDataException("当前数据库代次缺失，拒绝创建空库替代。");
             // 在前一个插件加载后重新检查共享程序集，防止预检遗漏延迟出现的冲突。
             if (desktopPackage is null)
+            {
+                timer.Next("复检预装包");
                 await Task.Run(()=>PackageVerifier.Verify(packageRoot,selected.Package,currentHostVersion),token);
+            }
+            timer.Next("加载程序集");
             load=new(packageRoot,selected.Package,selected.Manifest);status.State=PluginState.Loaded;
+            timer.Next("准备会话资源");
             lifetime=CancellationTokenSource.CreateLinkedTokenSource(token);http=new();var paths=layout.Paths(selected.Manifest.Version,generation,lifetime.Token);
             PluginUpgradeService.MaintenanceParticipant? participant=null;
             if(candidateStarting)
@@ -172,8 +203,12 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
                 participant=new(layout,maintenanceEntry.CreateStorageMaintenance(paths),selected.Manifest.SchemaVersion);
                 await participant.VerifyCandidateAsync(active!,token);
             }
-            session=load.Entry.CreateSession(new PluginContext(id,new PluginJobs(lifetime.Token),paths,http,new Diagnostics((code,_)=>status.Error=code),selected.Manifest.RequestedCapabilities));
+            timer.Next("创建会话");
+            session=load.Entry.CreateSession(new PluginContext(id,new PluginJobs(lifetime.Token),paths,http,new Diagnostics((code,_)=>status.Error=code),selected.Manifest.RequestedCapabilities)
+                { PageSample = sample => ObservePage?.Invoke(id, status.State != PluginState.Started, sample) });
+            timer.Next("启动会话");
             await session.StartAsync(lifetime.Token).AsTask().WaitAsync(TimeSpan.FromSeconds(15),token);token.ThrowIfCancellationRequested();
+            timer.Next("注册路由");
             if(session is IPluginWpfSession wpf)
             {
                 if(!selected.Manifest.RequestedCapabilities.Contains("navigation"))throw new InvalidDataException("未授予导航能力。");
@@ -184,17 +219,21 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
                 if((candidateStarting || desktopPackage is not null) && pages.Count>0)
                 {
                     if(validatePage is null)throw new InvalidDataException("WPF候选升级必须提供Dispatcher页面验证。");
+                    timer.Next("验证页面");
                     foreach(var page in Pages.Where(x=>x.PluginId==id))await validatePage(page,token);
                 }
             }
             // 存储核验、会话启动和导航注册全部成功，才允许确认候选版本。
+            timer.Next("提交版本");
             if(candidateStarting && await coordinator.RecoverAsync(participant!,true,token)!=UpgradeStage.Committed)throw new InvalidDataException("候选启动确认失败。");
             if(desktopPackage is not null)desktopUpdate!.Confirm(desktopPackage);
             sessions.Add(new(session,lifetime,http,status,load,lease,selected.Package,selected.Manifest,packageRoot));status.State=PluginState.Started;
             session=null;lifetime=null;http=null;load=null;lease=null;
+            timer.Next("");
         }
         catch(Exception error)
         {
+            timer.Next("",error);
             Pages.RemoveAll(x=>x.PluginId==id);status.State=PluginState.Failed;status.Error=error.GetType().Name;status.Failure=error;lifetime?.Cancel();
             if(session is not null)
             {

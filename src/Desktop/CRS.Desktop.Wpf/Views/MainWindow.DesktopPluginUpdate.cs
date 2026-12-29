@@ -259,6 +259,7 @@ public partial class MainWindow
         try
         {
             var result = await (pluginHotSwapHost ?? plugins).TryHotSwapAsync(id, Idle, token);
+            DesktopDiagnostics.HotSwap(id, result);
             if (!forceClose && result.State is PluginHotSwapState.Activated or PluginHotSwapState.RequiresRestart &&
                 (result.State == PluginHotSwapState.Activated || plugins.Statuses.Any(status => status.Id == id && status.State == PluginState.Failed)))
                 RefreshPluginNavigation(id);

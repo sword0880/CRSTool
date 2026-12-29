@@ -43,6 +43,7 @@ public sealed partial class PluginRuntime
             int attempts;
             lock (HotSwapAttempts) attempts = HotSwapAttempts.GetValueOrDefault(id);
             PluginManifest manifest;
+            var timer = new LoadTimer(this, id, "热切换校验与资格检查");
             try
             {
                 manifest = await Task.Run(() => store.VerifyPendingForHotSwap(pending), linked.Token);
@@ -55,10 +56,11 @@ public sealed partial class PluginRuntime
                     StableNativeDependencies(old, pending, store.PackageRoot),
                     attempts,
                     MaxHotSwapsPerProcess);
+                timer.Next("热切换准备");
                 if (!eligibility.IsEligible) return Restart(eligibility.Reason ?? "候选版本不满足热切换条件。");
             }
             catch (Exception error) when (error is not OperationCanceledException)
-            { return Restart("候选程序集需要在新进程中核验：" + error.GetType().Name) with { Failure = error }; }
+            { timer.Next("",error); return Restart("候选程序集需要在新进程中核验：" + error.GetType().Name) with { Failure = error }; }
             // The user may navigate while package hashing runs. The shell disables the target menu
             // during the switch, and this second guard protects other callers as well.
             if (!canSwitch() || linked.IsCancellationRequested) return Deferred("等待插件空闲后热切换。");
@@ -68,27 +70,35 @@ public sealed partial class PluginRuntime
             CancellationTokenSource? candidateLifetime = null;
             var began = false;
             var oldStopping = false;
+            var validating = true;
             try
             {
                 store.BeginHotSwap(pending); began = true;
                 lock (HotSwapAttempts) HotSwapAttempts[id] = HotSwapAttempts.GetValueOrDefault(id) + 1;
+                timer.Next("热切换加载程序集");
                 candidateLoad = new(store.PackageRoot, pending, manifest, sideBySide: true);
+                timer.Next("热切换创建会话");
                 candidateLifetime = CancellationTokenSource.CreateLinkedTokenSource(runtimeLifetime.Token);
                 candidateHttp = new();
                 candidateSession = candidateLoad.Entry.CreateSession(new PluginContext(id, new PluginJobs(candidateLifetime.Token),
                     layout.Paths(manifest.Version, "legacy", candidateLifetime.Token), candidateHttp,
-                    new Diagnostics((_, _) => { }), manifest.RequestedCapabilities));
+                    new Diagnostics((_, _) => { }), manifest.RequestedCapabilities)
+                    { PageSample = sample => ObservePage?.Invoke(id, validating, sample) });
+                timer.Next("热切换启动会话");
                 await candidateSession.StartAsync(candidateLifetime.Token).AsTask().WaitAsync(TimeSpan.FromSeconds(15), linked.Token);
+                timer.Next("热切换注册路由");
                 if (candidateSession is not IPluginWpfSession wpf) throw new InvalidDataException("候选缺少 WPF 会话。");
                 var pages = wpf.GetPages();
                 if (pages.Count == 0 || pages.Any(p => string.IsNullOrWhiteSpace(p.RouteKey) || p.RouteKey.Contains(':')) ||
                     pages.Select(p => p.RouteKey).Distinct(StringComparer.Ordinal).Count() != pages.Count)
                     throw new InvalidDataException("候选导航路由无效。");
                 var hosted = pages.Select(p => new HostedPage(id, p)).ToArray();
+                timer.Next("热切换验证页面");
                 foreach (var page in hosted) await pageValidator(page, linked.Token);
                 linked.Token.ThrowIfCancellationRequested();
                 if (!canSwitch()) throw new InvalidOperationException("候选验证期间插件已不再空闲。");
                 // Do not expose candidate routes or commit until old UI work is cancelled and stopped.
+                timer.Next("停止旧会话");
                 oldStopping = true;
                 old.Lifetime.Cancel();
                 using (var stopTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
@@ -96,6 +106,7 @@ public sealed partial class PluginRuntime
                     await StopOldForHotSwapAsync(old.Session, stopTimeout.Token).WaitAsync(stopTimeout.Token);
                     await old.Session.DisposeAsync().AsTask().WaitAsync(stopTimeout.Token);
                 }
+                timer.Next("热切换提交版本");
                 var replacement = new Running(candidateSession, candidateLifetime, candidateHttp, old.Status, candidateLoad,
                     old.Lease, pending, manifest, store.PackageRoot);
                 store.Confirm(pending, sideBySide: true);
@@ -105,6 +116,8 @@ public sealed partial class PluginRuntime
                 old.Status.Version = manifest.Version;
                 old.Status.State = PluginState.Started; old.Status.Error = null; old.Status.Failure = null;
                 old.Status.RecoveryMessage = $"{manifest.Version} 已热更新。";
+                validating = false;
+                timer.Next("");
                 // Transfer the single storage lease to the replacement; the old CLR assembly stays resident.
                 candidateSession = null; candidateLifetime = null; candidateHttp = null; candidateLoad = null;
                 // The selection is committed and the replacement owns the lease. A later
@@ -118,6 +131,7 @@ public sealed partial class PluginRuntime
             }
             catch (Exception error)
             {
+                timer.Next("", error);
                 // A candidate that fails validation must be stopped before we claim the old
                 // generation is safe to keep. If candidate cleanup fails, both generations may
                 // still own work/resources, so persist restart-required recovery instead.

@@ -1,21 +1,58 @@
 using System.IO;
 using CRS.Plugins.XueqiuWatch.Core;
 using CRS.Worker.Ipc;
+using CRS.Plugin.Telemetry;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
 
 internal sealed partial class WorkerWatchClient
 {
     private readonly BackgroundPipeClient pipe = new();
+    internal PageTrace Trace { get; init; } = new();
     private WatchRequest? pending;
     private Guid pendingId;
 
     public async Task<WatchReply> AskAsync(WatchRequest request, CancellationToken token)
     {
+        var operation = request.Portfolio is { } command ? "portfolio-" + command.Action : request.Operation;
+        var requestId = Guid.NewGuid();
+        using var sample = Trace.Begin("接口", operation, requestId);
+        try
+        {
+            var reply = await AskCoreAsync(request, token, requestId, sample);
+            int? rows = reply switch
+            {
+                { Portfolio: { } p } => p.Events?.Length ?? p.OtherStates?.Length ?? p.Items.Length,
+                { Overview: { } o } => o.Stocks.Length,
+                { Mentions: { } m } => request.Operation == "mention-authors" ? m.AuthorCounts?.Length : m.Rows.Length,
+                { Leads: { } l } => l.Rows.Length,
+                { AuthorDirectory: { } a } => a.Authors.Length,
+                _ => reply.Detail?.Rows.Length ?? reply.Authors?.Length ?? reply.Securities?.Length
+                    ?? reply.HiddenStocks?.Rows.Length ?? reply.StockVisibility?.Rows.Length
+            };
+            sample.Complete(rows);
+            return reply;
+        }
+        catch (Exception error)
+        {
+            sample.Fail(error, error switch
+            {
+                BackgroundServiceException transport => transport.Code,
+                WatchAccessException access => access.Code == "Ok" ? "缺少响应" : access.Code,
+                ArgumentException when sample.LastResponse == "业务拒绝" => "业务拒绝",
+                _ => null
+            });
+            throw;
+        }
+    }
+
+    private async Task<WatchReply> AskCoreAsync(WatchRequest request, CancellationToken token, Guid requestId,
+        PageTrace.Measurement sample)
+    {
         var payload = WatchProtocol.Encode(request);
         if (payload.Length > WatchProtocol.MaximumPayload)
             throw new ArgumentException("本次资料过长，请缩短内容或证据摘录。");
-        var message = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(),
+        var message = new BackgroundRequest(WorkerProtocol.Version, requestId,
             WorkerProtocol.PrivatePluginData, WatchProtocol.PluginId, Payload: payload);
         var response = await pipe.SendAsync(message, token);
         if (IsBusy(response.Code))
@@ -27,6 +64,7 @@ internal sealed partial class WorkerWatchClient
                 do
                 {
                     await Task.Delay(250, retry.Token);
+                    sample.Retries++;
                     response = await pipe.SendAsync(message, retry.Token);
                 } while (IsBusy(response.Code));
             }
@@ -40,8 +78,28 @@ internal sealed partial class WorkerWatchClient
         var reply = request.Operation == "author-directory"
             ? WatchProtocol.DecodeDirectory(response.Payload)
             : WatchProtocol.Decode<WatchReply>(response.Payload);
-        if (reply.Error is { } error) throw new ArgumentException(error);
+        if (reply.Error is { } error)
+        {
+            sample.LastResponse = "业务拒绝";
+            throw new ArgumentException(error);
+        }
         return reply;
+    }
+
+    private async Task<BackgroundResponse> CommandAsync(BackgroundRequest request, CancellationToken token)
+    {
+        using var sample = Trace.Begin("接口", request.Command, request.RequestId);
+        try
+        {
+            var response = await pipe.SendAsync(request, token);
+            sample.Complete(response.Jobs?.Count ?? response.History?.Count, response.Code);
+            return response;
+        }
+        catch (Exception error)
+        {
+            sample.Fail(error, (error as BackgroundServiceException)?.Code);
+            throw;
+        }
     }
 
     internal async Task<AuthorDirectoryPage> ReadDirectoryAsync(bool includeCoverage, CancellationToken token, string? account = null)
@@ -107,13 +165,13 @@ internal sealed partial class WorkerWatchClient
                 if (!leads.Coverage.Any(row => row.Account == account && row.BackfillPending)) return "作者已保存。";
             }
 
-            var response = await pipe.SendAsync(run, token);
+            var response = await CommandAsync(run, token);
             if (response.Code == "JobUnavailable")
             {
                 string? cursor = null;
                 do
                 {
-                    var options = await pipe.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(),
+                    var options = await CommandAsync(new(WorkerProtocol.Version, Guid.NewGuid(),
                         WorkerProtocol.GetPluginPlanOptions, Cursor: cursor), token);
                     if (options.Code != "Ok") break;
                     var plan = options.Jobs?.SingleOrDefault(job =>
@@ -121,9 +179,9 @@ internal sealed partial class WorkerWatchClient
                     if (plan is not null)
                     {
                         if (plan.Revision == 0)
-                            await pipe.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(), WorkerProtocol.AddPluginPlan,
+                            await CommandAsync(new(WorkerProtocol.Version, Guid.NewGuid(), WorkerProtocol.AddPluginPlan,
                                 plan.PluginId, plan.JobId, Cron: plan.Cron, Payload: "Paused"), token);
-                        response = await pipe.SendAsync(run, token);
+                        response = await CommandAsync(run, token);
                         break;
                     }
                     cursor = options.NextCursor;

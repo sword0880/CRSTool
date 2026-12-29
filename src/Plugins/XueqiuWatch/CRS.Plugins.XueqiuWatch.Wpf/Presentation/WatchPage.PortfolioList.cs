@@ -125,6 +125,8 @@ public partial class WatchPage
 
     private async Task RefreshPortfolioWorkspaceAsync()
     {
+        client.Trace.Open("刷新组合");
+        using var sample = client.Trace.Begin("加载", "加载组合");
         ListFeedback.Text = "";
         PortfolioCoverage.Update("状态暂不可用，请打开采集监控查看");
         var previous = preferred ?? selectedPortfolio?.Symbol;
@@ -180,6 +182,12 @@ public partial class WatchPage
                 PortfolioList.ScrollIntoView(chosen);
                 await ShowPortfolioAsync(chosen.Header);
             }
+            sample.Complete(rows.Length);
+        }
+        catch (Exception error)
+        {
+            sample.Fail(error, error is WatchAccessException access ? access.Code : (error as BackgroundServiceException)?.Code);
+            throw;
         }
         finally { rebuilding = false; LayoutPortfolio(); }
     }
@@ -255,6 +263,7 @@ public partial class WatchPage
     private async void SelectPortfolio(object sender, SelectionChangedEventArgs e)
     {
         if (rebuilding || PortfolioList.SelectedItem is not PortfolioRow row) return;
+        client.Trace.Open("选择组合");
         detailOpen = true;
         await RunAsync(async () => { await ShowPortfolioAsync(row.Header); LayoutPortfolio(); });
     }
@@ -277,6 +286,7 @@ public partial class WatchPage
     }
     private Task SearchPortfolioAsync()
     {
+        client.Trace.Open("筛选组合");
         portfolioOffset = 0;
         filterText = PortfolioSearch.Text.Trim();
         return RefreshPortfolioWorkspaceAsync();

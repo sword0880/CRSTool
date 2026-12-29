@@ -5,6 +5,7 @@
   <OutputPath>$(DesktopPluginOutput)</OutputPath>
  </PropertyGroup>
  <ItemGroup>
+  <Compile Include="../../../PluginHost/CRS.PluginHost/PageTrace.cs" Link="PageTrace.cs" />
   <ProjectReference Include="../CRS.Plugins.NationalTeam.Core/CRS.Plugins.NationalTeam.Core.csproj" />
   <ProjectReference Include="../../../Worker/CRS.Worker.Ipc/CRS.Worker.Ipc.csproj" Condition="'$(DesktopPluginHostDirectory)' == ''" />
   <ProjectReference Include="../../../PluginHost/CRS.Plugin.Wpf/CRS.Plugin.Wpf.csproj" Condition="'$(DesktopPluginHostDirectory)' == ''" />

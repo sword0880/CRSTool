@@ -122,31 +122,38 @@ public partial class MainWindow : FluentWindow
             PluginUiResources.Validate(System.Windows.Application.Current.Resources);
             if(!startupEnablement.TryGetValue(storage,out var enablement)) startupEnablement[storage]=enablement=CRS.PluginHost.PluginRuntime.ReadStartupEnablement(storage);
             desktopPluginUpdates = !smoke && System.Windows.Application.Current is App app ? app.GetDesktopPluginUpdates(storage) : null;
+            DesktopDiagnostics.LoadPhase("", "检查资源与配置", loading.ElapsedMilliseconds, null);
             async Task RefreshBeforeLoadAsync(CancellationToken token)
             {
                 if (desktopPluginUpdates is null) return;
                 // Refresh the administrator feed before loading plugin code. Offline startup keeps the last verified cache.
                 using var revocationTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 revocationTimeout.CancelAfter(TimeSpan.FromSeconds(5));
+                var refresh = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
                     await DesktopPluginReleaseService.Shared.RefreshRevocationsAsync(desktopPluginUpdates.Values, revocationTimeout.Token);
+                    DesktopDiagnostics.LoadPhase("", "刷新撤销目录", refresh.ElapsedMilliseconds, null);
                 }
                 catch (Exception error) when (error is System.Net.Http.HttpRequestException or System.IO.IOException or System.IO.InvalidDataException or
                     System.Text.Json.JsonException or OperationCanceledException)
                 {
+                    DesktopDiagnostics.LoadPhase("", "刷新撤销目录", refresh.ElapsedMilliseconds, error);
                     if (!token.IsCancellationRequested)
                         Composition.DesktopComposition.Log.LogWarning("插件撤销目录刷新失败，沿用已验证缓存 类别={Category:l}",
                             DesktopDiagnostics.Category(error.GetType().Name));
                 }
             }
             plugins=new(root,storage,enablement,ValidatePluginPageAsync,DesktopUpdateService.CurrentVersion,desktopPluginUpdates)
-                { BeforeFirstPluginLoadAsync = RefreshBeforeLoadAsync };
+                { BeforeFirstPluginLoadAsync = RefreshBeforeLoadAsync, ObserveLoad = DesktopDiagnostics.LoadPhase,
+                    ObservePage = DesktopDiagnostics.PageSample };
             pluginHotSwapHost=plugins;
             await plugins.StartAsync();
             if(forceClose) {await plugins.DisposeAsync();return;}
-            DesktopDiagnostics.Plugins(plugins.Statuses, loading.ElapsedMilliseconds);
+            var registering = System.Diagnostics.Stopwatch.StartNew();
             foreach(var page in plugins.Pages) RegisterHostedPluginNavigation(page);
+            DesktopDiagnostics.LoadPhase("", "挂载菜单", registering.ElapsedMilliseconds, null);
+            DesktopDiagnostics.Plugins(plugins.Statuses, loading.ElapsedMilliseconds);
             ReportStartup(plugins.Statuses);
             var management=CreateMenuItem("插件管理",SymbolRegular.Settings24);management.ToolTip="插件启停在下次启动时生效";
             management.Click+=(_,_)=>{OpenNavigationGroup(TasksGroup);ShowPluginManagement();};RegisterNavigationLeaf(management);pluginItems.Add(management);TasksGroup.MenuItems.Add(management);

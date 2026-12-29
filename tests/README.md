@@ -51,7 +51,7 @@ ETF官方报告目录：`CRS.Tests.NationalTeamWatch --etf-report-index`默认�
 
 原生菜单焦点：`CRS.Tests.Wpf --plugin-menu-focus <截图目录>`要求窗口确实取得系统前台焦点，验证首次展开、分类往返、向下键、Esc和快速切换；前台不可用返回2并标记`Unavailable`。常规`--plugin-header-native`在没有前台时仍可检查命中与展开，但不会将未验证的键盘焦点算作通过。`--plugin-header-focus-preview <目录>`提供五分钟合成窗口供现场观察，不执行断言；这些入口均不启动正式服务或个人库，程序化调用不能代替真实鼠标输入回放。
 
-独立数据库与备份管理：`CRS.Tests.Wpf --database-backup-model`验证独立备份/恢复路径、先关闭旧库再恢复、成功后切换位置、失败保留原位置、取消及凭证清理，并回归原有登录验证。`--database-backup-ui <截图目录>`以合成服务渲染560/760/1040 DIP真实窗口，检查不混入登录或手机验证码内容、固定关闭按钮及系统锁定清理。见[实现记录](../docs/implementation/DATABASE_BACKUP_MANAGEMENT.md)。
+设置内数据库与备份使用 `CRS.Tests.Wpf --database-backup-model` 和 `--database-backup-ui <截图目录>` 检查恢复授权、取消、凭证清理和多尺寸布局。安装测试组件后可运行 `--database-sandbox-ui <截图目录>` 验证三个仓储与隔离实例的完整交互。见[实现记录](../docs/implementation/DATABASE_BACKUP_MANAGEMENT.md)。
 
 运行资料清理：`CRS.Tests.Background --data-cleanup` 在合成临时目录验证旧日志、默认当前及一份历史副本保留和显式保留两份、维护冲突、链接、文件变化、扫描及校验进度、重启未知计数、残留继续清理，并经真实Windows管道确认管理员控制、进度字段和后台健康。`CRS.Tests.Background --automatic-cleanup` 验证每日自动调度、持久化计划、限速取消、手动优先、维护冲突及坏状态保护；只使用隔离合成资料。`CRS.Tests.Wpf --data-cleanup-model` 验证预览、范围失效、实时进度、扫描续查和未知结果查询；`--data-cleanup-gateway` 以合成通信和真实一秒轮询实际等待超过185秒，验证三分钟后继续跟踪、只提交一次扫描及取消跟踪不取消后台操作；`--data-cleanup-progress-ui <截图目录>` 渲染仅使用合成资料的扫描、校验和确定清理进度，检查每秒用时及完成后收起；`--settings-cleanup-ui <截图目录> <只读预览JSON>` 渲染禁止删除的真实设置窗口。`CRS.Tests.Background --data-cleanup-audit <后台目录>` 是只读审计，不创建目录、不写预览或删除文件。范围和发布边界见[实现记录](../docs/implementation/RUNTIME_DATA_CLEANUP.md)。
 

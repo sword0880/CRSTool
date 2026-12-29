@@ -11,6 +11,7 @@ internal sealed class LocalCluster : IDisposable
     internal string Root {get;}=Directory.CreateTempSubdirectory("crs-sandbox-").FullName;
     private string Data=>Path.Combine(Root,"cluster");
     private string Bin=>Path.Combine(AppContext.BaseDirectory,"postgres","bin");
+    private bool initialized;
     private readonly NpgsqlConnectionStringBuilder options=new()
     {
         Host="127.0.0.1",Username="crstest",Database="postgres",Pooling=false,Timeout=5,
@@ -31,6 +32,7 @@ internal sealed class LocalCluster : IDisposable
             File.WriteAllText(file,options.Password);
             Run("initdb","-D",Data,"-U",options.Username!,"-E","UTF8","--locale=C",
                 "--auth=scram-sha-256","--pwfile="+file,"--no-sync");
+            initialized=true;
         }
         finally {File.Delete(file);}
         Run("pg_ctl","-D",Data,"-l",Path.Combine(Root,"postgres.log"),"-o",
@@ -57,13 +59,19 @@ internal sealed class LocalCluster : IDisposable
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
         process.StandardInput.Close();
-        if(!process.WaitForExit(120000)){process.Kill(true);throw new TimeoutException();}
+        if(!process.WaitForExit(program=="initdb"?210000:120000))
+        {
+            process.Kill(true);
+            process.WaitForExit();
+            throw new TimeoutException();
+        }
         if(process.ExitCode!=0)throw new InvalidOperationException(program);
     }
 
     public void Dispose()
     {
-        if(File.Exists(Path.Combine(Data,"postmaster.pid")))Run("pg_ctl","-D",Data,"-m","fast","-w","stop");
-        if(!File.Exists(Path.Combine(Data,"postmaster.pid")))Directory.Delete(Root,true);
+        // initdb 被取消时会留下引导进程的 pid 文件，此时尚未执行 pg_ctl start。
+        if(initialized && File.Exists(Path.Combine(Data,"postmaster.pid")))Run("pg_ctl","-D",Data,"-m","fast","-w","stop");
+        if(!initialized || !File.Exists(Path.Combine(Data,"postmaster.pid")))Directory.Delete(Root,true);
     }
 }

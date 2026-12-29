@@ -8,6 +8,7 @@
     <OutputPath Condition="'$(DesktopPluginOutput)' != ''">$(DesktopPluginOutput)</OutputPath>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../../PluginHost/CRS.PluginHost/PageTrace.cs" Link="PageTrace.cs" />
     <ProjectReference Include="../CRS.Plugins.XueqiuWatch.Core/CRS.Plugins.XueqiuWatch.Core.csproj" />
     <ProjectReference Include="../../../PluginHost/CRS.Plugin.Wpf/CRS.Plugin.Wpf.csproj" Condition="'$(DesktopPluginHostDirectory)' == ''" />
     <ProjectReference Include="../../../Worker/CRS.Worker.Ipc/CRS.Worker.Ipc.csproj" Condition="'$(DesktopPluginHostDirectory)' == ''" />

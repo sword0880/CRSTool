@@ -19,7 +19,7 @@ internal sealed partial class WorkerWatchClient
     {
         var request = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "RunNow",
             WatchProtocol.PluginId, PortfolioCommand.SyncJob) { QueueIfRunning = true };
-        var result = await pipe.SendAsync(request, token);
+        var result = await CommandAsync(request, token);
         if (result.Code is not ("Accepted" or "AlreadyQueued" or "AlreadyRunning")) throw new WatchAccessException(result.Code);
     }
 
@@ -28,13 +28,13 @@ internal sealed partial class WorkerWatchClient
     // 只读查询与提交严格分开。页面不接触 Cookie，也不向 Worker 传递任意网址。
     internal async Task<PortfolioStatus> ReadPortfolioAsync(CancellationToken token)
     {
-        var jobs = await pipe.QueryAsync("GetDiagnosticJobs", token);
+        var jobs = await CommandAsync(new(WorkerProtocol.Version, Guid.NewGuid(), "GetDiagnosticJobs"), token);
         if (jobs.Code != "Ok") throw new WatchAccessException(jobs.Code);
         var available = jobs.Jobs?.Any(x => x.PluginId == WatchProtocol.PluginId &&
             x.JobId == PortfolioJob && !x.Enabled) == true;
         if (!available) return new(false, false, []);
 
-        var page = await pipe.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(), "GetFilteredHistory",
+        var page = await CommandAsync(new(WorkerProtocol.Version, Guid.NewGuid(), "GetFilteredHistory",
             WatchProtocol.PluginId, PortfolioJob, PageSize: 5), token);
         if (page.Code != "Ok") throw new WatchAccessException(page.Code);
         var rows = page.History?.Where(x => x.PluginId == WatchProtocol.PluginId && x.JobId == PortfolioJob).ToArray() ?? [];
@@ -44,7 +44,7 @@ internal sealed partial class WorkerWatchClient
     internal async Task<Guid> StartPortfolioAsync(CancellationToken token)
     {
         var request = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "RunNow", WatchProtocol.PluginId, PortfolioJob);
-        var response = await pipe.SendAsync(request, token);
+        var response = await CommandAsync(request, token);
         if (response.Code != "Accepted") throw new WatchAccessException(response.Code);
         return request.RequestId;
     }
@@ -58,12 +58,12 @@ internal sealed partial class WorkerWatchClient
             while (true)
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), wait.Token);
-                var reply = await pipe.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(),
+                var reply = await CommandAsync(new(WorkerProtocol.Version, Guid.NewGuid(),
                     "GetCommand", RelatedRequestId: request), wait.Token);
                 if (reply.Receipt is not { } receipt || receipt.RequestId != request) throw new WatchAccessException(reply.Code);
                 if (receipt.State != "Completed") continue;
                 if (receipt.ExecutionId == null) throw new WatchAccessException(receipt.Code);
-                var detail = await pipe.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(),
+                var detail = await CommandAsync(new(WorkerProtocol.Version, Guid.NewGuid(),
                     "GetExecution", ExecutionId: receipt.ExecutionId), wait.Token);
                 if (detail.Execution is not { } row || row.PluginId != WatchProtocol.PluginId ||
                     row.JobId != PortfolioJob || row.ExecutionId != receipt.ExecutionId)

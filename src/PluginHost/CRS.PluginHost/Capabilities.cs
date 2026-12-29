@@ -72,8 +72,15 @@ public sealed class PublicHttpGateway : IPluginHttpGateway, IDisposable
 internal sealed class Diagnostics(Action<string, string> report) : IPluginDiagnostics { public void Report(string code, string message) => report(code, message); }
 /// <summary>未在清单中授予的能力在访问时拒绝，避免无意扩大插件接口权限。</summary>
 internal sealed class PluginContext(string pluginId, IPluginJobScheduler jobs, IPluginDataPaths paths,
-    IPluginHttpGateway http, IPluginDiagnostics diagnostics, IReadOnlyCollection<string> granted) : IPluginHostContext
+    IPluginHttpGateway http, IPluginDiagnostics diagnostics, IReadOnlyCollection<string> granted) : IPluginHostContext,
+    IProgress<(string, string, string, long, int?, int, Guid)>
 {
+    // 仅向宿主转交导航测量，日志写入及字段白名单由桌面端控制。
+    internal Action<(string, string, string, long, int?, int, Guid)>? PageSample { get; init; }
+    public void Report((string, string, string, long, int?, int, Guid) value)
+    {
+        if (granted.Contains("navigation")) PageSample?.Invoke(value);
+    }
     public string PluginId=>pluginId;
     private T Require<T>(string capability,T value)=>granted.Contains(capability)?value:throw new InvalidOperationException("Capability not granted: "+capability);
     public IPluginJobScheduler Jobs=>Require("jobs",jobs);

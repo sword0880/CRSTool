@@ -5,9 +5,9 @@ namespace CRS.Plugins.XueqiuWatch.Wpf;
 
 public sealed class XueqiuPluginEntry : ICrsPluginEntry
 {
-    public IPluginSession CreateSession(IPluginHostContext context) => new Session();
+    public IPluginSession CreateSession(IPluginHostContext context) => new Session(new PageTrace(context));
 
-    private sealed class Session : IPluginSession, IPluginWpfSession
+    private sealed class Session(PageTrace trace) : IPluginSession, IPluginWpfSession
     {
         private readonly CancellationTokenSource lifetime = new();
 
@@ -18,7 +18,7 @@ public sealed class XueqiuPluginEntry : ICrsPluginEntry
         }
 
         public IReadOnlyList<PluginPageContribution> GetPages() =>
-            [new("opinions", "观点追踪", () => new WatchPage(new WorkerWatchClient(), lifetime.Token))];
+            [new("opinions", "观点追踪", () => new WatchPage(new WorkerWatchClient { Trace = trace }, lifetime.Token))];
 
         public ValueTask StopAsync(CancellationToken cancellationToken)
         {
