@@ -32,27 +32,32 @@ internal sealed partial class WatchStore
         transaction.Commit();
     }
 
-    internal OriginalPageLead[] OriginalPageQueue(DateTimeOffset now, int limit)
+    internal OriginalPageLead[] OriginalPageQueue(DateTimeOffset now, int limit, bool? historyOnly = null)
     {
         // 与动态回补使用同一配置窗口，避免回补正文范围仍残留固定天数。
         var historySeconds = checked(ReadCollectionFrequency().NewAuthorHistoryDays * 24 * 60 * 60);
         (string Name, object Value)[] args =
         [
-            ("$now", now.ToUnixTimeSeconds()), ("$limit", limit), ("$historySeconds", historySeconds)
+            ("$now", now.ToUnixTimeSeconds()), ("$limit", limit), ("$historySeconds", historySeconds),
+            ("$recent", now.AddDays(-1).ToUnixTimeSeconds()), ("$history", historyOnly is null ? -1 : historyOnly.Value ? 1 : 0)
         ];
         using var command = Command("""
-            SELECT p.account,p.url,COALESCE(p.timeline_published,p.first_seen),COALESCE(s.checked,0),
+            WITH queue AS (
+            SELECT p.account,p.url,COALESCE(p.timeline_published,p.first_seen) AS published,COALESCE(s.checked,0) AS checked_at,
+                CASE json_extract(a.body,'$.priority') WHEN 1 THEN 0 WHEN 0 THEN 1 WHEN 2 THEN 3 ELSE 2 END AS preference,
                 CASE WHEN f.window_end IS NOT NULL
                     AND p.timeline_published >= f.window_end - $historySeconds
-                    AND p.timeline_published <= f.window_end
-                    AND (s.checked IS NULL OR s.state='RateLimited') THEN 1 ELSE 0 END AS pending_backfill
+                    AND p.timeline_published <= f.window_end AND p.timeline_published < $recent
+                    THEN 1 ELSE 0 END AS historical
             FROM post_leads p JOIN authors a ON a.account=p.account
             LEFT JOIN author_backfill f ON f.account=p.account
             LEFT JOIN original_page_checks s ON s.account=p.account AND s.url=p.url
             WHERE json_extract(a.body,'$.active')=1 AND COALESCE(json_extract(a.body,'$.archived'),0)=0
                 AND COALESCE(s.retry,0)<=$now
                 AND NOT EXISTS(SELECT 1 FROM post_bodies b WHERE b.account=p.account AND b.url=p.url)
-            ORDER BY pending_backfill DESC,COALESCE(s.checked,0),COALESCE(p.timeline_published,p.first_seen) DESC,p.url,p.account LIMIT $limit
+            )
+            SELECT account,url,published,checked_at,historical FROM queue WHERE $history=-1 OR historical=$history
+            ORDER BY historical,preference,checked_at,published DESC,url,account LIMIT $limit
             """, null, args);
         using var rows = command.ExecuteReader();
         var posts = new List<OriginalPageLead>();
@@ -68,6 +73,8 @@ internal sealed partial class WatchStore
             UNION ALL
             SELECT http_status,retry FROM author_timeline
             WHERE retry>$now AND http_status IN (429,567)
+            UNION ALL
+            SELECT http_status,global_until FROM backfill_attempt WHERE global_until>$now
             UNION ALL
             SELECT p.http_status,p.retry FROM original_page_checks p
             JOIN api_login_status s ON s.endpoint=2 AND s.observed=p.checked AND s.from_session=1

@@ -17,6 +17,10 @@ public interface IVaultService : IDisposable
     bool IsUnlocked { get; }
     string DocumentEncryptionPassword=>"";
     Task SetDocumentEncryptionPasswordAsync(string password)=>throw new CrsException("当前不支持文档加密密码设置。");
+    /// <summary>保险库内保存的 IBKR Flex 访问配置；未解锁或未保存时为 null。令牌只在解锁会话内读取。</summary>
+    IbkrFlexCredential? IbkrFlexCredential=>null;
+    /// <summary>保存或替换 Flex 配置。token 为空时保留原令牌；clear 删除本机副本。</summary>
+    Task SaveIbkrFlexAsync(IbkrFlexEdit edit)=>throw new CrsException("当前不支持保存 IBKR Flex 令牌。");
     VaultBackupCapacity? BackupCapacity { get; }
     bool PhoneVerificationEnabled { get; }
     AuthenticationState Authentication { get; }

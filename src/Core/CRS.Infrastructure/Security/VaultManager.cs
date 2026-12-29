@@ -17,6 +17,8 @@ public sealed partial class VaultManager : IVaultStorageBackend
     public bool IsUnlocked=>backend.IsUnlocked;
     public string DocumentEncryptionPassword=>backend.DocumentEncryptionPassword;
     public Task SetDocumentEncryptionPasswordAsync(string password)=>backend.SetDocumentEncryptionPasswordAsync(password);
+    public IbkrFlexCredential? IbkrFlexCredential=>backend.IbkrFlexCredential;
+    public Task SaveIbkrFlexAsync(IbkrFlexEdit edit)=>backend.SaveIbkrFlexAsync(edit);
     public VaultBackupCapacity? BackupCapacity=>backend.BackupCapacity;
     public ICalculationRepository Repository=>backend.Repository;
     public bool PhoneVerificationEnabled=>backend.PhoneVerificationEnabled;

@@ -28,6 +28,7 @@ if(args is ["--performance-real-only"]) {await PerformanceChecks.RunAsync(root,t
 // Hello 的操作系统交互使用替身，库、备份及本机槽均执行真实实现。
 if(args is ["--hello-only"]) {await WindowsHelloChecks.RunAsync(root); return;}
 if(args is ["--phone-settings-only"]) {await PhoneSettingsChecks.RunAsync(root); return;}
+if(args is ["--ibkr-flex-only"]) {await IbkrFlexCredentialChecks.RunAsync(root); return;}
 // 目录清理等局部修正可单独复验加密容器，不重复运行无关的认证与数据库场景。
 if(args is ["--encrypted-export-only"]) {await EncryptedExportChecks.RunAsync(root); return;}
 if(args is ["--password-documents-only"]) {await PasswordProtectedReportChecks.RunAsync(root); return;}
@@ -69,6 +70,7 @@ await FutuTaxProvenanceChecks.RunAsync(Path.Combine(root,"futu-tax-provenance"))
 await MfaChecks.RunAsync(root);
 await LocalKeyChecks.RunAsync(root);
 await PhoneSettingsChecks.RunAsync(root);
+await IbkrFlexCredentialChecks.RunAsync(root);
 await WindowsHelloChecks.RunAsync(root);
 await PerformanceChecks.RunAsync(root);
 await CalculationCommitChecks.RunAsync(Path.Combine(root,"calculation-commit"));

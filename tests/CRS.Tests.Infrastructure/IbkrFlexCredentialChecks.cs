@@ -1,0 +1,215 @@
+using System.Net;
+using System.Text;
+using CRS.Application.Abstractions;
+using CRS.Domain;
+using CRS.Infrastructure;
+
+/// <summary>IBKR Flex 令牌保险库托管、官方错误码分类与单令牌节流。全部为合成数据，不访问 IBKR。</summary>
+internal static class IbkrFlexCredentialChecks
+{
+    private const string Token = "123456789012345678901234";
+    private const string Replacement = "987654321098765432109876";
+
+    internal static async Task RunAsync(string root)
+    {
+        await VaultAsync(Path.Combine(root, "ibkr-flex-vault"));
+        await ErrorCodesAsync();
+        await PacingAsync();
+        Console.WriteLine("IBKR Flex 令牌通过：保险库托管、锁定再解锁、替换与清除、备份恢复、官方错误码分类和单令牌节流。");
+    }
+
+    private static async Task VaultAsync(string path)
+    {
+        const string password = "Synthetic-Flex-Token-Password-2026";
+        long now = 1_950_000_000;
+        using var vault = new VaultManager { Clock = () => now };
+        var created = await vault.CreateAsync(path, password); await TestStores.Enroll(vault);
+        Check(vault.IbkrFlexCredential is null, "未保存时为空");
+
+        foreach (var bad in new IbkrFlexEdit[] { new("abc", Token, null), new("123", "short", null), new("123", "has space 1234567", null), new("123", "x\r\ny123456789", null) })
+            await Reject(() => vault.SaveIbkrFlexAsync(bad), "拒绝非法查询 ID 或令牌");
+        await Reject(() => vault.SaveIbkrFlexAsync(new("123", null, null)), "首次保存必须提供令牌");
+
+        await vault.SaveIbkrFlexAsync(new(" 778899 ", Token, new(2027, 12, 31)));
+        var saved = vault.IbkrFlexCredential!;
+        Check(saved is { QueryId: "778899", Token: Token } && saved.DeclaredExpiry == new DateOnly(2027, 12, 31), "保存查询 ID、令牌和声明到期日");
+        Check(!saved.ToString().Contains(Token) && !new IbkrFlexEdit("1", Token, null).ToString().Contains(Token), "ToString 不含令牌");
+        Check(saved.Status(new(2027, 12, 20)) is { ExpiresSoon: true, Expired: false } && saved.Status(new(2028, 1, 1)).Expired, "到期提醒");
+
+        // 令牌为空表示保留原令牌，只改查询 ID 与到期日。
+        await vault.SaveIbkrFlexAsync(new("778900", "  ", null));
+        Check(vault.IbkrFlexCredential is { QueryId: "778900", Token: Token, DeclaredExpiry: null }, "留空保留原令牌");
+
+        // 锁定后不可读取；重新解锁后无需再次输入。
+        vault.Lock();
+        Check(vault.IbkrFlexCredential is null, "锁定后不可读取令牌");
+        await vault.UnlockAsync(path, password); now += 30; await vault.VerifyTotpAsync(vault.CodeForTest());
+        Check(vault.IbkrFlexCredential?.Token == Token, "重新解锁后令牌仍在");
+
+        await vault.SaveIbkrFlexAsync(new("778900", Replacement, null));
+        Check(vault.IbkrFlexCredential?.Token == Replacement, "替换令牌");
+
+        // 数据库文件里不能出现明文令牌。
+        vault.Lock();
+        foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+        {
+            var bytes = File.ReadAllBytes(file);
+            Check(!Contains(bytes, Replacement) && !Contains(bytes, Token), "数据库文件不含明文令牌：" + Path.GetFileName(file));
+        }
+        await vault.UnlockAsync(path, password); now += 30; await vault.VerifyTotpAsync(vault.CodeForTest());
+
+        // 加密备份恢复后令牌随保险库恢复。
+        var backup = path + ".crsbak"; await vault.BackupAsync(backup);
+        // 恢复库与原库共享 TOTP 秘密，原库已用过当前时间窗的代码，恢复库须使用下一个时间窗。
+        using (var restored = new VaultManager { Clock = () => now + 30 })
+        {
+            var target = path + "-restored";
+            await restored.RestoreAsync(backup, target, created.RecoveryKey, true, password);
+            await restored.UnlockAsync(target, password); await TestStores.Authenticate(restored);
+            Check(restored.IbkrFlexCredential?.Token == Replacement, "加密备份恢复保留令牌");
+            restored.Lock();
+        }
+
+        await vault.SaveIbkrFlexAsync(new("778900", null, null, Clear: true));
+        Check(vault.IbkrFlexCredential is null, "清除本机令牌");
+        vault.Lock();
+    }
+
+    private static async Task ErrorCodesAsync()
+    {
+        var cases = new (string Code, FlexFailure Kind, bool UserAction)[]
+        {
+            ("1012", FlexFailure.TokenInvalid, true), ("1015", FlexFailure.TokenInvalid, true), ("1013", FlexFailure.IpRestricted, true),
+            ("1014", FlexFailure.Configuration, true), ("1016", FlexFailure.Configuration, true), ("1018", FlexFailure.RateLimited, false),
+            ("1003", FlexFailure.Rejected, false)
+        };
+        foreach (var (code, kind, action) in cases)
+        {
+            var handler = new Handler(send: $"<FlexStatementResponse><Status>Fail</Status><ErrorCode>{code}</ErrorCode><ErrorMessage>secret {Token}</ErrorMessage></FlexStatementResponse>");
+            var error = await Fail(handler, new FlexPacing());
+            Check(error.Kind == kind && error.Code == code && error.RequiresUserAction == action && !error.Message.Contains("secret") && !error.Message.Contains(Token),
+                $"SendRequest 错误码 {code} 分类与脱敏");
+            Check(handler.Sends == 1 && handler.Gets == 0, $"错误码 {code} 不进入下载");
+        }
+
+        // 1019、1004 等未就绪码只对同一引用码轮询，不重复 SendRequest，随后成功。
+        var waiting = new Handler(getCodes: ["1019", "1004", "1009"]);
+        var bytes = await new FlexClient(new HttpClient(waiting), pacing: Fast()).DownloadAsync("123", Token, new(2026, 1, 1), new(2026, 12, 31), default);
+        Check(bytes.Length > 0 && waiting.Sends == 1 && waiting.Gets == 4 && waiting.References.All(x => x == "REF1"), "未就绪码只轮询同一引用码");
+
+        // 下载阶段的令牌失效同样分类。
+        var expired = new Handler(getCodes: ["1012"]);
+        Check((await Fail(expired, Fast())).Kind == FlexFailure.TokenInvalid && expired.Gets == 1, "下载阶段令牌失效立即停止");
+
+        // 一直未就绪：有限轮询后报告未就绪，不无限重试。
+        var never = new Handler(getCodes: Enumerable.Repeat("1019", 20).ToArray());
+        Check((await Fail(never, Fast())).Kind == FlexFailure.NotReady && never.Gets == 6, "轮询有上限");
+
+        // HTTP 失败与网络失败归为不可用。
+        Check((await Fail(new Handler(status: HttpStatusCode.ServiceUnavailable), Fast())).Kind == FlexFailure.Unavailable, "HTTP 503 为不可用");
+    }
+
+    private static async Task PacingAsync()
+    {
+        var clock = new ManualClock(DateTimeOffset.Parse("2026-12-29T00:00:00Z"));
+        var pacing = new FlexPacing(clock);
+        for (var i = 0; i < 10; i++)
+        {
+            var wait = pacing.WaitAsync(Token, default);
+            if (!wait.IsCompleted) { clock.Advance(TimeSpan.FromMilliseconds(1100)); }
+            await wait;
+        }
+        // 第 11 次需要等到第 1 次满一分钟；等待超过 20 秒时直接提示稍后重试，不阻塞界面。
+        try { await pacing.WaitAsync(Token, default); throw new Exception("超出每分钟 10 次仍被放行"); }
+        catch (FlexException e) when (e.Kind == FlexFailure.RateLimited) { }
+        // 其他令牌独立计数。
+        var other = pacing.WaitAsync(Replacement, default);
+        Check(other.IsCompleted, "不同令牌独立计数");
+        await other;
+        // 1018 冷却后整体拒绝，冷却结束恢复。
+        pacing.Cooldown(TimeSpan.FromMinutes(1));
+        try { await pacing.WaitAsync(Replacement, default); throw new Exception("冷却期间仍被放行"); }
+        catch (FlexException e) when (e.Kind == FlexFailure.RateLimited) { }
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await pacing.WaitAsync(Token, default);
+    }
+
+    private static FlexPacing Fast() => new(new ManualClock(DateTimeOffset.Parse("2026-12-29T00:00:00Z"), autoAdvance: true));
+
+    private static async Task<FlexException> Fail(Handler handler, FlexPacing pacing)
+    {
+        try { await new FlexClient(new HttpClient(handler), pacing: pacing).DownloadAsync("123", Token, new(2026, 1, 1), new(2026, 12, 31), default); }
+        catch (FlexException e) { return e; }
+        throw new Exception("预期 Flex 失败");
+    }
+
+    private static bool Contains(byte[] haystack, string needle)
+    {
+        var target = Encoding.UTF8.GetBytes(needle);
+        for (var i = 0; i + target.Length <= haystack.Length; i++)
+            if (haystack.AsSpan(i, target.Length).SequenceEqual(target)) return true;
+        return false;
+    }
+
+    private static async Task Reject(Func<Task> action, string name)
+    {
+        try { await action(); } catch (CrsException) { return; }
+        throw new Exception("应拒绝：" + name);
+    }
+
+    private static void Check(bool ok, string name) { if (!ok) throw new Exception("IBKR Flex 断言失败：" + name); }
+
+    private sealed class Handler(string? send = null, string[]? getCodes = null, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
+    {
+        private const string Report = """<FlexQueryResponse type="AF"><FlexStatements><FlexStatement accountId="TEST"/></FlexStatements></FlexQueryResponse>""";
+        public int Sends, Gets;
+        public readonly List<string> References = [];
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var uri = request.RequestUri!;
+            if (request.Method != HttpMethod.Get || uri.Host != "ndcdyn.interactivebrokers.com" || !uri.AbsolutePath.StartsWith("/AccountManagement/FlexWebService/"))
+                throw new Exception("Flex 只允许固定主机上的 GET");
+            if (status != HttpStatusCode.OK) return Task.FromResult(new HttpResponseMessage(status));
+            string body;
+            if (uri.AbsolutePath.EndsWith("/SendRequest"))
+            {
+                Sends++;
+                body = send ?? "<FlexStatementResponse><Status>Success</Status><ReferenceCode>REF1</ReferenceCode><Url>https://evil.example/</Url></FlexStatementResponse>";
+            }
+            else
+            {
+                Check(uri.AbsolutePath.EndsWith("/GetStatement"), "只调用 SendRequest 与 GetStatement");
+                References.Add(System.Web.HttpUtility.ParseQueryString(uri.Query)["q"] ?? "");
+                var code = getCodes is not null && Gets < getCodes.Length ? getCodes[Gets] : null;
+                Gets++;
+                body = code is null ? Report : $"<FlexStatementResponse><Status>Warn</Status><ErrorCode>{code}</ErrorCode></FlexStatementResponse>";
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
+    }
+
+    /// <summary>手动时钟。autoAdvance 时 Delay 立即到期，用于让轮询测试不真实等待。</summary>
+    private sealed class ManualClock(DateTimeOffset start, bool autoAdvance = false) : TimeProvider
+    {
+        private DateTimeOffset now = start;
+        private readonly List<(DateTimeOffset Due, TimerCallback Callback, object? State)> timers = [];
+        public override DateTimeOffset GetUtcNow() => now;
+        public void Advance(TimeSpan by)
+        {
+            now += by;
+            foreach (var t in timers.Where(x => x.Due <= now).ToArray()) { timers.Remove(t); t.Callback(t.State); }
+        }
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (autoAdvance) { now += dueTime; ThreadPool.QueueUserWorkItem(_ => callback(state)); return new Timer(); }
+            timers.Add((now + dueTime, callback, state));
+            return new Timer();
+        }
+        private sealed class Timer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+}

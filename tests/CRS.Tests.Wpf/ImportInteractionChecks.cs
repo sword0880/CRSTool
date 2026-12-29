@@ -47,9 +47,68 @@ internal static class ImportInteractionChecks
     private sealed class TestPicker : IUserInteraction
     {
         public string[] Files { get; set; } = [];
+        public string? SavePath { get; set; }
+        public string? Error { get; private set; }
+        public bool ThrowOnError { get; set; } = true;
         public string[] PickFiles(string filter, bool multiple) => Files;
-        public string? SaveFile(string filter, string fileName) => null;
-        public void ShowError(string message) => throw new Exception(message);
+        public string? SaveFile(string filter, string fileName) => SavePath;
+        public void ShowError(string message) { Error = message; if (ThrowOnError) throw new Exception(message); }
         public void OpenFolder(string path) { }
     }
+
+    /// <summary>令牌下载成功才写入保险库；之后留空即可下载；失败不保存；可删除本机副本。</summary>
+    internal static async Task FlexTokenAsync()
+    {
+        const string token = "123456789012345678901234";
+        var cases = new FlexCases(); var picker = new TestPicker { SavePath = "flex.xml", ThrowOnError = false };
+        var vault = new VaultInteractionChecks.FakeVault();
+        var import = new ImportViewModel(new WorkspaceState(cases, picker), () => { }, vault) { QueryId = "778899", From = new(2026, 1, 1), To = new(2026, 12, 31) };
+        Check(import.CanSaveToken && import.FlexStatusLabel.Contains("未保存"), "初始提示未保存");
+
+        // 没有令牌时不请求。
+        await import.DownloadCommand.ExecuteAsync(null);
+        Check(cases.Tokens.Count == 0 && picker.Error?.Contains("服务令牌") == true, "无令牌不请求");
+
+        // 下载失败不保存。
+        cases.Fail = true; import.Token = token;
+        await import.DownloadCommand.ExecuteAsync(null);
+        Check(vault.FlexSaves == 0 && vault.IbkrFlexCredential is null && import.Token == "", "失败不保存且清空输入");
+
+        // 下载成功后保存，界面输入清空。
+        cases.Fail = false; import.Token = token; import.TokenExpiry = new(2027, 12, 31);
+        await import.DownloadCommand.ExecuteAsync(null);
+        Check(vault.IbkrFlexCredential is { QueryId: "778899", Token: token } && vault.IbkrFlexCredential.DeclaredExpiry == new DateOnly(2027, 12, 31) &&
+              import.Token == "" && cases.Tokens.Last() == token && import.FlexStatusLabel.Contains("2027-12-31"), "成功下载后保存令牌");
+
+        // 之后不输入令牌也能下载，且不重复写库。
+        var saves = vault.FlexSaves;
+        await import.DownloadCommand.ExecuteAsync(null);
+        Check(cases.Tokens.Count == 2 && cases.Tokens.Last() == token && vault.FlexSaves == saves, "留空使用已保存令牌");
+
+        // 新窗口重新创建模型时从保险库读取查询 ID。
+        var reopened = new ImportViewModel(new WorkspaceState(cases, picker), () => { }, vault);
+        Check(reopened.QueryId == "778899" && reopened.TokenExpiry == new DateTime(2027, 12, 31), "重新打开读取已保存配置");
+
+        // 删除本机副本。
+        await import.ClearSavedTokenCommand.ExecuteAsync(null);
+        Check(vault.IbkrFlexCredential is null && import.FlexStatusLabel.Contains("未保存") && !import.ClearSavedTokenCommand.CanExecute(null), "删除本机令牌");
+
+        // 无保险库（旧宿主或冒烟模式）时仍按本次会话使用，不提供保存。
+        var legacy = new ImportViewModel(new WorkspaceState(cases, picker), () => { });
+        Check(!legacy.CanSaveToken && legacy.FlexStatusLabel.Contains("本次会话"), "无保险库时仅本次会话");
+        Console.WriteLine("IBKR Flex 令牌界面通过：成功才保存、留空复用、失败不保存、删除本机副本。");
+    }
+
+    private sealed class FlexCases : FakeUseCases
+    {
+        public bool Fail { get; set; }
+        public List<string> Tokens { get; } = [];
+        public override Task DownloadAsync(string queryId, string token, DateOnly from, DateOnly to, string path, CancellationToken cancellation)
+        {
+            Tokens.Add(token);
+            return Fail ? Task.FromException(new CRS.Domain.CrsException("IBKR 报告生成请求未被接受（错误码 1015），服务令牌已过期或无效。")) : Task.CompletedTask;
+        }
+    }
+
+    private static void Check(bool ok, string name) { if (!ok) throw new Exception("导入页 Flex 断言失败：" + name); }
 }

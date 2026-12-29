@@ -126,6 +126,14 @@ internal static class VaultInteractionChecks
         public bool HelloSupported {get;set;}
         public string DocumentEncryptionPassword {get;private set;}="";
         public Task SetDocumentEncryptionPasswordAsync(string password){DocumentEncryptionPassword=password;return Task.CompletedTask;}
+        public IbkrFlexCredential? IbkrFlexCredential {get;set;}
+        public int FlexSaves {get;private set;}
+        public Task SaveIbkrFlexAsync(IbkrFlexEdit edit)
+        {
+            FlexSaves++;
+            IbkrFlexCredential=edit.Clear?null:new(edit.QueryId.Trim(),string.IsNullOrWhiteSpace(edit.Token)?IbkrFlexCredential!.Token:edit.Token.Trim(),edit.DeclaredExpiry,DateTimeOffset.UnixEpoch);
+            return Task.CompletedTask;
+        }
         public bool UsesWindowsHello {get;private set;}
         public Task<bool> IsWindowsHelloAvailableAsync()=>Task.FromResult(HelloSupported);
         public bool CancelLoginChange {get;set;}

@@ -557,18 +557,17 @@ internal static class XueqiuTimelineChecks
                     ChangeId: Guid.NewGuid());
                 Check(initial.Access(request, WatchProtocol.Encode(request), token).Error is null, "准备动态分批夹具");
             }
-            foreach (var account in enabled)
-                initial.SaveTimeline(account, new("Read", WatchProtocol.BeijingNow.AddHours(-1), [], 1), token);
+            initial.SaveTimeline(Primary, new("Read", WatchProtocol.BeijingNow.AddHours(-1), [], 1), token);
         }
         await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
         await session.StartAsync(token);
         var first = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
         Check(first is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 5 } &&
-            api.Accounts.Count == 23 && first.Checkpoint?.Contains("剩余 17 位", StringComparison.Ordinal) == true,
-            "30 页批次预算扩大后可连续处理更多作者，并保留剩余队列");
+            api.Accounts.Count == 30 && first.Checkpoint?.Contains("剩余 10 位", StringComparison.Ordinal) == true,
+            "30 页全部用于单页作者，实时队列未清空时不读取历史分页");
         await session.StopAsync(token);
         await session.StartAsync(token);
-        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.Accounts.Count == 23,
+        Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.Accounts.Count == 30,
             "重启后分批间隔仍生效且不会重复采集");
 
         ExpireBatch();
@@ -843,9 +842,9 @@ internal static class XueqiuTimelineChecks
         var first = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
         var partial = await Leads();
         Check(first.Status == "RetryDeferred" && api.Pages.SequenceEqual(Enumerable.Range(1, 8)) &&
-            partial.Total == 8 && partial.Rows.All(row => row.PostBodyRevision == 1) &&
-            partial.Coverage.Single(row => row.Account == account).Timeline?.State == "Backfilling",
-            "从第一页跨多页收集公开动态，跳过旧置顶，分批核对正文");
+            partial.Total == 8 && partial.Coverage.Single(row => row.Account == account) is
+                { Timeline.State: "Read", BackfillPending: true } && first.Checkpoint!.Contains("历史回补 7 页"),
+            "首页建立实时基准，空闲时读历史分页，回补状态不覆盖实时成功");
         await session.StopAsync(token);
         await session.StartAsync(token);
         api.Pages.Clear();
@@ -860,7 +859,7 @@ internal static class XueqiuTimelineChecks
         {
             database.Open();
             using var command = database.CreateCommand();
-            command.CommandText = "UPDATE author_timeline SET observed=$old WHERE account=$account";
+            command.CommandText = "UPDATE backfill_attempt SET observed=$old WHERE account=$account";
             command.Parameters.AddWithValue("$old", WatchProtocol.BeijingNow.AddMinutes(-defaults.ContinueMinutes - 1).ToUnixTimeSeconds());
             command.Parameters.AddWithValue("$account", account);
             Check(command.ExecuteNonQuery() == 1, "推进到历史回补的下一次调度时间");
@@ -869,10 +868,14 @@ internal static class XueqiuTimelineChecks
         var completed = await Leads();
         Check(second.Status == "RetryDeferred" && second.RetryAfter == TimeSpan.FromMinutes(defaults.ContinueMinutes) &&
             api.Pages.SequenceEqual(new[] { 7, 8, 9, 10, 11 }) &&
-            completed.Total == 9 && completed.Rows.All(row => row.PostBodyRevision == 1) &&
-            completed.Rows.Any(row => row.PublishedAt == api.WindowEnd.AddDays(-historyDays)) &&
-            !completed.Coverage.Single(row => row.Account == account).BackfillPending,
+            completed.Total == 9 && completed.Rows.Any(row => row.PublishedAt == api.WindowEnd.AddDays(-historyDays)),
             $"重启后通过锚点续页，正确处理页码变化，纳入第 {historyDays} 天边界并排除更早的帖子");
+        using var reopened = new WatchStore(directory, context.OpenDataKey());
+        Check(reopened.PendingBackfill(account) is null && reopened.TimelineCompleted(account) == api.WindowEnd &&
+            reopened.OriginalPageQueue(WatchProtocol.BeijingNow, 20, false).Length == 0,
+            "历史分页完成不推进实时基准，历史正文不抢近期配额");
+        Check(completed.Rows.Count(row => row.PostBodyRevision == 1) + reopened.OriginalPageQueue(WatchProtocol.BeijingNow, 20, true).Length == 9,
+            "每篇历史正文均已核对或进入独立的低峰队列");
     }
 
     private sealed class BackfillFixture(string account, int historyDays) : IAuthorTimelineReader, IOriginalPageReader

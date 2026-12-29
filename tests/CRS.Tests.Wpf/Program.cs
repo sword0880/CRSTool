@@ -22,6 +22,7 @@ if(args is ["--plugin-log-live",var traceBundle,var traceVersion])
 if(args is ["--author-picker-checks"]){Environment.ExitCode=RunHotSwapOnSta(XueqiuAuthorListChecks.PickerAsync);return;}
 if(args is ["--xueqiu-author-list-checks"]){XueqiuAuthorListChecks.Run();return;}
 if(args is ["--automatic-lock-checks"]){AutomaticLockChecks.Run();return;}
+if(args is ["--ibkr-flex-checks"]){await ImportInteractionChecks.FlexTokenAsync();return;}
 if(args is ["--desktop-lifecycle-checks"]){DesktopLifecycleChecks.Run();return;}
 if(args is ["--beijing-time"]){BeijingTimeChecks.Run();return;}
 if(args is ["--market-log"]){MarketExecutionLogChecks.Run();return;}
@@ -143,6 +144,7 @@ if (shell.State.Fingerprint!="" || shell.State.DisplayYear!=2025) throw new Exce
 Console.WriteLine("WPF 模型验证通过：结果联动、并发门槛、输入失效和历史。");
 await DashboardInteractionChecks.RunAsync();
 await ImportInteractionChecks.RunAsync();
+await ImportInteractionChecks.FlexTokenAsync();
 await HistoryInteractionChecks.RunAsync();
 await AnnualAggregationInteractionChecks.RunAsync();
 await ForeignCreditInteractionChecks.RunAsync();
@@ -196,7 +198,7 @@ class FakeUseCases : IDesktopUseCases
     public virtual Task ExportEncryptedAsync(string path,CalculationResult result,string fingerprint,string password,CancellationToken cancellation=default)=>Task.CompletedTask;
     public virtual Task ExportPasswordProtectedAsync(string path,CalculationResult result,string fingerprint,CRS.Application.Abstractions.TaxDocumentFormat format,string password,CancellationToken cancellation=default)=>Task.CompletedTask;
     public virtual Task<string> RestoreEncryptedAsync(string path,string parentDirectory,string password,CancellationToken cancellation=default,SensitiveExportConsent? consent=null)=>Task.FromResult("synthetic-restored");
-    public Task DownloadAsync(string queryId,string token,DateOnly from,DateOnly to,string path,CancellationToken cancellation)=>Task.CompletedTask;
+    public virtual Task DownloadAsync(string queryId,string token,DateOnly from,DateOnly to,string path,CancellationToken cancellation)=>Task.CompletedTask;
     public Task<List<AppliedRate>> RatesAsync(int year)=>Task.FromResult(new List<AppliedRate>());
     public virtual IReadOnlyList<Trade> Trades(CalculationResult result)=>[];
     public IReadOnlyList<ReportSection> Sections(CalculationResult result,IReadOnlyList<ReviewNote> reviews)=>[new("税务汇总",TaxSummaryPresentation.Rows(result)),new("待复核",result.Issues)];

@@ -20,11 +20,12 @@ internal sealed partial class WatchStore
         var batchResume = Scalar("SELECT resume FROM timeline_batch") as long?;
         var resume = Math.Max(pause?.Until.ToUnixTimeSeconds() ?? 0, batchResume ?? 0);
         // Only the visible page reads article counts. The summary and filters use indexed author/timeline records.
-        var cte = """
+        var cte = $"""
             WITH queued AS (SELECT DISTINCT value AS account FROM json_each((SELECT accounts FROM timeline_batch))),
             base AS (
                 SELECT a.account, json_extract(a.body,'$.name') AS name, a.body,
                     COALESCE(json_extract(a.body,'$.priority'),0) AS priority,
+                    CASE WHEN json_extract(a.body,'$.priority') IS NULL THEN {AutomaticIntervalSql} END AS automatic,
                     json_extract(a.body,'$.active') AS active, t.state AS timeline, t.observed, t.succeeded,
                     t.retry,t.http_status,COALESCE(t.pages,0) AS pages,
                     CASE WHEN f.account IS NOT NULL AND (f.discovered=0 OR EXISTS(
@@ -32,13 +33,13 @@ internal sealed partial class WatchStore
                         WHERE p.account=f.account AND
             """ + " " + UncheckedBackfillBody + """
                     )) THEN 1 ELSE 0 END AS backfill,
-                    CASE WHEN f.discovered=0 OR q.account IS NOT NULL THEN 1 ELSE 0 END AS continuation
+                    CASE WHEN (f.discovered=0 AND t.completed IS NULL) OR q.account IS NOT NULL THEN 1 ELSE 0 END AS continuation
                 FROM authors a LEFT JOIN author_timeline t ON t.account=a.account
                 LEFT JOIN author_backfill f ON f.account=a.account LEFT JOIN queued q ON q.account=a.account
                 WHERE COALESCE(json_extract(a.body,'$.archived'),0)=0
             ), intervals AS (
                 SELECT *, CASE WHEN continuation=1 THEN $continue WHEN priority=1 THEN $high
-                     WHEN priority=2 THEN $low ELSE $normal END AS interval FROM base
+                     WHEN priority=2 THEN $low ELSE COALESCE(automatic,$normal) END AS interval FROM base
             ), due AS (
                 SELECT *, CASE WHEN active=0 OR $scheduled=0 THEN NULL
                      WHEN observed IS NULL THEN $now ELSE observed+interval END AS target FROM intervals
@@ -53,7 +54,7 @@ internal sealed partial class WatchStore
                 FROM due
             )
             """;
-        (string Name, object Value)[] args = [("$now", now.ToUnixTimeSeconds()), ("$scheduled", scheduling ? 1 : 0),
+        (string Name, object Value)[] args = [.. ActivityParameters(now, frequency), ("$now", now.ToUnixTimeSeconds()), ("$scheduled", scheduling ? 1 : 0),
             ("$continue", 60 * frequency.ContinueMinutes), ("$high", 60 * frequency.HighMinutes), ("$normal", 60 * frequency.NormalMinutes),
             ("$low", 60 * frequency.LowMinutes), ("$resume", resume), ("$running", runningAccount ?? ""),
             ("$historySeconds", checked(frequency.NewAuthorHistoryDays * 24 * 60 * 60)),

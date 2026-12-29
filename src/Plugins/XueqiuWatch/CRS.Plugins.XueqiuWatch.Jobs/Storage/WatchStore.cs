@@ -53,13 +53,20 @@ internal sealed partial class WatchStore : IDisposable
             var complete = Convert.ToInt32(Scalar("""
                 SELECT count(*) FROM sqlite_schema
                 WHERE (type='table' AND name IN ('collection_frequency','portfolio','portfolio_event',
-                    'portfolio_history','portfolio_draft','portfolio_nav','portfolio_snapshot'))
+                    'portfolio_history','portfolio_draft','portfolio_nav','portfolio_snapshot','backfill_attempt'))
                     OR (type='index' AND name='portfolio_time' AND tbl_name='portfolio_event')
-                """)) == 8;
+                    OR (type='index' AND name='post_leads_activity' AND tbl_name='post_leads')
+                """)) == 10;
             if (!complete)
             {
                 InitializeCollectionFrequency();
                 InitializePortfolios();
+                Execute("""
+                    CREATE TABLE IF NOT EXISTS backfill_attempt(
+                        account TEXT PRIMARY KEY REFERENCES authors(account), observed INTEGER NOT NULL,
+                        global_until INTEGER, http_status INTEGER);
+                    CREATE INDEX IF NOT EXISTS post_leads_activity ON post_leads(account,timeline_published DESC);
+                    """);
             }
             Mark(complete && version == 26 ? BackgroundStartupPhase.StorageReady : BackgroundStartupPhase.StorageMigration);
             LoadStockDirectory(Mark);

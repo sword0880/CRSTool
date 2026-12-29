@@ -27,6 +27,12 @@ public partial class ImportViewModel : ObservableObject
     [ObservableProperty] private string openingLabel = "尚未选择期初资料";
     [ObservableProperty] private string queryId = "";
     [ObservableProperty] private string token = "";
+    // 保险库保存的 Flex 令牌：录入一次，之后解锁即可下载，不需要登录 IBKR。
+    private readonly CRS.Application.Abstractions.IVaultService? vault;
+    [ObservableProperty] private bool saveToken = true;
+    [ObservableProperty] private DateTime? tokenExpiry;
+    [ObservableProperty] private string flexStatusLabel = "";
+    public bool CanSaveToken => vault is not null;
     [ObservableProperty] private DateTime? from;
     [ObservableProperty] private DateTime? to;
     public string[] Brokers { get; } = ["IBKR", "FUTU"];
@@ -35,10 +41,11 @@ public partial class ImportViewModel : ObservableObject
     private string[] SelectedFiles => IsIbkr ? files : (futuDividendFile is null ? futuTradeFiles : new[] { futuDividendFile }.Concat(futuTradeFiles).ToArray());
 
     /// <summary>创建表单并在共享忙碌状态变化时刷新命令。</summary>
-    public ImportViewModel(WorkspaceState state, Action calculated)
+    public ImportViewModel(WorkspaceState state, Action calculated, CRS.Application.Abstractions.IVaultService? vault = null)
     {
-        State = state; this.calculated = calculated; year = state.Year; SetDates();
+        State = state; this.calculated = calculated; this.vault = vault; year = state.Year; SetDates();
         queryId = State.UseCases.ReadQueryId();
+        RefreshFlexStatus();
         state.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(state.IsBusy)) RefreshCommands(); };
     }
     partial void OnYearChanged(int value) { State.Year = value; SetDates(); Invalidate(); }
@@ -69,6 +76,7 @@ public partial class ImportViewModel : ObservableObject
         PickReportsCommand.NotifyCanExecuteChanged(); PickOpeningCommand.NotifyCanExecuteChanged();
         PickAccountPeriodsCommand.NotifyCanExecuteChanged(); ClearAccountPeriodsCommand.NotifyCanExecuteChanged();
         CalculateCommand.NotifyCanExecuteChanged(); DownloadCommand.NotifyCanExecuteChanged(); CancelCommand.NotifyCanExecuteChanged();
+        ClearSavedTokenCommand.NotifyCanExecuteChanged();
         PickFutuDividendCommand.NotifyCanExecuteChanged(); PickFutuTradesCommand.NotifyCanExecuteChanged();
         ClearFutuDividendCommand.NotifyCanExecuteChanged(); ClearFutuTradesCommand.NotifyCanExecuteChanged();
     }
@@ -147,6 +155,11 @@ public partial class ImportViewModel : ObservableObject
     private async Task DownloadAsync()
     {
         if (!IsIbkr || From is null || To is null) { State.Interaction.ShowError("请选择 IBKR 和下载起止日期。"); return; }
+        // 本次输入优先；未输入时使用保险库中已保存的令牌。令牌只在本方法调用期间驻留内存。
+        var saved = vault?.IbkrFlexCredential;
+        var typed = Token.Trim();
+        var useToken = typed.Length > 0 ? typed : saved?.Token ?? "";
+        if (useToken.Length == 0) { State.Interaction.ShowError("请填写 IBKR 门户生成的服务令牌。保存后以后无需再次输入。"); return; }
         var path = State.Interaction.SaveFile("Activity Flex XML|*.xml", $"IBKR_{From:yyyyMMdd}_{To:yyyyMMdd}.xml");
         if (path is null) return;
         using var cts = new CancellationTokenSource(); cancellation = cts;
@@ -155,12 +168,58 @@ public partial class ImportViewModel : ObservableObject
             await State.RunAsync(async () =>
             {
                 State.Status = "正在请求 IBKR 报告……";
-                await State.UseCases.DownloadAsync(QueryId, Token, DateOnly.FromDateTime(From.Value), DateOnly.FromDateTime(To.Value), path, cts.Token);
+                await State.UseCases.DownloadAsync(QueryId, useToken, DateOnly.FromDateTime(From.Value), DateOnly.FromDateTime(To.Value), path, cts.Token);
+                // 只有下载成功的新令牌才写入保险库，避免保存错误令牌。
+                var stored = vault is not null && SaveToken && (typed.Length > 0 || saved?.QueryId != QueryId.Trim() ||
+                    saved?.DeclaredExpiry != Expiry());
+                if (stored) await vault!.SaveIbkrFlexAsync(new(QueryId, typed.Length > 0 ? typed : null, Expiry()));
                 files = [path]; ReportsLabel = System.IO.Path.GetFileName(path); ScopeConfirmed = false; Invalidate();
-                State.Status = "报告下载完成，请核对范围后开始计算。";
+                State.Status = stored ? "报告下载完成，令牌已保存到保险库。请核对范围后开始计算。" : "报告下载完成，请核对范围后开始计算。";
             });
         }
-        finally { cancellation = null; CancelCommand.NotifyCanExecuteChanged(); }
+        finally { cancellation = null; Token = ""; TokenCleared?.Invoke(); RefreshFlexStatus(); CancelCommand.NotifyCanExecuteChanged(); }
+    }
+
+    /// <summary>界面在下载结束后清空密码框；视图订阅此事件。</summary>
+    public event Action? TokenCleared;
+
+    private DateOnly? Expiry() => TokenExpiry is { } d ? DateOnly.FromDateTime(d) : null;
+    private bool CanClearSavedToken() => State.IsIdle && vault?.IbkrFlexCredential is not null;
+
+    /// <summary>只删除本机保险库中的副本；IBKR 侧令牌需在门户重新生成才会作废。</summary>
+    [RelayCommand(CanExecute = nameof(CanClearSavedToken))]
+    private async Task ClearSavedTokenAsync()
+    {
+        var current = vault?.IbkrFlexCredential;
+        if (current is null) return;
+        await State.RunAsync(async () =>
+        {
+            await vault!.SaveIbkrFlexAsync(new(current.QueryId, null, null, Clear: true));
+            State.Status = "已删除本机保存的令牌。IBKR 侧令牌仍有效，需在门户重新生成才会作废。";
+        });
+        RefreshFlexStatus();
+    }
+
+    private void RefreshFlexStatus()
+    {
+        if (vault is null) { FlexStatusLabel = "服务令牌仅本次会话使用"; return; }
+        IbkrFlexCredentialView(vault.IbkrFlexCredential);
+        ClearSavedTokenCommand.NotifyCanExecuteChanged();
+    }
+
+    private void IbkrFlexCredentialView(CRS.Application.Abstractions.IbkrFlexCredential? saved)
+    {
+        if (saved is null) { FlexStatusLabel = "未保存令牌。下载成功后可保存到保险库，以后无需再次输入。"; return; }
+        if (QueryId.Length == 0) QueryId = saved.QueryId;
+        TokenExpiry ??= saved.DeclaredExpiry?.ToDateTime(TimeOnly.MinValue);
+        var status = saved.Status(DateOnly.FromDateTime(DateTime.Today));
+        FlexStatusLabel = status switch
+        {
+            { Expired: true } => $"已保存令牌，声明到期日 {status.DeclaredExpiry:yyyy-MM-dd} 已过，请在 IBKR 门户重新生成。",
+            { ExpiresSoon: true } => $"已保存令牌，将于 {status.DeclaredExpiry:yyyy-MM-dd} 到期，请提前在 IBKR 门户重新生成。",
+            { DeclaredExpiry: { } d } => $"已保存令牌 · 声明到期日 {d:yyyy-MM-dd} · 留空即使用已保存令牌",
+            _ => "已保存令牌 · 留空即使用已保存令牌"
+        };
     }
     /// <summary>取消当前后台请求。</summary>
     [RelayCommand(CanExecute = nameof(CanCancel))]

@@ -40,7 +40,7 @@ public sealed class ShellViewModel : ObservableObject
         AiHistory = new(aiHistory);
         WorkerClient = workerClient ?? new();
         StatusBar = new(WorkerClient, Settings?.Cleanup);
-        Import = new(State, () => { NavigateRequested?.Invoke("tax"); _ = History.RefreshCommand.ExecuteAsync(null); });
+        Import = new(State, () => { NavigateRequested?.Invoke("tax"); _ = History.RefreshCommand.ExecuteAsync(null); }, vault);
         Dashboard = new(State, Performance, settings, page => NavigateRequested?.Invoke(page), year =>
         {
             Import.Year = year;

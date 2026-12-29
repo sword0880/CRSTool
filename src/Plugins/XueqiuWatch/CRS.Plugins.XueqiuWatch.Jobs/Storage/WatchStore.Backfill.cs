@@ -45,6 +45,25 @@ internal sealed partial class WatchStore
          AND NOT EXISTS(SELECT 1 FROM post_bodies b WHERE b.account=p.account AND b.url=p.url)
         """;
 
+    // 历史分页按自己的上次尝试时间轮转。最新动态的成功时间、增量锚点和频率独立维护。
+    internal string[] DueHistory(DateTimeOffset before, int limit)
+    {
+        using var command = Command("""
+            SELECT f.account FROM author_backfill f
+            JOIN authors a ON a.account=f.account
+            JOIN author_timeline t ON t.account=f.account
+            LEFT JOIN backfill_attempt h ON h.account=f.account
+            WHERE f.discovered=0 AND t.completed IS NOT NULL AND t.state='Read'
+                AND json_extract(a.body,'$.active')=1 AND COALESCE(json_extract(a.body,'$.archived'),0)=0
+                AND COALESCE(h.observed,0)<=$before
+            ORDER BY COALESCE(h.observed,0),f.window_end,f.account LIMIT $limit
+            """, null, ("$before", before.ToUnixTimeSeconds()), ("$limit", limit));
+        using var rows = command.ExecuteReader();
+        var accounts = new List<string>();
+        while (rows.Read()) accounts.Add(rows.GetString(0));
+        return accounts.ToArray();
+    }
+
     internal HashSet<string> PendingBackfillAccounts(string[]? accounts = null)
     {
         var args = accounts?.Select((account, i) => ("$a" + i, (object)account)).ToArray() ?? [];

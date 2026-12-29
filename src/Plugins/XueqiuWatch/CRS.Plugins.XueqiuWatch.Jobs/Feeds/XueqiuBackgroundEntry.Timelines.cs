@@ -11,7 +11,7 @@ public sealed partial class XueqiuBackgroundEntry
         private const int PagesPerBatch = 30;
         private const int PagesPerAuthor = 8;
         private sealed record TimelineRun(int Attempted, int Completed, int PartiallyRead, TimeSpan? RetryAfter, string Note,
-            int OriginalLimit = 20);
+            int OriginalLimit = 20, int SparePages = 0, HashSet<string>? Seeded = null);
         private sealed record TimelineRecovery(TimelinePage? Page = null, TimeSpan? RetryAfter = null, string Note = "",
             bool Attempted = false);
 
@@ -28,10 +28,13 @@ public sealed partial class XueqiuBackgroundEntry
             TimeSpan? retry = null;
             var pause = "";
             var requestedPages = 0;
+            var seeded = new HashSet<string>(StringComparer.Ordinal);
             var byAccount = authors.ToDictionary(item => item.Author.Account, StringComparer.Ordinal);
             TimelineBatch? batch;
             CollectionFrequency frequency;
             bool priorityScheduling;
+            Dictionary<string, TimeSpan>? automatic = null;
+            var now = WatchProtocol.BeijingNow;
             await gate.WaitAsync(token);
             Dictionary<string, DateTimeOffset> attemptedAt = new(StringComparer.Ordinal);
             try
@@ -39,18 +42,21 @@ public sealed partial class XueqiuBackgroundEntry
                 frequency = store?.ReadCollectionFrequency() ?? CollectionFrequency.Default;
                 priorityScheduling = LargeAuthorSchedule.Applies(authors.Length, frequency);
                 batch = store?.ReadTimelineBatch();
-                if (priorityScheduling) attemptedAt = store?.TimelineAttempts() ?? attemptedAt;
+                if (priorityScheduling)
+                {
+                    attemptedAt = store?.TimelineAttempts() ?? attemptedAt;
+                    automatic = store?.AutomaticIntervals(now, frequency);
+                }
             }
             finally { gate.Release(); }
             var batchInterval = TimeSpan.FromMinutes(frequency.ContinueMinutes);
-            var now = WatchProtocol.BeijingNow;
             if (batch?.ResumeAt is { } when && when > now)
                 return new(0, 0, 0, when - now, $" 动态分批间隔，暂停至 {when:yyyy-MM-dd HH:mm}。", OriginalLimit: 0);
 
             var pending = new Queue<string>(priorityScheduling
-                ? LargeAuthorSchedule.Due(authors, attemptedAt, batch?.PendingAccounts ?? [], now, frequency)
-                : batch?.PendingAccounts.Where(byAccount.ContainsKey) ??
-                    authors.OrderByDescending(author => author.Backfill is not null).Select(author => author.Author.Account));
+                ? LargeAuthorSchedule.Due(authors, attemptedAt, batch?.PendingAccounts ?? [], now, frequency, automatic)
+                : (batch?.PendingAccounts.Where(byAccount.ContainsKey) ?? authors.Select(author => author.Author.Account))
+                    .OrderBy(account => LargeAuthorSchedule.Rank(byAccount[account].Author.Priority)));
             // A manual run before the configured continuation time must not discard unfinished pages.
             var dueAccounts = pending.ToHashSet(StringComparer.Ordinal);
             var deferredPending = priorityScheduling
@@ -61,7 +67,7 @@ public sealed partial class XueqiuBackgroundEntry
             if (pending.Count == 0)
             {
                 await SaveBatchAsync();
-                return new(0, 0, 0, batchInterval, priorityScheduling ? $" 暂无到期作者，{frequency.ContinueMinutes} 分钟后复查。" : " 上轮待查作者已移除，稍后按最新观察名单开始新一轮。", OriginalLimit: priorityScheduling ? 10 : 20);
+                return new(0, 0, 0, batchInterval, priorityScheduling ? $" 暂无到期作者，{frequency.ContinueMinutes} 分钟后复查。" : " 上轮待查作者已移除，稍后按最新观察名单开始新一轮。", OriginalLimit: priorityScheduling ? 10 : 20, SparePages: PagesPerBatch);
             }
             // Persist the recalculated queue before any network call; a crash cannot lose pending work.
             if (priorityScheduling) await SaveBatchAsync();
@@ -81,13 +87,17 @@ public sealed partial class XueqiuBackgroundEntry
             while (pending.TryPeek(out var account))
             {
                 var (_, lastComplete, backfill) = byAccount[account];
-                var reservedPages = backfill is not null || lastComplete is not null ? PagesPerAuthor : 2;
-                if (requestedPages + reservedPages > PagesPerBatch)
+                var seed = backfill is not null && lastComplete is null;
+                var remaining = PagesPerBatch - requestedPages;
+                var continuation = seed ? null : await ReadContinuationAsync(account);
+                // 新作者只需首页。旧续页至少要有两页重叠和一页前进空间。
+                var minimum = seed ? 1 : continuation is not null ? 3 : lastComplete is null ? 2 : 1;
+                if (remaining < minimum)
                 {
                     retry = batchInterval;
                     originalLimit = 10;
                     await SaveBatchAsync(WatchProtocol.BeijingNow.Add(batchInterval));
-                    pause = $" 本批已请求 {requestedPages}/{PagesPerBatch} 页，为下位作者保留分页额度。剩余 {pending.Count} 位将在 {frequency.ContinueMinutes} 分钟后续查。";
+                    pause = $" 本批已请求 {requestedPages}/{PagesPerBatch} 页。剩余 {pending.Count} 位将在 {frequency.ContinueMinutes} 分钟后续查。";
                     break;
                 }
 
@@ -95,9 +105,13 @@ public sealed partial class XueqiuBackgroundEntry
                 Volatile.Write(ref runningTimelineAccount, account);
                 try
                 {
-                    scan = backfill is null
-                        ? await ScanAuthorAsync(account, lastComplete, await ReadContinuationAsync(account), ReadPageAsync, token)
-                        : await ReadBackfillAsync(account, backfill, PagesPerAuthor, frequency.NewAuthorHistoryDays, ReadPageAsync, token);
+                    if (seed)
+                    {
+                        scan = await SeedAuthorAsync(account, backfill!, frequency.NewAuthorHistoryDays, ReadPageAsync, token);
+                        if (scan is { State: "Read", Backfill: { Page: 1, Discovered: false } }) seeded.Add(account);
+                    }
+                    else
+                        scan = await ScanAuthorAsync(account, lastComplete, continuation, remaining, ReadPageAsync, token);
                 }
                 finally { Volatile.Write(ref runningTimelineAccount, null); }
                 var needsContinuation = scan.Continuation is not null || scan.RestartFromFirstPage;
@@ -127,8 +141,7 @@ public sealed partial class XueqiuBackgroundEntry
                 }
                 finally { gate.Release(); }
 
-                // 增量续页排在其他作者之后，回补和增量都遵守现有批次间隔。
-                if ((scan.State == "Backfilling" || needsContinuation) && retry is null)
+                if (needsContinuation && retry is null)
                     retry = batchInterval;
 
                 if (XueqiuApiFailure.IsGlobalPause(scan.HttpStatus, scan.Failure))
@@ -150,13 +163,14 @@ public sealed partial class XueqiuBackgroundEntry
                     break;
                 }
             }
+            var idle = retry is null && pending.Count == 0 && continuations.Count == 0 && failures.Count == 0;
             if (priorityScheduling && retry is null) retry = batchInterval;
             var reasons = string.Join("、", failures.OrderByDescending(pair => pair.Value).Take(3).Select(pair =>
                 $"第 {pair.Key.Page} 页 {pair.Key.Failure.Describe()} ×{pair.Value}"));
             var details = failures.Count == 0 ? "" : $" 动态失败记录：{reasons}。";
             return new(attempted.Count, completed, partiallyRead, retry,
                 $"雪球动态 API 检查 {attempted.Count}/{authors.Length} 位作者，完成 {completed} 位，部分读取 {partiallyRead} 位，新增 {added} 条。{recovery.Note}{details}{pause}",
-                originalLimit);
+                originalLimit, idle ? PagesPerBatch - requestedPages : 0, seeded);
 
             void SavePending(DateTimeOffset? resume) =>
                 store?.SaveTimelineBatch(new Queue<string>(pending.Concat(continuations).Concat(deferredPending)), resume);
@@ -250,14 +264,32 @@ public sealed partial class XueqiuBackgroundEntry
                 Attempted: true);
         }
 
+        private static async Task<TimelineScan> SeedAuthorAsync(string account, AuthorBackfill current, int historyDays,
+            Func<string, int, CancellationToken, Task<TimelinePage>> read, CancellationToken token)
+        {
+            // 首次导入可能排队数小时。保留关注后的新帖，按关注时刻建立增量边界，
+            // 让下次增量仍能查到排队期间被挤到第二页的帖子。旧版未完成的历史锚点原样保留。
+            var end = current.WindowEnd ?? WatchProtocol.BeijingNow;
+            var result = await read(account, 1, token);
+            if (result.State != "Read")
+                return new(result.State, end, [], 0, result.RetryAfter, result.HttpStatus, Failure: result.Failure, FailedPage: 1);
+            var posts = result.Posts.Where(p => p.Published >= end.AddDays(-historyDays)).ToArray();
+            if (result.Posts.Length != result.Returned || (result.Returned == 0 && result.LastPage is > 1))
+                return new("Partial", end, posts, 1);
+            var progress = current.Page > 0 ? current : new AuthorBackfill(end, 1,
+                result.Posts.TakeLast(3).Select(p => p.Id).ToArray(), result.LastPage == 1 || result.Returned == 0);
+            return new("Read", end, posts, 1, Backfill: progress);
+        }
+
         private static async Task<TimelineScan> ReadBackfillAsync(string account, AuthorBackfill current, int batchSize,
-            int historyDays, Func<string, int, CancellationToken, Task<TimelinePage>> read, CancellationToken token)
+            int historyDays, Func<string, int, CancellationToken, Task<TimelinePage>> read, CancellationToken token,
+            bool justSeeded = false)
         {
             var end = current.WindowEnd ?? WatchProtocol.BeijingNow;
             var cutoff = end.AddDays(-historyDays);
             var saved = current with { WindowEnd = end };
-            var joined = current.Page == 0;
-            var first = Math.Max(1, current.Page - 1);
+            var joined = current.Page == 0 || justSeeded;
+            var first = justSeeded ? 2 : Math.Max(1, current.Page - 1);
             var posts = new Dictionary<string, TimelinePost>(StringComparer.Ordinal);
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var pages = 0;
@@ -307,13 +339,13 @@ public sealed partial class XueqiuBackgroundEntry
             TimelineScan Result(string state) => new(state, end, posts.Values.ToArray(), pages, Backfill: saved);
         }
 
-        private static async Task<TimelineScan> ScanAuthorAsync(string account, DateTimeOffset? lastComplete, TimelineContinuation? continuation,
+        private static async Task<TimelineScan> ScanAuthorAsync(string account, DateTimeOffset? lastComplete, TimelineContinuation? continuation, int remaining,
             Func<string, int, CancellationToken, Task<TimelinePage>> read, CancellationToken token)
         {
             // 只有同一轮从首页接回旧边界后，才能推进到该轮启动时点。
             var started = continuation?.Started ?? WatchProtocol.BeijingNow;
             var cutoff = lastComplete?.AddHours(-12);
-            var limit = cutoff is null ? 2 : PagesPerAuthor;
+            var limit = cutoff is null ? 2 : Math.Min(remaining, PagesPerAuthor);
             var first = continuation is null ? 1 : Math.Max(1, continuation.Page - 1);
             var joined = continuation is null;
             var found = new Dictionary<string, TimelinePost>(StringComparer.Ordinal);

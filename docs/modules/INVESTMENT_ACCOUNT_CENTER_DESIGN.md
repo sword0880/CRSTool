@@ -11,6 +11,8 @@
 
 **产品与复盘**　[范围](#iac-scope) · [页面流程](#iac-views) · [估值与风险](#iac-valuation) · [雪球与交易](#iac-research) · [每日复盘](#iac-review)
 
+**IBKR 首次设置**　[资料清单、官方 AI 配置提示词及下载核对](#ibkr-flex-setup)
+
 **工程实现**　[来源与接口](#iac-sources) · [安全架构](#iac-architecture) · [同步状态](#iac-sync) · [数据与对账](#iac-schema) · [开发契约](#iac-contracts)
 
 **开始开发**　[开发工单](#iac-delivery) · [验收用例](#iac-acceptance) · [发布回退](#iac-release)。按第 12 节 IAC-01 起步，先跑通双券商合成文件。
@@ -88,7 +90,7 @@
 | 来源 | 可复用入口 | 首版缺口 |
 |---|---|---|
 | 富途 | [金融数据源配置](../guides/FINANCIAL_DATA_SOURCE.md)、[Worker 来源实现](../../src/Worker/CRS.Worker.Service/Sources/)、[金融 IPC](../../src/Worker/CRS.Worker.Ipc/FinancialDataManagement.cs) | 行情和交易分别授权。`ProbeFutuTrading` 只返回脱敏诊断，不提供生产数据。需增加账户范围绑定、资金接口、全量分页和受保护的数据返回 |
-| IBKR Flex | [FlexClient](../../src/Core/CRS.Infrastructure/Brokers/IBKR/FlexClient.cs)、[导入模板](../guides/IBKR_IMPORT_GUIDE.md)、[IbkrSourceReader](../../src/Core/CRS.Infrastructure/Brokers/IBKR/IbkrSourceReader.cs) | 现有令牌仅本次会话有效。沿用 Activity Flex XML，新增中心投影、对账和模板覆盖检查，不重写 XML 解析器 |
+| IBKR Flex | [FlexClient](../../src/Core/CRS.Infrastructure/Brokers/IBKR/FlexClient.cs)、[导入模板](../guides/IBKR_IMPORT_GUIDE.md)、[IbkrSourceReader](../../src/Core/CRS.Infrastructure/Brokers/IBKR/IbkrSourceReader.cs) | 兼容手工输入令牌和支持保险库托管的版本。新增中心投影、对账和模板覆盖检查。沿用 Activity Flex XML，不重写 XML 解析器 |
 | 历史文件 | [富途导入](../guides/FUTU_CSHARP_IMPORT_GUIDE.md)、[绩效账户识别](../../src/Core/CRS.Infrastructure/Performance/PerformanceAccountIdentityReader.cs)、[绩效实现](../implementation/PERFORMANCE_ANALYTICS.md) | 已导入且可授权复用的来源优先。缺少原件或版本不兼容时引导重新选文件，不从税额反推成交 |
 | 雪球 | [组合设计](XUEQIU_PORTFOLIO_TRACKING_PLAN.md)、[观点设计](XUEQIU_OPINION_TRACKING_DESIGN.md)、[组合模型](../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Core/PortfolioModels.cs)、[观点协议](../../src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Core/WatchProtocol.cs) | 新增最小、版本化的只读事件投影和首次可见时间。历史快照缺少首次可见证据时只作回顾 |
 
@@ -109,7 +111,7 @@
 
 ### 3.2 IBKR 仅用 Flex 报表
 
-**IBKR 唯一在线入口为 [Flex Web Service](https://www.interactivebrokers.com/docs/web-api/flex-web-service/introduction)。** 不接入 TWS API、IB Gateway 或 Client Portal 交易 Web API，不引入交易 SDK。复用现有 Query ID、会话令牌、日期范围、生成请求、有限轮询和 XML 安全校验。仅接收 Activity Flex，核对账户、报表日期、基础币及各区段覆盖。区段缺失与明确为空分开。模板不足时生成补充字段清单。
+**IBKR 唯一在线入口为 [Flex Web Service](https://www.interactivebrokers.com/docs/web-api/flex-web-service/introduction)。** 不接入 TWS API、IB Gateway 或 Client Portal 交易 Web API，不引入交易 SDK。选择理由：用户在手机端（IBKR Mobile、GlobalTrader）交易。TWS、IB Gateway 和 Client Portal Gateway 都需要本机保持登录的会话，约每日重新认证，还可能与手机端争用同一会话。Flex Web Service 凭长期访问令牌请求预先配置的报表，[官方说明](https://www.ibkrguides.com/clientportal/performanceandstatements/flex-web-service.htm)为“无需登录 Client Portal”，不建立交易会话。代价是时效：Activity Flex 是报表数据，不是盘中数据。复用现有 Query ID、日期范围、生成请求、有限轮询和 XML 安全校验。仅接收 Activity Flex，核对账户、报表日期、基础币及各区段覆盖。区段缺失与明确为空分开。模板不足时生成补充字段清单。
 
 | 区段 | 用途 | 禁止的推断 |
 |---|---|---|
@@ -118,7 +120,7 @@
 | Open Positions / Summary、Cash Report | 指定日期持仓、现金核验 | 期末快照不能充当期初成本批次 |
 | Cash Transactions / DETAIL、Transfers、Corporate Actions | 股息、预扣税、利息、转仓、公司行为 | 未分类现金流和拆合股不能直接算作投资收益 |
 
-**首次使用。** 在 IBKR 客户端门户配置 Activity Flex Query，输出 XML，按[模板说明](../guides/IBKR_IMPORT_GUIDE.md)核对所需区段，并启用 Flex Web Service。现有桌面入口为「数据导入 → IBKR → IBKR 自动下载（可选）」。账户中心复用该下载能力。已有 Activity Flex XML 可直接选用，无需联网。
+**首次使用。** 请先按[资料准备与官方 AI 配置步骤](#ibkr-flex-setup)创建或核对模板。账户中心复用桌面「数据导入 → IBKR → IBKR 自动下载（可选）」的下载能力。已有 Activity Flex XML 可直接选用，无需联网。
 
 1. **请求报告。** 在解锁会话内使用 Query ID、服务令牌与日期范围提交 [SendRequest](https://www.interactivebrokers.com/docs/web-api/flex-web-service/using-flex-web-service/generate-the-report)。合并重复请求，生成请求每秒最多 1 次、每分钟最多 10 次。拿到 ReferenceCode 只代表生成请求已受理。
 2. **取得原件。** 使用相同令牌和 ReferenceCode 调用 [GetStatement](https://www.interactivebrokers.com/docs/web-api/api-reference/get-statement)。等待生成时仅对同一引用有限轮询，不重复提交。超出预算标为“报告尚未就绪”，保留上次完整结果。只访问固定官方 HTTPS 地址，禁止记录查询串、凭证、引用码或 XML 正文。
@@ -126,7 +128,115 @@
 4. **统一入账。** 在线与手工 XML 进入同一来源读取器。相同原件按摘要去重；不同期间重叠、重生成或修订须逐笔核对。早期报表补齐历史时不得覆盖较新的期末持仓。下载成功但缺少必要区段时只发布覆盖充分的指标。
 5. **说明时效。** 分开显示“报表截至”“下载时间”“最近核对”。用户刷新请求的是一份报表，不提供实时持仓、未成交订单或成交推送。报表日之后的交易状态未知。用新价格重估旧持仓时单列“按报表持仓估算”，不改写报告净值或持仓日期。
 
-令牌只在解锁会话中使用，过期回到“等待授权”，不托管到 Worker。没有令牌时仍可导入原件。诊断只显示区段覆盖、条数、耗时及脱敏错误，不自动发布或写入个人账本。
+#### 3.2.1 访问令牌托管
+
+目标是日常不需要任何 IBKR 登录或手工输入：令牌录入一次，到期前由解锁会话自动使用。
+
+- **令牌来源。** 用户在 Client Portal「Performance & Reports → Flex Queries → Flex Web Service Configuration」启用服务，并生成令牌。生成时自选有效期，可选填绑定的 IP 地址。重新生成会使旧令牌失效。CRS 不读取、不推断令牌有效期，只记录用户录入时声明的到期日，用于提前提醒。
+- **存放位置。** 令牌和 Query ID 一起保存在个人加密工作区（保险库），跟随现有加密备份和恢复。不写入 `ibkr_flex.json`、明文设置、日志、报告或剪贴板。**不托管到 Worker**：Worker 不持有个人保险库密钥，锁定期间不下载。界面只显示“已保存 · 声明到期日 · 最近成功”，不回显令牌，录入框只用于替换。
+- **使用时机。** 仅在保险库解锁后，由桌面进程读取令牌并发起请求。请求在内存中组装，完成后不缓存令牌。锁定、退出、切换保险库时，按 4.1 取消在途下载并清除内存副本。下次解锁重新从保险库读取，不需要用户再次输入。
+- **失效与撤销。** 收到 1012（令牌过期）或 1015（令牌无效）时，停用自动更新并回到 `AwaitingAuth`，保留已发布数据，提示用户到门户重新生成。收到 1013（IP 限制）时单独提示：家庭宽带的公网 IP 可能变化，绑定 IP 会让下载间歇失败。用户在 CRS 中清除令牌只删除本机副本，不会在 IBKR 侧作废令牌，需要在门户重新生成令牌来作废旧令牌。
+- **IP 绑定。** 默认建议不绑定，除非用户有固定公网出口。是否绑定由用户在门户决定，CRS 不判断用户的出口地址。
+
+#### 3.2.2 节流与错误码
+
+依据官方[错误码表](https://www.interactivebrokers.com/docs/web-api/flex-web-service/error-codes)：
+
+| 错误码 | 含义 | 处理 |
+|---|---|---|
+| 1019、1001、1004～1009 | 报表生成中、数据未就绪或服务端负载高 | 对同一 ReferenceCode 有限轮询或稍后重试，不重复提交 SendRequest。超出预算标为“报告尚未就绪” |
+| 1018 | 超出单令牌限额（每秒 1 次、每分钟 10 次） | 进入冷却，SendRequest 与 GetStatement 共用同一令牌预算，手动刷新也不得绕过 |
+| 1012、1015 | 令牌过期、无效 | 停用自动更新，回到 `AwaitingAuth` |
+| 1013 | IP 限制 | 停用自动更新，单独提示 IP 绑定原因 |
+| 1014、1016、1017 | 查询、账户或引用码无效 | 视为配置错误，不重试 |
+
+`FlexClient` 的验收应覆盖上述未就绪类错误码、同一引用的有限轮询和单令牌节流。
+
+没有令牌时仍可导入原件。诊断只显示区段覆盖、条数、耗时及脱敏错误，不自动发布或写入个人账本。
+
+<a id="ibkr-flex-setup"></a>
+
+#### 3.2.3 首次接入清单与 IBKR 官方配置助手
+
+**日常复盘只需一份 Activity Flex Query。** 建议先在门户生成模板，手动下载一份 XML 验证，确认字段齐全后再启用在线下载。已有可用模板可以直接核对复用，无需重新生成令牌。
+
+| 用途 | 在本机准备 | 何时需要 |
+|---|---|---|
+| 试用文件导入 | 一份真实 Activity Flex XML，建议选最近一个有成交的完整月份 | 无需开启 Web Service，也无需令牌 |
+| 在线下载 | 活动模板的数字 Query ID、Flex Web Service 的 Current Token、目标起止日期 | 启用在线下载时。另记令牌到期日和是否设置了 IP 限制 |
+| 确认数据范围 | 目标账户、基础币、已知的一笔成交和期末持仓或现金余额 | 仅在本机对照门户。多账户逐个核对，不能用账户总数代替 |
+| 年度 FIFO 成本核算 | 年初有仓位时另备上一年 12 月 31 日的 LOT XML，或可用的 CRS 结转 JSON | 只看持仓和流水可跳过。确实空仓才选择无期初持仓 |
+
+**第一步　用官方 AI 生成活动模板**
+
+在 IBKR 网页端登录，打开 **Performance & Reports → Flex Queries → Configure with AI**。在右上角输入下面的英文，点击 **Generate Flex Query**。只粘贴字段要求，账户在门户选择器中选择。不要在提示词里填写账号、密码、验证码、令牌或真实交易。参见 [IBKR 官方图文操作说明](https://www.ibkrguides.com/clientportal/configure-flex-with-ai.htm)。
+
+```text
+Create an Activity Flex Query named CRS_Activity for the selected accounts.
+Use XML, account-level reporting without model partitions, and Last Month.
+Keep each account separate. Do not filter symbols, asset classes or cash types.
+Use YYYYMMDD dates, HHMMSS times and a semicolon between date and time.
+Include the account ID, statement start and end dates, and base currency.
+
+Include these sections and fields where available.
+1. Account Information and Net Asset Value (NAV) in Base by report date.
+2. Trades at Executions level only. Include trade ID, transaction ID, order ID,
+   date and time, trade date, asset category, symbol, Conid, listing exchange,
+   currency, FX rate to base, buy/sell, open/close indicator, quantity,
+   trade price, multiplier, proceeds, net cash, IB commission, commission
+   currency, taxes, realized P&L, original trade ID, notes and transaction type.
+3. Open Positions at Summary level. Include report date, asset category,
+   symbol, Conid, listing exchange, currency, FX rate to base, side, quantity,
+   multiplier, mark price, position value, cost basis price and cost basis money.
+4. Cash Transactions at Detail level for all types. Include transaction ID,
+   date and time, type, currency, amount, description, symbol, Conid and FX rate to base.
+5. Cash Report by individual currency, with currency, from and to dates,
+   starting cash and ending cash on a trade-date basis.
+6. Corporate Actions and Transfers with dates, identifiers, quantities and amounts.
+Keep the level of detail fields. Do not create a Trade Confirmation Flex Query.
+```
+
+**第二步　对照检查后保存**
+
+AI 预览使用占位数据，只能检查模板结构。如有遗漏，点 **Edit Manually** 补齐，再点 **Save Query**。如果页面找不到 AI 入口，按[手动创建活动模板](https://www.ibkrguides.com/clientportal/performanceandstatements/activityflex.htm)操作，在 Activity Flex Query 右上角点 **+**，逐个进入 Sections 勾选字段并保存，在 Delivery Configuration 选账户、XML 和期间，最后点 **Continue → Create**。
+
+- [ ] 类型为 Activity，格式为 XML。逐个选中准备接入的账户，按账户输出，取消不必要的证券、模型和现金类型筛选。预览资料用 Last Month；若上月无交易，改用有历史成交的已结束区间。
+- [ ] Trades 包含 **Executions** 和 Trade ID，成交时间精确到秒。推荐格式为 `20250102;153000`。Orders、Symbol Summary 或 Closed Lots 不能代替逐笔成交。
+- [ ] Open Positions 选 **Summary**，保留持仓量、方向、报价币、收盘标记价和持仓市值。Cash Report 保留分币种行与期初、期末现金，不能只留基础币合计。
+- [ ] Cash Transactions 选 **Detail** 且包含全部类型。现金明细与 Cash Report 同时保留，前者解释变动，后者用于验算余额。
+- [ ] 在门户可选范围内保留账户基础币、净资产区段、公司行为和转仓。缺少区段时标记对应指标未覆盖。完整字段及 XML 属性名见 [IBKR 导入说明第 2 节](../guides/IBKR_IMPORT_GUIDE.md)。
+- [ ] 生成并下载实际 XML。Activity 数据通常截至上一营业日，以文件的实际起止日期为准。请勿用预览示例、普通对账单 PDF、CSV、税表或 Trade Confirmation 代替。
+
+**第三步　仅在线下载需要 Query ID 与令牌**
+
+1. 返回 Flex Queries 列表，点击 `CRS_Activity` 左侧的 **ⓘ**，记下弹窗顶部数字 **Query ID**。模板名、证券账户号和一次下载的 ReferenceCode 都不能填入此栏。[官方查询 ID 说明](https://www.interactivebrokers.com/docs/web-api/flex-web-service/client-portal-configuration/create-a-flex-query)
+2. 在同页找到 **Flex Web Service Configuration**，启用服务并保存，查看 **Current Token**。若有多个关联账户且看不到配置入口，核对当前是否选中了主账户。令牌可能覆盖多个关联账户的报告，按敏感凭证保管。[启用及有效期设置](https://www.interactivebrokers.com/docs/web-api/flex-web-service/client-portal-configuration/enable-and-create-access-token)
+3. 记录到期日。重新生成令牌会使原令牌失效，如有其他工具共用要同步更新。IP 绑定可选，启用前核对实际公网出口是否固定。无需给 CRS 提供券商登录密码或交易授权。
+4. 在 CRS **数据导入 → IBKR → IBKR 自动下载（可选）** 中，选测算年度，填写查询 ID、服务令牌、报告起止日期，点 **下载并选用报告**。如界面提供“下载成功后保存到保险库”，按需勾选并填写到期日；未提供时按本次会话使用。只在本机输入，不把令牌写入 Markdown、配置文件、命令行或聊天。
+5. 选择本机受保护的文件夹保存 XML，避免共享目录和代码仓库。单文件不超过 25 MiB，跨期文件分别命名。只试下载时无需启动税务计算。没有服务令牌时，直接在导入页选择已下载的年度或分月 XML 即可。
+
+**第四步　第一次下载后核对**
+
+| 观察结果 | 怎么处理 |
+|---|---|
+| 实际 XML 包含 `FlexQueryResponse → FlexStatements → FlexStatement` | 对照门户检查各账户的 `accountId`、`fromDate`、`toDate`。只看到 `FlexStatementResponse` 和引用码时，报告仍需另行取得 |
+| 有已知成交的月份 | 挑一笔核对日期、证券、方向、数量、价格、佣金和币种，再核对一只证券的期末数量及各币种期末现金。空仓账户改核对现金和已知流水 |
+| 报告有内容但账户、明细或期间不全 | 检查账户选择、日期范围、筛选条件和明细层级，修订后重新下载。暂时没有现金事件不等于导出了完整现金区段 |
+| 下载失败 | `1014` 先核对模板 ID，`1012/1015` 检查令牌，`1013` 检查公网 IP，`1018/1019` 等待冷却或报告生成，避免连续重复点下载 |
+
+**可选　另建年度期初成本模板**
+
+例：核算 2025 年，年初有持仓且没有可用结转时，另建 `CRS_OpeningLots`，保留目标账户，选择 **Open Positions → Lots**。如果使用 AI，可单独粘贴下方文字。保存后取得此模板自己的 Query ID，不能覆盖日常活动模板。按[期初导入要求](../guides/IBKR_IMPORT_GUIDE.md)另行取得截止日为 **2024-12-31** 的 LOT XML，放入「选择期初资料」。默认的最近营业日只适合预览，不能直接代替历史年末快照。
+
+```text
+Create a separate Activity Flex Query named CRS_OpeningLots in XML format.
+Use Open Positions at Lots level for the selected accounts without symbol filters.
+Include account ID, statement dates, report date, level of detail, asset category,
+side, symbol, Conid, currency, multiplier, quantity, cost basis money,
+open date and time, and originating transaction ID. Keep one row per open lot.
+Use YYYYMMDD dates and HHMMSS times separated by a semicolon.
+```
+
 
 ### 3.3 雪球事件供给
 
@@ -173,7 +283,7 @@ flowchart LR
 1. 富途服务端私钥保留在 Worker 的受保护存储。个人连接在本机管理管道建立，校验管道调用者身份、管理资格、连接所有者、账户许可集合与凭证修订号。Worker 拒绝来自其他 SID 的引用；不接受请求正文自报身份。不能只靠“管理员”或 UI 已隐藏按钮。
 2. 首次连接发放不含真实账户号的受限引用，绑定调用方、服务实例、选中账户、用途及短期限。桌面只在已解锁工作区启用读操作。服务仍须独立验证权限。若实现不能证明跨用户隔离，关闭在线账户返回，只保留文件入口。禁止把连接引用视为保险库解锁证明。
 3. `PrivatePluginData` 与当前 `ProbeFutuTrading` 已走受限管理路径。新增命令延用该边界，诊断仍只返回摘要。查询与配置写入的超时语义分离，查询不得因管理通道而误报交易结果未知。普通管道、公开 `QueryPlugin`、日志接口、模型工具完全看不到账户明细。
-4. 会话锁定、退出、切换保险库或撤权时递增 `SessionEpoch`，取消在途任务、断开流、清空内存引用和 UI 缓存。提交前在工作区锁内复验 epoch 与授权版本，拒绝迟到结果。解锁不恢复旧令牌，重新读取已发布快照。
+4. 会话锁定、退出、切换保险库或撤权时递增 `SessionEpoch`，取消在途任务、断开流、清空内存引用和 UI 缓存。提交前在工作区锁内复验 epoch 与授权版本，拒绝迟到结果。解锁不恢复内存中的旧凭证或旧请求，重新读取已发布快照。保险库内保存的 IBKR Flex 令牌（3.2.1）在新会话中重新读取，不需要用户再次输入。
 5. 个人数据走工作区现有加密与迁移路径。首版在线功能仅对验收过的加密工作区启用；未适配的提供方显式提示，不落明文旁库。备份继承加密策略，恢复后重做授权和绑定。停用、撤权、删除本地资料为独立动作。
 
 <a id="iac-sync"></a>
@@ -189,7 +299,7 @@ flowchart LR
 | 首次预览 / 立即同步 | 先账户、持仓、资金，再分市场成交与流水，最后补费用。优先让用户看到可核对的快照 | 同分区单飞，重复点击返回同一 RunId。低优先级补历史让位于前台 |
 | 进入页面 / 解锁 | 默认只读缓存。富途启用自动更新后，距离完整快照超过 15 分钟才检查一次 | 15 分钟是应用新鲜度目标，非行情实时性承诺。报表按覆盖日和市场日历判断 |
 | 富途增量与补漏 | 首次默认 30 日，按 7 日小窗回填，随后按已完成水位回看 3 日。对账时可扩大到整月或指定年度 | 按真实权限、历史保留范围和服务上限切分。回看不能代替整期核对。报价、费用、流水分别重试 |
-| IBKR 报表更新 | 首次按指定区间获取。启用解锁后更新且令牌可用时，按账户与模板检查已结束报告日的覆盖，同一报告日默认只自动检查一次。允许手动重取和补历史 | 报告生成中、缺区段、过期或未覆盖目标日期均展示差异。禁止按盘中快照频率反复下载 |
+| IBKR 报表更新 | 首次按指定区间获取。启用解锁后更新、且保险库中有未过期令牌时，按账户与模板检查已结束报告日的覆盖，同一报告日默认只自动检查一次。不需要用户登录 IBKR，不影响手机端会话。允许手动重取和补历史 | 报告生成中、缺区段、过期或未覆盖目标日期均展示差异。禁止按盘中快照频率反复下载 |
 | 雪球与日报 | 原有 Worker 采集计划保持不变。解锁时读取已采集版本；每个市场完成相应交易日后，在下一次可用会话生成简报 | 休市、采集暂停、报表晚到各自显示。缺口补齐后产生修订版，不悄悄改写昨日所见 |
 
 ### 5.2 事务步骤
@@ -205,7 +315,7 @@ flowchart LR
 
 | 状态 | 触发条件 | 处理及界面 |
 |---|---|---|
-| `NotConfigured / AwaitingAuth` | 缺少配置、会话令牌过期或缺少模板 | 保留历史，显示授权入口，不循环弹窗 |
+| `NotConfigured / AwaitingAuth` | 缺少配置或模板；IBKR 令牌缺失、过期（1012）、无效（1015）或受 IP 限制（1013） | 保留历史，显示授权入口，不循环弹窗。临近声明到期日时提前提醒 |
 | `Forbidden / ScopeChanged` | 401/403、撤权、账户范围改变或身份不符 | 停止该连接，撤销引用并隔离受影响缓存。不得用更高权限自动重试 |
 | `CoolingDown` | 429、上游限流或共享预算不足 | 遵守 Retry-After 和现有来源冷却，显示最早重试时间。手工刷新也不得绕过 |
 | `TimedOut / Offline` | 请求超时、报表下载中断、Worker 不可用 | 只读请求在预算内最多重试两次并加退避，保留失败原因。凭证和结构错误不重试 |
@@ -453,6 +563,7 @@ public interface IAccountCenterQueries
 | A05 | 持仓返回空对象、空数组、403、超时、明确清仓 | 缺载荷和错误保留旧快照。清仓核实后才发布空持仓，现金仍保留 |
 | A06 | 同一 Flex 报告在线下载后再手工导入。另测 Cash Transactions 缺段与明确为空 | 同一原件只入账一次。缺段显示未覆盖，完整空段显示该区间零记录 |
 | A07 | 月报、年报包含同一成交，随后报表更正费用。另模拟生成超时、令牌到期、旧报告迟到 | 成交只计一次，保留修订关系。未就绪或旧报告不能覆盖较新持仓。冻结税务与历史绩效不变 |
+| A19 | 保存 Flex 令牌后锁定再解锁；替换令牌；模拟 1012、1013、1015、1018、1019；清除令牌；恢复加密备份 | 解锁后无需再次输入即可下载。令牌不出现在配置文件、日志、报告、剪贴板或 Worker。1012/1013/1015 停用自动更新并保留历史；1018 冷却且不被手动刷新绕过；1019 只轮询同一引用。清除后不再请求。备份恢复后令牌随保险库恢复 |
 | A08 | 第 6.2 节的拆单、费用、现金流水和数量差异 | 两笔成交，费用合计 1，净现金 −1,001；差异版展示待核对 10 股 |
 | A09 | 同一港股跨券商、同发行人 ADR、同代码不同市场、证券改名及拆股 | 相同证券正确汇总。ADR 数量分列，改名沿用有效期，拆股前后价值可核 |
 | A10 | 第 1.1 节示例；再移除一个汇率、报价或账户 | 100,000 元、18%、−1,800 元可复算。缺口时停止依赖缺口的合计或情景比例 |
@@ -476,7 +587,7 @@ public interface IAccountCenterQueries
 | P0 · IAC-01 契约与样本 | 无 | 建账户、证券、金额、覆盖状态、来源事实及测试夹具。逐项登记真实可读、尚未验证和不支持字段；建立只读调用白名单。A01、A03 |
 | P0 · IAC-02 保险库与文件 | 01 | 工作区迁移、会话取消、账户映射、IBKR XML 与富途原件投影。最小界面可从文件进入一只证券。A02、A06、A15、A16 |
 | P0 · IAC-03 富途在线 | 01、02 | 先走现有诊断核实授权与真实字段，再实现私密 IPC、资金、持仓、成交、流水、费用和分页恢复。A03～A05、A08 |
-| P0 · IAC-04 IBKR Flex | 01、02，可与 03 并行 | 只读诊断、模板检查、会话令牌下载、批次去重与缺口提示。与门户同区间报表逐项核对。A01、A06～A08 |
+| P0 · IAC-04 IBKR Flex | 01、02，可与 03 并行 | 保险库令牌托管、错误码与单令牌节流、只读诊断、模板检查、批次去重与缺口提示。与门户同区间报表逐项核对。A01、A06～A08、A19 |
 | P0 · IAC-05 双券商总览 | 02～04 | 资产、持仓、成交、资金、连接与对账页面；跨账户去重、多币种、失败保留旧结果。A08～A11、A18 |
 | P1 · IAC-06 雪球版本化投影 | 01，独立于在线接入 | 保存首次可见时间、作者方向确认时间和调仓版本。协议兼容与降级。A12～A14 |
 | P1 · IAC-07 证据和日报 | 05、06 | 证券时间线、观点和组合对照、本人标注、规则提醒、每日复盘、回看。A12～A17 |

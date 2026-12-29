@@ -39,9 +39,14 @@ public sealed partial class XueqiuBackgroundEntry
 
             var timeline = await DiscoverTimelinesAsync(reader, sources, token);
             var originals = await ReadOriginalPagesAsync(api, timeline.OriginalLimit, token);
-            var retries = new[] { timeline.RetryAfter, originals.RetryAfter }
+            var history = timeline.SparePages > 0 && originals.RetryAfter is null
+                ? await FillHistoryAsync(reader, timeline, token) : new HistoryRun();
+            var historicalBodies = originals.Spare > 0 && HistoryWindow(WatchProtocol.BeijingNow) && history.RetryAfter is null
+                ? await ReadOriginalPagesAsync(api, originals.Spare, token, historyOnly: true) : new OriginalRun();
+            var retries = new[] { timeline.RetryAfter, originals.RetryAfter, history.RetryAfter, historicalBodies.RetryAfter }
                 .OfType<TimeSpan>().ToArray();
-            var checkpoint = timeline.Note + (originals.Note ?? " 原帖补全无待处理记录。");
+            var checkpoint = timeline.Note + (originals.Note ?? " 近期原帖无待处理记录。") + history.Note
+                + (historicalBodies.Note is { } details ? " 历史正文：" + details : "");
             if (retries.Length > 0)
                 return new("RetryDeferred", checkpoint, retries.Max());
             if (timeline.Completed == 0 && timeline.PartiallyRead == 0)

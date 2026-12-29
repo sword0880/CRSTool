@@ -6,10 +6,12 @@ public sealed partial class XueqiuBackgroundEntry
 {
     private sealed partial class Session
     {
-        private async Task<(string? Note, TimeSpan? RetryAfter)> ReadOriginalPagesAsync(IOriginalPageReader reader, int limit,
-            CancellationToken token)
+        private sealed record OriginalRun(string? Note = null, TimeSpan? RetryAfter = null, int Spare = 0);
+
+        private async Task<OriginalRun> ReadOriginalPagesAsync(IOriginalPageReader reader, int limit,
+            CancellationToken token, bool historyOnly = false)
         {
-            if (limit == 0) return (" 等待下一批再继续核对原帖。", null);
+            if (limit == 0) return new(" 等待下一批再继续核对原帖。");
             // 在存储锁内取出待查线索，释放锁再请求 API，避免阻塞界面查询和补录。
             OriginalPageLead[] queue;
             await gate.WaitAsync(token);
@@ -17,12 +19,12 @@ public sealed partial class XueqiuBackgroundEntry
             {
                 var now = WatchProtocol.BeijingNow;
                 if (store?.ReadEndpointPause(XueqiuEndpoint.Original, now) is { } pause)
-                    return ($" 雪球原帖 API（{pause.Reason}）暂停读取至 {pause.Until:yyyy-MM-dd HH:mm}。",
+                    return new($" 雪球原帖 API（{pause.Reason}）暂停读取至 {pause.Until:yyyy-MM-dd HH:mm}。",
                         pause.IsGlobal ? pause.Until - now : null);
-                queue = store?.OriginalPageQueue(now, limit) ?? [];
+                queue = store?.OriginalPageQueue(now, limit, historyOnly) ?? [];
             }
             finally { gate.Release(); }
-            if (queue.Length == 0) return default;
+            if (queue.Length == 0) return new(Spare: limit);
 
             var read = 0;
             var saved = 0;
@@ -35,7 +37,8 @@ public sealed partial class XueqiuBackgroundEntry
             foreach (var post in queue)
             {
                 // 首条立即处理，后续逐条等待 1 到 4 秒。取消任务时立即结束等待。
-                if (read > 0) await Task.Delay(TimeSpan.FromSeconds(Random.Shared.Next(1, 5)), token);
+                if (read > 0 || historyOnly) await Task.Delay(TimeSpan.FromSeconds(Random.Shared.Next(1, 5)), token);
+                if (historyOnly && !HistoryWindow(WatchProtocol.BeijingNow)) break;
                 await gate.WaitAsync(token);
                 bool active;
                 try { active = store?.IsActiveAuthor(post.Account) == true; }
@@ -79,7 +82,7 @@ public sealed partial class XueqiuBackgroundEntry
             else if (retry is not null) note += " 雪球原帖 API 限流（HTTP 429），本轮停止读取原帖。";
             if (consecutiveFailures >= 3) note += " 原帖连续连接失败，本轮停止读取原帖。";
             if (lastFailure is not null) note += $" 最近一次原帖错误：{lastFailure.Describe()}。";
-            return (note, retry);
+            return new(note, retry, restricted is null && retry is null && consecutiveFailures < 3 ? limit - read : 0);
         }
     }
 }

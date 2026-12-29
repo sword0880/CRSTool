@@ -85,7 +85,7 @@ internal sealed partial class WatchStore
         transaction.Commit();
     }
 
-    internal int SaveTimeline(string account, TimelineScan scan, CancellationToken token)
+    internal int SaveTimeline(string account, TimelineScan scan, CancellationToken token, bool historyOnly = false)
     {
         token.ThrowIfCancellationRequested();
         if (!IsActiveAuthor(account)) return 0;
@@ -101,6 +101,22 @@ internal sealed partial class WatchStore
         }
         var delay = scan.RetryAfter ?? (scan.HttpStatus == 567 ? TimeSpan.FromHours(6) : (TimeSpan?)null);
         if (scan.Backfill is { } backfill) SaveBackfill(account, backfill, transaction);
+        if (historyOnly)
+        {
+            var global = XueqiuApiFailure.IsGlobalPause(scan.HttpStatus, scan.Failure);
+            Execute("""
+                INSERT INTO backfill_attempt(account,observed,global_until,http_status)
+                VALUES($a,$now,$until,$http) ON CONFLICT(account) DO UPDATE SET
+                    observed=excluded.observed,global_until=excluded.global_until,http_status=excluded.http_status
+                """, transaction, ("$a", account), ("$now", observed.ToUnixTimeSeconds()),
+                ("$until", global ? observed.Add(delay ?? XueqiuApiFailure.EndpointDelay).ToUnixTimeSeconds() : DBNull.Value),
+                ("$http", (object?)scan.HttpStatus ?? DBNull.Value));
+            RecordLoginHttpStatus(XueqiuEndpoint.Timeline, observed, scan.HttpStatus ?? (scan.Pages > 0 ? 200 : null),
+                transaction, scan.Failure?.FromSession == true);
+            token.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return added;
+        }
         Execute("""
             INSERT INTO author_timeline(account,state,observed,matches,pages,completed,retry,http_status,continuation,succeeded)
             VALUES($account,$state,$observed,$matches,$pages,$completed,$retry,$http,$continuation,

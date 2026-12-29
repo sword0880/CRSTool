@@ -43,7 +43,14 @@
      <Border Style="{StaticResource UiDivider}" Margin="0,16,0,0" Visibility="{Binding IsIbkr, Converter={StaticResource BooleanVisibility}}">
       <Expander Header="IBKR 自动下载（可选）" HorizontalContentAlignment="Stretch"><StackPanel Margin="0,4,0,0">
        <TextBlock Text="查询 ID" Style="{StaticResource InputLabel}"/><TextBox Text="{Binding QueryId, UpdateSourceTrigger=PropertyChanged}"/>
-       <TextBlock Text="服务令牌（仅本次会话）" Style="{StaticResource InputLabel}"/><PasswordBox PasswordChanged="OnPasswordChanged"/>
+       <TextBlock Text="服务令牌" Style="{StaticResource InputLabel}"/><PasswordBox x:Name="FlexToken" PasswordChanged="OnPasswordChanged" AutomationProperties.Name="IBKR Flex 服务令牌"/>
+       <TextBlock Text="{Binding FlexStatusLabel}" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,4,0,0"/>
+       <StackPanel Visibility="{Binding CanSaveToken, Converter={StaticResource BooleanVisibility}}">
+        <CheckBox Content="下载成功后保存到保险库（以后无需再次输入）" IsChecked="{Binding SaveToken}" Margin="0,8,0,0"/>
+        <TextBlock Text="令牌到期日（生成令牌时在门户选择，可留空）" Style="{StaticResource InputLabel}"/>
+        <DatePicker SelectedDate="{Binding TokenExpiry}"/>
+        <ui:Button Content="删除本机保存的令牌" Command="{Binding ClearSavedTokenCommand}" Style="{StaticResource ActionButton}" Margin="0,8,0,0"/>
+       </StackPanel>
        <TextBlock Text="报告起止日期" Style="{StaticResource InputLabel}"/>
        <DatePicker SelectedDate="{Binding From}" Margin="0,0,0,10"/><DatePicker SelectedDate="{Binding To}"/>
        <ui:Button Content="下载并选用报告" Command="{Binding DownloadCommand}" Margin="0,16,0,0" HorizontalAlignment="Stretch"/>
