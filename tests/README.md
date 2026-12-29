@@ -91,11 +91,11 @@ dotnet run --project tests/Plugin/CRS.Tests.PluginRecovery -c Release -- --ui-vi
 
 ## Linux 阶段一验证
 
-[Ubuntu 工作流](../.github/workflows/linux-portable-checks.yml)复用现有 Domain、Application、Security、SectorResearch、IndustryPe 以及 Infrastructure 的可移植专项。Linux 密码文档专项使用文泉驿正黑，可通过 `CRS_PDF_FONT_FILE` 配置 `wqy-zenhei.ttc` 的绝对路径。项目还原、合成输入、通过结果和已知失败见[阶段一验证记录](../docs/validation/LINUX_PORTABLE_VALIDATION_20261206.md)。
+[Ubuntu 工作流](../.github/workflows/linux-portable-checks.yml)复用现有 Domain、Application、Security、SectorResearch、IndustryPe 以及 Infrastructure 的可移植专项。该工作流自 2026-12-29 起只能手动触发，不随 PR 自动运行。Linux 密码文档专项使用文泉驿正黑，可通过 `CRS_PDF_FONT_FILE` 配置 `wqy-zenhei.ttc` 的绝对路径。项目还原、合成输入、通过结果和已知失败见[阶段一验证记录](../docs/validation/LINUX_PORTABLE_VALIDATION_20261206.md)。
 
 ## Linux Worker 迁移验证
 
-在仓库根目录执行 `dotnet restore tests/CRS.Tests.WorkerLinux --locked-mode`。Windows 可运行 `dotnet run --project tests/CRS.Tests.WorkerLinux -c Release --no-restore`，在临时目录验证现有心跳插件的受信加载、Quartz 调度与时区、SQLCipher 持久命令、错误密钥拒绝及重开回读。Linux 用例由 [Ubuntu 24.04 工作流](../.github/workflows/worker-linux-checks.yml) 在委派环境中执行，正式支持的发行版仍待确定。完整 Worker 服务、权限与数据接管的后续门槛见 [Linux 迁移计划](../docs/architecture/DEBIAN_MIGRATION_PLAN.md)。
+在仓库根目录执行 `dotnet restore tests/CRS.Tests.WorkerLinux --locked-mode`。Windows 可运行 `dotnet run --project tests/CRS.Tests.WorkerLinux -c Release --no-restore`，在临时目录验证现有心跳插件的受信加载、Quartz 调度与时区、SQLCipher 持久命令、错误密钥拒绝及重开回读。Linux 用例由 [Ubuntu 24.04 工作流](../.github/workflows/worker-linux-checks.yml) 在委派环境中执行，正式支持的发行版仍待确定。该工作流自 2026-12-29 起不随 PR 自动运行，需要时手动触发；Worker 发行勾选 `include_signed_linux` 时仍会调用它。完整 Worker 服务、权限与数据接管的后续门槛见 [Linux 迁移计划](../docs/architecture/DEBIAN_MIGRATION_PLAN.md)。
 
 在 Linux 上，该入口还验证 Unix socket 健康通信、私有目录、符号链接及占用的端点路径、协议版本、只读授权、超限帧隔离和对端进程 PID 校验。准备 Linux 域套接字测试环境时，临时目录路径应在平台长度上限内，并保留受信上级目录权限，例如系统的 `/tmp`。
 

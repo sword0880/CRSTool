@@ -8,6 +8,7 @@
     <Compile Include="../CRS.Worker.Ipc/WorkerCommands.cs" Link="WorkerCommands.cs" />
     <Compile Include="../CRS.Worker.Ipc/BackgroundServiceException.cs" Link="BackgroundServiceException.cs" />
     <Compile Include="../CRS.Worker.Ipc/FinancialDataManagement.cs" Link="FinancialDataManagement.cs" />
+    <Compile Include="../CRS.Worker.Ipc/FutuAccountRead.cs" Link="FutuAccountRead.cs" />
     <Compile Include="../CRS.Worker.Ipc/VpnContracts.cs" Link="VpnContracts.cs" />
     <Compile Include="../CRS.Worker.Ipc/Gateway/AiGatewayWorkerRequestPolicy.cs" Link="Gateway/AiGatewayWorkerRequestPolicy.cs" />
     <InternalsVisibleTo Include="CRS.Tests.WorkerLinux" />

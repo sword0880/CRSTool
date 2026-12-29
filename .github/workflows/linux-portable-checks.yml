@@ -1,30 +1,8 @@
 name: Linux portable checks
 
+# Linux 仍是试运行平台（见 docs/architecture/ARCHITECTURE_REVIEW_20261229.md A2），不随 PR 自动运行。
+# 需要验证 Linux 可移植性时在 Actions 页面手动触发。
 on:
-  pull_request:
-    paths:
-      - 'src/Core/CRS.Domain/**'
-      - 'src/Core/CRS.Application/**'
-      - 'src/Core/CRS.Infrastructure/**'
-      - 'src/PluginHost/CRS.Plugin.Abstractions/**'
-      - 'src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Core/**'
-      - 'src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/**'
-      - 'src/Shared/CRS.Common/**'
-      - 'src/Shared/CRS.Documents/**'
-      - 'src/Shared/CRS.Security/**'
-      - 'src/Worker/CRS.Worker.Abstractions/**'
-      - 'tests/CRS.Tests.Domain/**'
-      - 'tests/CRS.Tests.Application/**'
-      - 'tests/CRS.Tests.Infrastructure/**'
-      - 'tests/CRS.Tests.Security/**'
-      - 'tests/TestStores.cs'
-      - 'tests/fixtures/ibkr_activity.xml'
-      - 'tests/fixtures/ibkr_reconciliation.xml'
-      - 'tests/Plugin/CRS.Tests.IndustryPe/**'
-      - 'tests/Plugin/CRS.Tests.SectorResearch/**'
-      - 'Directory.Build.props'
-      - 'Directory.Packages.props'
-      - '.github/workflows/linux-portable-checks.yml'
   workflow_dispatch:
 
 permissions:

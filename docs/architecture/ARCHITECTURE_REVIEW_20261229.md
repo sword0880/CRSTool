@@ -37,6 +37,16 @@
 
 建议：建一张命令描述表，每条记录包含名称、读写权限、是否连接期查询、是否审计、载荷上限和超时。服务端、运行时、Linux 策略和客户端都从表里读取，再加一项测试，断言运行时分派的命令都在表里。
 
+**整改状态（2026-12-29，已实施，未部署）：**
+
+- 新增 [WorkerCommands.cs](../../src/Worker/CRS.Worker.Ipc/WorkerCommands.cs)，登记 59 条命令的管理权限、路由、载荷与分页上限、处理期限、断开取消和 Linux 开放范围。Linux 管理端通过源码链接共用这张表。
+- [BackgroundPipeServer.cs](../../src/Worker/CRS.Worker.Ipc/BackgroundPipeServer.cs) 删除 Reads/Writes 集合、连接期查询清单、文档命令特例、载荷上限和汇率超时特例，改为查表。
+- [BackgroundRuntime.cs](../../src/Worker/CRS.Worker.Service/Runtime/BackgroundRuntime.cs) 的分派改为按路由 `switch`，免审计清单改为"已登记且不需要管理权限"，年度汇率的 5 个分支合并为 `HandleAnnualRatesAsync`。
+- [LinuxWorkerControlPolicy.cs](../../src/Worker/CRS.Worker.Ipc.Linux/LinuxWorkerControlPolicy.cs) 的写入判断和开放范围改为查表，字段级校验保持不变。
+- 普通用户通道权限保持原样。`ImportAnnualExchangeRateSnapshot` 按调用者 SID 授权，`RefreshVpnNodes`、`OpenVpnRoute` 由 VPN 处理方法按 `caller.CanManage` 授权，表中已写明原因。
+- 新增 `CRS.Tests.Background --command-table`（默认回归也会运行），固定普通用户命令清单、断开取消清单和原有限额特例。Linux 策略检查新增开放清单和写入语义清单。
+- 剩余：WPF、插件和 AI 客户端中的命令名字面量未改。它们只发送请求，拼错会在服务端返回 `UnknownCommand`，不影响权限判断，可以在后续按模块替换为常量。
+
 ## A2 Linux Worker 与 PostgreSQL 并行栈（高）
 
 Linux：
@@ -54,6 +64,11 @@ PostgreSQL：
 影响：每次改 Worker 运行时、IPC 或存储接口，都要同时照顾两个平台和两个提供方，A1 和 A5 中的漏改风险也主要来自这里。
 
 建议：两者都冻结为可选构建，不进入默认 CI 和发行门槛，Npgsql 改为条件引用。若近期没有 Linux 部署计划，可移到独立分支维护。
+
+**整改状态（2026-12-29，按方案 1 部分实施）：**
+
+- 已完成：[linux-portable-checks.yml](../../.github/workflows/linux-portable-checks.yml) 和 [worker-linux-checks.yml](../../.github/workflows/worker-linux-checks.yml) 删除 `pull_request` 触发，只保留手动触发和被调用入口。`worker-release.yml` 勾选 `include_signed_linux` 时仍会调用 Linux 检查，签名候选工作流不受影响。仓库没有启用分支保护，删除 PR 触发不会阻塞合并。
+- 未实施：Npgsql 条件引用。复核发现桌面已有用户可见的 PostgreSQL 功能，"设置 → 数据管理 → 数据库与备份"中可以选择本机 PostgreSQL 工作区，并能写入加密快照，见[设置与恢复](../guides/SETTINGS.md)。代码入口为 `WorkspaceConnections.cs` 和 `SettingsViewModel.Storage.cs`。把 Npgsql 改成条件引用会让正式桌面包失去这项功能，需要先决定是否下线，再改构建。
 
 ## A3 Checkpoint 承载结构化指标（中）
 

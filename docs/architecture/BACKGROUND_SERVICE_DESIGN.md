@@ -183,6 +183,7 @@ SCM只启动已注册服务，但开发控制台模式、手工双击或误装�
 - 服务端声明固定命名的本机Pipe，使用Windows安全描述符显式限制接入SID/组，拒绝不需要的网络访问；不使用默认宽松ACL。
 - 命令分级：`GetHealth/GetJobs/GetHistory/GetSummary`只读；`RunNow/Pause/Resume/ChangeSchedule`需管理员或明确授权的本机操作组；`Install/Uninstall/ChangeServiceAccount`**不通过IPC**，只经管理员安装器/OS服务管理。
 - 不信任客户端传入`IsAuthenticated`、`TOTPValid`、`IsAdmin`字段，按Windows实际连接令牌/ACL、命令白名单和参数校验决定；TOTP通过仅表示WPF应用层登录成功，并非服务端已验证身份。
+- 命令白名单只有一份：[WorkerCommands.cs](../../src/Worker/CRS.Worker.Ipc/WorkerCommands.cs) 登记每条命令是否需要管理员控制通道、运行时路由、载荷与分页上限、处理期限、是否随连接断开取消，以及 Linux 管理端是否开放。管道服务、`BackgroundRuntime` 分派与审计、Linux 管理端都从这张表读取。新增命令只改这张表和对应处理方法，`CRS.Tests.Background --command-table` 与 Linux 策略检查会固定普通用户命令和 Linux 开放清单，权限变化须同时修改检查。字段级校验仍由各处理方法和 `LinuxWorkerControlPolicy` 负责。
 - DTO包含`ProtocolVersion`、`RequestId`、`Command`和审计字段；版本不兼容时可只读降级或提示升级。应防止请求重放、任意文件路径和任意类型名/程序集加载命令。
 - 不开放公共HTTP监听端口，避免本机桌面工具无必要的网络攻击面。
 

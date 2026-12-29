@@ -1,31 +1,8 @@
 name: Worker Linux checks
 
+# Linux Worker 仍是试运行平台（见 docs/architecture/ARCHITECTURE_REVIEW_20261229.md A2），不随 PR 自动运行。
+# 手动触发，或由 worker-release.yml（勾选 include_signed_linux）与 worker-linux-signed-candidate.yml 调用。
 on:
-  pull_request:
-    paths:
-      - 'src/Worker/**'
-      - 'src/Plugins/CRS.Plugins.Heartbeat/**'
-      - 'src/Plugins/NationalTeam/**'
-      - 'src/Plugins/XueqiuWatch/**'
-      - 'src/Shared/CRS.Documents/**'
-      - 'src/Shared/CRS.Common/**'
-      - 'src/Shared/CRS.Notifications/**'
-      - 'tests/CRS.Tests.WorkerLinux/**'
-      - 'tests/CRS.Tests.Background/**'
-      - 'tests/Shared/WindowsColdRecoveryHandoff.cs'
-      - 'tests/Publish-BackgroundService.ps1'
-      - 'tests/Publish-LinuxWorkerTrial.ps1'
-      - 'tests/Test-LinuxWorkerTrialService.sh'
-      - 'tests/Test-LinuxWorkerTrialPackage.sh'
-      - 'tests/Test-LinuxWorkerTrialSnapshot.sh'
-      - 'tests/Test-LinuxWorkerTrialNetworkTransaction.sh'
-      - 'tests/Test-LinuxWorkerTrialRestore.sh'
-      - 'tests/Test-LinuxWorkerSignedCandidate.sh'
-      - 'tools/background/New-LinuxWorkerCandidateSignature.ps1'
-      - 'tools/background/linux/**'
-      - 'Directory.Build.props'
-      - 'Directory.Packages.props'
-      - '.github/workflows/worker-linux-checks.yml'
   workflow_dispatch:
   workflow_call:
     inputs:
