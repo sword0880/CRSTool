@@ -33,7 +33,7 @@ internal static partial class WorkspaceWindowChecks
             var tabs=(TabControl)page.FindName("Details");
             await Task.Delay(350);
             Capture(window,Path.Combine(directory,"accounts.png"));
-            tabs.SelectedIndex=2;
+            tabs.SelectedItem=page.FindName("HistoryTab");
             window.Width=1040;
             window.Height=700;
             await Task.Delay(400);

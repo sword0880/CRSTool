@@ -10,11 +10,12 @@ using System.IO;
 namespace CRS.DesktopClient.ViewModels;
 
 public sealed record AccountChoice(string Label, int Index);
-public sealed record AccountOverview(string Label,string Source,string Period,string Nav,string Cash,string Counts,string Coverage,string Updated);
+public sealed record AccountOverview(string Label,string Source,string Period,string Nav,string Cash,string Counts,string Coverage,string Updated,string ReportNav,string ReportCash,string History);
 public sealed record AccountDetail(string Account,string Symbol,string Kind,string Currency,string Quantity,
-    string Price,string Value,string Cost,string Time,string Fee);
+    string Price,string Value,string Cost,string Time,string Fee,string Converted,string Source);
 
-public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultService? vault) : ObservableObject
+public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultService? vault,
+    CRS.Application.Performance.IPerformanceUseCases? performance=null) : ObservableObject
 {
     private readonly WorkerFinancialDataGateway gateway = new();
     private AccountSnapshot[] saved = [], pending = [];
@@ -59,6 +60,10 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         {
             var accounts = await vault.ReadAccountsAsync(token);
             token.ThrowIfCancellationRequested();
+            preferences=await vault.ReadAccountPreferencesAsync(token);
+            token.ThrowIfCancellationRequested();
+            Currency=preferences.Currency;
+            await LoadRatesAsync(accounts,token);
             Display(accounts);
             loaded=true;
         });
@@ -68,6 +73,7 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
     {
         if (closed) return;
         saved = accounts;
+        UpdateOptions();
         Status = accounts.Length==0 ? "选择富途或 IBKR 读取账户，也可打开本地报表。确认后保存到当前保险库。"
             : "当前展示本机快照。点击读取获取新数据，确认后更新。";
         Scopes = [new("全部账户",-1),.. accounts.Select((a,i)=>new AccountChoice(a.Label+" · "+a.Source,i))];
@@ -77,31 +83,6 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
 
     private string Format(decimal? number,string? currency=null) => number==null ? "—" : Hidden ? "••••" :
         (string.IsNullOrWhiteSpace(currency)?"":currency+" ")+number.Value.ToString("#,##0.00######",CultureInfo.InvariantCulture);
-    private void Refresh()
-    {
-        var accounts = Scope is {Index:>=0} selected && selected.Index < saved.Length ? new[]{saved[selected.Index]} : saved;
-        var details = accounts.SelectMany(a=>a.Lines.Select(line=>(a,line))).ToArray();
-        var navs = accounts.Where(a=>a.NetAssets!=null && a.Currency.Length==3).ToArray();
-        Net = navs.Length==0 ? "—" : string.Join("  /  ",navs.GroupBy(a=>a.Currency)
-            .Select(g=>Format(g.Sum(a=>a.NetAssets),g.Key))) + (navs.Length<accounts.Length?"（部分）":"");
-        // 年度文件和在线账户可能指向同一实盘，映射前不合计两者。
-        var mixed = accounts.Any(x=>x.Source=="年度 XLSX") && accounts.Any(x=>x.Source=="富途 API");
-        Cash = mixed ? "请按账户查看" : string.Join("  /  ",details.Where(x=>x.line.Section=="余额" && x.line.Value!=null)
-            .GroupBy(x=>(x.line.Currency,x.line.Kind)).Select(g=>Format(g.Sum(x=>x.line.Value),g.Key.Currency)+(g.Key.Kind=="现金折合"?" 折合":"")));
-        if (Cash=="") Cash="—";
-        else if (!mixed && accounts.Any(a=>!a.Lines.Any(l=>l.Section=="余额" && l.Value!=null))) Cash+="（部分）";
-        Count = mixed ? "文件和 API 可能重叠" : $"{accounts.Length} 个账户 · {details.Count(x=>x.line.Section=="成交")} 笔成交";
-        Overview = accounts.Select(a=>new AccountOverview(a.Label,a.Source,$"{a.From:yyyy-MM-dd} 至 {a.To:yyyy-MM-dd}",
-            Format(a.NetAssets,a.Currency),string.Join(" / ",a.Lines.Where(l=>l.Section=="余额").Select(l=>Format(l.Value,l.Currency)).DefaultIfEmpty("—")),
-            $"{Rows(a,"持仓")} / {Rows(a,"成交")} / {Rows(a,"流水")}",a.Coverage,a.Received.ToLocalTime().ToString("MM-dd HH:mm"))).ToArray();
-        AccountDetail[] Lines(string section) => details.Where(x=>x.line.Section==section).OrderByDescending(x=>x.line.Time,StringComparer.Ordinal)
-            .Select(x=>new AccountDetail(x.a.Label,x.line.Symbol,x.line.Kind,x.line.Currency==""?"—":x.line.Currency,
-                Format(x.line.Quantity),Format(x.line.Price),Format(section=="成交" && x.line.Value is {} total ? Math.Abs(total) : x.line.Value),Format(x.line.Cost),x.line.Time??"",
-                Format(x.line.Commission,x.line.CommissionCurrency))).ToArray();
-        Positions=Lines("持仓"); Trades=Lines("成交"); Movements=Lines("流水");
-        OnPropertyChanged(nameof(Empty));
-    }
-
     private void ResetPreview()
     {
         Choice=null;
@@ -115,7 +96,7 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         if (reports.Length==0) throw new CrsException("未找到可用报表。");
         pending=reports;
         Choices=reports.Select((a,i)=>new AccountChoice($"{a.Label} · {a.To:yyyy-MM-dd}",i)).ToArray();
-        Status="请选择账户核对覆盖范围。确认将替换该账户的整份快照，较早的交易区间不会追加。";
+        Status="核对账户后确认。按编号合并历史成交和流水，较早报表仅补历史，资产保留最新截点。";
     }
 
     [RelayCommand]
@@ -173,10 +154,15 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         var current=pending[Choice.Index];
         await vault!.StoreAccountAsync(current.Key,current,token);
         token.ThrowIfCancellationRequested();
-        Display([..saved.Where(x=>x.Key!=current.Key),current]);
+        var previous=saved.FirstOrDefault(x=>x.Key==current.Key);
+        var accounts=await vault.ReadAccountsAsync(token);
+        await LoadRatesAsync(accounts,token);
+        token.ThrowIfCancellationRequested();
+        Display(accounts);
+        var updated=accounts.Single(a=>a.Key==current.Key);
+        var added=Rows(updated,"成交")-(previous==null?0:Rows(previous,"成交"));
         ResetPreview();
-        Status="已更新 "+current.Label+"。"+(saved.Any(a=>a.Source=="年度 XLSX") && saved.Any(a=>a.Source=="富途 API")
-            ?"富途年度文件和 API 可能重叠，请分别查看。":"金额按券商口径和币种展示。");
+        Status=$"{current.Label} · 新增 {added} 笔成交，累计 {Rows(updated,"成交")} 笔 · 资产截至 {updated.To:yyyy-MM-dd}";
     });
 
     public Task RemoveAsync() => Run(async token =>
@@ -185,8 +171,9 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         var key=saved[selected.Index].Key;
         await vault!.StoreAccountAsync(key,null,token);
         token.ThrowIfCancellationRequested();
+        preferences=preferences.WithoutAccount(key);
         Display(saved.Where(a=>a.Key!=key).ToArray());
-        Status="已移除本机快照，原件和连接配置已保留。";
+        Status="已移除本机快照和历史，原件和连接配置已保留。";
     });
 
     internal static void RequireSuccess(FutuAccountPage page)
@@ -238,7 +225,8 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
                     var time=row.Time;
                     if (dataset=="cash" && DateTime.TryParseExact(time,"MM/dd/yyyy HH:mm:ss",CultureInfo.InvariantCulture,DateTimeStyles.None,out var parsed))
                         time=parsed.ToString("yyyy-MM-dd HH:mm:ss");
-                    lines.Add(new(section,row.Symbol,row.Kind,row.Currency,row.Quantity,row.Price,row.Value,row.Cost,time));
+                    lines.Add(new(section,row.Symbol,row.Kind,row.Currency,row.Quantity,row.Price,row.Value,row.Cost,time,
+                        EventKey:row.EventKey==null?null:dataset+"/"+row.EventKey,Market:section=="成交"?dataset:null));
                 }
             } while (cursor!=null);
         }
@@ -286,6 +274,11 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         active?.Cancel();
         ResetPreview();
         saved=[];
+        preferences=new();
+        cached=[];
+        HistoryFrom=HistoryTo=null;
+        Search="";
+        UpdateOptions();
         Scopes=[];
         Scope=null;
         Refresh();

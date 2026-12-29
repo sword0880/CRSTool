@@ -32,6 +32,25 @@ public static class AccountReports
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 
+    public static async Task<InvestmentRate[]> DownloadRatesAsync(DateOnly day,CancellationToken token)
+    {
+        if (day.Year<2000 || day>DateOnly.FromDateTime(DateTime.Today))
+            throw new CrsException("请选择有效的估值日期。");
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        async Task<InvestmentRate> Download(string from)
+        {
+            var response=await YahooPerformanceMarketData.FetchFxAsync(from,"CNY",day,day,timeout.Token).ConfigureAwait(false);
+            var quotes=response.Quotes.Where(q=>q.Date==day).Select(q=>q.Close).Distinct().ToArray();
+            if (quotes.Length!=1) throw new CrsException("当日没有唯一有效的汇率，未沿用其他日期。可手工补录。");
+            return new(day,from,"CNY",quotes[0],"Yahoo Finance");
+        }
+        try { return await Task.WhenAll(Download("USD"),Download("HKD")).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        { throw new CrsException("未能取得当日两组公开汇率。已保留原数据，可核对日期后手工补录。"); }
+    }
+
     private static string Key(string broker,string id) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(broker+"/"+id)));
     private static string Mask(string id) => "••••" + (id.Length > 4 ? id[^4..] : "");
     private static decimal? Amount(BrokerSourceRecord row,string name) => Optional(row,name)=="" ? null : Number(row,name);
@@ -53,6 +72,12 @@ public static class AccountReports
             var currency = s.Section("AccountInformation") is {} info ? Optional(info,"currency") : "";
             if (currency.Length!=3) { gaps.Add("基础币"); currency=""; }
             decimal? nav = null;
+            var rates = new HashSet<InvestmentRate>();
+            void Rate(string fromCurrency,string toCurrency,decimal? rate)
+            {
+                if (fromCurrency.Length==3 && toCurrency.Length==3 && fromCurrency!=toCurrency && rate is >0)
+                    rates.Add(new(to,fromCurrency,toCurrency,rate.Value,"IBKR"));
+            }
             foreach (var section in s.Rows())
             {
                 Verify(section);
@@ -75,9 +100,15 @@ public static class AccountReports
                             Optional(row,"reportDate")!="" && Date(Required(row,"reportDate"))==to:
                             nav = Amount(row,"total");
                             break;
-                        case ("OpenPositions","OpenPosition") when detail=="SUMMARY":
+                        case ("ConversionRates","ConversionRate") when Optional(row,"reportDate")!="" &&
+                            Date(Required(row,"reportDate"))==to:
+                            Rate(Optional(row,"fromCurrency"),Optional(row,"toCurrency"),Amount(row,"rate"));
+                            break;
+                        case ("OpenPositions","OpenPosition" or "OpenPositionsSummary") when detail=="SUMMARY":
+                            if (Optional(row,"reportDate")=="" || Date(Required(row,"reportDate"))==to)
+                                Rate(ccy,currency,Amount(row,"fxRateToBase"));
                             lines.Add(new("持仓",symbol,Optional(row,"assetCategory")+" "+Optional(row,"listingExchange"),ccy,
-                                Amount(row,"position"),Amount(row,"markPrice"),Amount(row,"positionValue"),Amount(row,"costBasisPrice")));
+                                Amount(row,"position"),Amount(row,"markPrice"),Amount(row,"positionValue"),Amount(row,"costBasisPrice"),Market:Optional(row,"listingExchange")));
                             break;
                         case ("CashReport","CashReportCurrency") when detail=="CURRENCY" && ccy!="BASE_SUMMARY":
                             lines.Add(new("余额","","期末现金",ccy,Value:Amount(row,"endingCash")));
@@ -87,7 +118,7 @@ public static class AccountReports
                             if (corrected) gaps.Add("更正成交待核对");
                             Add(Optional(row,"tradeID"),new("成交",symbol,Optional(row,"buySell")+(corrected?" · 更正":""),
                                 ccy,Amount(row,"quantity"),Amount(row,"tradePrice"),Amount(row,"proceeds"),Time:time,
-                                Commission:Amount(row,"ibCommission"),CommissionCurrency:Optional(row,"ibCommissionCurrency")));
+                                Commission:Amount(row,"ibCommission"),CommissionCurrency:Optional(row,"ibCommissionCurrency"),Market:Optional(row,"listingExchange")));
                             break;
                         case ("CashTransactions","CashTransaction") when detail=="DETAIL":
                             Add(Optional(row,"transactionID"),new("流水",symbol,Optional(row,"type"),ccy,Value:Amount(row,"amount"),Time:time));
@@ -108,7 +139,7 @@ public static class AccountReports
                     if (seen[key]!=line) throw new CrsException("同一笔成交或流水存在冲突，请核对报表。");
                     return;
                 }
-                lines.Add(line);
+                lines.Add(reference=="" ? line : line with { EventKey=Key("IBKR/"+line.Section,reference) });
             }
             void Check(string name,string section,string description)
             {
@@ -120,7 +151,7 @@ public static class AccountReports
             if (!lines.Any(x=>x.Section=="余额")) gaps.Add("期末现金");
             if (nav==null) gaps.Add("期末净值");
             snapshots.Add(new(Key("IBKR",id),"IBKR "+Mask(id),"Activity Flex",from,to,currency,nav,
-                lines.ToArray(),gaps.Count==0 ? "已读取报表" : "待核对 · "+string.Join("、",gaps.Distinct()),DateTimeOffset.Now));
+                lines.ToArray(),gaps.Count==0 ? "已读取报表" : "待核对 · "+string.Join("、",gaps.Distinct()),DateTimeOffset.Now,rates.ToArray()));
         }
         return snapshots.ToArray();
     }
@@ -132,6 +163,10 @@ public static class AccountReports
         if (accounts.Count==0) throw new CrsException("富途工作簿缺少账户记录。");
         var data = new ImportData { Broker="FUTU" };
         new FutuTradeExcelImporter().Read(input,table,data,FutuFields.Year(accounts[0]["年份"]),token);
+        // 只使用同账户、同市场、同币种和同数量的唯一期末原件市值，缺少列时不猜测价格。
+        var values=(table.Read("持仓总览",false)??[]).Where(r=>r["时期类型"]=="期末" && r["品类"]=="证券")
+            .ToLookup(r=>(FutuFields.Key("FUTU:"+r["账户号码"],r["代码名称"],r["币种"],r["交易所/市场"]),
+                FutuFields.Date(r["日期"]),FutuFields.Money(r["数量/面值"],"数量/面值")));
         var result = new List<AccountSnapshot>();
         foreach (var source in data.Sources)
         {
@@ -139,15 +174,19 @@ public static class AccountReports
             var id = source.Account;
             var lines = new List<AccountLine>();
             foreach (var p in data.Positions.Where(x=>x.Key.Account==id && x.Date==source.End))
-                lines.Add(new("持仓",p.Key.Instrument,p.Key.Market,p.Key.Currency,p.Quantity));
+            {
+                var matches=values[(p.Key,p.Date,p.Quantity)].Take(2).ToArray();
+                var value=matches.Length==1 ? FutuFields.OptionalMoney(matches[0]["市值"],"期末市值") : null;
+                lines.Add(new("持仓",p.Key.Instrument,p.Key.Market,p.Key.Currency,p.Quantity,Value:value,Market:p.Key.Market));
+            }
             foreach (var t in data.Trades.Where(x=>x.Key.Account==id))
                 lines.Add(new("成交",t.Key.Instrument,t.Side,t.Key.Currency,t.Quantity,t.Price,t.Gross,
-                    Time:t.Time.ToString(t.HasOffset ? "yyyy-MM-dd HH:mm:ss zzz" : "yyyy-MM-dd HH:mm:ss"),Commission:t.Fee,CommissionCurrency:t.Key.Currency));
+                    Time:t.Time.ToString(t.HasOffset ? "yyyy-MM-dd HH:mm:ss zzz" : "yyyy-MM-dd HH:mm:ss"),Commission:t.Fee,CommissionCurrency:t.Key.Currency,Market:t.Key.Market));
             foreach (var f in data.FundMovements.Where(x=>x.Account==id))
                 lines.Add(new("流水",f.Symbol,f.Type,f.Currency,Value:f.Amount,Time:f.Date.ToString("yyyy-MM-dd")));
             foreach (var c in data.CashChecks.Where(x=>x.Account==id))
                 lines.Add(new("余额","","期末现金",c.Currency,Value:c.ReportedEnding));
-            var gaps = "年度文件 · 无统一净值及市值" + (source.HasPositions?"":" · 缺持仓") +
+            var gaps = "年度文件 · 无统一净值"+(lines.Any(x=>x.Section=="持仓" && x.Value==null)?" · 市值不全":"") + (source.HasPositions?"":" · 缺持仓") +
                 (source.HasCash?"":" · 缺流水") + (data.Issues.Count>0?" · 部分记录待核对":"");
             result.Add(new(Key("FUTU-XLSX",id),"富途 "+Mask(id.Replace("FUTU:","")),"年度 XLSX",source.Start,source.End,
                 "",null,lines.ToArray(),gaps,DateTimeOffset.Now));

@@ -17,7 +17,7 @@ public partial class InvestmentAccountsPage : Page
     private async void Remove(object sender,RoutedEventArgs e)
     {
         var model = (InvestmentAccountsViewModel)DataContext;
-        if (model.HasAccount && MessageBox.Show(Window.GetWindow(this),"从当前保险库移除 "+model.Scope!.Label+" 的快照？不影响原件、税务、绩效和连接配置。",
+        if (model.HasAccount && MessageBox.Show(Window.GetWindow(this),"从当前保险库移除 "+model.Scope!.Label+" 的快照、历史成交及流水？不影响原件、税务、绩效和连接配置。",
             "移除快照",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes)
             await model.RemoveAsync();
     }

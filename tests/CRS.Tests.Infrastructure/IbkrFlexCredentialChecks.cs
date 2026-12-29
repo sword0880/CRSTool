@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using CRS.Application;
 using CRS.Application.Abstractions;
 using CRS.Domain;
 using CRS.Infrastructure;
@@ -44,7 +45,8 @@ internal static class IbkrFlexCredentialChecks
           <Trades><Trade levelOfDetail="EXECUTION" tradeID="1" symbol="EXAMPLE" quantity="10" tradePrice="25"/>
           <Trade levelOfDetail="EXECUTION" tradeID="1" symbol="EXAMPLE" quantity="10" tradePrice="25"/>
           <Trade levelOfDetail="ORDER" tradeID="1" quantity="10"/></Trades>
-          <OpenPositions><OpenPosition levelOfDetail="SUMMARY" symbol="EXAMPLE" currency="USD" position="10" positionValue="278"/></OpenPositions>
+          <OpenPositions><OpenPositionsSummary levelOfDetail="SUMMARY" symbol="EXAMPLE" currency="USD" position="10" positionValue="278" assetCategory="STK" listingExchange="NASDAQ"/></OpenPositions>
+          <ConversionRates><ConversionRate fromCurrency="HKD" toCurrency="USD" reportDate="20261220" rate="0.125"/></ConversionRates>
           <CashReport><CashReportCurrency levelOfDetail="Currency" currency="USD" endingCash="2722"/></CashReport>
           </FlexStatement></FlexStatements></FlexQueryResponse>
           """);
@@ -53,8 +55,20 @@ internal static class IbkrFlexCredentialChecks
             !snapshot.Label.Contains("U1234567"),"账户投影、缺口、汇总过滤、成交去重、账号遮罩");
         await vault.StoreAccountAsync(snapshot.Key,snapshot,default);
         await vault.StoreAccountAsync(snapshot.Key,snapshot,default);
-        await Reject(()=>vault.StoreAccountAsync(snapshot.Key,snapshot with { To=snapshot.To.AddDays(-1) },default),"旧报表不覆盖");
         Check((await vault.ReadAccountsAsync(default)).Single().Lines.Length==3,"快照幂等入库");
+        var execution=snapshot.Lines.Single(x=>x.Section=="成交");
+        Check(execution.EventKey?.Length==64 && snapshot.Rates?.Single().Rate==0.125m,"成交编号及报表汇率");
+        var earlier=snapshot with {To=snapshot.To.AddDays(-1),NetAssets=12,
+            Lines=[execution,execution with {EventKey="other"},new("流水","","利息","USD",Value:1,Time:"2026-12-05")]};
+        await vault.StoreAccountAsync(snapshot.Key,earlier,default);
+        await vault.StoreAccountAsync(snapshot.Key,earlier,default);
+        var history=(await vault.ReadAccountsAsync(default)).Single();
+        Check(history.To==snapshot.To && history.NetAssets==3000 && history.Lines.Length==5 &&
+            history.Lines.Count(x=>x.Section=="成交")==2 && history.Lines.Single(x=>x.Section=="持仓").Quantity==10,"历史补录保留较新资产和同秒两笔成交");
+        await Reject(()=>vault.StoreAccountAsync(snapshot.Key,snapshot with {Lines=[execution with {Quantity=999}]},default),"冲突不能静默覆盖");
+        var options=new AccountPreferences{Currency="HKD",Rates=[new(snapshot.To,"USD","CNY",7.25m,"手工")],FileLinks=new(){{snapshot.Key,"other"}}};
+        await vault.SaveAccountPreferencesAsync(options,default);
+        PortfolioChecks.Run(snapshot);
         File.Delete(xml);
         // 令牌为空表示保留原令牌，只改查询 ID 与到期日。
         await vault.SaveIbkrFlexAsync(new("778900", "  ", null));
@@ -65,9 +79,11 @@ internal static class IbkrFlexCredentialChecks
         Check(vault.IbkrFlexCredential is null, "锁定后不可读取令牌");
         await vault.UnlockAsync(path, password); now += 30; await vault.VerifyTotpAsync(vault.CodeForTest());
         Check(vault.IbkrFlexCredential?.Token == Token, "重新解锁后令牌仍在");
-        Check((await vault.ReadAccountsAsync(default)).Single().NetAssets==3000,"重新解锁后恢复快照");
+        Check((await vault.ReadAccountsAsync(default)).Single() is { NetAssets:3000,Lines.Length:5 },"重新解锁后恢复快照和历史");
+        var restoredOptions=await vault.ReadAccountPreferencesAsync(default);
+        Check(restoredOptions.Currency=="HKD" && restoredOptions.Rates.Single().Rate==7.25m,"估值偏好持久化");
         await vault.StoreAccountAsync(snapshot.Key,null,default);
-        Check((await vault.ReadAccountsAsync(default)).Length==0,"移除账户缓存");
+        Check((await vault.ReadAccountsAsync(default)).Length==0 && (await vault.ReadAccountPreferencesAsync(default)).FileLinks.Count==0,"移除账户缓存和关联");
 
         await vault.SaveIbkrFlexAsync(new("778900", Replacement, null));
         Check(vault.IbkrFlexCredential?.Token == Replacement, "替换令牌");

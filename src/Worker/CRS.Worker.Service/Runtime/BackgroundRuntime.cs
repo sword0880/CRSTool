@@ -162,33 +162,24 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
     }
     private async Task<BackgroundResponse> HandleRequestAsync(BackgroundRequest request, BackgroundCaller caller, CancellationToken token)
     {
-        if (request.Command is "GetFutuSettings" or "SaveFutuSettings" or "TestFutuSettings" or "FetchFutuSnapshot" or "ProbeFutuTrading" or "GetPersonalFutu" or "SavePersonalFutu" or "ReadFutuAccount" or "GetFinancialDataSettings" or "SaveFinancialDataSettings" or "TestFinancialDataSettings" or "FetchFinancialData")
-            return await HandleFinancialDataAsync(request,caller,token);
-        if (request.Command == WorkerProtocol.GetAnnualExchangeRates)
-            return annualRates?.Query(request, token) ?? new(WorkerProtocol.Version, request.RequestId, "UnknownCommand");
-        if (request.Command == WorkerProtocol.RefreshAnnualExchangeRates)
-            return annualRates is null ? new(WorkerProtocol.Version, request.RequestId, "UnknownCommand")
-                : await annualRates.RefreshQueryAsync(request, token);
-        if (request.Command == WorkerProtocol.GetLegacyAnnualExchangeRates)
-            return annualRates?.LegacyQuery(request, token) ?? new(WorkerProtocol.Version, request.RequestId, "UnknownCommand");
-        if (request.Command == WorkerProtocol.GetLegacyAnnualExchangeRateSnapshot)
-            return annualRates?.LegacySnapshotQuery(request, caller.Sid, token) ?? new(WorkerProtocol.Version, request.RequestId, "UnknownCommand");
-        if (request.Command == WorkerProtocol.ImportAnnualExchangeRateSnapshot)
-            return annualRates?.ImportDesktopSnapshot(request, caller.Sid, token) ?? new(WorkerProtocol.Version, request.RequestId, "UnknownCommand");
-        if (request.Command is WorkerProtocol.GetWorkerLogSettings or WorkerProtocol.SaveWorkerLogSettings)
-            return await HandleLogSettingsAsync(request, caller, token);
-        if (request.Command is WorkerProtocol.GetVpnSettings or WorkerProtocol.SaveVpnSettings or WorkerProtocol.RefreshVpnNodes or WorkerProtocol.OpenVpnRoute)
-            return await HandleVpnAsync(request, caller, token);
-        if (request.Command is "QueryPlugin" or WorkerProtocol.PrivatePluginData)
-            return await QueryPluginAsync(request, caller, token);
-        if(request.Command is "PutPluginDocument" or "GetPluginDocument" or "ListPluginDocuments")return await HandleDocumentsAsync(request,caller,token);
-        if(request.Command is "BeginDataCleanupPreview" or "GetDataCleanupStatus" or "ExecuteDataCleanup" or "PauseAutoCleanup" or "SubmitDataCleanupTask" or "GetDataCleanupTasks" or "AcknowledgeDataCleanupTask" or CRS.Maintenance.DataCleanupTask.HistoryCommand)return await HandleCleanupAsync(request,caller,token);
-        if(request.Command is "GetEmailSettings" or "SaveEmailSettings" or "TestEmailSettings" or "GetWebhookSettings" or "SaveWebhookSettings" or "TestWebhookSettings")return await HandleEmailAsync(request,caller,token);
+        // 路由按 WorkerCommands 登记。未登记的命令（含管道层转写的 AuditDenied 和 Linux 专用命令）进入核心处理。
+        switch (WorkerCommands.Find(request.Command)?.Route)
+        {
+            case WorkerCommandRoute.FinancialData: return await HandleFinancialDataAsync(request, caller, token);
+            case WorkerCommandRoute.AnnualRates: return await HandleAnnualRatesAsync(request, caller, token);
+            case WorkerCommandRoute.LogSettings: return await HandleLogSettingsAsync(request, caller, token);
+            case WorkerCommandRoute.Vpn: return await HandleVpnAsync(request, caller, token);
+            case WorkerCommandRoute.PluginQuery: return await QueryPluginAsync(request, caller, token);
+            case WorkerCommandRoute.Documents: return await HandleDocumentsAsync(request, caller, token);
+            case WorkerCommandRoute.Cleanup: return await HandleCleanupAsync(request, caller, token);
+            case WorkerCommandRoute.Notifications: return await HandleEmailAsync(request, caller, token);
+        }
         await gate.WaitAsync(token);
         try
         {
             var response = await HandleCoreAsync(request, caller, token);
-            if (fault is null && request.Command is not ("GetHealth" or "GetJobs" or "GetDiagnosticJobs" or "GetHistoryJobs" or "GetHistory" or "GetFilteredHistory" or "GetHistoryByDate" or "GetTaskActivity" or "GetExecution" or "GetCommand" or "QueryPlugin" or WorkerProtocol.GetPluginPlanOptions))
+            // 只读查询不写审计；管理命令、拒绝审计和未登记命令照旧写入。
+            if (fault is null && !WorkerCommands.IsQuery(request.Command))
                 repository.Audit(caller.Sid, request.RequestId, request.Command, response.Code);
             return response;
         }
@@ -198,6 +189,19 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
             return new(WorkerProtocol.Version, request.RequestId, "StorageFault");
         }
         finally { gate.Release(); }
+    }
+    private async Task<BackgroundResponse> HandleAnnualRatesAsync(BackgroundRequest request, BackgroundCaller caller, CancellationToken token)
+    {
+        if (annualRates is null) return new(WorkerProtocol.Version, request.RequestId, "UnknownCommand");
+        return request.Command switch
+        {
+            WorkerProtocol.GetAnnualExchangeRates => annualRates.Query(request, token),
+            WorkerProtocol.RefreshAnnualExchangeRates => await annualRates.RefreshQueryAsync(request, token),
+            WorkerProtocol.GetLegacyAnnualExchangeRates => annualRates.LegacyQuery(request, token),
+            WorkerProtocol.GetLegacyAnnualExchangeRateSnapshot => annualRates.LegacySnapshotQuery(request, caller.Sid, token),
+            WorkerProtocol.ImportAnnualExchangeRateSnapshot => annualRates.ImportDesktopSnapshot(request, caller.Sid, token),
+            _ => new(WorkerProtocol.Version, request.RequestId, "UnknownCommand")
+        };
     }
     /// <summary>来源存储失效时保留宿主健康诊断；缺失的来源快照不能当作Ready或空额度。</summary>
     private async Task<IReadOnlyList<SourceBudgetHealth>?> SourceHealthAsync()
@@ -239,7 +243,7 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
         if(request.Command=="GetTaskActivity")return TaskActivityPage(request,caller);
         if (fault is not null) return Reply(fault);
         if (catalog.RequiresProcessRestart) return Reply("PluginUnresponsive");
-        if (request.PageSize < 1 || request.PageSize > (request.Command=="GetHistoryByDate"?50:10)) return Reply("InvalidRequest");
+        if (request.PageSize < 1 || request.PageSize > (WorkerCommands.Find(request.Command)?.MaxPageSize ?? WorkerCommand.DefaultMaxPageSize)) return Reply("InvalidRequest");
         if (request.Command == WorkerProtocol.GetPluginPlanOptions) return ReadPluginPlanOptions(request);
         if (request.Command is "GetJobs" or "GetDiagnosticJobs" or "GetHistoryJobs")
         {

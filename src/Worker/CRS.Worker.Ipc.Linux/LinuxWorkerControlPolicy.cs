@@ -9,8 +9,9 @@ internal static class LinuxWorkerControlPolicy
     internal const string TestEmailSettings = "TestEmailSettings";
     internal const string TestWebhookSettings = "TestWebhookSettings";
 
-    internal static bool IsMutation(string command) => LinuxXueqiuLoginCommands.IsWrite(command) || command is
-        "RunNow" or "CancelRun" or "Pause" or "Resume" or "ChangeSchedule" or TestEmailSettings or TestWebhookSettings or "SaveFutuSettings" or "TestFutuSettings" or "FetchFutuSnapshot" or "SaveFinancialDataSettings" or "TestFinancialDataSettings" or WorkerProtocol.AddPluginPlan;
+    // 共用命令的开放范围和写入语义来自 WorkerCommands；雪球登录和失败通知是 Linux 专用命令。
+    internal static bool IsMutation(string command) => LinuxXueqiuLoginCommands.IsWrite(command) ||
+        WorkerCommands.Find(command) is { Linux: true, Management: true };
 
     internal static string? Validate(BackgroundRequest request) => Validate(request, out _);
 
@@ -27,6 +28,7 @@ internal static class LinuxWorkerControlPolicy
             return LinuxWorkerBusinessReads.TryMap(request, basic, out dispatch) ? null : "InvalidRequest";
         if (LinuxXueqiuLoginCommands.Handles(request.Command))
             return LinuxXueqiuLoginCommands.TryMap(request, basic, out dispatch) ? null : "InvalidRequest";
+        if (request.Command != GetFailureNotices && WorkerCommands.Find(request.Command) is not { Linux: true }) return "Forbidden";
         if (request.Command is "GetFutuSettings" or "TestFutuSettings" or "GetFinancialDataSettings" or "TestFinancialDataSettings") return request==basic?null:"InvalidRequest";
         if (request.Command is "SaveFutuSettings" or "FetchFutuSnapshot" or "SaveFinancialDataSettings" or "FetchFinancialData") return request.Payload is not null && request==basic with {Payload=request.Payload}?null:"InvalidRequest";
         if (request.Command is "GetEmailSettings" or TestEmailSettings) return request == basic ? null : "InvalidRequest";

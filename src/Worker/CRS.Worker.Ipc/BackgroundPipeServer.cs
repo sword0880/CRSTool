@@ -18,15 +18,15 @@ public sealed class BackgroundPipeServer(IBackgroundControl control, string pipe
     private readonly Dictionary<string, (DateTimeOffset Started, int Count)> commands = [];
     private readonly Dictionary<string, (DateTimeOffset Started, int Count)> uploads = [];
     private readonly Dictionary<string, (DateTimeOffset Started, int Count)> gatewayQueries = [];
-    private static readonly HashSet<string> Reads = ["GetHealth", "GetJobs", WorkerProtocol.GetPluginPlanOptions, "GetDiagnosticJobs", "GetHistoryJobs", "GetHistory", "GetFilteredHistory", "GetHistoryByDate", "GetTaskActivity", "GetExecution", "GetCommand", "QueryPlugin","GetEmailSettings","GetWebhookSettings","BeginDataCleanupPreview","GetDataCleanupStatus","GetDataCleanupTasks",CRS.Maintenance.DataCleanupTask.HistoryCommand,WorkerProtocol.GetAnnualExchangeRates,WorkerProtocol.RefreshAnnualExchangeRates,WorkerProtocol.GetLegacyAnnualExchangeRates,WorkerProtocol.GetLegacyAnnualExchangeRateSnapshot,WorkerProtocol.ImportAnnualExchangeRateSnapshot,WorkerProtocol.GetWorkerLogSettings,WorkerProtocol.GetVpnSettings,WorkerProtocol.RefreshVpnNodes,WorkerProtocol.OpenVpnRoute,"GetFutuSettings","GetFinancialDataSettings","FetchFinancialData"];
-    private static readonly HashSet<string> Writes = ["RunNow", "Pause", "Resume", "ChangeSchedule", WorkerProtocol.AddPluginPlan, "CancelRun","SaveEmailSettings","TestEmailSettings","SaveWebhookSettings","TestWebhookSettings","ExecuteDataCleanup","PutPluginDocument","PauseAutoCleanup","SubmitDataCleanupTask","AcknowledgeDataCleanupTask",WorkerProtocol.SaveWorkerLogSettings,WorkerProtocol.PrivatePluginData,WorkerProtocol.SaveVpnSettings,"SaveFutuSettings","TestFutuSettings","FetchFutuSnapshot","ProbeFutuTrading","GetPersonalFutu","SavePersonalFutu","ReadFutuAccount","SaveFinancialDataSettings","TestFinancialDataSettings"];
-    internal static bool IsMutation(string command) => Writes.Contains(command);
+    private static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(20);
+    // 命令名、权限和限额统一在 WorkerCommands 登记。
+    internal static bool IsMutation(string command) => WorkerCommands.IsManagement(command);
     public Task RunAsync(CancellationToken token) =>
         RunAsync(token, enableAiGateway: string.Equals(pipeName, DefaultPipeName, StringComparison.OrdinalIgnoreCase));
 
     internal async Task RunAsync(CancellationToken token, bool enableAiGateway)
     {
-        if(requestTimeout is {} timeout&&(timeout<TimeSpan.FromMilliseconds(100)||timeout>TimeSpan.FromSeconds(20)))
+        if(requestTimeout is {} timeout&&(timeout<TimeSpan.FromMilliseconds(100)||timeout>DefaultRequestTimeout))
             throw new ArgumentOutOfRangeException(nameof(requestTimeout));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
         var loops = new List<Task>();
@@ -103,10 +103,10 @@ public sealed class BackgroundPipeServer(IBackgroundControl control, string pipe
                 ? "Forbidden" : Validate(request, caller, management);
         }
         if (gateway && invalid is null) request = AiGatewayWorkerRequestPolicy.UseSinglePageRoute(request);
-        var response = invalid is null ? request.Command is "QueryPlugin" or "FetchFinancialData" or "TestFinancialDataSettings" or "TestFutuSettings" or "FetchFutuSnapshot" or "ProbeFutuTrading" or "ReadFutuAccount"?
+        var response = invalid is null ? WorkerCommands.Find(request.Command)!.ConnectedQuery ?
             await ExecuteConnectedQueryAsync(pipe,request,caller,token):await ExecuteRequestAsync(request,caller,token)
             : new BackgroundResponse(WorkerProtocol.Version, request.RequestId, invalid);
-        if (!gateway && invalid is not (null or "RateLimited" or "Busy") && Writes.Contains(request.Command))
+        if (!gateway && invalid is not (null or "RateLimited" or "Busy") && IsMutation(request.Command))
             await control.HandleAsync(request with { Command = "AuditDenied" }, caller, token);
         // 消息上限是最后防线；超限返回协议错误，不把服务伪装成断线。
         if (JsonSerializer.SerializeToUtf8Bytes(response).Length > 131072) response = new(WorkerProtocol.Version, request.RequestId, "PayloadTooLarge");
@@ -135,7 +135,7 @@ public sealed class BackgroundPipeServer(IBackgroundControl control, string pipe
     private async Task<BackgroundResponse> ExecuteRequestAsync(BackgroundRequest request,BackgroundCaller caller,CancellationToken token)
     {
         using var processing=CancellationTokenSource.CreateLinkedTokenSource(token);
-        processing.CancelAfter(request.Command==WorkerProtocol.RefreshAnnualExchangeRates?TimeSpan.FromSeconds(24):requestTimeout??TimeSpan.FromSeconds(20));
+        processing.CancelAfter(WorkerCommands.Find(request.Command)?.Timeout??requestTimeout??DefaultRequestTimeout);
         try
         {
             var response=await control.HandleAsync(request,caller,processing.Token);
@@ -156,11 +156,10 @@ public sealed class BackgroundPipeServer(IBackgroundControl control, string pipe
         if (request.ProtocolVersion != WorkerProtocol.Version) return "ProtocolMismatch";
         if (request.VpnNode is { } node && (node.Length > 256 || request.Command is not ("ChangeSchedule" or WorkerProtocol.AddPluginPlan))) return "InvalidRequest";
         if (request.RequestId == Guid.Empty || request.Command is null || request.Command.Length > 40) return "InvalidRequest";
-        if (!Reads.Contains(request.Command) && !Writes.Contains(request.Command)&&request.Command is not ("GetPluginDocument" or "ListPluginDocuments")) return "UnknownCommand";
-        // 邮件设置单独有界；业务插件参数仍保持原4096字符上限。
-        var payloadLimit=request.Command==WorkerProtocol.ImportAnnualExchangeRateSnapshot?80000:request.Command=="PutPluginDocument"?32768:request.Command=="SaveEmailSettings"?8192:4096;
-        if (request.PluginId?.Length > 80 || request.JobId?.Length > 80 || request.Cron?.Length > 120 || request.TimeZoneId?.Length > 100 || request.Cursor?.Length > 200 || request.Payload?.Length>payloadLimit || request.ExecutionId?.Length>32 || request.PageSize < 1 || request.PageSize > (request.Command=="GetHistoryByDate"?50:10)) return "InvalidRequest";
-        if (Writes.Contains(request.Command) && (!caller.CanManage || !management)) return "Forbidden";
+        if (WorkerCommands.Find(request.Command) is not { } command) return "UnknownCommand";
+        // 载荷与分页上限按命令登记；未单独登记时为 4096 字符、每页 10 条。
+        if (request.PluginId?.Length > 80 || request.JobId?.Length > 80 || request.Cron?.Length > 120 || request.TimeZoneId?.Length > 100 || request.Cursor?.Length > 200 || request.Payload?.Length>command.PayloadLimit || request.ExecutionId?.Length>32 || request.PageSize < 1 || request.PageSize > command.MaxPageSize) return "InvalidRequest";
+        if (command.Management && (!caller.CanManage || !management)) return "Forbidden";
         return null;
     }
     private string? Limit(BackgroundCaller caller, Channel channel, bool upload)

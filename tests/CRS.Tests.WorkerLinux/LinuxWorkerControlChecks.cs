@@ -20,6 +20,28 @@ internal static class LinuxWorkerControlChecks
             LinuxWorkerControlPolicy.Validate(read with { ProtocolVersion = -1 }) == "ProtocolMismatch", "Linux 管理白名单接受了不适用的命令字段。");
         foreach (var command in new[] { "QueryPlugin", WorkerProtocol.PrivatePluginData, WorkerProtocol.SaveVpnSettings, "SaveEmailSettings", "GetHealth", "unknown" })
             Check(LinuxWorkerControlPolicy.Validate(read with { Command = command, RelatedRequestId = null }) == "Forbidden", $"未授权命令通过白名单：{command}");
+        // Linux 开放范围来自共用命令登记表。改变开放范围时须有意更新此清单。
+        string[] linuxShared =
+        [
+            "GetJobs", "GetDiagnosticJobs", "GetHistoryJobs", "GetHistory", "GetFilteredHistory", "GetHistoryByDate", "GetTaskActivity",
+            "GetExecution", "GetCommand", WorkerProtocol.GetPluginPlanOptions,
+            "RunNow", "Pause", "Resume", "ChangeSchedule", "CancelRun", WorkerProtocol.AddPluginPlan,
+            "GetEmailSettings", "TestEmailSettings", "GetWebhookSettings", "TestWebhookSettings",
+            "GetFutuSettings", "SaveFutuSettings", "TestFutuSettings", "FetchFutuSnapshot",
+            "GetFinancialDataSettings", "SaveFinancialDataSettings", "TestFinancialDataSettings", "FetchFinancialData"
+        ];
+        Check(WorkerCommands.All.Where(x => x.Linux).Select(x => x.Name).ToHashSet(StringComparer.Ordinal).SetEquals(linuxShared),
+            "Linux 管理端开放的共用命令与固定清单一致。");
+        string[] linuxWrites =
+        [
+            "RunNow", "CancelRun", "Pause", "Resume", "ChangeSchedule", WorkerProtocol.AddPluginPlan, LinuxWorkerControlPolicy.TestEmailSettings,
+            LinuxWorkerControlPolicy.TestWebhookSettings, "SaveFutuSettings", "TestFutuSettings", "FetchFutuSnapshot", "SaveFinancialDataSettings",
+            "TestFinancialDataSettings", LinuxXueqiuLoginCommands.Set, LinuxXueqiuLoginCommands.Clear
+        ];
+        Check(linuxShared.Concat([LinuxXueqiuLoginCommands.Status, LinuxXueqiuLoginCommands.Set, LinuxXueqiuLoginCommands.Clear,
+                LinuxWorkerControlPolicy.GetFailureNotices, "GetEtfWatchlist", "GetXueqiuAuthors", "GetXueqiuLeads"])
+                .Where(LinuxWorkerControlPolicy.IsMutation).ToHashSet(StringComparer.Ordinal).SetEquals(linuxWrites),
+            "Linux 写入语义与固定清单一致。");
 
         var etf = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "GetEtfWatchlist", Cursor: "f4a1438380024b37ad99fcc434ead318:10");
         Check(LinuxWorkerControlPolicy.Validate(etf, out var etfDispatch) is null &&
