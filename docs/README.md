@@ -21,6 +21,7 @@
 | AI 当前实现 | [AI 双入口与附件实现](implementation/AI_DUAL_ENTRY_POC.md) | 当前工具映射、Gateway、MCP、模型适配、附件与测试 |
 | 投资账户中心 | [只读账户中心设计方案](modules/INVESTMENT_ACCOUNT_CENTER_DESIGN.md) | 富途、IBKR、雪球组合与作者观点的联合复盘，拟实施范围及验收条件 |
 | 国家队研究 | [国家队模块文档](modules/national-team/README.md) | ETF、直接持股、披露证据、NAV、市场研究与南向 |
+| 红利低波增强 | [数据缺口与策略设计](modules/DIVIDEND_LOW_VOLATILITY_DESIGN.md) | 沪深 A 股选股与回放、雪球关注作者策略提炼及案例（设计稿） |
 | 桌面与插件更新 | [发布计划](specifications/RELEASE_PLAN.md#81-github-更新接入) · [桌面 UI 实现](implementation/DESKTOP_UI.md) · [Worker 升级与恢复](deployment/WORKER_UPGRADE_AND_RECOVERY.md) | WPF 自动更新、桌面插件独立更新、Worker 插件维护升级和安装包边界 |
 
 ## 文档地图

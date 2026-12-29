@@ -21,9 +21,13 @@ internal static partial class WorkspaceWindowChecks
         window.Show();
         try
         {
+            // 首次启动时等待导航控件模板加载完毕，再等待账户页完成布局。
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             if (!window.Navigate("accounts")) throw new Exception("无法打开投资账户");
-            await Task.Delay(500);
-            var page = Find<InvestmentAccountsPage>(window) ?? throw new Exception("账户页面未加载");
+            var deadline=System.Diagnostics.Stopwatch.StartNew();
+            while (Find<InvestmentAccountsPage>(window) is not {IsLoaded:true,ActualWidth:>0} && deadline.ElapsedMilliseconds<10000)
+                await Task.Delay(100);
+            var page = Find<InvestmentAccountsPage>(window) ?? throw new Exception("账户页面未加载，当前页 "+Find<Page>(window)?.GetType().Name);
             var vm=shell.Accounts;
             var ibkr=(await AccountReports.FileAsync("tests/fixtures/ibkr_activity.xml",default)).Single();
             var futu=await AccountReports.FileAsync("tests/fixtures/futu_performance.xlsx",default);
