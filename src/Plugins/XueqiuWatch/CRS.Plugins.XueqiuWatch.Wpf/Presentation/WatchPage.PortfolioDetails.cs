@@ -66,13 +66,34 @@ public partial class WatchPage
     private void SwitchPortfolioTab(object sender, SelectionChangedEventArgs e)
     {
         if (e.Source != PortfolioTabs || selectedPortfolio == null) return;
-        client.Trace.Open(PortfolioTabs.SelectedIndex switch { 1 => "持仓", 2 => "净值", 3 => "同步记录", _ => "调仓时间线" });
+        client.Trace.Open(PortfolioSection);
         RenderPortfolio();
     }
+
+    private string PortfolioSection => PortfolioTabs.SelectedIndex switch
+    {
+        1 => "持仓", 2 => "净值", 3 => "同步记录", _ => "调仓时间线"
+    };
 
     private void RenderPortfolio()
     {
         if (selectedPortfolio is not { } h) return;
+        using var sample = client.Trace.Begin("加载", PortfolioSection);
+        try
+        {
+            RenderPortfolioBody(h);
+            if (PortfolioTabs.SelectedIndex == 3) sample.Complete();
+            else if (snapshot is null) sample.Complete(0);
+            else sample.Complete(PortfolioTabs.SelectedIndex switch
+            {
+                1 => snapshot.Holdings.Length, 2 => snapshot.Nav.Length, _ => timeline.Count
+            });
+        }
+        catch (Exception error) { sample.Fail(error); throw; }
+    }
+
+    private void RenderPortfolioBody(PortfolioHeader h)
+    {
         PortfolioScroll.ScrollToTop();
         PortfolioBody.Children.Clear();
         void Add(UIElement element) => PortfolioBody.Children.Add(element);

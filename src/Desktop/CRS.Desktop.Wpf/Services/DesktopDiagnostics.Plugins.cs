@@ -71,7 +71,6 @@ internal static partial class DesktopDiagnostics
     {
         if (result.State is PluginHotSwapState.Deferred or PluginHotSwapState.NoPending) return;
         DesktopComposition.Log.Log(result.State == PluginHotSwapState.Activated ? LogLevel.Information : LogLevel.Warning,
-            "插件热切换 插件={Plugin:l} 结果={State} 类别={Category:l}", PluginId(id), result.State,
-            result.Failure is null ? "-" : Failure(result.Failure));
+            "插件热切换 插件={Plugin:l} 结果={State}", PluginId(id), result.State);
     }
 }

@@ -22,7 +22,6 @@ public partial class WatchPage : UserControl
     private readonly WorkerWatchClient client;
     private readonly CancellationToken lifetime;
     private LeadPanel? messages;
-    private Task<(Author[] Authors, ReviewFilter Filter, WatchOverview Overview)>? opening;
     private Author[] authors = [];
     private StockSummary? selected;
     private bool loaded;
@@ -41,17 +40,6 @@ public partial class WatchPage : UserControl
     {
         this.client = client;
         this.lifetime = lifetime;
-        // 在后台串行读取同一私有通道，与 XAML 创建及首次布局重叠。只在当前页面消费一次。
-        opening = Task.Run(async () =>
-        {
-            var directory = await client.ReadDirectoryAsync(false, lifetime);
-            var filter = new ReviewFilter(30, Market: WatchProtocol.MarketGroups[0], Search: "")
-                { WatchlistOnly = true, SortByActivity = true, StockSort = StockListSort.RecentMention };
-            return (directory.Authors, filter, await ReadOverviewAsync(filter));
-        }, lifetime);
-        // 若页面构造失败或尚未 Loaded 就被替换，也要观察预取异常。正常加载仍由 RunAsync 提示。
-        _ = opening.ContinueWith(task => { _ = task.Exception; }, CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         IsEnabled = false;
         InitializeComponent();
         Details.Configure(client, lifetime, RunAsync);
@@ -77,20 +65,14 @@ public partial class WatchPage : UserControl
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        if (loaded) return;
+        // 1.0.28 的候选页在透明、不激活的独立窗口里验证布局。
+        // 预检不访问用户数据，避免查询跨过版本提交后被误记为运行中的用户操作。
+        if (loaded || lifetime.IsCancellationRequested ||
+            Window.GetWindow(this) is { Opacity: 0, ShowActivated: false, ShowInTaskbar: false }) return;
         loaded = true;
         client.Trace.Open("标的跟踪");
         Status.Text = "正在读取股票清单和作者…";
-        var pending = opening!;
-        opening = null;
-        await RunAsync(async () =>
-        {
-            var initial = await pending;
-            lifetime.ThrowIfCancellationRequested();
-            ApplyAuthors(initial.Authors);
-            await RefreshStocksAsync(prefetched: initial.Filter == StockFilters() ? initial.Overview : null);
-            await RefreshLeadCountAsync();
-        });
+        await RunAsync(RefreshAsync);
     }
 
     private async void ViewChanged(object sender, SelectionChangedEventArgs e)
@@ -274,12 +256,22 @@ public partial class WatchPage : UserControl
         AutomationProperties.SetName(MessagesTab, label);
     }
 
-    private async Task RefreshStocksAsync(bool resetPosition = false, WatchOverview? prefetched = null)
+    private async Task RefreshStocksAsync(bool resetPosition = false)
     {
         using var sample = client.Trace.Begin("加载", "加载标的");
+        try { sample.Complete(await LoadStocksAsync(resetPosition)); }
+        catch (Exception error)
+        {
+            sample.Fail(error, error is WatchAccessException access ? access.Code : (error as BackgroundServiceException)?.Code);
+            throw;
+        }
+    }
+
+    private async Task<int> LoadStocksAsync(bool resetPosition)
+    {
         var market = ActiveMarket;
         var filter = StockFilters();
-        var overview = prefetched ?? await ReadOverviewAsync(filter);
+        var overview = await ReadOverviewAsync(filter);
         var preferred = market.SelectedKey;
         var rows = overview.Stocks.ToList();
         var consumed = rows.Count;
@@ -309,7 +301,7 @@ public partial class WatchPage : UserControl
             ? "当前范围内没有可显示的股票。请打开右上角「雪球设置 → 股票显示」。"
             : overview.StockCount == 0 && StockCoverage.Text.Length == 0 ? "可切换到「最近消息」查看已抓取的原帖。" : "";
         await RefreshDetailsAsync();
-        sample.Complete(rows.Count);
+        return rows.Count;
     }
 
     private async Task<WatchOverview> ReadOverviewAsync(ReviewFilter filter)

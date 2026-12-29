@@ -17,6 +17,8 @@ if(args is ["--document-trust-checks"]){await DocumentAssemblyTrustChecks.RunAsy
 if(args.Length==0&&System.IO.Path.GetFileNameWithoutExtension(Environment.ProcessPath)=="CRS.MenuFocusProbe")
 {PluginHeaderNativeChecks.Run(System.IO.Path.Combine(AppContext.BaseDirectory,"FocusProbe"),true);return;}
 if(args is ["--plugin-ui-fault",var packageRoot]){Environment.ExitCode=RunHotSwapOnSta(()=>WorkspaceWindowChecks.PluginFaultAsync(packageRoot));return;}
+if(args is ["--plugin-log-live",var traceBundle,var traceVersion])
+{Environment.ExitCode=RunHotSwapOnSta(()=>PluginTraceChecks.RunAsync(traceBundle,Version.Parse(traceVersion)));return;}
 if(args is ["--author-picker-checks"]){Environment.ExitCode=RunHotSwapOnSta(XueqiuAuthorListChecks.PickerAsync);return;}
 if(args is ["--xueqiu-author-list-checks"]){XueqiuAuthorListChecks.Run();return;}
 if(args is ["--automatic-lock-checks"]){AutomaticLockChecks.Run();return;}

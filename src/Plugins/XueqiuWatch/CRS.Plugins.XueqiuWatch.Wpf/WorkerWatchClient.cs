@@ -25,7 +25,7 @@ internal sealed partial class WorkerWatchClient
                 { Portfolio: { } p } => p.Events?.Length ?? p.OtherStates?.Length ?? p.Items.Length,
                 { Overview: { } o } => o.Stocks.Length,
                 { Mentions: { } m } => request.Operation == "mention-authors" ? m.AuthorCounts?.Length : m.Rows.Length,
-                { Leads: { } l } => l.Rows.Length,
+                { Leads: { } l } => request.Filter?.LeadCountOnly == true ? l.Total : l.Rows.Length,
                 { AuthorDirectory: { } a } => a.Authors.Length,
                 _ => reply.Detail?.Rows.Length ?? reply.Authors?.Length ?? reply.Securities?.Length
                     ?? reply.HiddenStocks?.Rows.Length ?? reply.StockVisibility?.Rows.Length

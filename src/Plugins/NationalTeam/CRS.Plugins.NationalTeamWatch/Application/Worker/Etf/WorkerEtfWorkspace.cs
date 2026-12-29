@@ -35,13 +35,14 @@ public sealed partial class WorkerEtfWorkspace(BackgroundPipeClient? connection=
         try
         {
             var response = await SendCoreAsync(request, token, sample);
-            sample.Complete(response.History?.Count, response.Code);
+            sample.Complete(response.History?.Count,
+                request.Command == "QueryPlugin" && response.Code == "Ok" && response.Payload is null
+                    ? "缺少响应" : response.Code);
             return response;
         }
         catch (Exception error)
         {
-            sample.Fail(error, error is BackgroundServiceException service ? service.Code :
-                error is InvalidDataException ? sample.LastResponse : null);
+            sample.Fail(error, (error as BackgroundServiceException)?.Code ?? sample.LastResponse);
             throw;
         }
     }
@@ -51,13 +52,20 @@ public sealed partial class WorkerEtfWorkspace(BackgroundPipeClient? connection=
         while(true)
         {
             var response=await client.SendAsync(request,token);
-            sample.LastResponse = response.Code;
             if(response.Code=="RateLimited"||request.Command=="QueryPlugin"&&response.Code=="PluginBusy")
             {
-                if(Stopwatch.GetElapsedTime(started)>=TimeSpan.FromSeconds(response.Code=="RateLimited"?10:2))throw new InvalidDataException("后台繁忙，等待预算已用完，请稍后重试。");
+                if(Stopwatch.GetElapsedTime(started)>=TimeSpan.FromSeconds(response.Code=="RateLimited"?10:2))
+                {
+                    sample.LastResponse = response.Code;
+                    throw new InvalidDataException("后台繁忙，等待预算已用完，请稍后重试。");
+                }
                 await Task.Delay(250,token);sample.Retries++;continue;
             }
-            if(response.Code=="Forbidden")throw new InvalidDataException("操作需要管理员权限；查询公开结果无需管理员权限。");
+            if(response.Code=="Forbidden")
+            {
+                sample.LastResponse = response.Code;
+                throw new InvalidDataException("操作需要管理员权限；查询公开结果无需管理员权限。");
+            }
             return response;
         }
     }
