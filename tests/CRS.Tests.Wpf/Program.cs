@@ -21,6 +21,7 @@ if(args is ["--plugin-log-live",var traceBundle,var traceVersion])
 {Environment.ExitCode=RunHotSwapOnSta(()=>PluginTraceChecks.RunAsync(traceBundle,Version.Parse(traceVersion)));return;}
 if(args is ["--author-picker-checks"]){Environment.ExitCode=RunHotSwapOnSta(XueqiuAuthorListChecks.PickerAsync);return;}
 if(args is ["--xueqiu-author-list-checks"]){XueqiuAuthorListChecks.Run();return;}
+if(args is ["--xueqiu-read-pacer"]){await XueqiuReadPacerChecks.RunAsync();return;}
 if(args is ["--automatic-lock-checks"]){AutomaticLockChecks.Run();return;}
 if(args is ["--investment-accounts",var capturePath]) {Environment.ExitCode=RunHotSwapOnSta(()=>WorkspaceWindowChecks.AccountsAsync(capturePath));return;}
 if(args is ["--ibkr-flex-checks"]){await ImportInteractionChecks.FlexTokenAsync();return;}

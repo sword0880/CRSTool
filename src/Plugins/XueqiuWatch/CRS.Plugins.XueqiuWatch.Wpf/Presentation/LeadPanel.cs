@@ -39,7 +39,7 @@ internal sealed class LeadPanel : UserControl
     private readonly Button prior;
     private readonly Button next;
     private Author[] authors = [];
-    private AuthorDirectoryPage? cachedDirectory;
+    private bool forceDirectory;
     private DateTimeOffset directoryReadAt;
     private int offset;
     private bool loadedMessages;
@@ -143,7 +143,12 @@ internal sealed class LeadPanel : UserControl
 
     internal Task OpenAsync() => loadedMessages ? Task.CompletedTask : BrowseCoreAsync(0);
 
-    internal Task RefreshAsync() { cachedDirectory = null; return BrowseCoreAsync(offset); }
+    internal Task RefreshAsync()
+    {
+        forceDirectory = true;
+        directoryReadAt = default;
+        return BrowseCoreAsync(offset);
+    }
 
     internal Task RefreshIfLoadedAsync() => loadedMessages ? RefreshAsync() : Task.CompletedTask;
 
@@ -207,14 +212,14 @@ internal sealed class LeadPanel : UserControl
         var group = (groupFilter.SelectedItem as GroupChoice)?.Group;
         var account = resetAuthor ? null : (filter.SelectedItem as Author)?.Account;
         var result = await ReadAsync(requestedOffset);
-        if (cachedDirectory is null || DateTimeOffset.UtcNow - directoryReadAt > TimeSpan.FromMinutes(1))
+        // 名单使用客户端共享缓存；采集覆盖摘要保持原来每分钟最多刷新一次。
+        authors = await client.ReadAuthorsAsync(lifetime, refresh: forceDirectory);
+        forceDirectory = false;
+        if (DateTimeOffset.UtcNow - directoryReadAt > TimeSpan.FromMinutes(1))
         {
-            cachedDirectory = await client.ReadDirectoryAsync(false, lifetime);
             await RefreshCoverageSummaryAsync();
             directoryReadAt = DateTimeOffset.UtcNow;
         }
-        var directory = cachedDirectory;
-        authors = directory.Authors;
         var activeAuthors = authors.Where(author => !author.Archived).ToArray();
         var groups = new[] { AllGroups, Ungrouped }.Concat(activeAuthors.Select(author => author.Group).OfType<string>()
             .Distinct(StringComparer.Ordinal).Order(StringComparer.CurrentCulture).Select(name => new GroupChoice(name, name))).ToArray();

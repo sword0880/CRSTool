@@ -146,7 +146,7 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
             {
                 if (current == "作者管理")
                 {
-                    authorEditor ??= new AuthorEditor(this, (await client.ReadDirectoryAsync(false, lifetime)).Authors,
+                    authorEditor ??= new AuthorEditor(this, await client.ReadAuthorsAsync(lifetime),
                         client, lifetime, RunSettingsAsync, () => AuthorsChanged = true);
                     FormHost.Content = authorEditor;
                 }

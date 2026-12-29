@@ -9,10 +9,26 @@ internal sealed partial class WorkerWatchClient
 {
     private readonly BackgroundPipeClient pipe = new();
     internal PageTrace Trace { get; init; } = new();
+    /// <summary>可见行正文预读与用户操作共用 Worker 额度，预读让路，见 <see cref="BackgroundReadPacer"/>。</summary>
+    internal BackgroundReadPacer Pacer { get; init; } = new();
     private WatchRequest? pending;
     private Guid pendingId;
 
+    /// <summary>用户操作发起的请求。发送前等在途预读结束，期间暂停新预读。</summary>
     public async Task<WatchReply> AskAsync(WatchRequest request, CancellationToken token)
+    {
+        using var foreground = await Pacer.EnterForegroundAsync(token);
+        return await AskTracedAsync(request, token);
+    }
+
+    /// <summary>后台预读请求。前台请求在途时等待，并受每 10 秒额度限制，不和用户操作抢 Worker 名额。</summary>
+    internal async Task<WatchReply> AskInBackgroundAsync(WatchRequest request, CancellationToken token)
+    {
+        using var background = await Pacer.EnterBackgroundAsync(token);
+        return await AskTracedAsync(request, token);
+    }
+
+    private async Task<WatchReply> AskTracedAsync(WatchRequest request, CancellationToken token)
     {
         var operation = request.Portfolio is { } command ? "portfolio-" + command.Action : request.Operation;
         var requestId = Guid.NewGuid();
@@ -91,6 +107,8 @@ internal sealed partial class WorkerWatchClient
 
     private async Task<BackgroundResponse> CommandAsync(BackgroundRequest request, CancellationToken token)
     {
+        // 任务命令同样占用本机身份的管道额度，也要让预读让路。
+        using var foreground = await Pacer.EnterForegroundAsync(token);
         using var sample = Trace.Begin("接口", request.Command, request.RequestId);
         try
         {
@@ -103,6 +121,42 @@ internal sealed partial class WorkerWatchClient
             sample.Fail(error, (error as BackgroundServiceException)?.Code);
             throw;
         }
+    }
+
+    /// <summary>
+    /// 全部作者名单的短期共享缓存。标的页、最近消息和设置窗口打开时各自读取完整名单，
+    /// 1200 位作者每次要分 24 页往返。保存作者后清除，其它情况最多沿用 30 秒。
+    /// </summary>
+    internal static readonly TimeSpan DirectoryCacheLifetime = TimeSpan.FromSeconds(30);
+    private readonly object directoryGate = new();
+    private (Author[] Authors, long ReadAt, long Generation)? directoryCache;
+    private long directoryGeneration;
+
+    /// <summary>作者名单可能已变化时调用，下次读取直接访问 Worker。</summary>
+    internal void InvalidateDirectory()
+    {
+        lock (directoryGate) { directoryCache = null; directoryGeneration++; }
+    }
+
+    /// <summary>读取全部作者，30 秒内复用上次结果。<paramref name="refresh"/> 为 true 时强制重读。</summary>
+    internal async Task<Author[]> ReadAuthorsAsync(CancellationToken token, bool refresh = false)
+    {
+        long generation;
+        lock (directoryGate)
+        {
+            if (!refresh && directoryCache is { } cached &&
+                System.Diagnostics.Stopwatch.GetElapsedTime(cached.ReadAt) < DirectoryCacheLifetime)
+                return cached.Authors;
+            generation = directoryGeneration;
+        }
+        var authors = (await ReadDirectoryAsync(false, token)).Authors;
+        lock (directoryGate)
+        {
+            // 读取期间有保存时不缓存旧名单。
+            if (generation == directoryGeneration)
+                directoryCache = (authors, System.Diagnostics.Stopwatch.GetTimestamp(), generation);
+        }
+        return authors;
     }
 
     internal async Task<AuthorDirectoryPage> ReadDirectoryAsync(bool includeCoverage, CancellationToken token, string? account = null)
@@ -216,6 +270,11 @@ internal sealed partial class WorkerWatchClient
         {
             pending = null;
             throw;
+        }
+        finally
+        {
+            // 结果未知时 Worker 也可能已经保存，一律清除名单缓存。
+            if (request.Operation == "author-save") InvalidateDirectory();
         }
     }
 }

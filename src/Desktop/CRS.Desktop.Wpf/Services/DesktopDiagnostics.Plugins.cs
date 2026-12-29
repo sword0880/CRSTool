@@ -16,7 +16,7 @@ internal static partial class DesktopDiagnostics
         overview post-body-info post-body-read stock-visibility-save stock-visibility portfolio
         portfolio-list portfolio-detail portfolio-other-states portfolio-verify-detail portfolio-preview portfolio-group
         portfolio-follow portfolio-refresh portfolio-read portfolio-pin portfolio-backfill portfolio-pause portfolio-resume portfolio-delete
-        RunNow GetCommand GetExecution GetFilteredHistory GetDiagnosticJobs GetPluginPlanOptions AddPluginPlan
+        RunNow GetCommand GetExecution GetFilteredHistory GetDiagnosticJobs GetPluginPlanOptions AddPluginPlan GetHealth GetHistory
         etf-monitor direct-equity southbound-annual industry-pe sector-index
         activity-knowledge activity-review activity-revisions alert-changes alert-channels alert-configuration
         alert-deliveries alert-documents alert-evaluate alert-event alert-event-version alert-events alert-holdings

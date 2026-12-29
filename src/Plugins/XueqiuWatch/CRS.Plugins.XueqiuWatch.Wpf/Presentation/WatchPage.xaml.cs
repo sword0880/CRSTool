@@ -203,11 +203,9 @@ public partial class WatchPage : UserControl
         await RefreshLeadCountAsync();
     }
 
-    private async Task<bool> RefreshAuthorsAsync()
-    {
-        var current = (await client.ReadDirectoryAsync(false, lifetime)).Authors;
-        return ApplyAuthors(current);
-    }
+    // 首次打开可复用 30 秒内的共享名单。刷新按钮和设置窗口改动后强制重读。
+    private async Task<bool> RefreshAuthorsAsync(bool refresh = false) =>
+        ApplyAuthors(await client.ReadAuthorsAsync(lifetime, refresh));
 
     private bool ApplyAuthors(Author[] current)
     {
@@ -469,7 +467,12 @@ public partial class WatchPage : UserControl
         await RefreshStocksAsync(resetPosition: true);
     });
 
-    private async void RefreshClicked(object sender, RoutedEventArgs e) => await RunAsync(RefreshAsync);
+    private async void RefreshClicked(object sender, RoutedEventArgs e) => await RunAsync(async () =>
+    {
+        await RefreshAuthorsAsync(refresh: true);
+        await RefreshStocksAsync();
+        await RefreshLeadCountAsync();
+    });
     private async void Search(object sender, RoutedEventArgs e) => await ApplySearchAsync();
     private async void SearchKeyDown(object sender, KeyEventArgs e)
     {
@@ -491,25 +494,38 @@ public partial class WatchPage : UserControl
         await RefreshDetailsAsync();
     });
 
-    private async void OpenWatchSettings(object sender, RoutedEventArgs e) => await RunAsync(async () =>
+    private async void OpenWatchSettings(object sender, RoutedEventArgs e)
     {
-        client.Trace.Open("雪球设置");
+        // 设置窗口是模态的，用户停留多久都不算页面加载时间。读取偏好和关闭后的刷新各自计时，打开窗口本身在计时范围外。
         const string key = "settings.navigation.collapsed";
-        var read = TryFindResource("CRS.Preferences.Read.v1") as Func<string,CancellationToken,Task<string?>>;
-        var write = TryFindResource("CRS.Preferences.Write.v1") as Func<string,string,CancellationToken,Task>;
-        bool collapsed = false;
-        try { if (read != null) collapsed = await read(key, lifetime) == "1"; }
-        catch (Exception error) when (error is not OperationCanceledException)
+        Func<string,string,CancellationToken,Task>? write = null;
+        var collapsed = false;
+        var prepared = false;
+        await RunAsync(async () =>
         {
-            // 偏好库故障不能阻止打开设置，也不能把缺省值覆盖回原库。
-            write = null;
-        }
-        if (lifetime.IsCancellationRequested || !IsLoaded) return;
+            client.Trace.Open("雪球设置");
+            var read = TryFindResource("CRS.Preferences.Read.v1") as Func<string,CancellationToken,Task<string?>>;
+            write = TryFindResource("CRS.Preferences.Write.v1") as Func<string,string,CancellationToken,Task>;
+            try { if (read != null) collapsed = await read(key, lifetime) == "1"; }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                // 偏好库故障不能阻止打开设置，也不能把缺省值覆盖回原库。
+                write = null;
+            }
+            prepared = true;
+        });
+        if (!prepared || lifetime.IsCancellationRequested || !IsLoaded) return;
         var dialog = new WatchSettingsWindow(Window.GetWindow(this), client, lifetime, ActiveMarket.Market, PortfolioView.IsVisible);
         dialog.SetNavigationExpanded(!collapsed);
         dialog.ShowDialog();
+        await RunAsync(() => ApplySettingsChangesAsync(dialog, key, collapsed, write));
+    }
+
+    private async Task ApplySettingsChangesAsync(WatchSettingsWindow dialog, string key, bool collapsed,
+        Func<string,string,CancellationToken,Task>? write)
+    {
         if (dialog.LoginStatus is { } login) ShowLoginStatus(login);
-        if (dialog.AuthorsChanged && await RefreshAuthorsAsync())
+        if (dialog.AuthorsChanged && await RefreshAuthorsAsync(refresh: true))
         {
             if (messages is not null) await messages.RefreshIfLoadedAsync();
             await RefreshLeadCountAsync();
@@ -538,7 +554,7 @@ public partial class WatchPage : UserControl
                 feedback.Text = "未能保存设置目录的展开状态，请检查工作区数据库连接。";
             }
         }
-    });
+    }
 
     private void ShowLoginStatus(WatchLoginStatus? status)
     {

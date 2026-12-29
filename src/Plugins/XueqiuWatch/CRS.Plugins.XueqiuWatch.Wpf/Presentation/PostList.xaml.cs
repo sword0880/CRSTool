@@ -59,7 +59,7 @@ public partial class PostList : ListBox
         var token = readPage.Token;
         if (!row.BeginRead(token)) return;
 
-        try { await ReadOriginalAsync(watchClient, row, token); }
+        try { await ReadOriginalAsync(watchClient, row, token, prefetch: true); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or JsonException or
             InvalidOperationException or BackgroundServiceException or UnauthorizedAccessException)
@@ -68,20 +68,25 @@ public partial class PostList : ListBox
         }
     }
 
-    private async Task<bool> ReadOriginalAsync(WorkerWatchClient watchClient, PostRow row, CancellationToken token)
+    private async Task<bool> ReadOriginalAsync(WorkerWatchClient watchClient, PostRow row, CancellationToken token,
+        bool prefetch = false)
     {
+        // 自动预读逐行排队并给用户操作让路。手动展开不排在预读队列后面，直接按前台请求读取。
+        if (!prefetch) return await ReadNowAsync();
         await bodyReads.WaitAsync(token);
-        try
+        try { return await ReadNowAsync(); }
+        finally { bodyReads.Release(); }
+
+        async Task<bool> ReadNowAsync()
         {
-            // 可见行自动加载和手动展开共用队列，避免重复读取同一行。
             if (row.HasOriginal) return true;
-            var document = await watchClient.ReadPostBodyAsync(row.Post, token);
+            var document = await watchClient.ReadPostBodyAsync(row.Post, token, prefetch);
             token.ThrowIfCancellationRequested();
             if (document is null) return false;
-            row.UseOriginal(document.Text);
+            // 预读与手动展开可能先后读完同一行，只采用先到的结果。
+            if (!row.HasOriginal) row.UseOriginal(document.Text);
             return true;
         }
-        finally { bodyReads.Release(); }
     }
 
     private async void TogglePostBody(object sender, RoutedEventArgs e)
@@ -157,9 +162,25 @@ public partial class PostList : ListBox
         });
     }
 
-    private Task OpenWithFeedbackAsync(PostRow row) => withFeedback?.Invoke(() =>
+    private Task OpenWithFeedbackAsync(PostRow row)
     {
-        if (client is { } watchClient) PostBrowser.Open(Window.GetWindow(this), row.Post.Url, watchClient, lifetime);
-        return Task.CompletedTask;
-    }) ?? Task.CompletedTask;
+        if (client is not { } watchClient) return Task.CompletedTask;
+        // 先在反馈范围内校验链接，再在范围外打开模态浏览器。
+        // 否则操作耗时会包含用户阅读原帖的全部时间，慢操作日志无法反映真实加载耗时。
+        var url = "";
+        var checking = withFeedback?.Invoke(() =>
+        {
+            url = WatchInput.SourceLink(row.Post.Url);
+            if (url.Length == 0) throw new ArgumentException("该帖子没有可打开的原帖链接。");
+            return Task.CompletedTask;
+        }) ?? Task.CompletedTask;
+        return OpenAfterAsync(checking);
+
+        async Task OpenAfterAsync(Task check)
+        {
+            await check;
+            if (url.Length > 0 && !lifetime.IsCancellationRequested && IsLoaded)
+                PostBrowser.Open(Window.GetWindow(this), url, watchClient, lifetime);
+        }
+    }
 }

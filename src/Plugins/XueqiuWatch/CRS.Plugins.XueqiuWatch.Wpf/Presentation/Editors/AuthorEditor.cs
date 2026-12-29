@@ -273,8 +273,8 @@ internal sealed class AuthorEditor : DirectoryPanel
     }
     private async Task RefreshAsync(string? selection)
     {
-        var data = await client.ReadDirectoryAsync(false, lifetime);
-        SetAuthors(data.Authors ?? [], selection);
+        // 名单管理页总是读 Worker 的最新名单，同时更新共享缓存。
+        SetAuthors(await client.ReadAuthorsAsync(lifetime, refresh: true), selection);
     }
 
     private async Task EditAuthorAsync(Author? author)

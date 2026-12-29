@@ -6,9 +6,12 @@ namespace CRS.Plugins.XueqiuWatch.Wpf;
 
 internal sealed partial class WorkerWatchClient
 {
-    internal async Task<PostBodyDocument?> ReadPostBodyAsync(PostBodyRequest post, CancellationToken token)
+    /// <summary>读取已抓取的正文。<paramref name="prefetch"/> 为 true 时按后台预读调度，给用户操作让路。</summary>
+    internal async Task<PostBodyDocument?> ReadPostBodyAsync(PostBodyRequest post, CancellationToken token, bool prefetch = false)
     {
-        var info = (await AskAsync(new("post-body-info", Body: post), token)).Body;
+        Task<WatchReply> Ask(WatchRequest request) =>
+            prefetch ? AskInBackgroundAsync(request, token) : AskAsync(request, token);
+        var info = (await Ask(new("post-body-info", Body: post))).Body;
         if (info is null) return null;
         if (info.Length is < 1 or > PostBody.MaximumBytes || info.Revision <= 0)
             throw new InvalidDataException("收到无效的正文信息。");
@@ -17,7 +20,7 @@ internal sealed partial class WorkerWatchClient
         for (var offset = 0; offset < bytes.Length;)
         {
             var request = post with { Revision = info.Revision, Offset = offset };
-            var chunk = (await AskAsync(new("post-body-read", Body: request), token)).BodyBytes;
+            var chunk = (await Ask(new("post-body-read", Body: request))).BodyBytes;
             var expected = Math.Min(PostBody.ReadChunkBytes, bytes.Length - offset);
             if (chunk is null || chunk.Length != expected) throw new InvalidDataException("正文读取不完整。");
             chunk.CopyTo(bytes, offset);
