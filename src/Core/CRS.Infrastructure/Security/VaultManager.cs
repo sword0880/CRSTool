@@ -19,6 +19,9 @@ public sealed partial class VaultManager : IVaultStorageBackend
     public Task SetDocumentEncryptionPasswordAsync(string password)=>backend.SetDocumentEncryptionPasswordAsync(password);
     public IbkrFlexCredential? IbkrFlexCredential=>backend.IbkrFlexCredential;
     public Task SaveIbkrFlexAsync(IbkrFlexEdit edit)=>backend.SaveIbkrFlexAsync(edit);
+    public Task<AccountPreferences> ReadAccountPreferencesAsync(CancellationToken token) => backend.ReadAccountPreferencesAsync(token);
+    public Task SaveAccountPreferencesAsync(AccountPreferences settings,CancellationToken token) =>
+        backend.SaveAccountPreferencesAsync(settings,token);
     public Task<AccountSnapshot[]> ReadAccountsAsync(CancellationToken token) => backend.ReadAccountsAsync(token);
     public Task StoreAccountAsync(string key, AccountSnapshot? snapshot, CancellationToken token) =>
         backend.StoreAccountAsync(key, snapshot, token);
