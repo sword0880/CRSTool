@@ -21,6 +21,7 @@ public sealed partial class XueqiuBackgroundEntry
             if (jobId is PortfolioProbeJobId or AnonymousProbeJobId) return await ExecutePortfolioProbeAsync(jobId == AnonymousProbeJobId, proxy, token);
             if (jobId != WatchProtocol.LeadJobId) return new("Rejected");
 
+            var metrics = new CollectionMetrics();
             (Author Author, DateTimeOffset? LastComplete, AuthorBackfill? Backfill)[] sources;
             string? loginCookie;
             await gate.WaitAsync(token);
@@ -37,21 +38,21 @@ public sealed partial class XueqiuBackgroundEntry
             if (api is not IAuthorTimelineReader reader)
                 return new("Rejected", "当前 Worker 未提供雪球作者动态 API。");
 
-            var timeline = await DiscoverTimelinesAsync(reader, sources, token);
-            var originals = await ReadOriginalPagesAsync(api, timeline.OriginalLimit, token);
+            var timeline = await DiscoverTimelinesAsync(reader, sources, metrics, token);
+            var originals = await ReadOriginalPagesAsync(api, timeline.OriginalLimit, metrics, token);
             var history = timeline.SparePages > 0 && originals.RetryAfter is null
-                ? await FillHistoryAsync(reader, timeline, token) : new HistoryRun();
+                ? await FillHistoryAsync(reader, timeline, metrics, token) : new HistoryRun();
             var historicalBodies = originals.Spare > 0 && HistoryWindow(WatchProtocol.BeijingNow) && history.RetryAfter is null
-                ? await ReadOriginalPagesAsync(api, originals.Spare, token, historyOnly: true) : new OriginalRun();
+                ? await ReadOriginalPagesAsync(api, originals.Spare, metrics, token, historyOnly: true) : new OriginalRun();
             var retries = new[] { timeline.RetryAfter, originals.RetryAfter, history.RetryAfter, historicalBodies.RetryAfter }
                 .OfType<TimeSpan>().ToArray();
             var checkpoint = timeline.Note + (originals.Note ?? " 近期原帖无待处理记录。") + history.Note
                 + (historicalBodies.Note is { } details ? " 历史正文：" + details : "");
             if (retries.Length > 0)
-                return new("RetryDeferred", checkpoint, retries.Max());
+                return new("RetryDeferred", metrics.Append(checkpoint, retries.Max()), retries.Max());
             if (timeline.Completed == 0 && timeline.PartiallyRead == 0)
-                return new("Failed", checkpoint + " 本轮未取得完整或部分可用的作者动态，已保留历史线索。");
-            return BackgroundJobResult.Success(checkpoint);
+                return new("Failed", metrics.Append(checkpoint + " 本轮未取得完整或部分可用的作者动态，已保留历史线索。", null));
+            return BackgroundJobResult.Success(metrics.Append(checkpoint, null));
         }
 
         private int probingPortfolio;

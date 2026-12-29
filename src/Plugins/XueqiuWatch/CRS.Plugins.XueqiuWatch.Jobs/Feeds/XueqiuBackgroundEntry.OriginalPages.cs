@@ -9,7 +9,7 @@ public sealed partial class XueqiuBackgroundEntry
         private sealed record OriginalRun(string? Note = null, TimeSpan? RetryAfter = null, int Spare = 0);
 
         private async Task<OriginalRun> ReadOriginalPagesAsync(IOriginalPageReader reader, int limit,
-            CancellationToken token, bool historyOnly = false)
+            CollectionMetrics metrics, CancellationToken token, bool historyOnly = false)
         {
             if (limit == 0) return new(" 等待下一批再继续核对原帖。");
             // 在存储锁内取出待查线索，释放锁再请求 API，避免阻塞界面查询和补录。
@@ -37,14 +37,17 @@ public sealed partial class XueqiuBackgroundEntry
             foreach (var post in queue)
             {
                 // 首条立即处理，后续逐条等待 1 到 4 秒。取消任务时立即结束等待。
-                if (read > 0 || historyOnly) await Task.Delay(TimeSpan.FromSeconds(Random.Shared.Next(1, 5)), token);
+                if (read > 0 || historyOnly)
+                    using (metrics.Wait.Measure()) await Task.Delay(TimeSpan.FromSeconds(Random.Shared.Next(1, 5)), token);
                 if (historyOnly && !HistoryWindow(WatchProtocol.BeijingNow)) break;
                 await gate.WaitAsync(token);
                 bool active;
                 try { active = store?.IsActiveAuthor(post.Account) == true; }
                 finally { gate.Release(); }
                 if (!active) continue; // 作者可能在队列建立后被移出，不能再请求其原帖。
-                var result = await reader.ReadAsync(post, token);
+                OriginalPageRead result;
+                using ((historyOnly ? metrics.HistoricalBody : metrics.Original).Measure())
+                    result = await reader.ReadAsync(post, token);
                 read++;
                 var localRestriction = result.State == "AccessRestricted" && result.Failure is not null &&
                     !XueqiuApiFailure.IsGlobalPause(result.HttpStatus, result.Failure);
@@ -53,6 +56,7 @@ public sealed partial class XueqiuBackgroundEntry
                 try
                 {
                     stillActive = store?.IsActiveAuthor(post.Account) == true;
+                    using var save = metrics.Save.Measure();
                     if (stillActive && store?.SaveOriginalPage(post, result, WatchProtocol.BeijingNow, token) == true) saved++;
                     if (stillActive && localRestriction)
                         store?.PauseEndpoint(XueqiuEndpoint.Original, WatchProtocol.BeijingNow.Add(XueqiuApiFailure.EndpointDelay), result.Failure!);

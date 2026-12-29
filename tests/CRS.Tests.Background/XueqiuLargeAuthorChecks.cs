@@ -5,6 +5,7 @@ internal static class XueqiuLargeAuthorChecks
 {
     internal static void RunMonitorStates()
     {
+        CheckAdaptiveSchedule();
         var path = Path.Combine(Path.GetTempPath(), "CRS.XueqiuMonitor", Guid.NewGuid().ToString("N"));
         var key = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
         using var store = new WatchStore(path, key);
@@ -38,6 +39,67 @@ internal static class XueqiuLargeAuthorChecks
         var queued = Ask(new("collection-monitor") { MonitorFilter = new(Search: "9000000001") }).Monitor!;
         if (queued.Total != 1 || queued.Rows.Single().EligibleAt < now.AddMinutes(29)) throw new Exception("监控未考虑批次等待或重复队列。");
         Console.WriteLine("PASS collection monitor states, search, order and resume time");
+    }
+
+    private static void CheckAdaptiveSchedule()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "CRS.XueqiuAdaptive", Guid.NewGuid().ToString("N"));
+        using var store = new WatchStore(path, System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        var now = new DateTimeOffset(2024, 12, 24, 16, 0, 0, TimeSpan.FromHours(8));
+        var frequency = CollectionFrequency.Default;
+        AuthorPriority?[] levels = [null, null, null, null, AuthorPriority.High, AuthorPriority.Normal, AuthorPriority.Low];
+        var accounts = Enumerable.Range(0, levels.Length).Select(i => $"901000000{i}").ToArray();
+        for (int i = 0; i < accounts.Length; i++)
+        {
+            var request = new WatchRequest("author-save", Author: new Author(accounts[i], $"调度{i}") { Priority = levels[i] },
+                ChangeId: Guid.NewGuid());
+            if (store.Access(request, WatchProtocol.Encode(request), CancellationToken.None).Error is not null)
+                throw new Exception("调度夹具保存失败");
+            TimelinePost[] posts = i switch
+            {
+                1 => [new("101", "", "", "", now.AddDays(-8))],
+                2 => [],
+                _ => [new("102", "", "", "", now.AddHours(-3)), new("103", "", "", "", now.AddHours(-1))]
+            };
+            store.SaveTimeline(accounts[i], new("Read", now, posts, 1,
+                Backfill: new(now.AddDays(-40), 1, [], i != 3)), CancellationToken.None);
+        }
+        var intervals = store.AutomaticIntervals(now, frequency);
+        if (intervals[accounts[0]].TotalMinutes != 15 || intervals[accounts[1]].TotalMinutes != 90 ||
+            intervals[accounts[2]].TotalMinutes != 360 || accounts.Skip(4).Any(intervals.ContainsKey))
+            throw new Exception("活跃、沉默或手动档位保护失败");
+        var sources = store.TimelineSources().Where(a => accounts.Contains(a.Author.Account)).Reverse().ToArray();
+        var attempted = accounts.ToDictionary(a => a, a => a == accounts[4] ? now.AddMinutes(-15) : now.AddHours(-10));
+        var due = LargeAuthorSchedule.Due(sources, attempted, accounts[..4], now, frequency, intervals);
+        if (due.Length != accounts.Length || due[0] != accounts[4] || due[1] != accounts[5] || due[^1] != accounts[6] ||
+            store.OriginalPageQueue(now, 1, false).Single().Account != accounts[4])
+            throw new Exception("手动重点必须先于超期、自动提频及待续作者，正文同序");
+        if (LargeAuthorSchedule.AutomaticMinutes(60, now.AddHours(-6), frequency) != 30 ||
+            LargeAuthorSchedule.AutomaticMinutes(60, now.AddHours(-4), frequency) != 60 ||
+            LargeAuthorSchedule.AutomaticMinutes(60, now.AddHours(-14), frequency) != 120 ||
+            LargeAuthorSchedule.AutomaticMinutes(60, now.AddDays(-2).AddHours(-6), frequency) != 60 ||
+            !XueqiuBackgroundEntry.HistoryWindow(now.AddHours(-14)) || XueqiuBackgroundEntry.HistoryWindow(now.AddHours(-10)))
+            throw new Exception("交易时段、午休、周末或凌晨调频错误");
+        var pending = sources.Single(a => a.Author.Account == accounts[3]);
+        if (LargeAuthorSchedule.Due([pending], new Dictionary<string, DateTimeOffset> { [accounts[3]] = now.AddMinutes(-6) },
+                [], now, frequency, intervals).Length != 0) throw new Exception("历史回补错误地提前了实时复查");
+        store.SaveTimeline(accounts[3], new("RateLimited", now, [], 0, TimeSpan.FromMinutes(10), 429,
+            Backfill: pending.Backfill), CancellationToken.None, historyOnly: true);
+        if (store.TimelineCompleted(accounts[3]) != now || store.ApiPause(WatchProtocol.BeijingNow)?.Status != 429)
+            throw new Exception("历史受限必须保留实时基准并共享全局限流");
+        Console.WriteLine("PASS 手动优先、动态调频、夜间窗口和历史限流");
+        var mixed = Enumerable.Range(0, 1200).Select(i =>
+            (new Author($"902000{i:D4}", $"模拟{i}") { Priority = i >= 1192 ? AuthorPriority.High : null },
+             (DateTimeOffset?)now.AddHours(-3), (AuthorBackfill?)null)).ToArray();
+        var high = mixed.TakeLast(8).Select(x => x.Item1.Account).ToArray();
+        var backlog = mixed.Take(1192).Select(x => x.Item1.Account).ToArray();
+        var last = mixed.ToDictionary(x => x.Item1.Account, x => x.Item1.Priority is null ? now.AddHours(-3) : now);
+        var boosted = backlog.ToDictionary(a => a, _ => TimeSpan.FromMinutes(15));
+        var early = LargeAuthorSchedule.Due(mixed, last, backlog, now.AddMinutes(14), frequency, boosted);
+        var next = LargeAuthorSchedule.Due(mixed, last, backlog, now.AddMinutes(15), frequency, boosted);
+        if (early.Length != 1192 || early.Intersect(high).Any() || next.Distinct().Count() != 1200 ||
+            !next.Take(8).SequenceEqual(high)) throw new Exception("大名单积压时重点顺序或到期时间不正确");
+        Console.WriteLine("PASS 1200 位作者调度，8 位手动重点到期后全部排在 1192 位积压的自动提频作者前");
     }
 
     internal static void Run()

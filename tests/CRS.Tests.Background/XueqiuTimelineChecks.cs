@@ -565,6 +565,9 @@ internal static class XueqiuTimelineChecks
         Check(first is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 5 } &&
             api.Accounts.Count == 30 && first.Checkpoint?.Contains("剩余 10 位", StringComparison.Ordinal) == true,
             "30 页全部用于单页作者，实时队列未清空时不读取历史分页");
+        Check(first.Checkpoint is { Length: <= 1024 } timing && timing.Contains("到期40") &&
+            timing.Contains("待续10") && timing.Contains("/30页") && timing.Contains("主动间隔") &&
+            timing.Contains("写库") && !timing.Contains(Primary), "任务摘要区分请求、等待、写入和积压，不包含账号");
         await session.StopAsync(token);
         await session.StartAsync(token);
         Check((await session.ExecuteAsync(WatchProtocol.LeadJobId, token)).Status == "RetryDeferred" && api.Accounts.Count == 30,
@@ -590,6 +593,11 @@ internal static class XueqiuTimelineChecks
 
     internal static async Task RunConfiguredFrequencyAsync()
     {
+        var metrics = new CollectionMetrics();
+        using (metrics.Original.Measure()) { }
+        var bounded = metrics.Append(new string('测', 1100), TimeSpan.FromMinutes(5));
+        Check(bounded.Length == 1024 && bounded.Contains("/1条") && bounded.EndsWith("下次等待300秒。"),
+            "长错误摘要保留耗时和退避信息，并遵守 Worker 1024 字符限制");
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
         var token = deadline.Token;
         var context = new FixtureContext(Path.Combine(Path.GetTempPath(), "CRS.XueqiuFrequency", Guid.NewGuid().ToString("N")));
@@ -619,7 +627,8 @@ internal static class XueqiuTimelineChecks
         Check((await Ask(new("collection-frequency"))).Frequency == configured with { Revision = 1 }, "frequency persisted after reopening");
 
         var first = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
-        Check(first is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 7 } && api.Accounts.Count == 1, "configured small list uses priority scheduling");
+        Check(first is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 7 } && api.Accounts.Count == 1 &&
+            first.Checkpoint!.Contains("重点检查1/1"), "configured small list uses priority scheduling");
         var second = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
         Check(second is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 7 } && api.Accounts.Count == 1,
             "eligible time prevents premature small list collection");

@@ -11,7 +11,7 @@ public sealed partial class XueqiuBackgroundEntry
         private sealed record HistoryRun(string Note = "", TimeSpan? RetryAfter = null);
 
         private async Task<HistoryRun> FillHistoryAsync(IAuthorTimelineReader reader, TimelineRun live,
-            CancellationToken token)
+            CollectionMetrics metrics, CancellationToken token)
         {
             // 实时任务空闲后最多借用八页。复用同一会话、同一批次额度和接口退避。
             var budget = Math.Min(live.SparePages, PagesPerAuthor);
@@ -54,7 +54,7 @@ public sealed partial class XueqiuBackgroundEntry
                 try
                 {
                     if (store?.IsActiveAuthor(account) != true) continue;
-                    added += store.SaveTimeline(account, scan, token, historyOnly: true);
+                    using (metrics.Save.Measure()) added += store.SaveTimeline(account, scan, token, historyOnly: true);
                     if (scan.Backfill?.Discovered == true) finished++;
                 }
                 finally { gate.Release(); }
@@ -72,7 +72,8 @@ public sealed partial class XueqiuBackgroundEntry
 
             async Task<TimelinePage> ReadAsync(string account, int page, CancellationToken cancellation)
             {
-                if (requested > 0 || live.Attempted > 0) await Task.Delay(TimeSpan.FromSeconds(2), cancellation);
+                if (requested > 0 || live.Attempted > 0)
+                    using (metrics.Wait.Measure()) await Task.Delay(TimeSpan.FromSeconds(2), cancellation);
                 await gate.WaitAsync(cancellation);
                 try
                 {
@@ -80,7 +81,7 @@ public sealed partial class XueqiuBackgroundEntry
                     requested++;
                 }
                 finally { gate.Release(); }
-                return await reader.ReadTimelineAsync(account, page, cancellation);
+                using (metrics.History.Measure()) return await reader.ReadTimelineAsync(account, page, cancellation);
             }
         }
     }

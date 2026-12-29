@@ -23,6 +23,8 @@ internal static class XueqiuLegacyMigrationChecks
                 CREATE TABLE rss_proxy(id INTEGER PRIMARY KEY, address TEXT NOT NULL);
                 CREATE TABLE full_text_coverage(account TEXT PRIMARY KEY, state TEXT NOT NULL, added INTEGER NOT NULL);
                 CREATE TABLE lead_coverage(account TEXT PRIMARY KEY, state TEXT NOT NULL, observed INTEGER NOT NULL);
+                CREATE TABLE post_leads(account TEXT NOT NULL, url TEXT NOT NULL, timeline_published INTEGER,
+                    PRIMARY KEY(account,url));
                 CREATE TABLE author_timeline(account TEXT PRIMARY KEY REFERENCES authors(account), state TEXT NOT NULL,
                     observed INTEGER NOT NULL, matches INTEGER NOT NULL, pages INTEGER NOT NULL,
                     completed INTEGER, retry INTEGER, http_status INTEGER);

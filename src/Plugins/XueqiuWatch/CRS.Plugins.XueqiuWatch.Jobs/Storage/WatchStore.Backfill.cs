@@ -56,7 +56,8 @@ internal sealed partial class WatchStore
             WHERE f.discovered=0 AND t.completed IS NOT NULL AND t.state='Read'
                 AND json_extract(a.body,'$.active')=1 AND COALESCE(json_extract(a.body,'$.archived'),0)=0
                 AND COALESCE(h.observed,0)<=$before
-            ORDER BY COALESCE(h.observed,0),f.window_end,f.account LIMIT $limit
+            ORDER BY CASE json_extract(a.body,'$.priority') WHEN 1 THEN 0 WHEN 0 THEN 1 WHEN 2 THEN 3 ELSE 2 END,
+                COALESCE(h.observed,0),f.window_end,f.account LIMIT $limit
             """, null, ("$before", before.ToUnixTimeSeconds()), ("$limit", limit));
         using var rows = command.ExecuteReader();
         var accounts = new List<string>();

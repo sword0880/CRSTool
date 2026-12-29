@@ -83,7 +83,8 @@ internal static class ImportInteractionChecks
         // 之后不输入令牌也能下载，且不重复写库。
         var saves = vault.FlexSaves;
         await import.DownloadCommand.ExecuteAsync(null);
-        Check(cases.Tokens.Count == 2 && cases.Tokens.Last() == token && vault.FlexSaves == saves, "留空使用已保存令牌");
+        // 依次为：失败一次、成功一次、本次留空复用。
+        Check(cases.Tokens.Count == 3 && cases.Tokens.Last() == token && vault.FlexSaves == saves, "留空使用已保存令牌");
 
         // 新窗口重新创建模型时从保险库读取查询 ID。
         var reopened = new ImportViewModel(new WorkspaceState(cases, picker), () => { }, vault);

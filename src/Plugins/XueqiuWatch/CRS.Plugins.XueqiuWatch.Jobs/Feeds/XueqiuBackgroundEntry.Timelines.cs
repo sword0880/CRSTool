@@ -16,7 +16,7 @@ public sealed partial class XueqiuBackgroundEntry
             bool Attempted = false);
 
         private async Task<TimelineRun> DiscoverTimelinesAsync(IAuthorTimelineReader reader,
-            (Author Author, DateTimeOffset? LastComplete, AuthorBackfill? Backfill)[] authors, CancellationToken token)
+            (Author Author, DateTimeOffset? LastComplete, AuthorBackfill? Backfill)[] authors, CollectionMetrics metrics, CancellationToken token)
         {
             var added = 0;
             var completed = 0;
@@ -59,6 +59,8 @@ public sealed partial class XueqiuBackgroundEntry
                     .OrderBy(account => LargeAuthorSchedule.Rank(byAccount[account].Author.Priority)));
             // A manual run before the configured continuation time must not discard unfinished pages.
             var dueAccounts = pending.ToHashSet(StringComparer.Ordinal);
+            metrics.Due = metrics.Pending = pending.Count;
+            metrics.HighDue = pending.Count(account => byAccount[account].Author.Priority == AuthorPriority.High);
             var deferredPending = priorityScheduling
                 ? (batch?.PendingAccounts ?? []).Where(account => byAccount.ContainsKey(account) && !dueAccounts.Contains(account)).ToArray()
                 : [];
@@ -77,6 +79,7 @@ public sealed partial class XueqiuBackgroundEntry
             if (recovery.RetryAfter is { } wait)
             {
                 var checkedAuthors = recovery.Attempted ? 1 : 0;
+                if (byAccount[probeAuthor].Author.Priority == AuthorPriority.High) metrics.HighAttempted = checkedAuthors;
                 return new(checkedAuthors, 0, 0, wait,
                     $"雪球动态 API 检查 {checkedAuthors}/{authors.Length} 位作者，新增 0 条。{recovery.Note}", originalLimit);
             }
@@ -108,7 +111,7 @@ public sealed partial class XueqiuBackgroundEntry
                     if (seed)
                     {
                         scan = await SeedAuthorAsync(account, backfill!, frequency.NewAuthorHistoryDays, ReadPageAsync, token);
-                        if (scan is { State: "Read", Backfill: { Page: 1, Discovered: false } }) seeded.Add(account);
+                        if (backfill!.Page == 0 && scan is { State: "Read", Backfill: { Page: 1, Discovered: false } }) seeded.Add(account);
                     }
                     else
                         scan = await ScanAuthorAsync(account, lastComplete, continuation, remaining, ReadPageAsync, token);
@@ -130,6 +133,7 @@ public sealed partial class XueqiuBackgroundEntry
                 await gate.WaitAsync(token);
                 try
                 {
+                    using var save = metrics.Save.Measure();
                     added += store?.SaveTimeline(account, scan, token) ?? 0;
                     pending.Dequeue();
                     if (needsContinuation)
@@ -163,6 +167,8 @@ public sealed partial class XueqiuBackgroundEntry
                     break;
                 }
             }
+            metrics.HighAttempted = attempted.Count(account => byAccount[account].Author.Priority == AuthorPriority.High);
+            metrics.Pending = pending.Count + continuations.Count;
             var idle = retry is null && pending.Count == 0 && continuations.Count == 0 && failures.Count == 0;
             if (priorityScheduling && retry is null) retry = batchInterval;
             var reasons = string.Join("、", failures.OrderByDescending(pair => pair.Value).Take(3).Select(pair =>
@@ -203,7 +209,8 @@ public sealed partial class XueqiuBackgroundEntry
 
             async Task<TimelinePage> FetchAsync(string account, int page, CancellationToken cancellation)
             {
-                if (requestedPages > 0) await Task.Delay(TimeSpan.FromSeconds(2), cancellation);
+                if (requestedPages > 0)
+                    using (metrics.Wait.Measure()) await Task.Delay(TimeSpan.FromSeconds(2), cancellation);
                 await gate.WaitAsync(cancellation);
                 try
                 {
@@ -213,7 +220,7 @@ public sealed partial class XueqiuBackgroundEntry
                     requestedPages++;
                 }
                 finally { gate.Release(); }
-                return await reader.ReadTimelineAsync(account, page, cancellation);
+                using (metrics.Live.Measure()) return await reader.ReadTimelineAsync(account, page, cancellation);
             }
 
             async Task<bool> IsAuthorActiveAsync(string account, CancellationToken cancellation)

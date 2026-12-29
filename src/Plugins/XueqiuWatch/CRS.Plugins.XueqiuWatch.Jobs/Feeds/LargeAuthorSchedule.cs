@@ -25,7 +25,7 @@ internal static class LargeAuthorSchedule
         var minute = local.Hour * 60 + local.Minute;
         var trading = local.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)
             && minute is (>= 570 and < 690) or (>= 780 and < 900);
-        return trading ? Math.Max(frequency.HighMinutes, (minutes + 1) / 2) : minutes;
+        return Math.Min(1440, trading ? Math.Max(frequency.HighMinutes, (minutes + 1) / 2) : minutes);
     }
 
     internal static TimeSpan Interval(AuthorPriority? priority, CollectionFrequency frequency) => priority switch
