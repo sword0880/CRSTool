@@ -27,6 +27,11 @@ internal sealed partial class WatchStore
         Execute("""
             INSERT INTO collection_frequency(id,body) VALUES(1,$body)
             ON CONFLICT(id) DO UPDATE SET body=excluded.body
-            """, transaction, ("$body", WatchProtocol.Encode(settings with { Revision = checked(current.Revision + 1) })));
+            """, transaction, ("$body", WatchProtocol.Encode(settings with
+            {
+                Revision = checked(current.Revision + 1),
+                // 旧版桌面不认识此字段，保存时缺省为 null；保留已有速率，避免被静默改回默认。
+                TimelinePagesPerHour = settings.TimelinePagesPerHour ?? current.TimelinePagesPerHour
+            })));
     }
 }

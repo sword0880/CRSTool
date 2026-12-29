@@ -50,6 +50,7 @@ public sealed partial class XueqiuBackgroundEntry
             }
             finally { gate.Release(); }
             var batchInterval = TimeSpan.FromMinutes(frequency.ContinueMinutes);
+            var batchClock = System.Diagnostics.Stopwatch.StartNew();
             if (batch?.ResumeAt is { } when && when > now)
                 return new(0, 0, 0, when - now, $" 动态分批间隔，暂停至 {when:yyyy-MM-dd HH:mm}。", OriginalLimit: 0);
 
@@ -97,10 +98,12 @@ public sealed partial class XueqiuBackgroundEntry
                 var minimum = seed ? 1 : continuation is not null ? 3 : lastComplete is null ? 2 : 1;
                 if (remaining < minimum)
                 {
-                    retry = batchInterval;
+                    // 额度用完后按每小时页数补足平均间隔，不再固定等待续采分钟数。
+                    var paced = RateWait(requestedPages, frequency.PagesPerHour, batchClock.Elapsed);
+                    retry = paced;
                     originalLimit = 10;
-                    await SaveBatchAsync(WatchProtocol.BeijingNow.Add(batchInterval));
-                    pause = $" 本批已请求 {requestedPages}/{PagesPerBatch} 页。剩余 {pending.Count} 位将在 {frequency.ContinueMinutes} 分钟后续查。";
+                    await SaveBatchAsync(WatchProtocol.BeijingNow.Add(paced));
+                    pause = $" 本批已请求 {requestedPages}/{PagesPerBatch} 页。剩余 {pending.Count} 位将在 {Math.Ceiling(paced.TotalSeconds)} 秒后续查（每小时 {frequency.PagesPerHour} 页）。";
                     break;
                 }
 
@@ -229,6 +232,17 @@ public sealed partial class XueqiuBackgroundEntry
                 try { return store?.IsActiveAuthor(account) == true; }
                 finally { gate.Release(); }
             }
+        }
+
+        /// <summary>
+        /// 本批 N 页按每小时额度折算的总时长，扣除本批已用时间后为下次等待。
+        /// 下限 30 秒与 Worker 的 RetryDeferred 最短间隔一致；批内仍保持每页 2 秒的最小间隔。
+        /// </summary>
+        internal static TimeSpan RateWait(int pages, int pagesPerHour, TimeSpan elapsed)
+        {
+            var target = TimeSpan.FromSeconds(3600.0 * pages / Math.Max(1, pagesPerHour));
+            var wait = target - elapsed;
+            return wait < TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : TimeSpan.FromSeconds(Math.Ceiling(wait.TotalSeconds));
         }
 
         private async Task<TimelineRecovery> CheckTimelineRecoveryAsync(string account,

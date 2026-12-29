@@ -38,7 +38,45 @@ internal static class XueqiuLargeAuthorChecks
         store.SaveTimelineBatch(new Queue<string>(["9000000001","9000000001"]), now.AddMinutes(30));
         var queued = Ask(new("collection-monitor") { MonitorFilter = new(Search: "9000000001") }).Monitor!;
         if (queued.Total != 1 || queued.Rows.Single().EligibleAt < now.AddMinutes(29)) throw new Exception("监控未考虑批次等待或重复队列。");
-        Console.WriteLine("PASS collection monitor states, search, order and resume time");
+        // 5 位启用的重点作者按 15 分钟各 4 页/小时，加新库默认作者 HIS1963 按普通 60 分钟 1 页/小时；已暂停作者不计。额度取默认 900 页。
+        if (queued.SupplyPagesPerHour != CollectionFrequency.DefaultPagesPerHour || queued.DemandPagesPerHour is not { } demand || Math.Abs(demand - 21) > 0.01)
+            throw new Exception($"需求与额度估算不正确：demand={queued.DemandPagesPerHour}, supply={queued.SupplyPagesPerHour}");
+        CheckPagesPerHour(Ask);
+        Console.WriteLine("PASS collection monitor states, search, order, resume time and demand versus supply");
+    }
+
+    /// <summary>额度可配置、有上下限；旧桌面不带此字段保存时不重置已设置的额度。</summary>
+    private static void CheckPagesPerHour(Func<WatchRequest, WatchReply> ask)
+    {
+        var current = ask(new("collection-frequency")).Frequency!;
+        foreach (var bad in new[] { 59, 1201 })
+        {
+            // 存储层直接抛出校验异常，经 Worker 通道时再转换为错误回复。
+            try { ask(new("collection-frequency-save", ChangeId: Guid.NewGuid()) { Frequency = current with { TimelinePagesPerHour = bad } }); }
+            catch (ArgumentException) { continue; }
+            throw new Exception($"每小时页数 {bad} 应被拒绝。");
+        }
+        ask(new("collection-frequency-save", ChangeId: Guid.NewGuid()) { Frequency = current with { TimelinePagesPerHour = 300 } });
+        var saved = ask(new("collection-frequency")).Frequency!;
+        if (saved.PagesPerHour != 300) throw new Exception("每小时页数未保存。");
+        // 旧版桌面保存的 JSON 不含该字段，反序列化为 null。
+        ask(new("collection-frequency-save", ChangeId: Guid.NewGuid()) { Frequency = saved with { TimelinePagesPerHour = null, HighMinutes = 20 } });
+        var legacy = ask(new("collection-frequency")).Frequency!;
+        if (legacy.PagesPerHour != 300 || legacy.HighMinutes != 20) throw new Exception("旧版保存覆盖了每小时页数。");
+        var monitor = ask(new("collection-monitor") { MonitorFilter = new() }).Monitor!;
+        if (monitor.SupplyPagesPerHour != 300) throw new Exception("监控未使用已保存的额度。");
+
+        static void Wait(int pages, int rate, double elapsed, double expected)
+        {
+            var actual = typeof(XueqiuBackgroundEntry).Assembly.GetType("CRS.Plugins.XueqiuWatch.Jobs.XueqiuBackgroundEntry+Session")!
+                .GetMethod("RateWait", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+                .Invoke(null, [pages, rate, TimeSpan.FromSeconds(elapsed)]) as TimeSpan?;
+            if (actual?.TotalSeconds != expected) throw new Exception($"RateWait({pages},{rate},{elapsed}) 应为 {expected} 秒，实际 {actual}");
+        }
+        Wait(30, 900, 60, 60);    // 30 页 = 120 秒，已用 60 秒
+        Wait(30, 300, 60, 300);   // 旧版等效速率：30 页 = 360 秒
+        Wait(30, 1200, 70, 30);   // 已超出目标时长，取 Worker 最短 30 秒
+        Wait(30, 600, 59.2, 121); // 向上取整
     }
 
     private static void CheckAdaptiveSchedule()

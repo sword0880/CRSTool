@@ -562,9 +562,11 @@ internal static class XueqiuTimelineChecks
         await using var session = new XueqiuBackgroundEntry().CreateSession(context, _ => api);
         await session.StartAsync(token);
         var first = await session.ExecuteAsync(WatchProtocol.LeadJobId, token);
-        Check(first is { Status: "RetryDeferred", RetryAfter.TotalMinutes: 5 } &&
-            api.Accounts.Count == 30 && first.Checkpoint?.Contains("剩余 10 位", StringComparison.Ordinal) == true,
-            "30 页全部用于单页作者，实时队列未清空时不读取历史分页");
+        // 默认每小时 900 页：30 页对应 120 秒，扣除本批实际用时（约 58 秒主动间隔）后再等待，而不是固定 5 分钟。
+        Check(first is { Status: "RetryDeferred", RetryAfter: { } paced } && paced >= TimeSpan.FromSeconds(30) && paced <= TimeSpan.FromSeconds(120) &&
+            api.Accounts.Count == 30 && first.Checkpoint?.Contains("剩余 10 位", StringComparison.Ordinal) == true &&
+            first.Checkpoint.Contains("每小时 900 页", StringComparison.Ordinal),
+            $"30 页全部用于单页作者，按每小时额度续查，实时队列未清空时不读取历史分页：retry={first.RetryAfter}");
         Check(first.Checkpoint is { Length: <= 1024 } timing && timing.Contains("到期40") &&
             timing.Contains("待续10") && timing.Contains("/30页") && timing.Contains("主动间隔") &&
             timing.Contains("写库") && !timing.Contains(Primary), "任务摘要区分请求、等待、写入和积压，不包含账号");

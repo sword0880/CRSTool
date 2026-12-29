@@ -29,9 +29,12 @@ internal sealed class CollectionFrequencyEditor : WatchSettingsForm
         var low = AddInterval(intervals, "低活跃采集", settings.LowMinutes);
         var continuation = AddInterval(intervals, "续采及到期复查", settings.ContinueMinutes);
         var historyDays = AddInterval(intervals, "新作者历史回补范围", settings.NewAuthorHistoryDays, "天");
+        var pageRate = AddInterval(intervals, "动态请求额度", settings.PagesPerHour, "页/小时");
         var limits = new TextBlock
         {
-            Text = "采集间隔 5–1440 分钟；续采 5–60 分钟，且不得大于重点间隔。新作者历史回补范围 1–365 天。后台任务需处于启用或已提交状态。",
+            Text = $"采集间隔 5–1440 分钟；续采 5–60 分钟，且不得大于重点间隔。新作者历史回补范围 1–365 天。" +
+                $"动态请求额度 {CollectionFrequency.MinimumPagesPerHour}–{CollectionFrequency.MaximumPagesPerHour} 页/小时，默认 {CollectionFrequency.DefaultPagesPerHour}；" +
+                "调高可缩短大名单一轮的时间，但更容易触发雪球限流，建议观察「采集状态」后逐步调整。后台任务需处于启用或已提交状态。",
             TextWrapping = TextWrapping.Wrap,
             Margin = new(0, 12, 0, 0)
         };
@@ -46,12 +49,14 @@ internal sealed class CollectionFrequencyEditor : WatchSettingsForm
             low.Text = defaults.LowMinutes.ToString(CultureInfo.InvariantCulture);
             continuation.Text = defaults.ContinueMinutes.ToString(CultureInfo.InvariantCulture);
             historyDays.Text = defaults.NewAuthorHistoryDays.ToString(CultureInfo.InvariantCulture);
+            pageRate.Text = defaults.PagesPerHour.ToString(CultureInfo.InvariantCulture);
         };
         SaveAsync = async () =>
         {
             var draft = new CollectionFrequency(Read(high), Read(normal), Read(low), Read(continuation), settings.Revision)
             {
-                NewAuthorHistoryDays = Read(historyDays)
+                NewAuthorHistoryDays = Read(historyDays),
+                TimelinePagesPerHour = Read(pageRate)
             };
             draft.Validate();
             await client.SaveAsync(new("collection-frequency-save") { Frequency = draft }, lifetime);

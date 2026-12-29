@@ -131,8 +131,9 @@ internal partial class LeadCoverageDetails : Window
             var normal = data.Counts.FirstOrDefault(c => c.State == CollectionState.Normal)?.Count ?? 0;
             var coverage = active == 0 ? "—" : $"{(double)normal / active:P1}";
             Snapshot.Text = $"北京时间 · {Time(data.SnapshotAt)} 更新 · 最近成功 {Time(data.LastSucceeded)} · 正常覆盖率 {coverage} · 每 60 秒自动刷新";
-            Notice.Text = data.RestrictedUntil is { } until ? $"动态接口暂停至 {Time(until)}（{data.RestrictionReason}）；到期时间不代表实际执行时间。" :
-                data.PriorityScheduling ? "按异常、延迟优先排列。预计最早到期受任务状态、请求额度与退避影响。" : "当前名单沿用原任务计划；保存后台采集频率后可显示优先级到期时间。";
+            Notice.Text = (data.RestrictedUntil is { } until ? $"动态接口暂停至 {Time(until)}（{data.RestrictionReason}）；到期时间不代表实际执行时间。" :
+                data.PriorityScheduling ? "按异常、延迟优先排列。预计最早到期受任务状态、请求额度与退避影响。" : "当前名单沿用原任务计划；保存后台采集频率后可显示优先级到期时间。")
+                + Capacity(data);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or IOException or InvalidDataException or UnauthorizedAccessException or JsonException or BackgroundServiceException)
@@ -222,6 +223,16 @@ internal partial class LeadCoverageDetails : Window
         CollectionState.Backfill => "回补/续采", CollectionState.Waiting => "等待采集", CollectionState.Normal => "采集正常", _ => "已暂停"
     };
     private static string Time(DateTimeOffset? time) => time?.ToOffset(TimeSpan.FromHours(8)).ToString("MM-dd HH:mm") ?? "—";
+
+    /// <summary>需求大于额度时说明是过载而不是卡住；旧 Worker 不返回这两项时不显示。</summary>
+    internal static string Capacity(CollectionMonitorPage data)
+    {
+        if (data.DemandPagesPerHour is not { } demand || data.SupplyPagesPerHour is not { } supply || supply <= 0) return "";
+        var need = (int)Math.Ceiling(demand);
+        return demand <= supply
+            ? $" 按当前间隔每小时约需 {need} 页，额度 {supply} 页。"
+            : $" 按当前间隔每小时约需 {need} 页，额度只有 {supply} 页，约为需求的 {supply / demand:P0}，部分作者会持续延迟。可调高「动态请求额度」、放宽采集间隔或把不活跃作者设为低活跃。";
+    }
     private sealed record Choice<T>(T? Value, string Label) where T : struct;
     private static IEnumerable<Choice<T>> Choices<T>(Func<T, string> label) where T : struct, Enum =>
         new[] { new Choice<T>(null, "全部状态") }.Concat(Enum.GetValues<T>().Select(s => new Choice<T>(s, label(s))));

@@ -13,4 +13,9 @@ public sealed record CollectionStateCount(CollectionState State, int Count);
 
 public sealed record CollectionMonitorPage(CollectionMonitorRow[] Rows, int Total, CollectionStateCount[] Counts,
     DateTimeOffset SnapshotAt, DateTimeOffset? LastSucceeded, bool PriorityScheduling, DateTimeOffset? RestrictedUntil,
-    string? RestrictionReason);
+    string? RestrictionReason)
+{
+    // 按当前目标间隔估算：每位启用作者每次检查至少读一页，不含历史回补。旧 Worker 不返回时为 null。
+    public double? DemandPagesPerHour { get; init; }
+    public int? SupplyPagesPerHour { get; init; }
+}

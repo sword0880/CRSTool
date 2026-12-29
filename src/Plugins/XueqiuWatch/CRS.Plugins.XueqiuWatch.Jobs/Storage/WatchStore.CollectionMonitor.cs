@@ -71,6 +71,14 @@ internal sealed partial class WatchStore
                 if (!reader.IsDBNull(2) && BeijingTime(reader.GetInt64(2)) is var date && (latest is null || date > latest)) latest = date;
             }
         }
+        // 需求与额度用同一套目标间隔：需求大于额度时，调度只能决定谁先迟到。
+        // 用稳态间隔估算，不计续查和新作者首轮，否则批量导入后会显示短时峰值。自动间隔按当前时段计算。
+        double? demand = scheduling
+            ? Convert.ToDouble(Scalar(cte + """
+                 SELECT COALESCE(SUM(3600.0/CASE WHEN priority=1 THEN $high WHEN priority=2 THEN $low
+                     ELSE COALESCE(automatic,$normal) END),0) FROM classified WHERE active=1
+                """, null, args))
+            : null;
         const string where = " WHERE ($state=-1 OR status=$state) AND ($priority=-1 OR priority=$priority) AND ($search='' OR instr(lower(name),lower($search))>0 OR instr(account,$search)>0)";
         var total = filter.PageSize == 0 ? counts.Sum(c => c.Count) : Convert.ToInt32(Scalar(cte + " SELECT count(*) FROM classified" + where, null, args));
         var result = new List<CollectionMonitorRow>();
@@ -92,7 +100,11 @@ internal sealed partial class WatchStore
             var coverage = ReadAuthorCoverage(authors.ToArray()).ToDictionary(row => row.Account);
             for (var i = 0; i < result.Count; i++) result[i] = result[i] with { TodayCount = coverage[result[i].Account].TodayCount ?? 0 };
         }
-        var page = new CollectionMonitorPage(result.ToArray(), total, counts.ToArray(), now, latest, scheduling, pause?.Until, pause?.Reason);
+        var page = new CollectionMonitorPage(result.ToArray(), total, counts.ToArray(), now, latest, scheduling, pause?.Until, pause?.Reason)
+        {
+            DemandPagesPerHour = demand,
+            SupplyPagesPerHour = scheduling ? frequency.PagesPerHour : null
+        };
         // Keep a large selected page within the existing IPC envelope; callers advance by actual row count.
         while (page.Rows.Length > 1 && !XueqiuBackgroundEntry.FitsPrivateFrame(WatchProtocol.Encode(new WatchReply { Monitor = page })))
             page = page with { Rows = page.Rows[..(page.Rows.Length / 2)] };
