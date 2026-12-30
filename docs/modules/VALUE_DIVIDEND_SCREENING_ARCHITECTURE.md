@@ -78,7 +78,19 @@ public interface IBackgroundFinancialDatasetContext
 ```
 
 - `Version` 首版为 1。Worker 不认识的版本返回 `UnsupportedVersion`，不猜测。
-- 状态值沿用现有的 `Ok`、`NotConfigured`、`AuthorizationFailed`、`RateLimited`、`Unavailable`、`PayloadTooLarge`、`ConfigurationChanged`，新增 `Forbidden`（数据集未授权）、`InvalidRequest`、`UnsupportedVersion`、`DiskFull`。
+- 状态值沿用现有的 `Ok`、`NotConfigured`、`AuthorizationFailed`、`RateLimited`、`Unavailable`、`PayloadTooLarge`、`ConfigurationChanged`。新增的状态值如下，插件必须逐个处理：
+
+  | 状态 | 含义 | 插件的处理 |
+  |---|---|---|
+  | `Forbidden` | 调用插件未获授权 | 停止，记录配置错误 |
+  | `InvalidRequest` | 参数不合法，没有访问网络 | 是代码缺陷，停止并记录 |
+  | `UnsupportedVersion` | Worker 不认识请求版本 | 停止，提示升级 Worker |
+  | `NotReady` | 同花顺业务码 4040，数据尚未就绪 | 本轮跳过，下次任务再试 |
+  | `InvalidResponse` | 下载链接响应缺字段 | 本轮跳过，记录 |
+  | `InvalidUrl`、`HostNotAllowed` | 下载链接不是 https/443，带用户信息，或主机不在白名单 | 停止，需要更新白名单 |
+  | `Expired` | 下载链接重取一次后仍过期 | 本轮跳过 |
+  | `DiskFull` | 剩余空间不足下载上限的两倍 | 停止，提示清理磁盘 |
+  | `PayloadTooLarge` | JSON 回复超过 80,000 字节，或下载超过大小上限 | JSON 回复：批次减半重试；下载：停止并记录 |
 - 契约程序集由宿主共享给插件（`BackgroundPluginCatalog.cs` 的 `SharedAssemblies`）。新插件在旧 Worker 上会加载失败，所以插件清单的 `minHostVersion` 设为带本功能的 Worker 版本。
 
 ### 3.2 数据集白名单
@@ -175,7 +187,11 @@ Worker 按 `Dataset` 查表拼接路径，调用方不能传入路径或 URL。
 
 ### 4.4 查询接口
 
-桌面通过 `QueryPlugin` 调用，每次回复都控制在 120 KiB 内（与雪球插件的 `FitsPrivateFrame` 相同）。
+**前后台协议以 [`src/Plugins/EquityResearch/ScreeningProtocol.cs`](../../src/Plugins/EquityResearch/ScreeningProtocol.cs) 为准**，约定见插件 [README](../../src/Plugins/EquityResearch/README.md)。该文件随桌面页面（W6）一起提交，Jobs 通过 `<Compile Include="../ScreeningProtocol.cs" Link=... />` 链接同一份源码。改动协议必须同时改 Jobs 和 Wpf，并把 `ScreeningProtocol.Version` 加一。
+
+协议里的 `Outcome.NotCollected` 只用于展示：预筛已排除、没有请求年报的股票由 Jobs 标为 NotCollected。Core 不产生这个值，Core 的 `RuleOutcome` 保持五个取值不变。
+
+桌面通过 `QueryPlugin` 调用，每次回复都控制在 120 KiB 内（与雪球插件的 `FitsPrivateFrame` 相同）。下表是概要：
 
 | 查询 | 返回 |
 |---|---|
@@ -274,13 +290,13 @@ public static class ValueDividendScreen
 
 | 编号 | 内容 | 依赖 | 建议负责 |
 |---|---|---|---|
-| W1 | Worker 网关：§3 全部，含诊断命令和测试 | 无 | Claude。涉及密钥和权限边界 |
+| W1 | Worker 网关：§3 全部，含诊断命令和测试 | 无 | Claude。**代码和测试已完成，未部署**。下载主机白名单为空，P0 前一律拒绝下载 |
 | W1-D | 部署 W1 到本机 Worker，跑 P0 探测，回填本文和需求文档的待核项 | W1 | Claude |
 | W2 | 插件接入：三层项目骨架、`plugin.json`、登记约 40 个文件（插件注册表、桌面渠道、发布脚本和流水线、冷快照导出、Linux 宿主、导航） | 无，可与 W1 并行 | Claude。登记点多，漏一处会在打包或恢复时出错 |
 | W3 | Core 规则引擎：§5 | 无，可立即开始 | **适合交给 GPT**，见 §9.1 |
 | W4 | Parquet 导入器 | W1-D 确认文件结构和压缩格式 | **适合交给 GPT**，见 §9.2 |
 | W5 | 存储、同步任务、查询接口：§4.2–§4.4 | W1、W2、W3 | Claude |
-| W6 | 桌面页面 | W5 的查询接口定型 | 可交给 GPT，接口定型后再写任务说明 |
+| W6 | 桌面页面 | 无 | GPT。**已有初版**（`CRS.Plugins.EquityResearch.Wpf`，用模拟管道响应测试），接口见 §4.4。W5 联调前不再扩展页面功能 |
 | W7 | 端到端验证、部署、首次全市场运行 | 全部 | Claude |
 
 关键路径是 W1 → W1-D → W5 → W7。W3 不依赖任何基础设施，可以马上开始。
@@ -303,6 +319,8 @@ public static class ValueDividendScreen
 
 收到交付后，由 Claude 检查改动范围（`git status` 只能出现说明允许的路径）、运行验收命令，并逐条核对歧义清单，再合入。
 
+**没有任务说明的工作不外包。** 目前有任务说明的只有 §9.1 Core 规则引擎。W4 Parquet 导入器要等 P0 实测后才写说明；W2、W5 由 Claude 做。外部开发者不要自行开始这些工作，也不要修改 `src/Worker/**`、`tests/CRS.Tests.Background/**` 和本目录的设计文档。
+
 ### 9.1 任务一：Core 规则引擎（W3）
 
 完整说明见 [Core 任务说明](VALUE_DIVIDEND_CORE_TASK.md)。说明里写死了每条规则的计算式、结论顺序、原因文字，给出了基准样本、23 个单项用例和 8 个组合用例的预期值。可以直接整份交给 GPT。
@@ -322,7 +340,23 @@ public static class ValueDividendScreen
 
 **测试。** 用测试代码生成合成 Parquet 文件，覆盖字段映射、时区换算、空值、缺列和截取 400 天。
 
-## 10. 待 P0 确认
+## 10. W1 实现记录
+
+| 内容 | 位置 |
+|---|---|
+| 契约 | `src/Shared/CRS.FinancialData.Contracts/FinancialDataContracts.cs`、`src/Worker/CRS.Worker.Abstractions/IBackgroundFinancialDatasetContext.cs` |
+| 数据集白名单 | `src/Worker/CRS.Worker.Service/Sources/FinancialDataService.Datasets.cs`；HTTP 层路由表在 `HithinkHttpClient.cs` |
+| 全市场文件 | `FinancialDataService.Dumps.cs`、`HithinkDumpClient.cs`；来源预算 `HITHINK-DUMP` |
+| 授权 | `WorkerPluginContext.cs`，只放行 `crs.equity-research` |
+| Runner 通道 | `IsolatedPluginSession.cs` 的 `FinancialDataset`、`FinancialDump`；`SupervisedRunner.cs` 的代理 |
+| P0 诊断 | 管理员命令 `ProbeFinancialDataset`（`FinancialDataService.Probe.cs`），命令行入口 `CRS.Tests.Background --financial-dataset-worker` |
+| 测试 | `CRS.Tests.Background --financial-dataset`，也包含在 `--financial-data` 中 |
+
+**下载主机白名单 `HithinkDumpClient.Hosts` 目前为空**，所有全市场文件下载都会返回 `HostNotAllowed`。P0 用探测命令取得实际主机名后再写入，不能根据链接内容自动放行。
+
+已通过的回归：`--financial-data`、`--command-table`、`--supervised-plugins`（27 项）、`CRS.Tests.WorkerEtf --source-budget`（86 项）、Linux Worker 构建、`Verify-ProjectGraph`。
+
+## 11. 待 P0 确认
 
 | 项目 | 影响 |
 |---|---|

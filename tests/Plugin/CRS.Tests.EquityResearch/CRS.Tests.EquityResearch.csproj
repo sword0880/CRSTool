@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../../src/Plugins/EquityResearch/CRS.Plugins.EquityResearch.Core/CRS.Plugins.EquityResearch.Core.csproj" /></ItemGroup>
+</Project>

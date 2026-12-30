@@ -99,7 +99,7 @@ public sealed class HithinkDumpClient(HttpMessageHandler? transport = null, IRea
         {
             var partial = file.Name.EndsWith(".parquet.partial", StringComparison.Ordinal);
             var stale = file.Name.EndsWith(".parquet", StringComparison.Ordinal) && now - file.LastWriteTimeUtc > retention;
-            if (!partial && !stale || !Guid.TryParseExact(file.Name[..32], "N", out _)) continue;
+            if (!partial && !stale || file.Name.Length < 32 || !Guid.TryParseExact(file.Name[..32], "N", out _)) continue;
             try { file.Delete(); removed++; } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
         return removed;

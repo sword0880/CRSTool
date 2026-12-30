@@ -50,6 +50,10 @@ internal static class Program
         Click(view.Save);
         Check(saves == 0, "拒绝无依据保存");
         view.Note.Text = "核对年报第 10 页";
+        view.Checklist.SelectedIndex = 1;
+        Check(view.Verdict.SelectedIndex == -1 && view.Note.Text == "", "不同检查项的依据分开");
+        view.Checklist.SelectedIndex = 6;
+        Check(view.Verdict.SelectedIndex == 2 && view.Note.Text.Contains("年报"), "切换检查项保留草稿");
         deny = true;
         Click(view.Save);
         Check(saves == 1 && view.Status.Text.Contains("管理员") && view.Note.Text.Contains("年报"), "管理员拒绝保留编辑内容");
@@ -67,6 +71,14 @@ internal static class Program
         noData = true;
         Click(view.Refresh);
         Check(view.Datasets.Items.Count == 1 && view.Stocks.Items.Count == 0 && !view.Filters.IsEnabled, "无运行仍能查看覆盖");
+        host.Content = null;
+        var unavailable = new ScreeningPage(new ScreeningClient((r, _) =>
+            Task.FromResult(new BackgroundResponse(WorkerProtocol.Version, r.RequestId, "UnknownQuery"))), CancellationToken.None);
+        host.Content = unavailable;
+        host.UpdateLayout();
+        unavailable.Refresh.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, unavailable.Refresh));
+        Check(unavailable.Status.Text.Contains("后台尚未提供") && !unavailable.Export.IsEnabled &&
+            !unavailable.Open.IsEnabled, "后台未接入时不显示样例或允许导出");
         host.Close();
         app.Shutdown();
         ExportChecks(client).GetAwaiter().GetResult();

@@ -126,7 +126,7 @@ internal static class FinancialDatasetChecks
         foreach (var (body, status) in new[]
         {
             (Link(host: "evil.example.test"), "HostNotAllowed"), (Link(scheme: "http"), "InvalidUrl"), (Link(port: ":8443"), "InvalidUrl"),
-            (Link(host: "user@" + DumpHost), "HostNotAllowed"), ("""{"code":0,"data":{"presigned_url":"https://x"}}""", "InvalidResponse")
+            (Link(host: "user@" + DumpHost), "InvalidUrl"), (Link(host: DumpHost + ".evil.test"), "HostNotAllowed"),("""{"code":0,"data":{"presigned_url":"https://x"}}""", "InvalidResponse")
         })
         {
             handler.Api = body;

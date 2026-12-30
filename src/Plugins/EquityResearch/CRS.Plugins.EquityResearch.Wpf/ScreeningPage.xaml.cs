@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using CRS.Worker.Ipc;
@@ -23,9 +24,8 @@ internal partial class ScreeningPage : UserControl
         this.client = client;
         this.lifetime = lifetime;
         SetColumns(Stocks, ("名次", "Row.Rank"), ("代码", "Row.Code"), ("名称", "Row.Name"),
-            ("折价", "Discount"), ("股息率", "Yield"), ("结论", "Conclusion"), ("周期复核", "Review"),
-            ("行业", "Industry"), ("PE TTM", "Pe"), ("PB MRQ", "Pb"), ("派息率", "Payout"),
-            ("低谷股息率", "Trough"), ("原因", "Row.Reason"));
+            ("筛选状态", "Badge"), ("原因", "Reason"), ("折价", "Discount"), ("股息率", "Yield"),
+            ("行业", "Industry"), ("PE TTM", "Pe"), ("PB MRQ", "Pb"), ("派息率", "Payout"), ("低谷股息率", "Trough"));
         Stocks.FrozenColumnCount = 3;
         SetColumns(Counts, ("规则", "Rule"), ("不通过", "Failed"), ("数据缺失", "Missing"), ("未采集", "NotCollected"));
         SetColumns(Datasets, ("数据集", "Dataset"), ("最近成功（北京时间）", "LastSuccess"),
@@ -50,7 +50,7 @@ internal partial class ScreeningPage : UserControl
         };
     }
 
-    private static void SetColumns(DataGrid grid, params (string Title, string Field)[] columns)
+    private void SetColumns(DataGrid grid, params (string Title, string Field)[] columns)
     {
         grid.AutoGenerateColumns = false;
         grid.IsReadOnly = true;
@@ -62,12 +62,52 @@ internal partial class ScreeningPage : UserControl
         text.Setters.Add(new Setter(VerticalAlignmentProperty, VerticalAlignment.Center));
         text.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
         text.Setters.Add(new Setter(ToolTipProperty, new Binding("Text") { RelativeSource = RelativeSource.Self }));
+        var number = new Style(typeof(TextBlock), text);
+        number.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Right));
+        number.Setters.Add(new Setter(System.Windows.Documents.Typography.NumeralAlignmentProperty, FontNumeralAlignment.Tabular));
+        var key = new Style(typeof(TextBlock), number);
+        key.Setters.Add(new Setter(FontWeightProperty, FontWeights.SemiBold));
+        var name = new Style(typeof(TextBlock), text);
+        name.Setters.Add(new Setter(FontWeightProperty, FontWeights.SemiBold));
         foreach (var (title, field) in columns)
-            grid.Columns.Add(new DataGridTextColumn
+        {
+            if (field == "Badge")
+            {
+                grid.Columns.Add(new DataGridTemplateColumn
+                {
+                    Header = title, CellTemplate = (DataTemplate)Resources["ResultBadge"],
+                    MinWidth = 94, Width = DataGridLength.Auto
+                });
+                continue;
+            }
+            var numeric = field is "Discount" or "Yield" or "Pe" or "Pb" or "Payout" or "Trough" or
+                "Rows" or "Missing" or "Failed" or "NotCollected" or "Cash" or "Bonus" or "Value" ||
+                grid == Reports && field != "FiscalYear";
+            var flexible = field is "Rule" or "Guide.Name" or "Reason" or "Industry" or "Row.Name" or "Dataset";
+            var min = field switch
+            {
+                "Row.Rank" => 48, "Row.Code" => 90, "Row.Name" => 96, "Rule" => 190, "Reason" => 174,
+                "Industry" => 86, "Value" => 168, "Trough" => 94, "Guide.Name" => 118,
+                _ => numeric ? 80 : 70
+            };
+            var column = new DataGridTextColumn
             {
                 Header = title, Binding = new Binding(field) { TargetNullValue = "—" },
-                Width = DataGridLength.Auto, MinWidth = 64, MaxWidth = 620, ElementStyle = text
-            });
+                Width = flexible ? new DataGridLength(field == "Reason" ? 2 : 1, DataGridLengthUnitType.Star) : DataGridLength.Auto,
+                MinWidth = min, MaxWidth = 620, ElementStyle = field switch
+                {
+                    "Discount" or "Yield" => key, "Row.Name" => name, _ => numeric ? number : text
+                }
+            };
+            if (numeric)
+            {
+                var header = new Style(typeof(DataGridColumnHeader), TryFindResource("UiPluginTableHeader") as Style);
+                header.Setters.Add(new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Right));
+                header.Setters.Add(new Setter(PaddingProperty, new Thickness(6, 0, 8, 0)));
+                column.HeaderStyle = header;
+            }
+            grid.Columns.Add(column);
+        }
     }
 
     private void Message(string text, bool warning = false)
@@ -125,7 +165,8 @@ internal partial class ScreeningPage : UserControl
         AsOf.Text = "等待筛选结果";
         Total.Text = Eligible.Text = Missing.Text = "—";
         Portfolio.Text = Parameters.Text = ChangeHint.Text = CoverageHint.Text = "";
-        Preview.Visibility = Visibility.Collapsed;
+        EligibleRate.Text = "";
+        Notice.Visibility = Visibility.Collapsed;
         Counts.ItemsSource = Changes.ItemsSource = Datasets.ItemsSource = null;
         ResetRows();
         var summary = await client.LatestAsync(token);
@@ -166,10 +207,11 @@ internal partial class ScreeningPage : UserControl
         AsOf.Text = $"数据截至 {summary.AsOf:yyyy-MM-dd}    ·    {summary.RuleVersion}    ·    仅供研究";
         Total.Text = summary.Total.ToString("N0");
         Eligible.Text = summary.Eligible.ToString("N0");
+        EligibleRate.Text = summary.Total > 0 ? Display.Percent((decimal)summary.Eligible / summary.Total) : "";
         Missing.Text = summary.Missing.ToString("N0");
-        Portfolio.Text = summary.PortfolioBuilt ? "已建影子组合" : summary.PreviewReason is null ? "仅候选清单" : "预览";
+        Portfolio.Text = summary.PortfolioBuilt ? "已建立" : summary.PreviewReason is null ? "仅候选清单" : "暂未建立";
         Preview.Text = summary.PreviewReason ?? "";
-        Preview.Visibility = summary.PreviewReason is null ? Visibility.Collapsed : Visibility.Visible;
+        Notice.Visibility = summary.PreviewReason is null ? Visibility.Collapsed : Visibility.Visible;
         Parameters.Text = string.Join("    ·    ", summary.Parameters.Select(p => Display.Parameter(p.Key, p.Value)));
         Counts.ItemsSource = summary.Counts.Select(c => new
         {
@@ -217,6 +259,8 @@ internal partial class ScreeningPage : UserControl
         if (page is not null && offset > page.Offset) previousOffsets.Push(page.Offset);
         else if (previousOffsets.Count > 0) previousOffsets.Pop();
         page = data;
+        Stocks.Columns.OfType<DataGridTextColumn>().Single(c => c.Binding is Binding { Path.Path: "Reason" }).Visibility =
+            Filter.Scope == RowScope.Eligible ? Visibility.Collapsed : Visibility.Visible;
         Stocks.ItemsSource = data.Rows.Select(r => new StockView(r)).ToArray();
         Stocks.SelectedIndex = data.Rows.Length == 0 ? -1 : 0;
         if (Stocks.SelectedItem is not null) Stocks.ScrollIntoView(Stocks.SelectedItem);

@@ -52,17 +52,26 @@ internal static class Display
     {
         Decision.Pass => "通过", Decision.Fail => "不通过", Decision.Uncertain => "存疑", _ => "待检查"
     };
+
+    public static string Tone(string label) => label switch
+    {
+        "通过" or "入选" => "Good",
+        "不通过" or "未入选" => "Failed",
+        "周期复核" or "数据缺失" or "存疑" => "Review",
+        _ => "Neutral"
+    };
 }
 
 internal sealed record StockView(StockRow Row)
 {
     public string Industry => Display.Industry(Row);
-    public string Conclusion => Display.Conclusion(Row);
+    public string Badge => Row is { Eligible: true, CycleReview: true } ? "周期复核" : Display.Conclusion(Row);
+    public string Tone => Display.Tone(Badge);
+    public string Reason => Row.CycleReview ? "周期复核 · " + (Row.Reason ?? "见 R15") : Row.Reason ?? "—";
     public string Discount => Display.Percent(Row.Discount);
     public string Yield => Display.Percent(Row.DividendYield);
     public string Payout => Display.Percent(Row.Payout);
     public string Trough => Display.Percent(Row.TroughYield);
-    public string Review => Row.CycleReview ? "待复核" : "—";
     public string Pe => Display.Number(Row.PeTtm);
     public string Pb => Display.Number(Row.PbMrq);
 }
