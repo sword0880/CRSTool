@@ -27,6 +27,8 @@
 
 桌面插件也可按 `plugin-national-team-v*`、`plugin-xueqiu-watch-v*` 查找正式发行。已启用的兼容插件会自动检查更新。参见[桌面插件独立打包方案](docs/architecture/DESKTOP_PLUGIN_PACKAGING_PLAN.md)、[后台插件包与版本匹配](docs/implementation/ARCHITECTURE_IMPLEMENTATION.md#worker-plugin-bundle)和[安装器维护说明](src/Installer/README.md)。
 
+开发机本地升级使用[本机桌面开发包](docs/implementation/DESKTOP_UI.md#桌面插件独立更新)。每次构建会用新宿主重新编译国家队和观点追踪，并在安装前后打开两个插件页面验证，无需等 GitHub 发布对应安装序号的插件。
+
 ## 项目概览
 
 - **桌面：** 导入券商数据，核对交易和 FIFO 成本，辅助计算税额及分析投资绩效。历史任务复算生成新结果，不覆盖原记录。

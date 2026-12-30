@@ -10,6 +10,8 @@ namespace CRS.Worker.Service;
 
 public sealed partial class FinancialDataService
 {
+    public FutuConnection ReadFutuConnection(string sid) => store.ReadFutuConnection(sid);
+    public FutuConnection SaveFutuConnection(string sid,FutuConnectionEdit edit) => store.SaveFutuConnection(sid,edit);
     public FutuCredential ReadPersonalFutu(string sid) => store.ReadPersonalFutu(sid);
     public FutuSettings SavePersonalFutu(string sid, FutuEdit edit) => store.SavePersonalFutu(sid, edit);
 

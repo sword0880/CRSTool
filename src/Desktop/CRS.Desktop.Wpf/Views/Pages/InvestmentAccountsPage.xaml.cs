@@ -12,8 +12,13 @@ public partial class InvestmentAccountsPage : Page
         DataContext = shell.Accounts;
         Loaded += async (_,_) => await shell.Accounts.OpenAsync();
     }
+    private void OpenManagement(object sender,RoutedEventArgs e)
+    {
+        ManageAccounts.ContextMenu.PlacementTarget = ManageAccounts;
+        ManageAccounts.ContextMenu.IsOpen = true;
+    }
     private void Configure(object sender,RoutedEventArgs e) =>
-        (Window.GetWindow(this) as MainWindow)?.OpenSettings((string)((Button)sender).Tag);
+        (Window.GetWindow(this) as MainWindow)?.OpenSettings((string)((MenuItem)sender).Tag);
     private async void Remove(object sender,RoutedEventArgs e)
     {
         var model = (InvestmentAccountsViewModel)DataContext;

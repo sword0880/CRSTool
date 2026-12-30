@@ -34,7 +34,9 @@ Windows Worker 从同一份信任索引按最多两个进程并发启动插件�
 
 [CRS.ExchangeRates](../../src/Shared/CRS.ExchangeRates) 独立于 Common 和插件契约。Windows 与 Linux Worker 使用同一官方报价适配器，年度缓存调度、持久化和重试留在 Worker。Infrastructure 读取相同的快照格式，负责历史估值和业务换算。IPC 只传递已有命令及 JSON。
 
-本机开发发行可使用 [New-LocalWorkerCandidate.ps1](../../tools/background/New-LocalWorkerCandidate.ps1)。它调用原有发布和打包脚本，生成未签名的 ZIP 和解包目录，复核清单并在包外记录 `build-evidence.json`。记录包含提交号、工作树内容摘要、构建参数、SDK、Mihomo、清单、归档与插件索引摘要。构建前后输入不一致时停止，不能将无证据的输出用于本机部署。该记录用于定位本机构建，不能替代发布者签名或复现未提交的源码。
+本机桌面开发升级使用 [New-LocalDesktopCandidate.ps1](../../tools/desktop/New-LocalDesktopCandidate.ps1)，随宿主重新构建并验收两份桌面插件。参见[本机开发安装](DESKTOP_UI.md#桌面插件独立更新)。本机安装序号和 GitHub 发行版本独立维护。
+
+本机后台开发发行可使用 [New-LocalWorkerCandidate.ps1](../../tools/background/New-LocalWorkerCandidate.ps1)。它调用原有发布和打包脚本，生成未签名的 ZIP 和解包目录，复核清单并在包外记录 `build-evidence.json`。记录包含提交号、工作树内容摘要、构建参数、SDK、Mihomo、清单、归档与插件索引摘要。构建前后输入不一致时停止，不能将无证据的输出用于本机部署。该记录用于定位本机构建，不能替代发布者签名或复现未提交的源码。
 
 <a id="worker-agent-handoff"></a>
 

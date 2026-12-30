@@ -11,6 +11,8 @@ public sealed record FinancialDataCredential(FinancialDataSettings Settings, str
 public interface IFinancialDataSettingsStore
 {
     FutuCredential ReadFutu();
+    FutuConnection ReadFutuConnection(string sid);
+    FutuConnection SaveFutuConnection(string sid,FutuConnectionEdit edit);
     FutuCredential ReadPersonalFutu(string sid);
     FutuSettings SavePersonalFutu(string sid, FutuEdit edit);
     FutuSettings SaveFutu(FutuEdit edit);

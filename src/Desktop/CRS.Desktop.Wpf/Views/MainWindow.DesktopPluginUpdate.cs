@@ -118,6 +118,15 @@ public partial class MainWindow
         if(store.PendingVersion is { } pending)return new(item,$"{pending} 已下载，等待应用。",PluginUpdateAction(item.Channel.Id) ?? "应用更新",true,true);
         if(store.RestartRequired || store.HasUnresolvedTransaction)return new(item,"需重启以恢复插件版本。","重启 WPF",true,true);
         var installed=InstalledPluginVersion(item.Channel.Id);
+#if CRS_LOCAL_DESKTOP
+        // 本地开发版的预装包与本次宿主一起构建，不能用 GitHub 的旧宿主版本判断是否已安装。
+        if (installed.Major>0 && item.DesktopVersion!=DesktopUpdateService.CurrentVersion)
+        {
+            var state=plugins?.Statuses.FirstOrDefault(plugin=>plugin.Id==item.Channel.Id)?.State;
+            var label=state switch { PluginState.Started=>"运行中", PluginState.Disabled=>"已停用", _=>"请检查插件状态" };
+            return new(item,$"本机开发版已安装 {installed.ToString(3)}，{label}。此 GitHub 包适用于其他桌面版本。","已安装",false);
+        }
+#endif
         if(installed>=item.Release.Version)return new(item,$"已安装 {installed.ToString(3)}。{item.Restriction}","已安装",false);
         if(item.DesktopVersion!=DesktopUpdateService.CurrentVersion)
             return new(item,$"当前 Desktop {DesktopUpdateService.CurrentVersion}，暂无匹配安装包。","无法安装",false);

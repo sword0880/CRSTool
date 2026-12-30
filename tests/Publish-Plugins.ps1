@@ -1,5 +1,5 @@
 param([string]$OutputDirectory = "$PSScriptRoot/../artifacts/plugin-preview", [switch]$IncludeDemo, [ValidateSet('Debug','Release')][string]$Configuration='Release',
-    [switch]$DesktopOnly, [switch]$HostOnly)
+    [switch]$DesktopOnly, [switch]$HostOnly, [ValidatePattern('^\d+\.\d+\.\d+$')][string]$LocalBuildVersion)
 if ($HostOnly -and ($IncludeDemo -or $DesktopOnly)) { throw '纯宿主不能和插件集成预览模式混用。' }
 # DesktopOnly 是含插件的本地集成预览。正式发行仅使用 HostOnly。
 if ($HostOnly) { $DesktopOnly = $true }
@@ -13,6 +13,10 @@ $runtime=@('--no-restore','-p:DebugType=None','-p:DebugSymbols=false')
 if ($DesktopOnly) {
     if ((Test-Path -LiteralPath $destination) -and (Get-ChildItem -LiteralPath $destination -Force)) { throw '正式发布需要空目录。' }
     $runtime=@('-r','win-x64','--self-contained','false','--artifacts-path',"$destination.build",'-p:NuGetLockFilePath=obj/desktop-host-win-x64.publish.lock.json')
+}
+if ($LocalBuildVersion) {
+    if (!$HostOnly -or $env:GITHUB_ACTIONS -eq 'true') { throw '本机安装序号仅用于本地开发包的宿主构建。' }
+    $runtime += "-p:CrsLocalDesktopVersion=$LocalBuildVersion"
 }
 New-Item -ItemType Directory -Force -Path $destination | Out-Null
 dotnet publish "$repo/src/Desktop/CRS.Desktop.Wpf/CRS.Desktop.Wpf.csproj" -c $Configuration @runtime -m:1 -p:SyncDevelopmentPlugins=false -o $destination

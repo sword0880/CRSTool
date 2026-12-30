@@ -20,69 +20,52 @@
         <TextBlock Text="在此页单独保存数据源。保存和测试需要管理员权限，密钥留空时保留已有配置。" Style="{DynamicResource UiHintText}" Margin="0,8,0,0"/>
     </StackPanel>
       </TabItem>
-      <TabItem Header="富途 Futu" Padding="18,8">
+      <TabItem x:Name="FutuTab" Header="富途 Futu" Padding="18,8">
        <StackPanel x:Name="FutuPane" Margin="0,10,0,0">
         <DockPanel>
-            <Button x:Name="FutuRefresh" DockPanel.Dock="Right" Content="刷新" Padding="14,5" Click="RefreshFutu"/>
-            <StackPanel>
-                <TextBlock Text="港美股行情" Style="{DynamicResource UiSectionTitle}"/>
-                <TextBlock Text="只读行情  ·  不访问交易或账户" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,4,0,0"/>
-            </StackPanel>
+         <Button x:Name="FutuRefresh" DockPanel.Dock="Right" Content="刷新" Padding="14,5" Click="RefreshFutu"/>
+         <TextBlock Text="富途行情与投资账户" Style="{DynamicResource UiSectionTitle}" VerticalAlignment="Center"/>
         </DockPanel>
-        <Border Margin="0,14,0,14" Background="{DynamicResource BrandSurfaceAltBrush}" CornerRadius="6" Padding="14">
+        <Border Margin="0,10" Background="{DynamicResource BrandSurfaceAltBrush}" CornerRadius="6" Padding="12">
          <StackPanel>
-            <TextBlock x:Name="FutuStatus" FontWeight="SemiBold" Text="正在读取 Worker 配置…" TextWrapping="Wrap"/>
-            <TextBlock x:Name="FutuDetail" Margin="0,6,0,0" TextWrapping="Wrap"/>
+          <TextBlock x:Name="FutuStatus" FontWeight="SemiBold" Text="正在读取 Worker 配置…" TextWrapping="Wrap"/>
+          <TextBlock x:Name="FutuDetail" Margin="0,4,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
          </StackPanel>
         </Border>
-        <WrapPanel VerticalAlignment="Center">
-            <Button x:Name="GenerateKey" Content="生成公钥" Padding="14,6" Click="GenerateFutu"/>
-            <Button x:Name="CopyKey" Content="复制公钥" Padding="14,6" Click="CopyFutu"/>
-            <TextBlock Margin="14,0,0,0" VerticalAlignment="Center"><Hyperlink Click="OpenFutu">打开富途控制台 ↗</Hyperlink></TextBlock>
+        <StackPanel x:Name="KeyChoicePanel" Visibility="Collapsed" Margin="0,0,0,10">
+         <TextBlock Text="检测到两套旧配置。请选择控制台登记的公钥，确认保存前两套配置保持不变。" TextWrapping="Wrap" Margin="0,0,0,6"/>
+         <ComboBox x:Name="KeyChoice" AutomationProperties.Name="保留的富途公钥" SelectionChanged="ChangeKeyChoice"/>
+        </StackPanel>
+        <WrapPanel>
+         <Button x:Name="GenerateKey" Content="生成公钥" Padding="14,5" Click="GenerateFutu"/>
+         <Button x:Name="CopyKey" Content="复制公钥" Padding="14,5" Click="CopyFutu"/>
+         <TextBlock Margin="14,0,0,0" VerticalAlignment="Center"><Hyperlink Click="OpenFutu">打开富途控制台 ↗</Hyperlink></TextBlock>
         </WrapPanel>
-        <TextBlock Text="在 AppKey 管理中选择 RSA-SHA256，粘贴公钥，仅授权行情读取（quote:read）。私钥保存在本机 Worker 加密库。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,8,0,14"/>
+        <TextBlock Text="行情与账户共用一个 AppKey 和一把 RSA-SHA256 公钥。只授予所需的读取权限，请勿授权交易写入。" TextWrapping="Wrap" Style="{DynamicResource UiHintText}" Margin="0,7,0,10"/>
+        <TextBlock x:Name="FutuKeyLabel" Text="AppKey ID"/>
+        <PasswordBox x:Name="FutuAppKey" AutomationProperties.Name="富途 AppKey ID" Height="32" Margin="0,5,0,6" MaxLength="256"/>
+        <WrapPanel Margin="0,0,0,8">
+         <CheckBox x:Name="FutuEnabled" Content="港美股行情 (quote:read)" Margin="0,0,16,0"/>
+         <CheckBox x:Name="TradeEnabled" Content="本用户账户只读 (trade:read)"/>
+        </WrapPanel>
+        <WrapPanel>
+         <Button x:Name="FutuSave" Content="保存富途设置" Style="{DynamicResource UiPrimaryButton}" Padding="14,6" Margin="0,0,8,4" Click="SaveFutu"/>
+         <Button x:Name="FutuTest" Content="测试行情权限" Padding="14,6" Margin="0,0,8,4" Click="TestFutu"/>
+         <Button x:Name="TradeTest" Content="测试账户读取" Padding="14,6" Margin="0,0,8,4" Click="TestTrade"/>
+         <Button x:Name="FutuClear" Content="清除配置" Padding="14,6" Margin="0,0,0,4" Click="ClearFutu"/>
+        </WrapPanel>
+        <TextBlock x:Name="TradeStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,4,0,0"/>
+        <Separator Margin="0,10"/>
         <DockPanel>
-            <CheckBox x:Name="FutuEnabled" DockPanel.Dock="Right" Content="启用富途" VerticalAlignment="Center"/>
-            <TextBlock x:Name="FutuKeyLabel" Text="AppKey ID" VerticalAlignment="Center"/>
+         <TextBlock Text="行情快照" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+         <Button DockPanel.Dock="Right" x:Name="FutuQuote" Content="查询快照" Padding="14,5" Margin="8,0,0,0" Click="QueryFutu"/>
+         <TextBox x:Name="FutuCode" AutomationProperties.Name="行情快照代码" MaxLength="18" Text="HK.00700" VerticalContentAlignment="Center"/>
         </DockPanel>
-        <PasswordBox x:Name="FutuAppKey" AutomationProperties.Name="富途 AppKey ID" Height="32" Margin="0,6,0,12" MaxLength="256"/>
-        <WrapPanel>
-            <Button x:Name="FutuSave" Content="保存数据源" Style="{DynamicResource UiPrimaryButton}" Padding="18,6" Margin="0,0,8,0" Click="SaveFutu"/>
-            <Button x:Name="FutuTest" Content="测试连接与权限" Padding="14,6" Margin="0,0,8,0" Click="TestFutu"/>
-            <Button x:Name="FutuClear" Content="清除配置" Padding="14,6" Click="ClearFutu"/>
-        </WrapPanel>
-        <Separator Margin="0,16,0,12"/>
-        <TextBlock Text="行情快照" FontWeight="SemiBold"/>
-        <DockPanel Margin="0,8,0,6">
-            <Button DockPanel.Dock="Right" x:Name="FutuQuote" Content="查询快照" Padding="14,6" Margin="8,0,0,0" Click="QueryFutu"/>
-            <TextBox x:Name="FutuCode" AutomationProperties.Name="行情快照代码" MaxLength="18" Text="HK.00700" VerticalContentAlignment="Center"/>
-        </DockPanel>
-        <TextBlock Text="示例  HK.00700、US.AAPL。使用已保存的配置，操作需管理员权限。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}"/>
-        <TextBlock x:Name="FutuMessage" TextWrapping="Wrap" Margin="0,8,0,0" FontWeight="SemiBold"/>
+        <TextBlock x:Name="FutuMessage" TextWrapping="Wrap" Margin="0,6,0,0" FontWeight="SemiBold"/>
+        <TextBlock Text="测试和快照使用已保存的配置。私钥保存在本机 Worker 加密库，设置和读取需管理员权限。" TextWrapping="Wrap" Style="{DynamicResource UiHintText}"/>
        </StackPanel>
       </TabItem>
-      <TabItem Header="富途账户" Padding="16,8">
-       <StackPanel x:Name="TradePane" IsVisibleChanged="TradeVisibility" Margin="0,14,0,0">
-        <TextBlock Text="富途账户 · 只读" Style="{DynamicResource UiSectionTitle}"/>
-        <TextBlock Margin="0,8,0,14" TextWrapping="Wrap" Text="使用独立的 RSA-SHA256 AppKey。私钥保存在本机 Worker 加密库，按 Windows 用户隔离。配置和读取需要管理员权限。"/>
-        <WrapPanel>
-         <Button x:Name="CreatePair" Click="GenerateTrade" Content="生成公钥" Padding="14,6"/>
-         <Button x:Name="CopyPair" Click="CopyTrade" Content="复制公钥" Padding="14,6"/>
-         <TextBlock VerticalAlignment="Center" Margin="14,0,0,0"><Hyperlink Click="OpenFutu">打开富途控制台 ↗</Hyperlink></TextBlock>
-        </WrapPanel>
-        <TextBlock Margin="0,16,0,6" Text="AppKey ID · 已保存时留空保留"/>
-        <PasswordBox x:Name="TradeKey" AutomationProperties.Name="富途账户 AppKey ID" MaxLength="256" Height="32"/>
-        <CheckBox x:Name="TradeEnabled" Content="启用账户读取" Margin="0,12,0,4"/>
-        <CheckBox x:Name="TradeConfirmed" Content="已在控制台核对，仅授权 trade:read，未授权交易写入"/>
-        <WrapPanel Margin="0,14,0,12">
-         <Button Content="保存配置" x:Name="TradeSave" Style="{DynamicResource UiPrimaryButton}" Click="SaveTrade" Padding="14,6"/>
-         <Button Content="测试账户读取" Click="TestTrade" Padding="14,6" Margin="8,0"/>
-         <Button Content="清除配置" Click="DeleteTrade" Padding="14,6"/>
-        </WrapPanel>
-        <TextBlock x:Name="TradeStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-       </StackPanel>
-      </TabItem>
-      <TabItem Header="盈透 IBKR" Padding="16,8">
+      <TabItem x:Name="IbkrTab" Header="盈透 IBKR" Padding="16,8">
        <StackPanel x:Name="IbkrPane" IsVisibleChanged="IbkrVisibility" Margin="0,14,0,0">
         <TextBlock Text="盈透证券 · Activity Flex" Style="{DynamicResource UiSectionTitle}"/>
         <TextBlock Margin="0,8,0,14" TextWrapping="Wrap" Text="在 IBKR 客户端门户的 Flex Queries 中创建 Activity 查询并启用 Flex Web Service。投资账户和数据导入共用此配置。"/>

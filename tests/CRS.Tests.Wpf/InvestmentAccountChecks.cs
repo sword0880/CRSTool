@@ -1,6 +1,9 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using CRS.Application;
 using CRS.DesktopClient.Views;
 using CRS.DesktopClient.Views.Pages;
@@ -48,10 +51,23 @@ internal static partial class WorkspaceWindowChecks
             vm.Scope=vm.Scopes[1];
             if (vm.Trades.Length!=2 || vm.Movements.Length!=6 || vm.Trades.Any(x=>x.Account!=ibkr.Label))
                 throw new Exception("账户过滤错误");
-            vm.Hidden=true;
-            if (vm.Trades.Any(x=>x.Quantity!="••••" || x.Price!="••••") || grid.ClipboardCopyMode!=DataGridClipboardCopyMode.None)
+            var eye=(ToggleButton)page.FindName("AmountVisibility");
+            var toggle=(IToggleProvider)new ToggleButtonAutomationPeer(eye).GetPattern(PatternInterface.Toggle)!;
+            toggle.Toggle();
+            await Task.Delay(200);
+            if (!vm.Hidden || !Equals(eye.ToolTip,"显示金额和数量") ||
+                vm.Trades.Any(x=>x.Quantity!="••••" || x.Price!="••••") || grid.ClipboardCopyMode!=DataGridClipboardCopyMode.None)
                 throw new Exception("金额遮罩错误");
-            vm.Hidden=false;
+            Capture(window,Path.Combine(directory,"hidden.png"));
+            toggle.Toggle();
+            if (vm.Hidden || !Equals(eye.ToolTip,"隐藏金额和数量") || vm.Trades.Any(x=>x.Price=="••••"))
+                throw new Exception("小眼睛未恢复金额");
+            var manage=(Button)page.FindName("ManageAccounts");
+            manage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(150);
+            if (!manage.ContextMenu.IsOpen || !((MenuItem)manage.ContextMenu.Items[3]).IsVisible)
+                throw new Exception("账户管理菜单不可用");
+            manage.ContextMenu.IsOpen=false;
             var day=ibkr.To;
             var a=ibkr with {Currency="USD",NetAssets=10000,Coverage="已读取报表",
                 Rates=[new(day,"USD","CNY",7m,"IBKR"),new(day,"HKD","CNY",0.875m,"IBKR")],
@@ -69,6 +85,10 @@ internal static partial class WorkspaceWindowChecks
             await Task.Delay(350);
             if (((DataGrid)page.FindName("CombinedGrid")).Items.Count!=2) throw new Exception("合并持仓表格未绑定");
             Capture(window,Path.Combine(directory,"combined.png"));
+            toggle.Toggle();
+            await Task.Delay(250);
+            Capture(window,Path.Combine(directory,"combined-hidden.png"));
+            toggle.Toggle();
             tabs.SelectedItem=page.FindName("HistoryTab");
             await Task.Delay(350);
             Capture(window,Path.Combine(directory,"history.png"));
@@ -81,9 +101,10 @@ internal static partial class WorkspaceWindowChecks
             if (vm.Trades.Length!=0) throw new Exception("日期过滤错误");
             vm.ClearHistoryFilterCommand.Execute(null);
             if (vm.Trades.Length!=3 || vm.Trades.Last().Source!="富途 API") throw new Exception("历史合并排序错误");
-            vm.Hidden=true;
-            if (vm.Combined.Any(x=>x.Quantity!="••••" || x.Report!="••••" || x.Weight!="••••")) throw new Exception("合并持仓遮罩错误");
-            vm.Hidden=false;
+            toggle.Toggle();
+            if (vm.Net!="••••" || vm.Cash!="••••" || vm.Securities!="••••" ||
+                vm.Combined.Any(x=>x.Quantity!="••••" || x.Report!="••••" || x.Weight!="••••")) throw new Exception("合并持仓遮罩错误");
+            toggle.Toggle();
             vm.Currency="CNY";
             vm.Display([a,b with {To=day.AddDays(-1)}]);
             if (!vm.Net.Contains("小计") || vm.Combined.Any(x=>x.Weight!="—")) throw new Exception("异日或缺率误报");
@@ -123,6 +144,30 @@ internal static partial class WorkspaceWindowChecks
             if (input.Password.Length!=0 || vault.IbkrFlexCredential?.QueryId!="123456" || shell.Import.QueryId!="123456")
                 throw new Exception("IBKR 设置未同步导入");
             Capture(settings,Path.Combine(directory,"ibkr.png"));
+            settings.SelectAccount("FUTU");
+            await Task.Delay(450);
+            var key=(PasswordBox)financial.FindName("FutuAppKey");
+            if (((TabControl)financial.FindName("Providers")).Items.Count!=3 || !key.IsVisible ||
+                !((CheckBox)financial.FindName("TradeEnabled")).IsVisible || !((CheckBox)financial.FindName("FutuEnabled")).IsVisible)
+                throw new Exception("富途行情和账户设置未合并");
+            Capture(settings,Path.Combine(directory,"futu.png"));
+            var choice=(ComboBox)financial.FindName("KeyChoice");
+            if (choice.IsVisible)
+            {
+                var saveFutu=(Button)financial.FindName("FutuSave");
+                if (choice.SelectedIndex!=0 || saveFutu.IsEnabled || key.IsEnabled) throw new Exception("旧公钥不应自动选中");
+                choice.SelectedIndex=1;
+                if (!saveFutu.IsEnabled || !key.IsEnabled) throw new Exception("选择行情公钥后不能编辑");
+                key.Password="fixture";
+                choice.SelectedIndex=2;
+                if (!saveFutu.IsEnabled || key.Password.Length!=0) throw new Exception("切换公钥时未清理 AppKey");
+                choice.SelectedIndex=0;
+            }
+            key.Password="fixture";
+            settings.SelectAccount("IBKR");
+            await Task.Delay(100);
+            if (key.Password.Length!=0) throw new Exception("切换券商未清除输入");
+            Console.WriteLine("PASS 小眼睛双向切换、账户管理菜单、富途统一设置与切换清理");
             settings.Close();
             tabs.SelectedIndex=5;
             window.Width=1200;

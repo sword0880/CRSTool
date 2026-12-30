@@ -19,12 +19,10 @@ internal sealed class WorkerFinancialDataGateway : IFinancialDataGateway
         try { return await SendAsync<FinancialDataReply>("FetchFinancialData",request,token); }
         catch (Exception error) when(error is BackgroundServiceException or InvalidDataException or JsonException) { return new("WorkerUnavailable"); }
     }
-    public Task<FutuSettings> ReadFutuAsync() => SendAsync<FutuSettings>("GetFutuSettings", null, CancellationToken.None);
-    public Task<FutuSettings> SaveFutuAsync(FutuEdit edit) => SendAsync<FutuSettings>("SaveFutuSettings", edit, CancellationToken.None);
+    internal Task<FutuConnection> ConnectionAsync(FutuConnectionEdit? edit) =>
+        SendAsync<FutuConnection>(edit==null?"GetFutuConnection":"SaveFutuConnection",edit,CancellationToken.None);
     public Task<FutuResult> QueryFutuAsync(string? code) => SendAsync<FutuResult>(
         code is null ? "TestFutuSettings" : "FetchFutuSnapshot", code, CancellationToken.None);
-    internal Task<FutuSettings> PersonalAsync(FutuEdit? edit,CancellationToken token) =>
-        SendAsync<FutuSettings>(edit == null ? "GetPersonalFutu" : "SavePersonalFutu",edit,token);
     internal Task<FutuAccountPage> AccountsAsync(FutuAccountRead read,CancellationToken token) =>
         SendAsync<FutuAccountPage>("ReadFutuAccount",read,token);
     private async Task<T> SendAsync<T>(string command,object? data,CancellationToken token)

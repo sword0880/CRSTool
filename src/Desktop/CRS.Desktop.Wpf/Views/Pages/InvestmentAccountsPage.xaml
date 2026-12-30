@@ -15,7 +15,38 @@
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <DockPanel Margin="0,0,0,12">
-   <CheckBox DockPanel.Dock="Right" Content="隐藏金额和数量" IsChecked="{Binding Hidden}" VerticalAlignment="Center"/>
+   <ToggleButton x:Name="AmountVisibility" DockPanel.Dock="Right" IsChecked="{Binding Hidden,Mode=TwoWay}"
+                 Width="36" Height="34" VerticalAlignment="Center" Cursor="Hand"
+                 AutomationProperties.Name="{Binding ToolTip,RelativeSource={RelativeSource Self}}">
+    <ToggleButton.Style>
+     <Style TargetType="ToggleButton">
+      <Setter Property="ToolTip" Value="隐藏金额和数量"/>
+      <Setter Property="Template">
+       <Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+         <Border x:Name="HitArea" CornerRadius="6" Background="Transparent">
+          <Grid Width="24" Height="24">
+           <Path Stroke="{TemplateBinding Foreground}" StrokeThickness="1.7" StrokeLineJoin="Round"
+                 Data="M2,12 Q12,-3 22,12 Q12,27 2,12 Z M15,12 A3,3 0 1 1 9,12 A3,3 0 1 1 15,12"/>
+           <Path x:Name="Slash" Visibility="Collapsed" Stroke="{TemplateBinding Foreground}" StrokeThickness="2"
+                 StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M3,3 L21,21"/>
+          </Grid>
+         </Border>
+         <ControlTemplate.Triggers>
+          <Trigger Property="IsChecked" Value="True"><Setter TargetName="Slash" Property="Visibility" Value="Visible"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="HitArea" Property="Background" Value="{DynamicResource BrandSurfaceAltBrush}"/></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="HitArea" Property="Background" Value="{DynamicResource BrandSurfaceAltBrush}"/></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="HitArea" Property="Opacity" Value="0.55"/></Trigger>
+         </ControlTemplate.Triggers>
+        </ControlTemplate>
+       </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+       <Trigger Property="IsChecked" Value="True"><Setter Property="ToolTip" Value="显示金额和数量"/></Trigger>
+      </Style.Triggers>
+     </Style>
+    </ToggleButton.Style>
+   </ToggleButton>
    <TextBlock Text="投资账户" Style="{StaticResource PageTitle}" Margin="0,0,16,0"/>
    <TextBlock Text="{Binding Count}" VerticalAlignment="Center" Style="{StaticResource UiHintText}"/>
    <StackPanel Orientation="Horizontal" Margin="16,0">
@@ -29,9 +60,16 @@
    <Button Content="读取 IBKR" Command="{Binding IbkrCommand}" Padding="14,5" Margin="0,0,6,6"/>
    <Button Content="同步历史" Command="{Binding SyncHistoryCommand}" Padding="12,5" Margin="0,0,6,6" ToolTip="更新所选范围内的账户，补齐缺口并回看最近三天"/>
    <Button Content="打开报表" Command="{Binding ImportCommand}" Padding="12,5" Margin="0,0,6,6"/>
-   <Button Content="富途设置" Tag="FUTU" Click="Configure" Padding="12,5" Margin="0,0,6,6"/>
-   <Button Content="IBKR 设置" Tag="IBKR" Click="Configure" Padding="12,5" Margin="0,0,6,6"/>
-   <Button Content="移除账户" Click="Remove" Padding="12,5" Margin="0,0,0,6" Visibility="{Binding HasAccount,Converter={StaticResource Show}}"/>
+   <Button x:Name="ManageAccounts" Content="管理 ▾" Click="OpenManagement" Padding="12,5" Margin="0,0,0,6" AutomationProperties.Name="账户管理">
+    <Button.ContextMenu>
+     <ContextMenu Placement="Bottom" DataContext="{Binding PlacementTarget.DataContext,RelativeSource={RelativeSource Self}}">
+      <MenuItem Header="富途设置" Tag="FUTU" Click="Configure"/>
+      <MenuItem Header="IBKR 设置" Tag="IBKR" Click="Configure"/>
+      <Separator Visibility="{Binding HasAccount,Converter={StaticResource Show}}"/>
+      <MenuItem Header="移除账户…" Click="Remove" Visibility="{Binding HasAccount,Converter={StaticResource Show}}"/>
+     </ContextMenu>
+    </Button.ContextMenu>
+   </Button>
   </WrapPanel>
   <DockPanel Grid.Row="2" Margin="0,4,0,10">
    <Button DockPanel.Dock="Right" Content="取消读取" Command="{Binding CancelCommand}" Visibility="{Binding Busy,Converter={StaticResource Show}}" Padding="12,4"/>

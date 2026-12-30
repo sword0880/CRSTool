@@ -17,14 +17,15 @@ public sealed partial class FinancialDataService
     private static readonly TimeSpan TradeProbeBudget = TimeSpan.FromSeconds(16);
     private static readonly TimeSpan TradeRequestReserve = TimeSpan.FromSeconds(4);
 
-    public async Task<FutuTradeProbeReport> ProbeFutuTradingAsync(FutuTradeProbeRequest request, CancellationToken token)
+    public async Task<FutuTradeProbeReport> ProbeFutuTradingAsync(string sid,FutuTradeProbeRequest request, CancellationToken token)
     {
         if (request.Step is not ("accounts" or "trades" or "cash") || request.Account is < 0 or > 19 ||
             request.Days is < 1 or > 3650 || request.Market is { } m && !FutuTradeQuery.Markets.Contains(m))
             return new("InvalidRequest", [], []);
-        var initial = ReadFutu().Configuration;
+        using var credential=store.ReadPersonalFutu(sid);
+        var initial = credential.Settings.Configuration;
         if (!initial.Enabled || !initial.HasKey) return new("NotConfigured", [], []);
-        var run = new TradeProbeRun(this, initial.Revision, token);
+        var run = new TradeProbeRun(this,sid, initial.Revision, token);
         var accounts = await run.AccountsAsync();
         if (request.Step == "accounts" || accounts is null) return run.Report(accounts, null, 0);
         if (request.Account >= accounts.Count) return run.Report(accounts, null, 0, "AccountNotFound");
@@ -49,7 +50,7 @@ public sealed partial class FinancialDataService
         public string? DefaultMarket => Info.Markets.Contains(1) ? "HK" : Info.Markets.Contains(2) ? "US" : Info.Markets.Contains(4) ? "HKCC" : null;
     }
 
-    private sealed class TradeProbeRun(FinancialDataService owner, long revision, CancellationToken outer)
+    private sealed class TradeProbeRun(FinancialDataService owner,string sid, long revision, CancellationToken outer)
     {
         private readonly List<FutuTradeEndpoint> endpoints = [];
         private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -132,7 +133,7 @@ public sealed partial class FinancialDataService
             {
                 using var lease = await owner.sources.AcquireAsync("futu-trade", FutuQuoteClient.Host,
                     new(DateTimeOffset.MinValue, DateTimeOffset.MinValue, 0), deadline.Token);
-                using (var credential = owner.store.ReadFutu())
+                using (var credential = owner.store.ReadPersonalFutu(sid))
                 {
                     // 排队期间更换或停用密钥时，不用旧配置继续请求。
                     if (credential.Settings.Configuration.Revision != revision || !credential.Settings.Configuration.Enabled)

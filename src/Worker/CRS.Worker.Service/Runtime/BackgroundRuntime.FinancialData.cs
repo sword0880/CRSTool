@@ -45,6 +45,19 @@ public sealed partial class BackgroundRuntime
             return Reply("Ok",await financialData.FetchAsync("performance",query,token));
         }
         if (!caller.CanManage) return Reply("Forbidden");
+        if (request.Command == "GetFutuConnection") return Reply("Ok",financialData.ReadFutuConnection(caller.Sid));
+        if (request.Command == "SaveFutuConnection")
+        {
+            try
+            {
+                var edit=JsonSerializer.Deserialize<FutuConnectionEdit>(request.Payload??"");
+                if (edit?.Quote==null) return Reply("InvalidSettings");
+                var saved=financialData.SaveFutuConnection(caller.Sid,edit);
+                repository.Audit(caller.Sid,request.RequestId,request.Command,"Ok");
+                return Reply("Ok",saved);
+            }
+            catch (Exception error) when (error is InvalidDataException or JsonException) { return Reply("InvalidSettings"); }
+        }
         if (request.Command == "GetPersonalFutu")
         {
             using var personal = financialData.ReadPersonalFutu(caller.Sid);
@@ -83,7 +96,7 @@ public sealed partial class BackgroundRuntime
             try { probe = JsonSerializer.Deserialize<FutuTradeProbeRequest>(request.Payload ?? ""); }
             catch (JsonException) { probe = null; }
             if (probe is null) return Reply("InvalidRequest");
-            var report = await financialData.ProbeFutuTradingAsync(probe, token);
+            var report = await financialData.ProbeFutuTradingAsync(caller.Sid,probe, token);
             repository.Audit(caller.Sid, request.RequestId, request.Command, report.Status);
             return Reply("Ok", report);
         }

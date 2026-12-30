@@ -15,6 +15,15 @@
     <!-- F5 即使宿主本身未改动，也需检查并同步插件输出。 -->
     <DisableFastUpToDateCheck Condition="'$(SyncDevelopmentPlugins)' != 'false'">true</DisableFastUpToDateCheck>
   </PropertyGroup>
+  <!-- 正式发行工具读取 Project/PropertyGroup/Version，开发安装序号仅在本机构建时生效。 -->
+  <Choose>
+    <When Condition="'$(CrsLocalDesktopVersion)' != ''">
+      <PropertyGroup>
+        <Version>$(CrsLocalDesktopVersion)</Version>
+        <DefineConstants>$(DefineConstants);CRS_LOCAL_DESKTOP</DefineConstants>
+      </PropertyGroup>
+    </When>
+  </Choose>
   <ItemGroup>
     <Resource Include="Assets/Brand/XiaoCaiNiu.ico" />
     <Resource Include="Assets/Brand/XiaoCaiNiu_256.png" />

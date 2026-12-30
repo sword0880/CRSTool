@@ -3,21 +3,18 @@ using System.Windows.Controls;
 using CRS.DesktopClient.ViewModels;
 using CRS.Application.Abstractions;
 using CRS.Infrastructure;
-using CRS.Worker.Ipc;
 
 namespace CRS.DesktopClient.Views.Settings;
 
 public partial class FinancialDataSettingsView
 {
     private CancellationTokenSource? brokerTask;
-    private FutuSettings? personal;
-    internal void SelectAccount(string provider) => Providers.SelectedIndex = provider=="IBKR" ? 3 : 2;
+    internal void SelectAccount(string provider) => Providers.SelectedItem = provider=="IBKR" ? IbkrTab : FutuTab;
 
     private void ClearBrokerInputs()
     {
         brokerTask?.Cancel();
         IbkrToken.Clear();
-        TradeKey.Clear();
     }
 
     private async Task BrokerAsync(FrameworkElement pane, TextBlock status, Func<CancellationToken,Task<string>> work)
@@ -94,51 +91,4 @@ public partial class FinancialDataSettingsView
 
     private bool Confirm(string text) => MessageBox.Show(Window.GetWindow(this),text,"清除配置",
         MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
-
-    private async void TradeVisibility(object sender,DependencyPropertyChangedEventArgs e)
-    {
-        if (TradePane.IsVisible) await UpdateTrade();
-        else { ClearBrokerInputs(); TradeConfirmed.IsChecked=false; }
-    }
-    private async void GenerateTrade(object sender,RoutedEventArgs e) => await UpdateTrade(new(personal?.Configuration.Revision??0,Generate:true));
-    private void CopyTrade(object sender,RoutedEventArgs e)
-    {
-        try { if (personal?.PublicKey is {Length:>0} key) { Clipboard.SetText(key); TradeStatus.Text="公钥已复制，请在富途控制台登记。"; } }
-        catch (System.Runtime.InteropServices.ExternalException) { TradeStatus.Text="剪贴板忙，请稍后重试。"; }
-    }
-    private async void SaveTrade(object sender,RoutedEventArgs e)
-    {
-        if (personal==null) return;
-        if (TradeEnabled.IsChecked==true && TradeConfirmed.IsChecked!=true) { TradeStatus.Text="请先核对只读权限。"; return; }
-        await UpdateTrade(new(personal.Configuration.Revision,TradeEnabled.IsChecked==true,TradeKey.Password));
-    }
-    private async void DeleteTrade(object sender,RoutedEventArgs e)
-    {
-        if (personal!=null && Confirm("删除本机个人富途 AppKey 和私钥？再次使用时需重新登记公钥。行情配置不受影响。"))
-            await UpdateTrade(new(personal.Configuration.Revision,Clear:true));
-    }
-    private async void TestTrade(object sender,RoutedEventArgs e)
-    {
-        if (TradeKey.Password.Length>0 || TradeEnabled.IsChecked!=personal?.Configuration.Enabled)
-        { TradeStatus.Text="请先保存账户设置。"; return; }
-        await BrokerAsync(TradePane,TradeStatus,async token =>
-        {
-            var list = await gateway.AccountsAsync(new("accounts"),token);
-            InvestmentAccountsViewModel.RequireSuccess(list);
-            return $"已连接，可读取 {list.Accounts!.Length} 个账户。";
-        });
-    }
-    private Task UpdateTrade(FutuEdit? edit=null) => BrokerAsync(TradePane,TradeStatus,async token =>
-    {
-        TradeKey.Clear();
-        var result = await gateway.PersonalAsync(edit,token);
-        token.ThrowIfCancellationRequested();
-        personal=result;
-        TradeEnabled.IsChecked=personal.Configuration.Enabled;
-        TradeConfirmed.IsChecked=false;
-        var generated=personal.PublicKey.Length>0;
-        CopyPair.IsEnabled=TradeSave.IsEnabled=generated;
-        CreatePair.IsEnabled=!generated;
-        return personal.Configuration.Enabled?"已启用 · 可测试账户读取":generated?"公钥已生成 · 账户读取未启用":"请先生成独立的账户公钥。";
-    });
 }

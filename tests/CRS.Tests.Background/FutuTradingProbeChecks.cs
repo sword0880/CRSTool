@@ -45,23 +45,24 @@ internal static class FutuTradingProbeChecks
         {
             using var repo = new EncryptedTaskRepository(Path.Combine(root, "scheduler-config.db"), key);
             var handler = new Handler();
+            const string probeSid="S-1-5-21-900";
 
             // 未配置时不访问网络。
             using (var sources = Budget(root, key))
             {
                 var service = Service(repo, sources, handler);
-                Check((await service.ProbeFutuTradingAsync(new("trades"), default)).Status == "NotConfigured" && handler.Calls == 0, "未配置不请求");
+                Check((await service.ProbeFutuTradingAsync(probeSid,new("trades"), default)).Status == "NotConfigured" && handler.Calls == 0, "未配置不请求");
             }
-            var generated = repo.SaveFutu(new(0, Generate: true));
+            var generated = repo.SavePersonalFutu(probeSid,new(0, Generate: true));
             handler.PublicKey = generated.PublicKey;
-            repo.SaveFutu(new(1, true, AppKey));
+            repo.SavePersonalFutu(probeSid,new(1, true, AppKey));
 
             // 非法参数在发起任何请求前拒绝。
             using (var sources = Budget(root, key))
             {
                 var service = Service(repo, sources, handler);
                 foreach (var bad in new FutuTradeProbeRequest[] { new("order"), new("trades", 25), new("trades", Market: "../x"), new("cash", Days: 0), new("trades", -1) })
-                    Check((await service.ProbeFutuTradingAsync(bad, default)).Status == "InvalidRequest", "非法参数被拒绝");
+                    Check((await service.ProbeFutuTradingAsync(probeSid,bad, default)).Status == "InvalidRequest", "非法参数被拒绝");
                 Check(handler.Calls == 0, "非法参数不请求");
             }
 
@@ -69,7 +70,7 @@ internal static class FutuTradingProbeChecks
             handler.Reset(("/authorized_trd_accs", AccountsBody), ("/positions", PositionsBody), ("/fills_history", FillsBody), ("/fees", FeesBody));
             using (var sources = Budget(root, key))
             {
-                var report = await Service(repo, sources, handler).ProbeFutuTradingAsync(new("trades", Days: 30), default);
+                var report = await Service(repo, sources, handler).ProbeFutuTradingAsync(probeSid,new("trades", Days: 30), default);
                 Check(report.Status == "Completed" && report.Market == "HK" && handler.Calls == 4, "交易诊断完成四个只读请求");
                 Check(report.Accounts is [{ Index: 0, Type: "margin", Firm: "FUTUSECURITIES", Markets: [1, 2] }], "账户只保留序号、类型与市场");
                 var fills = report.Endpoints.Single(x => x.Name == "fills");
@@ -85,7 +86,7 @@ internal static class FutuTradingProbeChecks
             handler.Reset(("/authorized_trd_accs", AccountsBody), ("/cash_logs", CashBody));
             using (var sources = Budget(root, key))
             {
-                var report = await Service(repo, sources, handler).ProbeFutuTradingAsync(new("cash", Days: 90), default);
+                var report = await Service(repo, sources, handler).ProbeFutuTradingAsync(probeSid,new("cash", Days: 90), default);
                 var cash = report.Endpoints.Single(x => x.Name == "cash-logs");
                 Check(report.Status == "Completed" && cash is { Status: "Ok", Records: 1, Completed: false } &&
                       cash.Earliest == "2026-09-29 05:53:16（时区未声明）" && cash.Labels!.SequenceEqual(["股票买入成交"]), "资金流水报告");
@@ -97,19 +98,19 @@ internal static class FutuTradingProbeChecks
                 ("/fills_history", """{"s":"error","errcode":485210001,"errmsg":"secret upstream text"}"""));
             using (var sources = Budget(root, key))
             {
-                var report = await Service(repo, sources, handler).ProbeFutuTradingAsync(new("trades", Market: "US"), default);
+                var report = await Service(repo, sources, handler).ProbeFutuTradingAsync(probeSid,new("trades", Market: "US"), default);
                 Check(report.Status == "Completed" && report.Endpoints.Single(x => x.Name == "fills") is { Status: "BusinessError", ErrorCode: 485210001 } &&
                       report.Endpoints.Single(x => x.Name == "fees").Status == "NoOrder" && !Json(report).Contains("secret"), "业务错误不中止也不回传原文");
             }
             handler.Reset(("/authorized_trd_accs", """{"s":"ok","d":{"accounts":[{"account_id_str":"12ab"}]}}"""));
             using (var sources = Budget(root, key))
-                Check((await Service(repo, sources, handler).ProbeFutuTradingAsync(new("accounts"), default)).Endpoints.Single().Status == "InvalidResponse", "账户 ID 校验");
+                Check((await Service(repo, sources, handler).ProbeFutuTradingAsync(probeSid,new("accounts"), default)).Endpoints.Single().Status == "InvalidResponse", "账户 ID 校验");
 
             // 限流立即停止后续请求，并写入来源冷却。
             handler.Reset(("/authorized_trd_accs", AccountsBody), ("/positions", "429"));
             using (var sources = Budget(root, key))
             {
-                var report = await Service(repo, sources, handler).ProbeFutuTradingAsync(new("trades"), default);
+                var report = await Service(repo, sources, handler).ProbeFutuTradingAsync(probeSid,new("trades"), default);
                 Check(report.Status == "RateLimited" && handler.Calls == 2 &&
                       report.Endpoints.Where(x => x.Name is "fills").All(x => x.Status == "NotRun") &&
                       sources.Snapshot().Single(x => x.Source == "FUTU").State == "Cooldown", "限流停止并冷却");
@@ -185,13 +186,64 @@ internal static class FutuTradingProbeChecks
             }
 
             // 停用后不再请求。
-            repo.SaveFutu(new(2, false));
+            repo.SavePersonalFutu(probeSid,new(2, false));
             using (var sources = Budget(root, key))
             {
                 var before = handler.Calls;
-                Check((await Service(repo, sources, handler).ProbeFutuTradingAsync(new("accounts"), default)).Status == "NotConfigured" && handler.Calls == before, "停用后不请求");
+                Check((await Service(repo, sources, handler).ProbeFutuTradingAsync(probeSid,new("accounts"), default)).Status == "NotConfigured" && handler.Calls == before, "停用后不请求");
             }
             Console.WriteLine("PASS 富途交易只读诊断：签名、GET 白名单、脱敏报告、业务错误隔离、限流停止和配置保护");
+            const string user="S-1-5-21-700", stranger="S-1-5-21-701";
+            void Reject(Action action)
+            {
+                try { action(); throw new Exception("应拒绝富途配置写入"); }
+                catch (InvalidDataException) { }
+            }
+            repo.SaveFutu(new(0,Generate:true));
+            var quote=repo.SaveFutu(new(1,true,AppKey));
+            using (var account=repo.ReadPersonalFutu(user)) Check(!account.Settings.Configuration.Enabled,"未授权前不沿用行情密钥");
+            var merge=new FutuConnectionEdit(new(2,true),0,true,true);
+            Reject(()=>repo.SaveFutuConnection(user,merge with {AccountConfirmed=false}));
+            var unified=repo.SaveFutuConnection(user,merge);
+            Check(unified.Shared && unified.Quote.PublicKey==quote.PublicKey && unified.Account.PublicKey==quote.PublicKey &&
+                unified.Account.Configuration.Enabled && !JsonSerializer.Serialize(unified).Contains(AppKey),"行情密钥一次授权共享");
+            Reject(()=>repo.SaveFutuConnection(user,merge));
+            Reject(()=>repo.SaveFutu(new(3,Clear:true)));
+            Reject(()=>repo.SavePersonalFutu(user,new(1,Clear:true)));
+            Reject(()=>repo.SaveFutuConnection(stranger,new(new(3,true),0,true,true)));
+            handler.PublicKey=quote.PublicKey;
+            handler.Reset(("authorized_trd_accs",AccountsBody));
+            using (var sources=Budget(root,key))
+            {
+                var service=Service(repo,sources,handler);
+                Check((await service.ReadAccountAsync(stranger,new("accounts"),default)).Status=="NotConfigured" &&
+                    (await service.ProbeFutuTradingAsync(stranger,new("accounts"),default)).Status=="NotConfigured" && handler.Calls==0,"账户和诊断均按 SID 隔离");
+                var list=await service.ReadAccountAsync(user,new("accounts"),default);
+                Check(list.Status=="Ok" && handler.Calls==1,"同一公钥实际签名账户读取");
+                var off=repo.SaveFutuConnection(user,new(new(3,true),1,false));
+                Check(!off.Account.Configuration.Enabled && off.Quote.Configuration.Enabled &&
+                    (await service.ReadAccountAsync(user,new("accounts"),default)).Status=="NotConfigured","账户单独停用");
+                repo.SaveFutuConnection(user,new(new(4,false,"changed-key"),2,true,true));
+                Check((await service.ReadAccountAsync(user,new("positions",list.Accounts!.Single().Reference),default)).Status=="Expired","更换密钥撤销引用");
+            }
+            using (var account=repo.ReadPersonalFutu(user))
+                Check(account.AppKey=="changed-key" && account.Settings.Configuration.Enabled,"账户单独启用");
+            var cleared=repo.SaveFutuConnection(user,new(new(5,Clear:true),3,false));
+            Check(!cleared.Shared && cleared.Account.PublicKey=="" && cleared.Quote.PublicKey=="","统一清除");
+            var oldPair=repo.SavePersonalFutu(user,new(4,Generate:true));
+            repo.SavePersonalFutu(user,new(5,true,"old-id"));
+            repo.SaveFutu(new(6,Generate:true));
+            repo.SaveFutu(new(7,true,AppKey));
+            var conflict=repo.ReadFutuConnection(user);
+            Check(conflict.NeedsChoice && conflict.Account.PublicKey!=conflict.Quote.PublicKey,"识别两套旧公钥");
+            Reject(()=>repo.SaveFutuConnection(user,new(new(8,true),6,true,true)));
+            Check(repo.ReadFutuConnection(user)==conflict,"未选公钥拒绝覆盖");
+            var migrated=repo.SaveFutuConnection(user,new(new(8,true),6,true,true,true));
+            using (var q=repo.ReadFutu())
+            using (var a=repo.ReadPersonalFutu(user))
+                Check(migrated.Shared && q.Settings.PublicKey==oldPair.PublicKey && q.AppKey=="old-id" &&
+                    q.PrivateKey.SequenceEqual(a.PrivateKey),"保留账户原有 AppKey 与配对私钥");
+            Console.WriteLine("PASS 富途统一凭据、只读确认、用户隔离、独立停用、旧配置冲突保护和统一清除");
         }
         finally { CryptographicOperations.ZeroMemory(key); }
     }

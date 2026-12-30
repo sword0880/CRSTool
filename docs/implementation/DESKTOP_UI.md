@@ -80,11 +80,20 @@ Desktop 和 WPF 验收程序共用 app.manifest 中的 PerMonitorV2 声明，维
 
 ### 桌面插件独立更新
 
+**本机开发安装**使用 [New-LocalDesktopCandidate.ps1](../../tools/desktop/New-LocalDesktopCandidate.ps1)。本机并排安装序号通过 `CrsLocalDesktopVersion` 传入桌面项目，不改写正式的桌面、Worker 或插件版本。开发构建使用当前宿主 DLL 重新编译国家队与观点追踪，随安装包写入插件索引。不同桌面构建的独立插件选择记录仍隔离，原有启停偏好继续生效。
+
+```powershell
+# 选用未占用且高于现有安装的本机序号。去掉 -Install 可只做打包验收。
+./tools/desktop/New-LocalDesktopCandidate.ps1 -Version 1.0.33 -OutputDirectory ./artifacts/local-desktop-33 -Install
+```
+
+本机包先验证纯宿主，再检查两份插件的清单、共享组件和逐文件摘要。安装前后均在隔离工作区打开市场研究、观点追踪和插件管理。输出目录保留管理页截图与 `build-evidence.json`。本机开发包不用于 GitHub 发布。官方发行继续使用 `-HostOnly` 和纯宿主审计。GitHub 的 WPF 版本是精确目标，Worker 版本是最低要求。共享 DLL、协议或插件结构不匹配时，不能直接复用不同版本的官方包。
+
 - 插件管理页为观点追踪 `crs.xueqiu-watch` 和国家队 `crs.national-team` 提供独立更新通道；两个插件有各自的 GitHub Tag 前缀和资产名。
 - 插件包绑定目标 WPF 版本/构建、插件 ID、Schema、Worker 协议、入口程序集和共享宿主程序集 SHA-256；插件版本选择按 WPF 版本与构建 MVID 隔离。
 - 客户端从官方 GitHub Release 下载并核对资产摘要及包内逐文件哈希。下载后只进入 Pending 暂存状态，不会在运行中覆盖 DLL。
 - 重启 WPF 后由 PluginRuntime 选择候选，完成插件会话、路由和 Dispatcher 页面验证后才确认新版本；失败则拒绝候选并恢复上一可用版本选择，必要时再次重启。
-- 当前尚无观点追踪或国家队插件专用 Release 资产已发布；该能力尚未进入桌面 1.0.1。它仅支持官方第一方插件，不是任意 ZIP 安装或第三方插件市场。
+- 官方插件目录仅支持已登记的第一方插件。安装前需匹配目标宿主并验证共享组件。
 
 ## 验证和限制
 
@@ -121,7 +130,7 @@ Select 同步更新 UI Automation 的 ItemStatus。每次成功导航只保留�
 - `DesktopPluginReleaseService` 检查正式 Release、资产状态/大小和 GitHub SHA-256；下载后校验包内逐文件哈希。插件清单还须匹配 PluginId、插件 Schema、Worker 协议、唯一入口程序集、仅 `navigation` 能力以及当前 WPF 版本。
 - `desktop-host.json` 保存 WPF 共享程序集基线；加载前逐一核对当前宿主的 `CRS.Plugin.Wpf.dll`、`CRS.Plugin.Abstractions.dll`、`CRS.Worker.Ipc.dll` 等共享组件，防止把为另一版宿主构建的插件放入当前进程。
 - 更新包先暂存并记录 Pending；重启 WPF 后才切换到候选版本。插件会话启动、导航路由和页面验证全部成功后才确认为 Active。若启动中断或校验失败，恢复上一可用版本并提示重启；不做热替换。
-- 这不是任意插件商店。当前已实现客户端通道和打包脚本，但截至本次核对，GitHub Releases 尚未发现独立的观点追踪/国家队插件发行资产。Worker 插件由管理员通过单独的 Worker 更新脚本在维护窗口升级，不由 WPF 自动更新。
+- 官方目录仅列已登记通道。本机已有随桌面构建的插件时，目录会展示其安装和运行状态。Worker 插件随后台服务单独维护。
 
 ### 自动化验证入口
 

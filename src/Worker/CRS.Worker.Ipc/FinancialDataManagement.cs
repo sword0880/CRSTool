@@ -11,6 +11,16 @@ public sealed record FinancialDataEdit(bool Enabled, long Revision, string? ApiK
 
 // 桌面只接触公钥和脱敏状态，Worker 从不通过管道传回 AppKey 或私钥。
 public sealed record FutuSettings(FinancialDataSettings Configuration, string PublicKey);
+// 仅管理员可读取。旧配置可能使用两把公钥，合并时必须明确指定保留哪一把。
+public sealed record FutuConnection(FutuSettings Quote, FutuSettings Account, bool Shared, bool OtherOwner)
+{
+    public bool NeedsChoice => !Shared && Quote.PublicKey.Length>0 && Account.PublicKey.Length>0;
+}
+public sealed record FutuConnectionEdit(FutuEdit Quote,long AccountRevision,bool AccountEnabled,
+    bool AccountConfirmed=false,bool? UseAccountKey=null)
+{
+    public override string ToString() => $"FutuConnectionEdit {{ AccountRevision={AccountRevision}, AccountEnabled={AccountEnabled} }}";
+}
 public sealed record FutuEdit(long Revision, bool Enabled = false, string? AppKey = null, bool Generate = false, bool Clear = false)
 {
     public override string ToString() => $"FutuEdit {{ Revision={Revision}, Enabled={Enabled} }}";

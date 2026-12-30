@@ -215,7 +215,7 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         if (page.Status=="Ok") return;
         throw new CrsException(page.Status switch
         {
-            "NotConfigured" => "请先打开富途账户设置，登记独立的只读 AppKey 并启用。",
+            "NotConfigured" => "请在「富途 Futu」中登记共用 AppKey，勾选本用户账户只读并保存。",
             "Expired" or "ConfigurationChanged" => "账户引用已过期或授权已变更，请重新读取账户列表。",
             "AuthorizationFailed" or "PermissionDenied" => "请核对富途公钥、账户授权及 trade:read 权限。",
             "RateLimited" => "富途读取达到频率限制，请稍后重试。",

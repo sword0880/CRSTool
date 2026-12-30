@@ -111,6 +111,8 @@ internal static class WorkerCommands
         Manage("ProbeFutuTrading", WorkerCommandRoute.FinancialData) with { ConnectedQuery = true },
         Manage("GetPersonalFutu", WorkerCommandRoute.FinancialData),
         Manage("SavePersonalFutu", WorkerCommandRoute.FinancialData),
+        Manage("GetFutuConnection", WorkerCommandRoute.FinancialData),
+        Manage("SaveFutuConnection", WorkerCommandRoute.FinancialData),
         Manage("ReadFutuAccount", WorkerCommandRoute.FinancialData) with { ConnectedQuery = true },
         Query("GetFinancialDataSettings", WorkerCommandRoute.FinancialData) with { Linux = true },
         Manage("SaveFinancialDataSettings", WorkerCommandRoute.FinancialData) with { Linux = true },

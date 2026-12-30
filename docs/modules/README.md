@@ -6,7 +6,8 @@
 
 - [投资账户中心设计方案](INVESTMENT_ACCOUNT_CENTER_DESIGN.md) — 富途、IBKR 只读同步与对账，雪球组合及作者观点关联复盘，包含开发工单与验收矩阵
 - [国家队与市场研究](national-team/README.md) — ETF份额、机构直接持股、披露证据、NAV、减持预警和南向研究
-- [红利低波增强版与雪球作者策略研究](DIVIDEND_LOW_VOLATILITY_DESIGN.md) — 沪深 A 股数据缺口、组合构建、回测验收及管我财、学知利行案例
+- [红利低波增强版与雪球作者策略研究](DIVIDEND_LOW_VOLATILITY_DESIGN.md) — 沪深 A 股数据缺口、组合构建、回测验收及管我财、学知利行、达人知命案例
+- [管我财式 A 股选股需求](VALUE_DIVIDEND_SCREENING_REQUIREMENTS.md) — 低估高息加财务排雷的规则筛选、同花顺数据映射、人工检查表与分阶段验收
 - [雪球观点追踪](XUEQIU_OPINION_TRACKING_DESIGN.md) — 股票观点追踪设计与首版范围
 - [雪球组合追踪](XUEQIU_PORTFOLIO_TRACKING_PLAN.md) — 组合调仓、持仓快照、净值及采集覆盖
 
