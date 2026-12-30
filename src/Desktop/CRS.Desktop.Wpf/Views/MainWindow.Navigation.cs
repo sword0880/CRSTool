@@ -19,7 +19,7 @@ public partial class MainWindow
         foreach(var item in NavigationEntries())
         {
             item.ToolTip ??= item.Content?.ToString();
-            if(item.MenuItems.Count>0 || item==ExtensionsGroup)
+            if(item.MenuItems.Count>0 || item==ExtensionsGroup || item==InvestmentResearchGroup)
             {
                 // 截获折叠态的输入，避免控件自带弹出菜单与分类浮层同时打开。
                 item.PreviewMouseLeftButtonDown+=(_,e)=>

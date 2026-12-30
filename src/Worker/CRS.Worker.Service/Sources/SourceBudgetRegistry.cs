@@ -27,7 +27,7 @@ public sealed class SourceBudgetRegistry : IDisposable
         this.clock = clock ?? TimeProvider.System;
         try
         {
-            foreach (var source in new[] { "SSE", "SZSE", "ISSUER-600153", "ISSUER-601398", "ISSUER-601288", "ISSUER-603195", "EFUNDS", "CNINDEX", "EASTMONEY-SOUTHBOUND", "CNINFO", "HITHINK", "FUTU" })
+            foreach (var source in new[] { "SSE", "SZSE", "ISSUER-600153", "ISSUER-601398", "ISSUER-601288", "ISSUER-603195", "EFUNDS", "CNINDEX", "EASTMONEY-SOUTHBOUND", "CNINFO", "HITHINK", "HITHINK-DUMP", "FUTU" })
             {
                 _=store.Read(source); // 在任何插件/调度启动前验证持久状态，不能把损坏行当成空预算。
                 budgets.Add(source,new());
@@ -56,6 +56,8 @@ public sealed class SourceBudgetRegistry : IDisposable
         // 正式披露平台与其静态原文域名共用冷却，固定文件之外的路径仍由插件拒绝。
         "www.cninfo.com.cn" or "static.cninfo.com.cn" => "CNINFO",
         HithinkHttpClient.Host => "HITHINK",
+        // 全市场文件的预签名下载与 API 分开冷却，下载失败不阻塞行情和报表请求。
+        HithinkDumpClient.BudgetHost => "HITHINK-DUMP",
         FutuQuoteClient.Host => "FUTU",
         _ => throw new ArgumentException("来源域名尚未获准使用共享预算。", nameof(host))
     };

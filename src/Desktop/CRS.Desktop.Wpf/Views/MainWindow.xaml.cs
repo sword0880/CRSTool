@@ -78,6 +78,7 @@ public partial class MainWindow : FluentWindow
         shell.Accounts.ClearForLock();
         forceClose=true;shell.StatusBar.Stop();shell.Settings?.Cleanup.StopTaskMonitoring();taskPageLifetime.Cancel();
         ClearPluginHeader();PluginContent.Content=null;ExtensionsGroup.MenuItems.Clear();
+        InvestmentResearchGroup.MenuItems.Clear();
         foreach (var item in pluginItems)
         {
             Navigation.MenuItems.Remove(item);
@@ -183,6 +184,7 @@ public partial class MainWindow : FluentWindow
         var pluginId = page.PluginId;
         var research = route == MarketResearchRoute;
         var direct = research || pluginId == "crs.xueqiu-watch";
+        var group = pluginId == "crs.equity-research" ? InvestmentResearchGroup : ExtensionsGroup;
         var item = research ? CreateMenuItem("市场研究", SymbolRegular.Search24) : CreateMenuItem(page.Contribution.Title, SymbolRegular.Apps24);
         item.Tag = route; item.ToolTip = page.Contribution.Title;
         item.Click += (_, _) =>
@@ -198,7 +200,7 @@ public partial class MainWindow : FluentWindow
                     Composition.DesktopComposition.Log.LogWarning("插件页面未注册 插件={Plugin:l}", DesktopDiagnostics.PluginId(pluginId));
                     return;
                 }
-                OpenNavigationGroup(direct ? null : ExtensionsGroup);
+                OpenNavigationGroup(direct ? null : group);
                 DesktopDiagnostics.Page(DesktopDiagnostics.PluginId(pluginId));
                 var opening = System.Diagnostics.Stopwatch.StartNew();
                 var view = current.Contribution.CreateView();
@@ -222,7 +224,7 @@ public partial class MainWindow : FluentWindow
         };
         RegisterNavigationLeaf(item); pluginItems.Add(item);
         if (direct) Navigation.MenuItems.Insert(Navigation.MenuItems.IndexOf(ExtensionsGroup), item);
-        else { ExtensionsGroup.MenuItems.Add(item); ExtensionsGroup.Visibility = System.Windows.Visibility.Visible; }
+        else { group.MenuItems.Add(item); group.Visibility = System.Windows.Visibility.Visible; }
     }
 
     internal string? IsolatePluginFailure(Exception error)
@@ -252,9 +254,11 @@ public partial class MainWindow : FluentWindow
         {
             if (ReferenceEquals(activeNavigationItem, item)) activeNavigationItem = null;
             Navigation.MenuItems.Remove(item); ExtensionsGroup.MenuItems.Remove(item); pluginItems.Remove(item);
+            InvestmentResearchGroup.MenuItems.Remove(item);
         }
         foreach (var page in plugins!.Pages.Where(page => page.PluginId == id)) RegisterHostedPluginNavigation(page);
         ExtensionsGroup.Visibility = ExtensionsGroup.MenuItems.Count == 0 ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
+        InvestmentResearchGroup.Visibility = InvestmentResearchGroup.MenuItems.Count == 0 ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
     }
 
     private void ShowPluginManagement()

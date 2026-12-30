@@ -22,6 +22,7 @@ internal static class NavigationSurfaceSmokeChecks
         var builtIn = Find<NavigationViewContentPresenter>(navigation) ?? throw new InvalidOperationException("没有内置内容容器。");
         if (!builtIn.IsVisible || surface.IsVisible) throw new InvalidOperationException("内置页面未独占显示。");
         var extensions = (NavigationViewItem)window.FindName("ExtensionsGroup");
+        var investment = (NavigationViewItem)window.FindName("InvestmentResearchGroup");
         var system = (NavigationViewItem)window.FindName("TasksGroup");
         var wait = System.Diagnostics.Stopwatch.StartNew();
         while (!system.MenuItems.OfType<NavigationViewItem>().Any(item => Equals(item.Content, "插件管理")))
@@ -53,7 +54,12 @@ internal static class NavigationSurfaceSmokeChecks
         var opinions = navigation.MenuItems.OfType<NavigationViewItem>()
             .SingleOrDefault(item => Equals(item.Tag, "crs.xueqiu-watch:opinions"))
             ?? throw new InvalidOperationException("未找到雪球观点追踪的一级入口。");
-        var pages = extensions.MenuItems.OfType<NavigationViewItem>().Where(item => item.Tag is string)
+        var screening = investment.MenuItems.OfType<NavigationViewItem>()
+            .SingleOrDefault(item => Equals(item.Tag, "crs.equity-research:value-dividend"));
+        if ((screening is null) != (investment.Visibility == Visibility.Collapsed))
+            throw new InvalidOperationException("投资研究分组可见性与选股插件状态不符。");
+        var pages = extensions.MenuItems.OfType<NavigationViewItem>()
+            .Concat(investment.MenuItems.OfType<NavigationViewItem>()).Where(item => item.Tag is string)
             .Prepend(opinions).Prepend(research).ToArray();
         var index = 0;
         var portfolioChecked = false;
@@ -75,6 +81,13 @@ internal static class NavigationSurfaceSmokeChecks
             }
             await Task.Delay(350); var original = host.Content;
             if (original is null) throw new InvalidOperationException("实际插件页面未打开。");
+            if (item == screening)
+            {
+                if (original is not FrameworkElement equity || equity.FindName("Stocks") is not System.Windows.Controls.DataGrid ||
+                    equity.FindName("Checklist") is not System.Windows.Controls.DataGrid)
+                    throw new InvalidOperationException("价值红利清单或人工检查表未挂载。");
+                Console.Error.WriteLine("smoke: 价值红利选股页面已挂载");
+            }
             if(original is CRS.Plugin.Wpf.IPluginShellHeader provider && !ReferenceEquals(header.Content,provider.HeaderContent))
                 throw new InvalidOperationException("插件顶栏未移交窗口，或出现重复菜单。");
             foreach (var expanded in new[] { false, true, false, true })

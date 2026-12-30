@@ -29,6 +29,11 @@ public sealed record FutuPermissions(string HongKong, string UnitedStates, int S
 public sealed record FutuSnapshot(string Code, decimal Price, DateTimeOffset? Updated, bool Suspended);
 public sealed record FutuResult(string Status, FutuPermissions? Permissions = null, FutuSnapshot? Snapshot = null);
 
+// 同花顺研究数据集探测：只含字段名、JSON 类型、计数和不超过 3 个截断样本；全市场文件只含下载主机名和过期时间。
+public sealed record FinancialDatasetProbeReport(string Status, int Bytes = 0, int Records = 0, string? DataKind = null,
+    string[]? TopLevel = null, FinancialDatasetProbeField[]? Fields = null, string? LinkHost = null, string? LinkExpiresAt = null);
+public sealed record FinancialDatasetProbeField(string Name, string[] Kinds, int Count, int Nulls, string[] Samples);
+
 // 交易只读诊断：Step 为 accounts、trades 或 cash；Account 是授权账户列表中的序号，不传账户 ID。
 public sealed record FutuTradeProbeRequest(string Step, int Account = 0, string? Market = null, int Days = 30);
 // 报告只含结构、条数、时间范围、状态码和分类标签；不含账户 ID、卡号、金额、订单号或上游错误文本。

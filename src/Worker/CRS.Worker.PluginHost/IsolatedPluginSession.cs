@@ -238,6 +238,9 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
                 .SendNotificationAsync(value.Channel,value.Profile,value.Message,token).ConfigureAwait(false);
         }
         if(message.Command=="FinancialData") return await (context as IBackgroundFinancialDataContext ?? throw new InvalidOperationException()).FetchFinancialDataAsync(RunnerChannel.Data<CRS.Common.Net.FinancialDataRequest>(message),token);
+        // 授权在宿主侧上下文按 Worker 绑定的插件 ID 判断，子进程自报的身份不参与。
+        if(message.Command=="FinancialDataset") return await (context as IBackgroundFinancialDatasetContext ?? throw new InvalidOperationException()).FetchDatasetAsync(RunnerChannel.Data<CRS.Common.Net.FinancialDatasetRequest>(message),token);
+        if(message.Command=="FinancialDump") return await (context as IBackgroundFinancialDatasetContext ?? throw new InvalidOperationException()).StageDumpAsync(RunnerChannel.Data<CRS.Common.Net.FinancialDumpRequest>(message),token);
         var source=context as IBackgroundSourceContext??throw new InvalidOperationException("Source capability unavailable.");
         var request=RunnerChannel.Data<RunnerSource>(message);
         if(message.Command=="SourceImport"){source.ImportSourceState(request.Host,request.State??throw new InvalidDataException());return true;}

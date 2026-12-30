@@ -16,8 +16,11 @@ public sealed partial class FinancialDataService(IFinancialDataSettingsStore sto
     public Task<FinancialDataReply> FetchAsync(string caller, FinancialDataRequest request, CancellationToken token) =>
         FetchPathAsync(caller, PathFor(request), token);
 
-    /// <summary>路径必须由本类按白名单生成。HithinkHttpClient 会再按路由表校验一次。</summary>
-    private async Task<FinancialDataReply> FetchPathAsync(string caller, string path, CancellationToken token)
+    /// <summary>
+    /// 路径必须由本类按白名单生成。HithinkHttpClient 会再按路由表校验一次。
+    /// 80,000 字节上限保证经 Runner 通道回传时不超帧；只在 Worker 内汇总的诊断可放宽。
+    /// </summary>
+    private async Task<FinancialDataReply> FetchPathAsync(string caller, string path, CancellationToken token, int maxBytes = 80000)
     {
         var configuration = store.ReadFinancialData();
         if (!configuration.Settings.Enabled || !configuration.Settings.HasKey) return new("NotConfigured");
@@ -32,7 +35,7 @@ public sealed partial class FinancialDataService(IFinancialDataSettingsStore sto
             try
             {
                 var bytes = await (client ?? new HithinkHttpClient()).GetAsync(path, configuration.Key, token);
-                if (bytes.Length > 80000)
+                if (bytes.Length > maxBytes)
                 {
                     lease.Complete(200);
                     store.RecordFinancialData(revision,"PayloadTooLarge",null);
@@ -46,7 +49,7 @@ public sealed partial class FinancialDataService(IFinancialDataSettingsStore sto
             catch (HithinkFinanceException error)
             {
                 lease.Complete(error.Status is 401 or 403 ? 401 : error.Status);
-                var status = error.Status switch { 401 or 403 => "AuthorizationFailed", 429 => "RateLimited", _ => "Unavailable" };
+                var status = error.Status switch { 401 or 403 => "AuthorizationFailed", 429 => "RateLimited", 404 => "NotReady", _ => "Unavailable" };
                 store.RecordFinancialData(revision,status,null);
                 return new(status);
             }

@@ -49,7 +49,8 @@ if (args is ["--ai-gateway-worker-scm-probe", var gatewayProbePipe])
     return;
 }
 if(args is ["--worker-plugin-discovery"]){await WorkerPluginDiscoveryChecks.RunAsync();return;}
-if(args is ["--financial-data"]){await FinancialDataChecks.RunAsync();await FutuTradingProbeChecks.RunAsync();return;}
+if(args is ["--financial-data"]){await FinancialDataChecks.RunAsync();await FutuTradingProbeChecks.RunAsync();await FinancialDatasetChecks.RunAsync();return;}
+if(args is ["--financial-dataset"]){await FinancialDatasetChecks.RunAsync();return;}
 if(args is ["--futu-trading-probe"]){await FutuTradingProbeChecks.RunAsync();return;}
 if(args is ["--futu-trading-worker", ..]){Environment.ExitCode=await FutuTradingWorkerTool.RunAsync(args[1..]);return;}
 if(args is ["--diagnostic-jobs"]){await DiagnosticJobChecks.RunAsync();return;}

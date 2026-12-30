@@ -108,7 +108,7 @@ internal static class SupervisedRunner
     }
 
     private sealed class RunnerContext(string id,string directory,byte[] sourceKey,RunnerChannel channel,Action<string,string> report)
-        : IBackgroundHostContext,IBackgroundSourceContext,IBackgroundNotificationContext,IBackgroundFinancialDataContext,IBackgroundStartupDiagnostics,IDisposable
+        : IBackgroundHostContext,IBackgroundSourceContext,IBackgroundNotificationContext,IBackgroundFinancialDataContext,IBackgroundFinancialDatasetContext,IBackgroundStartupDiagnostics,IDisposable
     {
         private readonly byte[] key=sourceKey.ToArray();
         public void ReportStartup(BackgroundStartupPhase phase,long elapsedMilliseconds)
@@ -118,6 +118,10 @@ internal static class SupervisedRunner
         }
         public Task<CRS.Common.Net.FinancialDataReply> FetchFinancialDataAsync(CRS.Common.Net.FinancialDataRequest request,CancellationToken token)
             =>channel.CallAsync<CRS.Common.Net.FinancialDataReply>("FinancialData",request,token);
+        public Task<CRS.Common.Net.FinancialDataReply> FetchDatasetAsync(CRS.Common.Net.FinancialDatasetRequest request,CancellationToken token)
+            =>channel.CallAsync<CRS.Common.Net.FinancialDataReply>("FinancialDataset",request,token);
+        public Task<CRS.Common.Net.FinancialDumpReply> StageDumpAsync(CRS.Common.Net.FinancialDumpRequest request,CancellationToken token)
+            =>channel.CallAsync<CRS.Common.Net.FinancialDumpReply>("FinancialDump",request,token);
         public string PluginId=>id;
         public string DataDirectory=>directory;
         public byte[] OpenDataKey()=>key.ToArray();

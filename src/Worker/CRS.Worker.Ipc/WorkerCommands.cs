@@ -114,6 +114,8 @@ internal static class WorkerCommands
         Manage("GetFutuConnection", WorkerCommandRoute.FinancialData),
         Manage("SaveFutuConnection", WorkerCommandRoute.FinancialData),
         Manage("ReadFutuAccount", WorkerCommandRoute.FinancialData) with { ConnectedQuery = true },
+        // 研究数据集 P0 探测，只回传字段结构。同花顺 20 秒超时加来源排队，期限取上限。
+        Manage("ProbeFinancialDataset", WorkerCommandRoute.FinancialData) with { ConnectedQuery = true, Timeout = MaximumProcessingTimeout },
         Query("GetFinancialDataSettings", WorkerCommandRoute.FinancialData) with { Linux = true },
         Manage("SaveFinancialDataSettings", WorkerCommandRoute.FinancialData) with { Linux = true },
         Manage("TestFinancialDataSettings", WorkerCommandRoute.FinancialData) with { ConnectedQuery = true, Linux = true },

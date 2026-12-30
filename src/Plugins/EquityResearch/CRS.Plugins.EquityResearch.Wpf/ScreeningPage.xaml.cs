@@ -1,0 +1,267 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using CRS.Worker.Ipc;
+using Microsoft.Win32;
+
+namespace CRS.Plugins.EquityResearch.Wpf;
+
+internal partial class ScreeningPage : UserControl
+{
+    private readonly ScreeningClient client;
+    private readonly CancellationToken lifetime;
+    private CancellationTokenSource? active;
+    private RunSummary? run;
+    private RowPage? page;
+    private readonly Stack<int> previousOffsets = new();
+
+    public ScreeningPage(ScreeningClient client, CancellationToken lifetime)
+    {
+        InitializeComponent();
+        this.client = client;
+        this.lifetime = lifetime;
+        SetColumns(Stocks, ("名次", "Row.Rank"), ("代码", "Row.Code"), ("名称", "Row.Name"),
+            ("折价", "Discount"), ("股息率", "Yield"), ("结论", "Conclusion"), ("周期复核", "Review"),
+            ("行业", "Industry"), ("PE TTM", "Pe"), ("PB MRQ", "Pb"), ("派息率", "Payout"),
+            ("低谷股息率", "Trough"), ("原因", "Row.Reason"));
+        Stocks.FrozenColumnCount = 3;
+        SetColumns(Counts, ("规则", "Rule"), ("不通过", "Failed"), ("数据缺失", "Missing"), ("未采集", "NotCollected"));
+        SetColumns(Datasets, ("数据集", "Dataset"), ("最近成功（北京时间）", "LastSuccess"),
+            ("行数", "Rows"), ("缺失", "Missing"), ("进度", "Progress"));
+        SetColumns(Changes, ("代码", "Code"), ("变动", "Action"), ("原因", "Reason"));
+        SetEvidenceColumns();
+
+        FailedRule.Items.Add(new ComboBoxItem { Content = "所有淘汰规则" });
+        foreach (var i in Enumerable.Range(1, 14).Except([11, 13]))
+            FailedRule.Items.Add(new ComboBoxItem { Content = Display.Rule($"R{i}"), Tag = $"R{i}" });
+        FailedRule.SelectedIndex = 0;
+        FailedRule.IsEnabled = false;
+        Scope.SelectionChanged += FilterChanged;
+        FailedRule.SelectionChanged += FilterChanged;
+        CycleOnly.Click += FilterChanged;
+        Stocks.SelectionChanged += (_, _) => Open.IsEnabled = Stocks.SelectedItem is StockView;
+        Loaded += (_, _) => RefreshData();
+        Unloaded += (_, _) =>
+        {
+            active?.Cancel();
+            active = null;
+        };
+    }
+
+    private static void SetColumns(DataGrid grid, params (string Title, string Field)[] columns)
+    {
+        grid.AutoGenerateColumns = false;
+        grid.IsReadOnly = true;
+        grid.CanUserAddRows = false;
+        grid.CanUserSortColumns = false; // 分页排序由 Jobs 统一决定。
+        grid.HeadersVisibility = DataGridHeadersVisibility.Column;
+        var text = new Style(typeof(TextBlock));
+        text.Setters.Add(new Setter(MarginProperty, new Thickness(8, 0, 8, 0)));
+        text.Setters.Add(new Setter(VerticalAlignmentProperty, VerticalAlignment.Center));
+        text.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
+        text.Setters.Add(new Setter(ToolTipProperty, new Binding("Text") { RelativeSource = RelativeSource.Self }));
+        foreach (var (title, field) in columns)
+            grid.Columns.Add(new DataGridTextColumn
+            {
+                Header = title, Binding = new Binding(field) { TargetNullValue = "—" },
+                Width = DataGridLength.Auto, MinWidth = 64, MaxWidth = 620, ElementStyle = text
+            });
+    }
+
+    private void Message(string text, bool warning = false)
+    {
+        Status.SetResourceReference(ForegroundProperty, warning ? "BrandStatusWarningBrush" : "BrandStatusInfoBrush");
+        Status.Text = text;
+    }
+
+    private async Task ExecuteAsync(string text, Func<CancellationToken, Task> action, bool export = false)
+    {
+        if (active is not null || lifetime.IsCancellationRequested) return;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        active = request;
+        Workspace.IsEnabled = false;
+        Cancel.Visibility = export ? Visibility.Visible : Visibility.Collapsed;
+        Message(text);
+        try
+        {
+            await action(request.Token);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            if (active == request && !lifetime.IsCancellationRequested) Message("已取消导出。");
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            if (active != request || request.IsCancellationRequested) return;
+            Message(error switch
+            {
+                ScreeningException e => e.Message,
+                BackgroundServiceException { OutcomeUnknown: true } => "保存结果未确认，请重新打开证据卡核对。",
+                BackgroundServiceException e => e.Message,
+                IOException or UnauthorizedAccessException when export && error is not InvalidDataException =>
+                    "无法写入 CSV，请检查目标文件是否被占用及目录权限。",
+                _ => "无法读取筛选数据，请检查插件版本并刷新。"
+            }, true);
+        }
+        finally
+        {
+            if (active == request)
+            {
+                active = null;
+                Workspace.IsEnabled = true;
+                Cancel.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    private void RefreshClick(object sender, RoutedEventArgs e) => RefreshData();
+    private async void RefreshData() => await ExecuteAsync("正在读取筛选结果…", async token =>
+    {
+        Overview.Visibility = Visibility.Visible;
+        Detail.Visibility = Visibility.Collapsed;
+        run = null;
+        AsOf.Text = "等待筛选结果";
+        Total.Text = Eligible.Text = Missing.Text = "—";
+        Portfolio.Text = Parameters.Text = ChangeHint.Text = CoverageHint.Text = "";
+        Preview.Visibility = Visibility.Collapsed;
+        Counts.ItemsSource = Changes.ItemsSource = Datasets.ItemsSource = null;
+        ResetRows();
+        var summary = await client.LatestAsync(token);
+        if (summary is not null)
+        {
+            ShowSummary(summary);
+            run = summary;
+            Filters.IsEnabled = true;
+            await LoadAsync(0, token);
+        }
+        else
+        {
+            Empty.Text = "暂无筛选记录，请先在任务中心完成数据同步和筛选。";
+            Message("尚未生成清单，可在“数据覆盖”查看同步进度。");
+        }
+        CoverageHint.Text = "当前同步进度，与筛选日的冻结数据可能不同。";
+        try
+        {
+            var coverage = await client.CoverageAsync(token);
+            Datasets.ItemsSource = coverage.Select(c => new
+            {
+                c.Dataset, LastSuccess = Display.Time(c.LastSuccess), c.Rows, c.Missing, c.Progress
+            }).ToArray();
+            if (coverage.Length == 0) CoverageHint.Text = "暂无同步记录。";
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+        {
+            CoverageHint.Text = "暂时无法读取数据覆盖情况，请稍后刷新。";
+        }
+    });
+
+    private void ShowSummary(RunSummary summary)
+    {
+        if (string.IsNullOrWhiteSpace(summary.RunId) || summary.Total < 0 ||
+            summary.Eligible < 0 || summary.Eligible > summary.Total || summary.Missing < 0 ||
+            summary.Missing > summary.Total || (summary.PortfolioBuilt && summary.PreviewReason is not null))
+            throw new InvalidDataException();
+        AsOf.Text = $"数据截至 {summary.AsOf:yyyy-MM-dd}    ·    {summary.RuleVersion}    ·    仅供研究";
+        Total.Text = summary.Total.ToString("N0");
+        Eligible.Text = summary.Eligible.ToString("N0");
+        Missing.Text = summary.Missing.ToString("N0");
+        Portfolio.Text = summary.PortfolioBuilt ? "已建影子组合" : summary.PreviewReason is null ? "仅候选清单" : "预览";
+        Preview.Text = summary.PreviewReason ?? "";
+        Preview.Visibility = summary.PreviewReason is null ? Visibility.Collapsed : Visibility.Visible;
+        Parameters.Text = string.Join("    ·    ", summary.Parameters.Select(p => Display.Parameter(p.Key, p.Value)));
+        Counts.ItemsSource = summary.Counts.Select(c => new
+        {
+            Rule = Display.Rule(c.RuleId), c.Failed, c.Missing, c.NotCollected
+        }).ToArray();
+        ChangeHint.Text = summary.PortfolioBuilt ? "本次影子组合调整记录" : "本次未建立影子组合。";
+        Changes.ItemsSource = summary.Changes.Select(c => new
+        {
+            c.Code, Action = c.Action switch
+            {
+                "Keep" => "保留", "Remove" => "剔除", "Add" => "新增", "Replace" => "替换", _ => c.Action
+            }, c.Reason
+        }).ToArray();
+    }
+
+    private RowFilter Filter => new((RowScope)Scope.SelectedIndex, CycleOnly.IsChecked == true,
+        Scope.SelectedIndex == 0 ? null : (FailedRule.SelectedItem as ComboBoxItem)?.Tag as string);
+
+    private void ResetRows()
+    {
+        page = null;
+        previousOffsets.Clear();
+        Stocks.ItemsSource = null;
+        Open.IsEnabled = Previous.IsEnabled = Next.IsEnabled = Export.IsEnabled = false;
+        Range.Text = Empty.Text = "";
+        Filters.IsEnabled = run is not null;
+    }
+
+    private async void FilterChanged(object sender, RoutedEventArgs e)
+    {
+        if (run is null || active is not null) return;
+        await ExecuteAsync("正在更新清单…", async token =>
+        {
+            FailedRule.IsEnabled = Scope.SelectedIndex != 0;
+            if (Scope.SelectedIndex == 0) FailedRule.SelectedIndex = 0;
+            ResetRows();
+            await LoadAsync(0, token);
+        });
+    }
+
+    private async Task LoadAsync(int offset, CancellationToken token)
+    {
+        var data = await client.RowsAsync(run!.RunId, Filter, offset, token);
+        if (page is not null && page.Total != data.Total) throw new InvalidDataException();
+        if (page is not null && offset > page.Offset) previousOffsets.Push(page.Offset);
+        else if (previousOffsets.Count > 0) previousOffsets.Pop();
+        page = data;
+        Stocks.ItemsSource = data.Rows.Select(r => new StockView(r)).ToArray();
+        Stocks.SelectedIndex = data.Rows.Length == 0 ? -1 : 0;
+        if (Stocks.SelectedItem is not null) Stocks.ScrollIntoView(Stocks.SelectedItem);
+        var end = offset + data.Rows.Length;
+        Empty.Text = data.Total == 0 ? "没有符合当前条件的证券。" : "";
+        Range.Text = data.Total == 0 ? "共 0 只" : $"{offset + 1}–{end} / 共 {data.Total:N0} 只";
+        Previous.IsEnabled = previousOffsets.Count > 0;
+        Next.IsEnabled = end < data.Total;
+        Export.IsEnabled = data.Total > 0;
+        Message("双击证券或按 Enter 查看证据卡。导出包含当前筛选条件下的所有页。");
+    }
+
+    private async void NextClick(object sender, RoutedEventArgs e) =>
+        await ExecuteAsync("读取下一页…", token => LoadAsync(page!.Offset + page.Rows.Length, token));
+    private async void PreviousClick(object sender, RoutedEventArgs e) =>
+        await ExecuteAsync("读取上一页…", token => LoadAsync(previousOffsets.Peek(), token));
+
+    private async void ExportClick(object sender, RoutedEventArgs e)
+    {
+        if (page is null || run is null) return;
+        var dialog = new SaveFileDialog
+        {
+            FileName = $"价值红利选股-{run.AsOf:yyyyMMdd}.csv", Filter = "CSV 文件|*.csv", DefaultExt = ".csv"
+        };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        await ExecuteAsync("准备导出…", async token =>
+        {
+            await ScreeningCsv.ExportAsync(client, run, Filter, page.Total, dialog.FileName,
+                count => Message($"正在导出 {count} / {page.Total} 只…"), token);
+            Message($"已导出 {page.Total} 只证券至 {dialog.FileName}");
+        }, export: true);
+    }
+
+    private void CancelClick(object sender, RoutedEventArgs e) => active?.Cancel();
+
+    private void StockDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(Stocks, source) is DataGridRow)
+            OpenClick(sender, e);
+    }
+
+    private void StockKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        OpenClick(sender, e);
+    }
+}

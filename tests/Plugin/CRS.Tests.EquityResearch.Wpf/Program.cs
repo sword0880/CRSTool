@@ -1,0 +1,144 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using CRS.Plugins.EquityResearch;
+using CRS.Plugins.EquityResearch.Wpf;
+using CRS.Worker.Ipc;
+
+internal static class Program
+{
+    private static readonly StockRow First = new("600001.SH", "示例制造", false, true, true, "制造", 1,
+        0.35m, 0.06m, 9, 1, 0.6m, 0.02m);
+    private static readonly StockRow Second = new("000001.SZ", "=测试,\"银行\"", true, true, false, "银行", 2);
+    private static readonly RunSummary Summary = new("sample-1", new(2027, 5, 6), "value-dividend-cn-v1", 3, 2,
+        1, false, [new("R5", 0, 1), new("R7", 0, 0)], [], new() { ["MinYield"] = 0.04m }, "年报覆盖不足");
+    private static bool deny, wrongRun, duplicate, noData;
+    private static int saves;
+    private static ScreeningRequest? lastRows;
+
+    [STAThread]
+    private static void Main()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var client = new ScreeningClient(Respond);
+        var view = new ScreeningPage(client, CancellationToken.None);
+        var host = new Window { Width = 1060, Height = 700, Content = view, ShowActivated = false,
+            ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000 };
+        host.Show();
+        host.UpdateLayout();
+        Check(view.Preview.Text == Summary.PreviewReason && view.Datasets.Items.Count == 1 &&
+            view.Stocks.Items.Count == 1 && view.Next.IsEnabled && !view.Previous.IsEnabled,
+            "预览、覆盖与缩页清单 " + view.Status.Text);
+        Click(view.Next);
+        Check(lastRows?.Offset == 1 && !view.Next.IsEnabled && view.Previous.IsEnabled, "按实际返回行数翻页");
+        Click(view.Open);
+        Check(view.Checklist.Items.Count == 2 && view.SecurityTitle.Text.Contains(Second.Code), "金融股检查范围");
+        Click(view.Back);
+        Click(view.Previous);
+        Click(view.Open);
+        Check(view.Checklist.Items.Count == 7 && view.Rules.Items.Count == 2 && view.Events.Items.Count == 1 &&
+            view.Reports.Items.Count == 1 && view.Valuation.Text.Contains("6.00%"), "证据卡和周期压力复核");
+        Check(Display.Value(new("R9", Outcome.Pass, 15m)) == "15.00%" &&
+            Display.Value(new("R7", Outcome.Pass, 0.04m)) == "4.00%" &&
+            Display.Value(new("R10", Outcome.Missing)) == "—", "百分数、小数与缺失值");
+        view.EvidenceTabs.SelectedIndex = 3;
+        host.UpdateLayout();
+        view.Checklist.SelectedIndex = 6;
+        view.Verdict.SelectedIndex = 2;
+        Click(view.Save);
+        Check(saves == 0, "拒绝无依据保存");
+        view.Note.Text = "核对年报第 10 页";
+        deny = true;
+        Click(view.Save);
+        Check(saves == 1 && view.Status.Text.Contains("管理员") && view.Note.Text.Contains("年报"), "管理员拒绝保留编辑内容");
+        deny = false;
+        Click(view.Save);
+        Check(saves == 2 && view.CheckedAt.Text.Contains("2027-05-07 00:05") && view.Status.Text.Contains("已保存"),
+            "私有通道写入和北京时间回显 " + view.Status.Text);
+        Click(view.Back);
+        view.Scope.SelectedIndex = 1;
+        view.FailedRule.SelectedIndex = 5;
+        Check(lastRows?.Filter is { Scope: RowScope.Excluded, FailedRule: "R5" } && view.Stocks.Items.Count == 0 &&
+            !view.Export.IsEnabled && !view.Open.IsEnabled, "服务端规则过滤与空结果");
+        view.Scope.SelectedIndex = 0;
+        Check(lastRows?.Filter is { Scope: RowScope.Eligible, FailedRule: null }, "切回入选清单清除淘汰规则");
+        noData = true;
+        Click(view.Refresh);
+        Check(view.Datasets.Items.Count == 1 && view.Stocks.Items.Count == 0 && !view.Filters.IsEnabled, "无运行仍能查看覆盖");
+        host.Close();
+        app.Shutdown();
+        ExportChecks(client).GetAwaiter().GetResult();
+    }
+
+    private static void Click(Button button)
+    {
+        if (!button.IsEnabled) throw new Exception("按钮不可用 " + button.Name);
+        button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button));
+    }
+
+    private static Task<BackgroundResponse> Respond(BackgroundRequest request, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var query = JsonSerializer.Deserialize<ScreeningRequest>(request.Payload!, ScreeningProtocol.Json)!;
+        var write = query.Operation == Operation.SaveManualCheck;
+        if (request.PluginId != ScreeningProtocol.PluginId || query.Version != 1 ||
+            request.Command != (write ? WorkerProtocol.PrivatePluginData : "QueryPlugin") ||
+            (query.Operation is not (Operation.GetRun or Operation.GetCoverage) && query.RunId != Summary.RunId))
+            throw new Exception("错误的查询路由");
+        Task<BackgroundResponse> Ok<T>(T data) => Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,
+            request.RequestId, "Ok", Payload: JsonSerializer.Serialize(new Reply<T>(1, data), ScreeningProtocol.Json)));
+        switch (query.Operation)
+        {
+            case Operation.GetCoverage: return Ok(new[] { new Coverage("年报", 34, 1) });
+            case Operation.GetRun: return Ok(noData ? null : Summary);
+            case Operation.GetRows:
+                lastRows = query;
+                if (query.Filter?.Scope == RowScope.Excluded) return Ok(new RowPage(Summary.RunId, 0, 0, []));
+                return Ok(new RowPage(wrongRun ? "sample-2" : Summary.RunId, query.Offset, 2,
+                    [query.Offset == 0 || duplicate ? First : Second]));
+            case Operation.GetSecurity:
+                return Ok(new Evidence(Summary.RunId, query.Code!, [new("R7", Outcome.Pass, 0.06m),
+                    new("R9", Outcome.Missing, Reason: "扣非 ROE 为空")], [new(new(2026, 6, 2), 0.6m, 0m)],
+                    [new(2026, BasicEps: 1m)], [], 10m));
+            case Operation.SaveManualCheck:
+                saves++;
+                if (deny) return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version, request.RequestId, "Forbidden"));
+                if (query.Check?.Item != CheckItem.Cycle || query.Code != First.Code) throw new Exception();
+                return Ok(new SavedCheck(Summary.RunId, query.Code, new(query.Check.Item, query.Check.Decision,
+                    query.Check.Note, new(2027, 5, 6, 16, 5, 0, TimeSpan.Zero))));
+            default: throw new Exception();
+        }
+    }
+
+    private static async Task ExportChecks(ScreeningClient client)
+    {
+        var path = Path.GetTempFileName();
+        Task Export(CancellationToken token = default) => ScreeningCsv.ExportAsync(client, Summary,
+            new(RowScope.Eligible), 2, path, _ => { }, token);
+        try
+        {
+            await Export();
+            var original = File.ReadAllText(path);
+            Check(original.Contains("\"'=测试,\"\"银行\"\"\"") && original.Contains("6%") &&
+                File.ReadAllLines(path).Length == 3, "全分页 CSV、公式防护与引号转义");
+            wrongRun = true;
+            try { await Export(); throw new Exception(); } catch (InvalidDataException) { }
+            wrongRun = false;
+            duplicate = true;
+            try { await Export(); throw new Exception(); } catch (InvalidDataException) { }
+            duplicate = false;
+            try { await Export(new(true)); throw new Exception(); } catch (OperationCanceledException) { }
+            Check(File.ReadAllText(path) == original && Directory.GetFiles(Path.GetDirectoryName(path)!,
+                Path.GetFileName(path) + ".*.tmp").Length == 0, "跨批次、重复行、取消均保留原文件");
+        }
+        finally { File.Delete(path); }
+    }
+
+    private static void Check(bool condition, string label)
+    {
+        if (!condition) throw new Exception(label);
+        Console.WriteLine("PASS 价值红利前台 · " + label);
+    }
+}

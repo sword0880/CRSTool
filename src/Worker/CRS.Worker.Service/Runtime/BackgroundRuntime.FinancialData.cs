@@ -100,6 +100,16 @@ public sealed partial class BackgroundRuntime
             repository.Audit(caller.Sid, request.RequestId, request.Command, report.Status);
             return Reply("Ok", report);
         }
+        if (request.Command == "ProbeFinancialDataset")
+        {
+            FinancialDatasetRequest? dataset;
+            try { dataset = JsonSerializer.Deserialize<FinancialDatasetRequest>(request.Payload ?? ""); }
+            catch (JsonException) { dataset = null; }
+            if (dataset is null) return Reply("InvalidRequest");
+            var report = await financialData.ProbeDatasetAsync(dataset, token);
+            repository.Audit(caller.Sid, request.RequestId, request.Command, report.Status);
+            return Reply("Ok", report);
+        }
         if (request.Command=="SaveFinancialDataSettings")
         {
             var edit=JsonSerializer.Deserialize<FinancialDataEdit>(request.Payload??"")??throw new InvalidDataException();

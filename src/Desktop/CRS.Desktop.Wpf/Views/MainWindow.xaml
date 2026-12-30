@@ -27,6 +27,7 @@
      </ui:NavigationViewItem>
      <!-- 我的助手作为独立一级入口，固定放在扩展工具上方。 -->
      <ui:NavigationViewItem Content="我的助手" TargetPageType="{x:Type ai:AiChatHistoryPage}" Icon="{ui:SymbolIcon Chat24}"/>
+     <ui:NavigationViewItem x:Name="InvestmentResearchGroup" Content="投资研究" Icon="{ui:SymbolIcon DataTrending24}" Click="OnNavigationGroupClick" ToolTip="投资研究" Visibility="Collapsed"/>
      <ui:NavigationViewItem x:Name="ExtensionsGroup" Content="扩展工具" Icon="{ui:SymbolIcon Apps24}" Click="OnNavigationGroupClick" ToolTip="扩展工具" Visibility="Collapsed"/>
      <ui:NavigationViewItem x:Name="TasksGroup" Content="系统管理" Icon="{ui:SymbolIcon Server24}" Click="OnNavigationGroupClick" ToolTip="系统管理">
       <ui:NavigationViewItem.MenuItems>

@@ -42,7 +42,7 @@ internal static class WorkerCommandTableChecks
               WorkerCommands.Find("PutPluginDocument")?.PayloadLimit == 32768 &&
               WorkerCommands.Find("SaveEmailSettings")?.PayloadLimit == 8192, "原有分页、期限和载荷特例保持不变");
         Check(all.Where(x => x.ConnectedQuery).Select(x => x.Name).ToHashSet(StringComparer.Ordinal).SetEquals(
-            ["QueryPlugin", "FetchFinancialData", "TestFinancialDataSettings", "TestFutuSettings", "FetchFutuSnapshot", "ProbeFutuTrading", "ReadFutuAccount"]),
+            ["QueryPlugin", "FetchFinancialData", "TestFinancialDataSettings", "TestFutuSettings", "FetchFutuSnapshot", "ProbeFutuTrading", "ReadFutuAccount", "ProbeFinancialDataset"]),
             "断开即取消的命令与原清单一致");
         Console.WriteLine($"PASS 命令登记表 {passed} 项，共 {all.Count} 条命令。");
     }

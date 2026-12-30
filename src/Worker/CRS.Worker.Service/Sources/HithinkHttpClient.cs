@@ -61,7 +61,7 @@ public sealed class HithinkHttpClient(HttpClient? transport = null)
             catch (InvalidDataException) { throw new HithinkFinanceException("同花顺响应超限。"); }
             using var json = JsonDocument.Parse(bytes);
             var code = json.RootElement.GetProperty("code").GetInt32();
-            if (code != 0) throw new HithinkFinanceException($"同花顺业务错误 {code}。", code switch { 2001 => 401, 2003 or 2004 => 403, 4001 => 429, >= 5000 => 503, _ => 0 });
+            if (code != 0) throw new HithinkFinanceException($"同花顺业务错误 {code}。", code switch { 2001 or 2002 => 401, 2003 or 2004 => 403, 4001 => 429, 4040 => 404, >= 5000 => 503, _ => 0 });
             var kind = json.RootElement.GetProperty("data").ValueKind;
             if (kind != JsonValueKind.Object && (legacy || kind != JsonValueKind.Array)) throw new HithinkFinanceException("同花顺响应数据无效。");
             return bytes;
