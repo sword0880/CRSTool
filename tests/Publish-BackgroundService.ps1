@@ -7,6 +7,8 @@ Import-Module (Join-Path $repository 'tools/release/ReleaseVersions.psm1') -Forc
 if (!$HeartbeatOnly) {
     $etfVersion=Get-CrsReleaseVersion 'crs.national-team'
     $xueqiuVersion=Get-CrsReleaseVersion 'crs.xueqiu-watch'
+    $equityVersion=([xml](Get-Content -Raw -LiteralPath (Join-Path $repository 'src/Plugins/EquityResearch/CRS.Plugins.EquityResearch.Jobs/CRS.Plugins.EquityResearch.Jobs.csproj'))).Project.PropertyGroup.Version | Where-Object { $_ -is [string] } | Select-Object -First 1
+    if ((Get-Content -Raw -LiteralPath (Join-Path $repository 'src/Plugins/EquityResearch/plugin.json') | ConvertFrom-Json).version -cne $equityVersion) { throw '价值红利选股 plugin.json 与 Jobs 项目版本不一致。' }
 }
 Import-Module (Join-Path $repository 'tools/release/WindowsPayload.psm1') -Force
 $output=[IO.Path]::GetFullPath($OutputDirectory)
@@ -82,6 +84,18 @@ if(-not $HeartbeatOnly){
         $xueqiuHashes[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
     }
     $index+=@{id='crs.xueqiu-watch';version=$xueqiuVersion;directory="crs.xueqiu-watch/$xueqiuVersion";files=$xueqiuHashes}
+    # 价值红利选股随 Worker 整包发行，尚未登记为可独立更新的插件通道。
+    $equity=Join-Path $output "Plugins/crs.equity-research/$equityVersion"
+    & (Join-Path $PSScriptRoot 'Publish-EquityResearchPackage.ps1') -OutputDirectory $equity -Configuration $Configuration -BackgroundOnly
+    if ([Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $equity 'CRS.Plugins.EquityResearch.Jobs.dll')).ProductVersion.Split('+')[0] -cne $equityVersion -or
+        (Get-Content -LiteralPath (Join-Path $equity 'plugin.json') -Raw | ConvertFrom-Json).version -cne $equityVersion) { throw 'Equity research Worker assembly/manifest version mismatch.' }
+    if ($SelfContained) { Select-CrsWindowsPayload $equity 'equity-research-worker' $symbols }
+    $equityHashes=@{}
+    foreach($file in Get-ChildItem -LiteralPath $equity -Recurse -File){
+        $relative=[IO.Path]::GetRelativePath($equity,$file.FullName).Replace('\','/')
+        $equityHashes[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+    }
+    $index+=@{id='crs.equity-research';version=$equityVersion;directory="crs.equity-research/$equityVersion";files=$equityHashes}
     ConvertTo-Json -InputObject $index -Depth 9 | Set-Content (Join-Path $output 'trusted-background-plugins.json') -Encoding utf8
 }
 # 所有生成的 Worker 运行载荷均不包含 PowerShell 维护脚本；维护由独立 C# Installer 执行。

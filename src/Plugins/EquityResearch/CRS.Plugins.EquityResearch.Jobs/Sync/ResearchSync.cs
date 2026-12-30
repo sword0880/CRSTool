@@ -57,28 +57,40 @@ internal sealed class ResearchSync(ResearchStore store, IBackgroundFinancialData
         store.UpsertValuations(valuations, Today);
         store.RecordBatch("valuations", Now, "Ok", valuations.Count);
 
-        var financial = industries ? await SyncFinancialAsync(token) : -1;
+        var industry = industries ? await SyncIndustriesAsync(codes.Count, token) : null;
         return string.Create(CultureInfo.InvariantCulture,
-            $"证券 {securities.Count}，估值 {valuations.Count}，金融股 {(financial < 0 ? "未刷新" : financial.ToString(CultureInfo.InvariantCulture))}，请求 {gateway.Requests}，{watch.Elapsed.TotalSeconds:0} 秒");
+            $"证券 {securities.Count}，估值 {valuations.Count}，行业 {industry ?? "未刷新"}，请求 {gateway.Requests}，{watch.Elapsed.TotalSeconds:0} 秒");
     }
 
+    /// <summary>覆盖率低于此值时不替换行业，避免部分成分请求失败把多数股票改成“行业未知”。</summary>
+    internal const decimal MinimumIndustryCoverage = 0.8m;
+
     /// <summary>
-    /// 按同花顺行业指数名称识别金融股。没找到任何金融行业指数时不改动已有标记，并报告失败。
-    /// 行业上限分组暂不使用同花顺行业：一只股票可能属于多个行业指数，P0 尚未确认取哪一级。
+    /// 同花顺行业指数分两级：881xxx 为二级行业，884xxx 为三级行业（2026-12-30 P0 样本：881101 种植业与林业，
+    /// 884001 种子生产）。每只股票只属于一个二级行业，所以行业上限和金融股识别都按二级行业。
+    /// 约 66 个二级行业，每周一刷新一次，约 3 分钟。
     /// </summary>
-    private async Task<int> SyncFinancialAsync(CancellationToken token)
+    private async Task<string> SyncIndustriesAsync(int universe, CancellationToken token)
     {
         var catalog = await gateway.FetchAsync(new(FinancialDatasetRequest.CurrentVersion, "index-catalog", [], Tag: "industry"), token);
-        var indices = catalog is null ? [] : DatasetParser.Indices(catalog).Where(i => DatasetParser.Financial(i.Name)).ToArray();
-        if (indices.Length == 0) { store.RecordBatch("financial", Now, "NotFound", 0); return -1; }
-        var members = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var index in indices)
-            if (await gateway.FetchAsync(new(FinancialDatasetRequest.CurrentVersion, "index-members", [index.Code]), token) is { } body)
-                members.UnionWith(DatasetParser.Members(body));
-        if (members.Count == 0) { store.RecordBatch("financial", Now, "Empty", 0); return -1; }
-        store.ReplaceFinancial(members);
+        var indices = catalog is null ? [] : DatasetParser.Indices(catalog).Where(i => DatasetParser.SecondLevel(i.Code)).ToArray();
+        if (indices.Length == 0) { store.RecordBatch("financial", Now, "NotFound", 0); return "目录为空"; }
+        var members = new Dictionary<string, (string, bool)>(StringComparer.Ordinal);
+        foreach (var index in indices.OrderBy(i => i.Code, StringComparer.Ordinal))
+        {
+            if (await gateway.FetchAsync(new(FinancialDatasetRequest.CurrentVersion, "index-members", [index.Code]), token) is not { } body) continue;
+            // 正常情况下一只股票只出现在一个二级行业；万一重复，按指数代码取第一个，结果稳定。
+            foreach (var code in DatasetParser.Members(body)) members.TryAdd(code, (index.Name, DatasetParser.Financial(index.Name)));
+        }
+        var financial = members.Values.Count(v => v.Item2);
+        if (members.Count < universe * MinimumIndustryCoverage || financial == 0)
+        {
+            store.RecordBatch("financial", Now, "Incomplete", members.Count);
+            return string.Create(CultureInfo.InvariantCulture, $"覆盖 {members.Count}/{universe}，不足，保留原分类");
+        }
+        store.ReplaceIndustries(members);
         store.RecordBatch("financial", Now, "Ok", members.Count);
-        return members.Count;
+        return string.Create(CultureInfo.InvariantCulture, $"{indices.Length} 个，覆盖 {members.Count}，金融股 {financial}");
     }
 
     // ---- 全市场文件 ----
@@ -155,42 +167,48 @@ internal sealed class ResearchSync(ResearchStore store, IBackgroundFinancialData
         var asOf = store.LatestBarDate() ?? throw new GatewayStopException("NoBars");
         var input = Screening.Input(store, asOf, []);
         var candidates = ValueDividendScreen.Prefilter(input);
+        var candidateSet = candidates.ToHashSet(StringComparer.Ordinal);
         var latest = Screening.LatestFiscalYear(asOf);
+        var allYears = Enumerable.Range(latest - StatementYears + 1, StatementYears).Reverse().ToArray();
 
-        // 年报：按 10 只一批请求近 5 年，三张表各一次。
-        var pending = candidates.Where(c => !store.Attempted(c, "statements", latest)).ToArray();
+        // 年报：按 10 只一批请求近 5 年，三张表各一次。每批的写入和请求记录在同一批次内提交。
+        var reported = store.Attempts("statements");
         var statements = 0;
-        foreach (var chunk in pending.Chunk(StatementBatch))
+        foreach (var chunk in candidates.Where(c => !reported.Contains((c, latest))).Chunk(StatementBatch))
         {
             if (watch.Elapsed > Budget) break;
             foreach (var part in new[] { StatementPart.Income, StatementPart.Balance, StatementPart.CashFlow })
                 statements += await FetchStatementsAsync(chunk, part, token);
-            foreach (var code in chunk) store.RecordAttempt(code, "statements", latest, Now);
+            store.RecordAttempts(chunk, "statements", [latest], Now);
+            foreach (var code in chunk) reported.Add((code, latest));
         }
 
-        // 扣非 ROE：先查最新年度（R9），通过全部年报规则的再补齐其余 4 年（折价排序）。
+        // 扣非 ROE：先查最新年度（R9），通过其余年报规则的再补齐 5 年（折价排序）。
         var withReports = Screening.Input(store, asOf, []);
-        var rules = ValueDividendScreen.Run(withReports with { Securities = withReports.Securities.Where(s => candidates.Contains(s.Security.Code)).ToArray() });
+        var rules = ValueDividendScreen.Run(withReports with { Securities = withReports.Securities.Where(s => candidateSet.Contains(s.Security.Code)).ToArray() });
         var needsAll = rules.Securities.Where(s => s.Rules.Where(r => r.RuleId != "R9" && r.RuleId != "R15")
             .All(r => r.Outcome is RuleOutcome.Pass or RuleOutcome.NotApplicable)).Select(s => s.Code).ToHashSet(StringComparer.Ordinal);
+        var attempted = store.Attempts("indicators");
         var indicators = 0;
         foreach (var code in candidates)
         {
-            var years = needsAll.Contains(code) ? Enumerable.Range(latest - StatementYears + 1, StatementYears).Reverse() : [latest];
+            if (watch.Elapsed > Budget) break;
+            var years = (needsAll.Contains(code) ? allYears : [latest]).Where(y => !attempted.Contains((code, y))).ToArray();
+            if (years.Length == 0) continue;
+            var results = new List<(int, decimal?, bool)>();
             foreach (var year in years)
             {
-                if (watch.Elapsed > Budget) goto done;
-                if (store.Attempted(code, "indicators", year)) continue;
                 var body = await gateway.FetchAsync(new(FinancialDatasetRequest.CurrentVersion, "indicators", [code],
                     Report: year.ToString(CultureInfo.InvariantCulture) + "-4"), token);
-                if (body is not null) { store.UpsertIndicator(code, year, DatasetParser.DeductedRoe(body)); indicators++; }
-                store.RecordAttempt(code, "indicators", year, Now);
+                results.Add((year, body is null ? null : DatasetParser.DeductedRoe(body), body is not null));
+                if (body is not null) indicators++;
             }
+            store.SaveIndicators(code, results, Now);
+            foreach (var year in years) attempted.Add((code, year));
         }
-        done:
-        var remaining = candidates.Count(c => !store.Attempted(c, "statements", latest)) +
-            candidates.Count(c => !store.Attempted(c, "indicators", latest)) +
-            needsAll.Sum(c => Enumerable.Range(latest - StatementYears + 1, StatementYears).Count(y => !store.Attempted(c, "indicators", y)));
+
+        var remaining = candidates.Count(c => !reported.Contains((c, latest))) +
+            candidates.Sum(c => (needsAll.Contains(c) ? allYears : [latest]).Count(y => !attempted.Contains((c, y))));
         store.RecordBatch("financials", Now, remaining == 0 ? "Ok" : "Partial", statements + indicators);
         return (string.Create(CultureInfo.InvariantCulture,
             $"候选 {candidates.Count}，年报 {statements} 行，扣非 ROE {indicators} 期，剩余 {remaining}，请求 {gateway.Requests}，{watch.Elapsed.TotalSeconds:0} 秒"), remaining);
@@ -205,7 +223,7 @@ internal sealed class ResearchSync(ResearchStore store, IBackgroundFinancialData
             var body = await gateway.FetchAsync(new(FinancialDatasetRequest.CurrentVersion, dataset, codes, Period: "annual", Limit: StatementYears), token);
             if (body is null) return 0;
             var rows = DatasetParser.Statements(body, part);
-            foreach (var row in rows) store.UpsertReport(row.Code, row.Year, row.Disclosed, part, row.Values);
+            store.SaveStatements(part, rows.Select(r => (r.Code, r.Year, r.Disclosed, (IReadOnlyDictionary<string, decimal?>)r.Values)).ToArray());
             return rows.Count;
         }
         catch (PayloadTooLargeException) when (codes.Length > 1)

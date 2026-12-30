@@ -43,14 +43,16 @@ internal static class Screening
         if (priced < total * 0.95m) return string.Create(CultureInfo.InvariantCulture, $"筛选日收盘价覆盖 {priced}/{total}");
         var latest = LatestFiscalYear(asOf);
         var candidates = ValueDividendScreen.Prefilter(input);
-        var missing = candidates.Count(c => !store.Attempted(c, "statements", latest));
+        var reported = store.Attempts("statements");
+        var attempted = store.Attempts("indicators");
+        var missing = candidates.Count(c => !reported.Contains((c, latest)));
         if (missing > 0) return string.Create(CultureInfo.InvariantCulture, $"候选股年报未取完 {missing}/{candidates.Count}");
-        var noRoe = candidates.Count(c => !store.Attempted(c, "indicators", latest));
+        var noRoe = candidates.Count(c => !attempted.Contains((c, latest)));
         if (noRoe > 0) return string.Create(CultureInfo.InvariantCulture, $"候选股扣非 ROE 未取完 {noRoe}/{candidates.Count}");
         if (store.LastSuccess("financial") is null) return "金融股尚未识别";
         // 进入组合的股票需要 5 年扣非 ROE 才能排序；Core 已把缺年份的记为无法排名，这里只检查请求是否完成。
         var ranked = result.Securities.Where(s => s.Eligible).Select(s => s.Code);
-        var incomplete = ranked.Count(c => Enumerable.Range(latest - 4, 5).Any(y => !store.Attempted(c, "indicators", y)));
+        var incomplete = ranked.Count(c => Enumerable.Range(latest - 4, 5).Any(y => !attempted.Contains((c, y))));
         if (incomplete > 0) return string.Create(CultureInfo.InvariantCulture, $"合格股 5 年扣非 ROE 未取完 {incomplete}");
         return null;
     }

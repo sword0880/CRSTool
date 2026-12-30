@@ -292,10 +292,10 @@ public static class ValueDividendScreen
 |---|---|---|---|
 | W1 | Worker 网关：§3 全部，含诊断命令和测试 | 无 | Claude。**代码和测试已完成，未部署**。下载主机白名单为空，P0 前一律拒绝下载 |
 | W1-D | 部署 W1 到本机 Worker，跑 P0 探测，回填本文和需求文档的待核项 | W1 | Claude |
-| W2 | 插件接入：三层项目骨架、`plugin.json`、登记约 40 个文件（插件注册表、桌面渠道、发布脚本和流水线、冷快照导出、Linux 宿主、导航） | 无，可与 W1 并行 | Claude。登记点多，漏一处会在打包或恢复时出错 |
+| W2 | 插件接入：Jobs 项目、`plugin.json` 后台入口、Worker 整包打包 | 无，可与 W1 并行 | Claude。**完成，未部署**，见 §12。独立更新通道（`PluginRegistry`）暂不登记 |
 | W3 | Core 规则引擎：§5 | 无，可立即开始 | **适合交给 GPT**，见 §9.1 |
-| W4 | Parquet 导入器 | W1-D 确认文件结构和压缩格式 | **适合交给 GPT**，见 §9.2 |
-| W5 | 存储、同步任务、查询接口：§4.2–§4.4 | W1、W2、W3 | Claude |
+| W4 | Parquet 导入器 | W1-D | Claude 已随 W2 完成（`Import/DumpReader.cs`）。§9.2 任务说明作废 |
+| W5 | 存储、同步任务、查询接口：§4.2–§4.4 | W1、W2、W3 | Claude。与 W2 一起完成 |
 | W6 | 桌面页面 | 无 | GPT。**已有初版**（`CRS.Plugins.EquityResearch.Wpf`，用模拟管道响应测试），接口见 §4.4。W5 联调前不再扩展页面功能 |
 | W7 | 端到端验证、部署、首次全市场运行 | 全部 | Claude |
 
@@ -325,7 +325,9 @@ public static class ValueDividendScreen
 
 完整说明见 [Core 任务说明](VALUE_DIVIDEND_CORE_TASK.md)。说明里写死了每条规则的计算式、结论顺序、原因文字，给出了基准样本、23 个单项用例和 8 个组合用例的预期值。可以直接整份交给 GPT。
 
-### 9.2 任务二：Parquet 导入器（W4，等 W1-D 后开始）
+### 9.2 任务二：Parquet 导入器（已作废）
+
+> 已由 Claude 随 W2 实现，见 §12。以下保留原始说明，供对照，不要再交给外部开发者。
 
 **目标。** 在 Jobs 项目中实现两个读取器，把 `daily-k` 和 `adjustment-factors` 两种 Parquet 文件流式解析为 `DailyBar` 和 `CashEvent` 行。
 
@@ -356,7 +358,44 @@ public static class ValueDividendScreen
 
 已通过的回归：`--financial-data`、`--command-table`、`--supervised-plugins`（27 项）、`CRS.Tests.WorkerEtf --source-budget`（86 项）、Linux Worker 构建、`Verify-ProjectGraph`。
 
-## 11. 待 P0 确认
+## 11. W1-D 实测记录（2026-12-30，已安装 Worker 2.0.49）
+
+用 `CRS.Tests.Background --financial-dataset-worker` 逐项探测，每次一个请求。
+
+| 数据集 | 结论 |
+|---|---|
+| 证券表 | `data.item[]`。`list_date` 为 `yyyy-MM-dd` 字符串，`end_date`、`last_trade_date` 为 null。300 行约 63 KB，所以分页取 300 行，不能用 1000 |
+| 估值快照 | `data.item[]`，另有 `timestamp`、`total`。`pe_ttm`、`pb_mrq` 为数字倍数，样本无空值 |
+| 三张报表 | `data.item[].item[]`。`fiscal_year` 为数字，`fiscal_period` 为 `FY`，`period` 为 `annual`，`report_date_ms` 为披露日期。金额单位为元，`basic_eps` 为元/股（格力 2025 年为 5.2） |
+| `total_debt` | 格力 2025 年 2,415.8 亿元，约为总资产的 62%，**是负债合计，不是有息负债**。R11 净现金按设计无法使用，保持只展示，页面应注明 |
+| 财务指标 | `data.abilities[].indicators[]`，`value` 为百分数字符串，可为 null |
+| 行业指数目录 | `tag=industry` 共 320 个，回复 14.8 KB。`881xxx` 为二级行业，`884xxx` 为三级行业 |
+| 行业成分 | `data.item[]`，有 `thscode`、`ticker`。881101 种植业与林业 29 只，881155 银行 42 只 |
+| 全市场文件 | 三个接口的预签名链接都在 `o.thsi.cn`，已写入白名单。回复另有 `expires_in_seconds` |
+
+**仍待确认。** Parquet 实际的列类型和压缩格式，以及 `per_share_bonus` 的单位，要等第一次真正下载文件后确认。2.0.50 升级失败后，本机 Worker 已恢复到 2.0.49，这个版本没有下载白名单，所以还没下载到真实文件。读取器已按以下方式兼容：数值列接受 double、float、decimal、int、long；字符串列接受 Parquet.Net 6 报告的 `ReadOnlyMemory<char>`；遇到复权价格或非人民币直接报错。
+
+## 12. W2 实现记录
+
+| 内容 | 位置 |
+|---|---|
+| 后台入口与五个任务 | `CRS.Plugins.EquityResearch.Jobs/EquityResearchBackgroundEntry.cs`。计划默认关闭，需要管理员在任务中心创建；10 年日线全量只能手动触发 |
+| 网关状态处理 | `Sources/ResearchGateway.cs`，按 §3.1 的状态表映射成任务结果 |
+| JSON 解析 | `Sources/DatasetParser.cs`，字段名来自 §11 实测 |
+| Parquet 读取 | `Import/DumpReader.cs`，Parquet.Net 6.1.0（MIT，纯托管） |
+| 私有库 | `Storage/ResearchStore.cs`、`ResearchStore.Runs.cs`。日线只保留 60 个自然日 |
+| 同步与筛选 | `Sync/ResearchSync.cs`、`Sync/Screening.cs`。每次执行限时 12 分钟，用 `fetch_attempt` 记录续跑进度 |
+| 打包 | `tests/Publish-EquityResearchPackage.ps1`，由 `Publish-BackgroundService.ps1` 打进 Worker 整包 |
+| 测试 | `CRS.Tests.EquityResearch.Jobs`（合成 3,500 只证券，全流程约 30 秒）；`CRS.Tests.Background --equity-research-runner <发布目录>`（真实 Runner 进程） |
+
+**与设计的差异：**
+
+- **行业分组用同花顺二级行业。** P0 实测 `tag=industry` 共 320 个指数，分两级：`881xxx` 为二级行业（例如 881101 种植业与林业、881155 银行，42 只），`884xxx` 为三级行业（例如 884001 种子生产）。一只股票只属于一个二级行业，所以行业上限和金融股识别都按 881 级。每周一刷新，约 66 次请求。成分覆盖不到证券总数的 80%，或者没有识别出任何金融行业时，保留原分类不替换。
+- **冷恢复快照不包含研究库。** `WindowsSnapshotFormat` 只导出固定的几个库，`plugins/crs.equity-research/research.db` 不在其中。研究库里的数据都来自同花顺公开数据，恢复后重新运行同步任务就能重建；人工检查结论会丢失，需要时先从桌面导出 CSV。
+- 插件**没有**登记进 `PluginRegistry`，只能随 Worker 整包发行，不能单独更新。登记会改变 Worker 核心指纹计算和独立发行流水线，等首版稳定后再做。
+- 每次筛选完整保存 Core 输入的压缩 JSON，用于复现。
+
+## 13. 待 P0 确认
 
 | 项目 | 影响 |
 |---|---|

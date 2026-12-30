@@ -101,16 +101,16 @@ internal sealed partial class ResearchStore : IDisposable
     }
 
     /// <summary>
-    /// 金融股标记整体替换。只在取得了金融行业成分后调用；没有成分时保留原标记，不能把所有股票改成非金融。
+    /// 行业和金融股标记整体替换。调用方先确认覆盖率足够；不在映射里的股票行业清空、记为非金融。
     /// </summary>
-    public void ReplaceFinancial(IReadOnlyCollection<string> codes)
+    public void ReplaceIndustries(IReadOnlyDictionary<string, (string Industry, bool Financial)> members)
     {
         using var transaction = db.BeginTransaction();
-        Execute("UPDATE security SET is_financial=0", transaction);
-        using (var command = Command("UPDATE security SET is_financial=1 WHERE code=$code", transaction))
-            foreach (var code in codes)
+        Execute("UPDATE security SET industry=NULL, is_financial=0", transaction);
+        using (var command = Command("UPDATE security SET industry=$industry, is_financial=$financial WHERE code=$code", transaction))
+            foreach (var (code, (industry, financial)) in members)
             {
-                Bind(command, ("$code", code));
+                Bind(command, ("$code", code), ("$industry", industry), ("$financial", financial ? 1 : 0));
                 command.ExecuteNonQuery();
             }
         transaction.Commit();
@@ -175,18 +175,41 @@ internal sealed partial class ResearchStore : IDisposable
 
     // ---- 年报、指标、请求记录 ----
 
-    public void UpsertReport(string code, int year, DateOnly? disclosed, StatementPart part, IReadOnlyDictionary<string, decimal?> values)
+    /// <summary>一个批次的报表行在一个事务里写入。逐行提交在 synchronous=FULL 下每行一次 fsync，全市场同步会慢到超时。</summary>
+    public void SaveStatements(StatementPart part, IReadOnlyList<(string Code, int Year, DateOnly? Disclosed, IReadOnlyDictionary<string, decimal?> Values)> rows)
     {
         var columns = Columns(part);
-        using var transaction = db.BeginTransaction();
-        Execute("INSERT OR IGNORE INTO annual_report(code,fiscal_year) VALUES($code,$year)", transaction, ("$code", code), ("$year", year));
         var sets = string.Join(',', columns.Select(c => $"{c}=${c}"));
-        using (var command = Command($"UPDATE annual_report SET {sets}, report_date=coalesce($disclosed,report_date) WHERE code=$code AND fiscal_year=$year", transaction))
+        using var transaction = db.BeginTransaction();
+        using var insert = Command("INSERT OR IGNORE INTO annual_report(code,fiscal_year) VALUES($code,$year)", transaction);
+        using var update = Command($"UPDATE annual_report SET {sets}, report_date=coalesce($disclosed,report_date) WHERE code=$code AND fiscal_year=$year", transaction);
+        foreach (var row in rows)
         {
-            Bind(command, ("$code", code), ("$year", year), ("$disclosed", Text(disclosed)));
-            foreach (var column in columns) Bind(command, ("$" + column, Text(values.GetValueOrDefault(column))));
-            command.ExecuteNonQuery();
+            Bind(insert, ("$code", row.Code), ("$year", row.Year));
+            insert.ExecuteNonQuery();
+            Bind(update, ("$code", row.Code), ("$year", row.Year), ("$disclosed", Text(row.Disclosed)));
+            foreach (var column in columns) Bind(update, ("$" + column, Text(row.Values.GetValueOrDefault(column))));
+            update.ExecuteNonQuery();
         }
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// 一只股票的若干期扣非 ROE 与请求记录一起写入。Fetched=false 表示网关返回 NotReady，只记录尝试、不写值。
+    /// </summary>
+    public void SaveIndicators(string code, IReadOnlyList<(int Year, decimal? Value, bool Fetched)> rows, DateTimeOffset at)
+    {
+        using var transaction = db.BeginTransaction();
+        using var upsert = Command("""
+            INSERT INTO indicator VALUES($code,$year,$roe)
+            ON CONFLICT(code,fiscal_year) DO UPDATE SET deducted_roe_percent=excluded.deducted_roe_percent
+            """, transaction);
+        foreach (var row in rows.Where(r => r.Fetched))
+        {
+            Bind(upsert, ("$code", code), ("$year", row.Year), ("$roe", Text(row.Value)));
+            upsert.ExecuteNonQuery();
+        }
+        RecordAttempts([code], "indicators", rows.Select(r => r.Year).ToArray(), at, transaction);
         transaction.Commit();
     }
 
@@ -197,23 +220,36 @@ internal sealed partial class ResearchStore : IDisposable
         _ => ["operating_cash_flow", "capital_expenditure", "dividend_interest_cash"]
     };
 
-    public void UpsertIndicator(string code, int year, decimal? deductedRoePercent) => Execute("""
-        INSERT INTO indicator VALUES($code,$year,$roe)
-        ON CONFLICT(code,fiscal_year) DO UPDATE SET deducted_roe_percent=excluded.deducted_roe_percent
-        """, null, ("$code", code), ("$year", year), ("$roe", Text(deductedRoePercent)));
-
     /// <summary>
-    /// 记录一次已完成的请求。同花顺返回空值或缺年份时也记录，避免每次任务重复请求同一缺口。
-    /// fiscal_year 对报表批量请求记为请求时预期的最新年度。
+    /// 记录已完成的请求。同花顺返回空值或缺年份时也记录，避免每次任务重复请求同一缺口。
+    /// 报表批量请求的 fiscal_year 记为请求时预期的最新年度。
     /// </summary>
-    public void RecordAttempt(string code, string dataset, int year, DateTimeOffset at) => Execute("""
-        INSERT INTO fetch_attempt VALUES($code,$dataset,$year,$at)
-        ON CONFLICT(code,dataset,fiscal_year) DO UPDATE SET attempted_utc=excluded.attempted_utc
-        """, null, ("$code", code), ("$dataset", dataset), ("$year", year), ("$at", Text(at)));
+    public void RecordAttempts(IReadOnlyList<string> codes, string dataset, IReadOnlyList<int> years, DateTimeOffset at,
+        SqliteTransaction? outer = null)
+    {
+        using var transaction = outer is null ? db.BeginTransaction() : null;
+        using var command = Command("""
+            INSERT INTO fetch_attempt VALUES($code,$dataset,$year,$at)
+            ON CONFLICT(code,dataset,fiscal_year) DO UPDATE SET attempted_utc=excluded.attempted_utc
+            """, outer ?? transaction);
+        foreach (var code in codes)
+            foreach (var year in years)
+            {
+                Bind(command, ("$code", code), ("$dataset", dataset), ("$year", year), ("$at", Text(at)));
+                command.ExecuteNonQuery();
+            }
+        transaction?.Commit();
+    }
 
-    public bool Attempted(string code, string dataset, int year) =>
-        Scalar("SELECT 1 FROM fetch_attempt WHERE code=$code AND dataset=$dataset AND fiscal_year=$year", null,
-            ("$code", code), ("$dataset", dataset), ("$year", year)) is not null;
+    /// <summary>某数据集已请求过的（代码, 年度）。一次读出，避免逐只查询。</summary>
+    public HashSet<(string Code, int Year)> Attempts(string dataset)
+    {
+        using var command = Command("SELECT code,fiscal_year FROM fetch_attempt WHERE dataset=$dataset", null, ("$dataset", dataset));
+        using var reader = command.ExecuteReader();
+        var set = new HashSet<(string, int)>();
+        while (reader.Read()) set.Add((reader.GetString(0), reader.GetInt32(1)));
+        return set;
+    }
 
     /// <summary>已请求过年报的股票。没有年报的淘汰项在界面上显示为“未请求”，与“已请求但缺失”分开。</summary>
     public HashSet<string> CollectedCodes() => Strings("SELECT DISTINCT code FROM fetch_attempt WHERE dataset='statements'").ToHashSet(StringComparer.Ordinal);
@@ -259,13 +295,17 @@ internal sealed partial class ResearchStore : IDisposable
         return result;
     }
 
-    /// <summary>证据卡需要的附加原值：年报中 Core 不使用的分红及利息支出合计、披露日期。</summary>
-    public Dictionary<int, (decimal? DividendInterestCash, DateOnly? Disclosed)> ReportExtras(string code)
+    /// <summary>证据卡需要、Core 不使用的原值：现金流量表“分配股利、利润或偿付利息支付的现金”。按代码、年度一次读出。</summary>
+    public Dictionary<string, Dictionary<int, decimal?>> ReportExtras()
     {
-        var result = new Dictionary<int, (decimal?, DateOnly?)>();
-        using var command = Command("SELECT fiscal_year,dividend_interest_cash,report_date FROM annual_report WHERE code=$code", null, ("$code", code));
+        var result = new Dictionary<string, Dictionary<int, decimal?>>(StringComparer.Ordinal);
+        using var command = Command("SELECT code,fiscal_year,dividend_interest_cash FROM annual_report");
         using var reader = command.ExecuteReader();
-        while (reader.Read()) result[reader.GetInt32(0)] = (Number(reader, 1), Date(reader, 2));
+        while (reader.Read())
+        {
+            if (!result.TryGetValue(reader.GetString(0), out var years)) result[reader.GetString(0)] = years = [];
+            years[reader.GetInt32(1)] = Number(reader, 2);
+        }
         return result;
     }
 

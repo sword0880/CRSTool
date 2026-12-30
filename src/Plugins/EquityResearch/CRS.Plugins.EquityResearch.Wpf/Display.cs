@@ -5,7 +5,7 @@ namespace CRS.Plugins.EquityResearch.Wpf;
 internal static class Display
 {
     public static readonly string[] Names = ["上市时长", "风险警示", "估算总市值", "日均成交额", "市盈率",
-        "市净率", "股息率", "连续分红", "扣非加权 ROE", "自由现金流扣除分红", "现金减负债", "应收与营收增速差",
+        "市净率", "股息率", "连续分红", "扣非加权 ROE", "自由现金流扣除分红", "现金减负债合计", "应收与营收增速差",
         "人工排查", "利润派息率", "低谷股息率"];
 
     public static string Rule(string id) =>
@@ -73,7 +73,7 @@ internal static class Display
             "R8" => "近 3 个完整自然年每年均有现金分红",
             "R9" => "最近年报扣非加权 ROE > 0",
             "R10" => "三年自由现金流合计 ≥ 对应现金分红合计",
-            "R11" => "年报现金减负债，仅作参考",
+            "R11" => "年报现金减负债合计（同花顺无有息负债分项，不是净现金），仅作参考",
             "R12" => Limit("MaxReceivableGap", "应收账款增速减营业收入增速"),
             "R13" => "在人工检查中核对商誉、存货、受限资金和质押",
             "R14" => Limit(financial ? "MinPayoutFinancial" : "MinPayout", "三年每股现金分红与对应每股收益之比"),

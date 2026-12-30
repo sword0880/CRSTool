@@ -151,7 +151,9 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Worker.Service | CRS.Worker.Storage.PostgreSql, CRS.Worker.Storage.Contracts, CRS.Worker.Storage.SqlCipher, CRS.ExchangeRates, CRS.Storage.Files, CRS.Worker.PluginHost, CRS.Worker.Ipc, CRS.Update.Core, CRS.Notifications | Windows Service 与 Quartz 调度。仅 EnablePostgreSql=true 构建可启用外部任务和预算库 |
 | CRS.Worker.Service.Linux | CRS.Worker.Storage.Contracts, CRS.Worker.Storage.SqlCipher, CRS.ExchangeRates, CRS.Storage.Files, CRS.Worker.Ipc.Linux, CRS.Worker.PluginHost, CRS.Update.Core | Linux 试运行宿主，以 cgroup v2 监督独立 Runner，复用 Quartz、加密仓储与持久管理命令。首装核对全包指纹，systemd 提供主机绑定凭据。空库首装默认离线。业务调度和恢复首装初始暂停计划。联网、SMTP 和 Webhook 可在首装时选择或在原机事务中调整，包升级保留已登记的配置。面向本机 root 提供失败通知只读查询和调度模式下的雪球登录设置。与 Windows 冷备导出共享认证传输、清单格式、数据库检查和原件对账。 |
 | CRS.Plugins.Demo | CRS.Plugin.Wpf | 桌面页面验证插件 |
-| CRS.Plugins.EquityResearch.Wpf | CRS.Worker.Ipc, CRS.Plugin.Wpf | 价值红利选股清单、证据卡、人工检查与 CSV 导出；经 IPC 读取，前后台协议链接 `ScreeningProtocol.cs`。后台 Jobs 尚未接入 |
+| CRS.Plugins.EquityResearch.Core | 无 | 价值红利选股规则 R1–R15、ROE 折价排序与年度调仓纯函数 |
+| CRS.Plugins.EquityResearch.Jobs | CRS.Plugins.EquityResearch.Core, CRS.Worker.Abstractions | 经 Worker 研究数据网关同步同花顺数据，读取全市场 Parquet，私有 SQLCipher 研究库、筛选运行与查询协议 |
+| CRS.Plugins.EquityResearch.Wpf | CRS.Worker.Ipc, CRS.Plugin.Wpf | 价值红利选股清单、证据卡、人工检查与 CSV 导出；经 IPC 读取，前后台协议链接 `ScreeningProtocol.cs` |
 | CRS.Plugins.Heartbeat | CRS.Worker.Abstractions | 后台心跳插件 |
 | CRS.Plugins.NationalTeam.Core | CRS.Common | ETF 领域与只读契约文件实体归属 Core；无跨项目源码链接 |
 | CRS.Plugins.NationalTeam.Jobs | CRS.Storage.Native, CRS.Plugins.NationalTeam.Core, CRS.Worker.Abstractions, CRS.Plugin.Abstractions, CRS.Common, CRS.Documents | 后台采集、市场库、来源策略及查询 |
@@ -172,6 +174,8 @@ WPF 进程级生命周期由 `CRS.DesktopClient.Services.DesktopLifecycle` 单�
 | CRS.Tests.IndustryPe | 行业公布PE、修订、来源与历史位置 |
 | CRS.Tests.SectorResearch | 行业质量、估值研究与反方规则 |
 | CRS.Tests.SectorUi | 行业研究界面、分类导航与查询取消 |
+| CRS.Tests.EquityResearch | 价值红利规则引擎的基准样本、单项与组合用例 |
+| CRS.Tests.EquityResearch.Jobs | 价值红利后台的 Parquet 导入、私有库、同步续跑、覆盖率预览与查询协议，使用模拟网关 |
 | CRS.Tests.EquityResearch.Wpf | 价值红利选股页面、协议序列化与模拟管道响应 |
 | CRS.Storage.Transfer | 独立维护工具和 API，SQLCipher 迁移、PostgreSQL 加密备份、定时回滚演练、失败告警与提交后复核。命令不启用目标，不参与 Worker 发行 |
 | CRS.Tests.PostgreSql | 任务和预算联合契约、故障和重启验证。另用合成税务交易、雪球和国家队资料做双库仓储回归 |

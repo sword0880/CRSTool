@@ -95,6 +95,9 @@ internal static class DatasetParser
         indexName.Contains("证券", StringComparison.Ordinal) || indexName.Contains("多元金融", StringComparison.Ordinal) ||
         indexName.Contains("非银金融", StringComparison.Ordinal);
 
+    /// <summary>同花顺二级行业指数代码以 881 开头，三级行业以 884 开头。</summary>
+    public static bool SecondLevel(string indexCode) => indexCode.StartsWith("881", StringComparison.Ordinal) && indexCode.EndsWith(".TI", StringComparison.Ordinal);
+
     internal static bool Stock(string code) =>
         code.Length == 9 && code.AsSpan(0, 6).ContainsAnyExceptInRange('0', '9') == false && code[6..] is ".SH" or ".SZ";
 

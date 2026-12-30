@@ -30,7 +30,9 @@ internal sealed partial class ResearchStore
         var built = result.PortfolioBuilt && preview is null;
         var portfolio = built ? result.Portfolio.ToHashSet(StringComparer.Ordinal) : [];
         var facts = input.Securities.ToDictionary(x => x.Security.Code, StringComparer.Ordinal);
-        var rows = result.Securities.Select(s => Project(s, facts[s.Code], collected.Contains(s.Code), portfolio.Contains(s.Code))).ToArray();
+        var extras = ReportExtras();
+        var rows = result.Securities.Select(s => Project(s, facts[s.Code], collected.Contains(s.Code), portfolio.Contains(s.Code),
+            extras.GetValueOrDefault(s.Code) ?? [])).ToArray();
 
         var counts = AutomaticRules.Append("R15").Select(rule => new RuleCount(rule,
             rows.Count(r => Rule(r.Rules, rule) == Outcome.Fail),
@@ -135,7 +137,8 @@ internal sealed partial class ResearchStore
 
     private sealed record Projected(StockRow Stock, RuleFact[] Rules, Evidence Evidence, string[] Failed, bool InPortfolio);
 
-    private Projected Project(Core.SecurityResult result, Core.SecurityInput input, bool collected, bool inPortfolio)
+    private static Projected Project(Core.SecurityResult result, Core.SecurityInput input, bool collected, bool inPortfolio,
+        Dictionary<int, decimal?> extras)
     {
         var rules = result.Rules.Select(r => new RuleFact(r.RuleId, Map(r, collected), r.Value, Map(r, collected) == Outcome.NotCollected ? "未请求年报" : r.Reason)).ToArray();
         var failed = rules.Where(r => AutomaticRules.Contains(r.RuleId) && r.Outcome is Outcome.Fail or Outcome.Missing or Outcome.NotCollected)
@@ -150,10 +153,9 @@ internal sealed partial class ResearchStore
         var stock = new StockRow(result.Code, input.Security.Name, input.Security.IsFinancial, result.Eligible, result.CycleReview,
             input.Security.Industry, result.Rank, result.Discount, result.DividendYield, input.Valuation.PeTtm, input.Valuation.PbMrq,
             Value("R14"), Value("R15"), reason);
-        var extras = ReportExtras(result.Code);
         var reports = input.Reports.OrderByDescending(r => r.FiscalYear).Select(r => new Report(r.FiscalYear, r.ParentNetProfit, r.BasicEps,
             r.OperatingIncome, r.AccountsReceivable, r.OperatingCashFlow, r.CapitalExpenditure, r.Cash, r.TotalDebt, r.DeductedRoePercent,
-            extras.GetValueOrDefault(r.FiscalYear).DividendInterestCash)).ToArray();
+            extras.GetValueOrDefault(r.FiscalYear))).ToArray();
         // 证据卡只带最近 30 次公司行动，控制单条回复大小。规则最多用到近 4 年。
         var events = input.Events.OrderByDescending(e => e.ExDate).Take(30)
             .Select(e => new CashEvent(e.ExDate, e.DividendPerShare, e.BonusPerShare)).ToArray();

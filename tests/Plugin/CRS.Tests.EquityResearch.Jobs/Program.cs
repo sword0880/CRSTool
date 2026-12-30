@@ -1,0 +1,384 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using CRS.Common.Net;
+using CRS.Plugins.EquityResearch;
+using CRS.Plugins.EquityResearch.Jobs;
+using CRS.Plugins.EquityResearch.Jobs.Import;
+using CRS.Plugins.EquityResearch.Jobs.Sources;
+using CRS.Plugins.EquityResearch.Jobs.Storage;
+using CRS.Plugins.EquityResearch.Jobs.Sync;
+using CRS.Worker.Abstractions;
+using Parquet;
+using Parquet.Schema;
+
+var root = Path.Combine(Path.GetTempPath(), "CRS.EquityResearch.Jobs", Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(root);
+try
+{
+    await Checks.ParquetAsync(root);
+    Checks.Parser();
+    await Checks.StoreAsync(root);
+    await Checks.SyncAsync(root);
+    await Checks.SessionAsync(root);
+    Console.WriteLine("价值红利选股后台检查全部通过。");
+}
+finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+
+internal static class Checks
+{
+    // 2027-05-06（周四）筛选；年报 F=2026。
+    internal static readonly DateOnly AsOf = new(2027, 5, 6);
+    private static long Ms(DateOnly d) => new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(8)).ToUnixTimeMilliseconds();
+
+    public static async Task ParquetAsync(string root)
+    {
+        var file = Path.Combine(root, "bars.parquet");
+        await WriteBarsAsync(file, [
+            ("600000.SH", AsOf, 10.5, 1e8), ("600000.SH", AsOf.AddDays(-100), 9.0, 1e8), ("830001.BJ", AsOf, 3.0, 1e6),
+            ("000001.SZ", AsOf, 0.0, 1e6)]);
+        await using (var stream = File.OpenRead(file))
+        {
+            var bars = new List<DumpBar>();
+            await foreach (var bar in DumpReader.ReadBarsAsync(stream, AsOf.AddDays(-60), default)) bars.Add(bar);
+            Check(bars is [{ Code: "600000.SH", Close: 10.5m, Turnover: 100000000m }] && bars[0].Date == AsOf,
+                "日线：北京时间日期、只保留窗口内沪深股、丢弃非正价格");
+        }
+        await using (var stream = File.OpenRead(file))
+        {
+            var schema = await DumpReader.DescribeAsync(stream, default);
+            Check(schema.Any(x => x.Name == "date_ms") && schema.Any(x => x.Name == "close_price"), "可列出文件结构");
+        }
+
+        var adjusted = Path.Combine(root, "adjusted.parquet");
+        await WriteBarsAsync(adjusted, [("600000.SH", AsOf, 10.5, 1e8)], adjust: "forward");
+        await using (var stream = File.OpenRead(adjusted))
+            await Throws<DumpFormatException>(async () => { await foreach (var _ in DumpReader.ReadBarsAsync(stream, AsOf, default)) { } }, "拒绝复权日线");
+
+        var actions = Path.Combine(root, "actions.parquet");
+        await WriteActionsAsync(actions, [("600000.SH", AsOf.AddDays(-30), 0.5, 0.0), ("600000.SH", AsOf.AddDays(-20), 0.0, 0.0),
+            ("600000.SH", AsOf.AddDays(-10), 0.0, 0.3)]);
+        await using (var stream = File.OpenRead(actions))
+        {
+            var list = new List<DumpAction>();
+            await foreach (var a in DumpReader.ReadActionsAsync(stream, default)) list.Add(a);
+            Check(list.Count == 2 && list[0].DividendPerShare == 0.5m && list[1].BonusPerShare == 0.3m, "公司行动：丢弃全零事件");
+        }
+
+        var missing = Path.Combine(root, "missing.parquet");
+        var schemaOnly = new ParquetSchema(new DataField<string>("thscode"));
+        await using (var output = File.Create(missing))
+        await using (var writer = await ParquetWriter.CreateAsync(schemaOnly, output))
+        using (var group = writer.CreateRowGroup())
+            await group.WriteAsync(schemaOnly.DataFields[0], new[] { "600000.SH" });
+        await using (var stream = File.OpenRead(missing))
+            await Throws<DumpFormatException>(async () => { await foreach (var _ in DumpReader.ReadActionsAsync(stream, default)) { } }, "缺必需列时报错");
+        Console.WriteLine("PASS Parquet 导入");
+    }
+
+    public static void Parser()
+    {
+        var tickers = Json(new { item = new object[] {
+            new { thscode = "600000.SH", name = "浦发银行", asset_type = "a-share", list_date = "1999-11-10" },
+            new { thscode = "830001.BJ", name = "北交所", asset_type = "a-share", list_date = "2020-01-01" },
+            new { thscode = "000001.SZ", name = "平安银行", asset_type = "a-share", list_date = (string?)null } } });
+        var (rows, raw) = DatasetParser.Securities(tickers);
+        Check(raw == 3 && rows.Count == 2 && rows[0].ListDate == new DateOnly(1999, 11, 10) && rows[1].ListDate is null, "证券表：过滤北交所、空上市日为 null");
+
+        var statements = Json(new { item = new object[] { new { thscode = "600000.SH", item = new object[] {
+            new { period = "annual", fiscal_period = "FY", fiscal_year = 2025, currency = "CNY", report_date_ms = Ms(new(2026, 4, 28)),
+                parent_holder_net_profit = 2.9e10, basic_eps = 5.2, operating_income = 1.7e11 },
+            new { period = "quarterly", fiscal_period = "Q3", fiscal_year = 2025, currency = "CNY", report_date_ms = 0L,
+                parent_holder_net_profit = 1.0, basic_eps = 1.0, operating_income = 1.0 } } } } });
+        var income = DatasetParser.Statements(statements, StatementPart.Income);
+        Check(income is [{ Year: 2025 }] && income[0].Values["basic_eps"] == 5.2m && income[0].Disclosed == new DateOnly(2026, 4, 28),
+            "年报：只取年度、映射字段、披露日期");
+
+        var indicators = Json(new { thscode = "600000.SH", report = "2025-4", abilities = new object[] {
+            new { ability = "growth", indicators = new object[] { new { index_id = "x", value = "1" } } },
+            new { ability = "profitability", indicators = new object[] { new { index_id = "index_deduct_weighted_avg_roe", value = "15.20000000" } } } } });
+        Check(DatasetParser.DeductedRoe(indicators) == 15.2m, "扣非 ROE：百分数字符串");
+        Check(DatasetParser.DeductedRoe(Json(new { abilities = Array.Empty<object>() })) is null, "扣非 ROE 缺失为 null");
+        Check(DatasetParser.Financial("银行") && DatasetParser.Financial("证券Ⅱ") && !DatasetParser.Financial("白酒"), "金融行业识别");
+        Console.WriteLine("PASS 数据集解析");
+    }
+
+    public static async Task StoreAsync(string root)
+    {
+        var key = RandomNumberGenerator.GetBytes(32);
+        var directory = Path.Combine(root, "store");
+        using (var store = new ResearchStore(directory, key))
+        {
+            store.UpsertSecurities([("600000.SH", "测试", new DateOnly(2010, 1, 1))], DateTimeOffset.UtcNow);
+            store.InsertBars([new("600000.SH", AsOf, 10.1234567m, 1e8m)]);
+            Check(store.ReadInputs(AsOf).Single().Bars.Single().Close == 10.1234567m, "金额按 decimal 原样存取");
+        }
+        Check(!Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(directory, "research.db"))).Contains("600000.SH"), "库文件加密");
+        try { using var wrong = new ResearchStore(directory, RandomNumberGenerator.GetBytes(32)); throw new Exception("错误密钥未拒绝"); }
+        catch (Microsoft.Data.Sqlite.SqliteException) { }
+        using (var again = new ResearchStore(directory, key)) Check(again.SecurityCodes().SequenceEqual(["600000.SH"]), "重开保留数据");
+        CryptographicOperations.ZeroMemory(key);
+        Console.WriteLine("PASS 私有库");
+    }
+
+    public static async Task SyncAsync(string root)
+    {
+        var data = Path.Combine(root, "sync");
+        var gateway = new FakeGateway(data);
+        var key = RandomNumberGenerator.GetBytes(32);
+        using var store = new ResearchStore(data, key);
+        var clock = new FixedClock(new DateTimeOffset(AsOf.ToDateTime(new TimeOnly(21, 0)), TimeSpan.FromHours(8)));
+        var sync = new ResearchSync(store, gateway, data, clock);
+
+        gateway.Tickers = 3500;
+        var universe = await sync.SyncUniverseAsync(true, default);
+        Check(store.SecurityCodes().Count == 3500 && universe.Contains("9 个，覆盖 3500，金融股 10"), "证券表分页、估值、二级行业与金融股：" + universe);
+        var industries = store.ReadInputs(AsOf).Select(s => s.Security).ToArray();
+        Check(industries.Count(s => s.IsFinancial) == 10 && industries.All(s => s.Industry is not null && s.Industry != "国有大型银行"),
+            "只采用 881 二级行业，三级行业不覆盖");
+        Check(gateway.Calls.Count(c => c.Dataset == "tickers") == 12 && gateway.Calls.Where(c => c.Dataset == "tickers").All(c => c.Limit == ResearchSync.TickerPage),
+            "证券表按 300 行分页");
+
+        gateway.IndustryCatalog = false;
+        Check((await sync.SyncUniverseAsync(true, default)).Contains("不足，保留原分类") &&
+              store.ReadInputs(AsOf).Count(s => s.Security.IsFinancial) == 10, "行业成分取不到时保留原分类");
+        gateway.IndustryCatalog = true;
+
+        gateway.Tickers = 200;
+        await Throws<GatewayStopException>(() => sync.SyncUniverseAsync(false, default), "证券表偏少时不覆盖");
+        Check(store.SecurityCodes().Count == 3500, "失败后保留原证券表");
+        gateway.Tickers = 3500;
+
+        await sync.SyncDumpsAsync(true, default);
+        Check(store.LatestBarDate() == AsOf && store.TradingDays().Count >= 20, "全量日线导入");
+        Check(!Directory.EnumerateFiles(Path.Combine(data, "datasets")).Any(), "导入后删除暂存文件");
+        Check(gateway.Calls.Last(c => c.Dump is not null).Dump == "adjustment-factors", "公司行动随日线一起同步");
+
+        var (summary, remaining) = await sync.SyncFinancialsAsync(default);
+        Check(remaining == 0 && gateway.Calls.Any(c => c.Dataset == "income"), "候选股年报与 ROE 取完：" + summary);
+        var statementCalls = gateway.Calls.Count(c => c.Dataset is "income" or "balance" or "cashflow");
+        var indicatorCalls = gateway.Calls.Count(c => c.Dataset == "indicators");
+        await sync.SyncFinancialsAsync(default);
+        Check(gateway.Calls.Count(c => c.Dataset is "income" or "balance" or "cashflow") == statementCalls &&
+              gateway.Calls.Count(c => c.Dataset == "indicators") == indicatorCalls, "续跑不重复请求");
+
+        gateway.TooLargeOver = 5;
+        store.Execute("DELETE FROM fetch_attempt");
+        await sync.SyncFinancialsAsync(default);
+        Check(gateway.Calls.Any(c => c.Dataset == "income" && c.Codes.Count <= 5), "回复超限时批次减半");
+        gateway.TooLargeOver = int.MaxValue;
+
+        var (runId, screened) = Screening.Run(store, AsOf, clock.GetUtcNow());
+        var run = store.ReadRun(runId)!;
+        Check(run.PreviewReason is null && run.PortfolioBuilt && run.Total == 3500, "全部数据齐备时建立影子组合：" + screened);
+        Check(store.CurrentHoldings().Count == 30, "影子组合 30 只");
+        var reran = Screening.Run(store, AsOf, clock.GetUtcNow().AddMinutes(1));
+        Check(store.ReadRun(reran.RunId)!.Changes.All(c => c.Action == "Keep"), "相同数据重跑保留全部持仓");
+
+        gateway.Valuations = false;
+        await sync.SyncUniverseAsync(false, default);
+        store.Execute("DELETE FROM valuation");
+        var preview = Screening.Run(store, AsOf, clock.GetUtcNow().AddMinutes(2));
+        Check(store.ReadRun(preview.RunId)!.PreviewReason?.StartsWith("估值覆盖") == true && !store.ReadRun(preview.RunId)!.PortfolioBuilt,
+            "估值覆盖不足时只出预览");
+        Check(store.CurrentHoldings().Count == 30, "预览不改变影子组合");
+
+        gateway.Stop = "RateLimited";
+        await Throws<GatewayStopException>(() => sync.SyncUniverseAsync(false, default), "限流时中止");
+        CryptographicOperations.ZeroMemory(key);
+        Console.WriteLine("PASS 同步、续跑、筛选与预览");
+    }
+
+    public static async Task SessionAsync(string root)
+    {
+        var data = Path.Combine(root, "session");
+        var context = new FakeGateway(data) { Tickers = 3500 };
+        var clock = new FixedClock(new DateTimeOffset(AsOf.ToDateTime(new TimeOnly(21, 0)), TimeSpan.FromHours(8)));
+        await using var session = EquityResearchBackgroundEntry.CreateSession(context, clock);
+        await session.StartAsync(default);
+        Check(session.DescribeJobs().Count == 5 && session.DescribeJobs().Where(j => !j.ManualOnly).All(j => j.RequiresPlanCreation && !j.EnabledByDefault),
+            "任务默认关闭，等待管理员创建计划");
+        var query = (IBackgroundQuerySession)session;
+        var write = (IBackgroundPrivateDataSession)session;
+
+        Check(Reply<RunSummary?>(await query.QueryAsync(Request(new(Operation.GetRun)), default)) is { Data: null, Error: null }, "无运行时 GetRun 为空");
+        foreach (var job in new[] { "sync-universe", "sync-dumps-full", "sync-financials", "run-screening" })
+        {
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            var result = await session.ExecuteAsync(job, default);
+            Console.WriteLine($"  {job} {result.Status} {started.Elapsed.TotalSeconds:0.0}s {result.Checkpoint}");
+            Check(result.Status == "Succeeded", "任务成功 " + job);
+        }
+
+        var run = Reply<RunSummary>(await query.QueryAsync(Request(new(Operation.GetRun)), default)).Data!;
+        Check(run.PortfolioBuilt && run.Counts.Length == 13, "GetRun 返回摘要");
+        var page = Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, run.RunId, Filter: new(RowScope.Eligible), Limit: 50)), default)).Data!;
+        Check(page.Rows.Length == 50 && page.Rows[0].Rank == 1 && page.Total > 50, "GetRows 按名次分页");
+        var excluded = Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, run.RunId, Filter: new(RowScope.Excluded, FailedRule: "R5"))), default)).Data!;
+        Check(excluded.Total > 0 && excluded.Rows.All(r => !r.Eligible), "按淘汰规则过滤：" + string.Join(" | ", excluded.Rows.Take(3).Select(r => r.Code + " " + r.Reason)));
+        var r5 = Reply<Evidence>(await query.QueryAsync(Request(new(Operation.GetSecurity, run.RunId, excluded.Rows[0].Code)), default)).Data!;
+        Check(r5.Rules.Single(r => r.RuleId == "R5").Outcome == Outcome.Fail, "过滤结果确实 R5 不通过");
+        var code = page.Rows[0].Code;
+        var evidence = Reply<Evidence>(await query.QueryAsync(Request(new(Operation.GetSecurity, run.RunId, code)), default)).Data!;
+        Check(evidence.RunId == run.RunId && evidence.Rules.Length == 15 && evidence.Reports.Length == 5, "证据卡");
+        var unrequested = Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, run.RunId, Filter: new(RowScope.Excluded, FailedRule: "R7"))), default)).Data!.Rows[0];
+        var card = Reply<Evidence>(await query.QueryAsync(Request(new(Operation.GetSecurity, run.RunId, unrequested.Code)), default)).Data!;
+        Check(card.Rules.Single(r => r.RuleId == "R9").Outcome == Outcome.NotCollected, "预筛淘汰股的年报规则标为未请求");
+
+        var check = new ScreeningRequest(Operation.SaveManualCheck, run.RunId, code, Check: new(CheckItem.Goodwill, Decision.Pass, "商誉为零"));
+        Check(Reply<object>(await query.QueryAsync(Request(check), default)).Error == "InvalidRequest", "普通查询不能写入");
+        var saved = Reply<SavedCheck>(await write.AccessPrivateDataAsync(Request(check), default)).Data!;
+        Check(saved.Check.Note == "商誉为零", "私有通道保存人工检查");
+        evidence = Reply<Evidence>(await query.QueryAsync(Request(new(Operation.GetSecurity, run.RunId, code)), default)).Data!;
+        Check(evidence.Checks.Single().Item == CheckItem.Goodwill, "证据卡带回人工检查");
+
+        Check(Reply<object>(await query.QueryAsync(Request(new(Operation.GetRows, "missing", Filter: new(RowScope.All))), default)).Error == "RunNotFound", "未知运行");
+        Check(Reply<object>(await query.QueryAsync("""{"version":2,"operation":"GetRun"}""", default)).Error == "UnsupportedVersion", "未知版本");
+        Check(Reply<object>(await query.QueryAsync("""{"version":1,"operation":"GetRows","runId":"x","filter":{"scope":"All","failedRule":"R1;"}}""", default)).Error is "RunNotFound" or "InvalidRequest", "拒绝非法规则名");
+
+        context.Stop = "RateLimited";
+        Check((await session.ExecuteAsync("sync-universe", default)).Status == "RetryDeferred", "限流映射为延后重试");
+        context.Stop = "AuthorizationFailed";
+        Check((await session.ExecuteAsync("sync-universe", default)).Status == "AccessBlocked", "授权失败映射为拒绝");
+        await session.StopAsync(default);
+        Console.WriteLine("PASS 插件会话、任务与查询协议");
+    }
+
+    // ---- 合成数据 ----
+
+    internal static async Task WriteBarsAsync(string path, (string Code, DateOnly Date, double Close, double Turnover)[] rows, string adjust = "none")
+    {
+        var schema = new ParquetSchema(new DataField<string>("thscode"), new DataField<string>("currency"), new DataField<string>("adjusted"),
+            new DataField<long>("date_ms"), new DataField<double?>("close_price"), new DataField<double?>("turnover"));
+        await using var output = File.Create(path);
+        await using var writer = await ParquetWriter.CreateAsync(schema, output);
+        using var group = writer.CreateRowGroup();
+        var f = schema.DataFields;
+        await group.WriteAsync(f[0], rows.Select(r => r.Code).ToArray());
+        await group.WriteAsync(f[1], rows.Select(_ => "CNY").ToArray());
+        await group.WriteAsync(f[2], rows.Select(_ => adjust).ToArray());
+        await group.WriteAsync(f[3], new ReadOnlyMemory<long>(rows.Select(r => Ms(r.Date)).ToArray()));
+        await group.WriteAsync(f[4], new ReadOnlyMemory<double?>(rows.Select(r => (double?)r.Close).ToArray()));
+        await group.WriteAsync(f[5], new ReadOnlyMemory<double?>(rows.Select(r => (double?)r.Turnover).ToArray()));
+    }
+
+    internal static async Task WriteActionsAsync(string path, (string Code, DateOnly Date, double Cash, double Bonus)[] rows)
+    {
+        var schema = new ParquetSchema(new DataField<string>("thscode"), new DataField<long>("ex_date_ms"),
+            new DataField<double?>("dividend_per_share"), new DataField<double?>("per_share_bonus"));
+        await using var output = File.Create(path);
+        await using var writer = await ParquetWriter.CreateAsync(schema, output);
+        using var group = writer.CreateRowGroup();
+        var f = schema.DataFields;
+        await group.WriteAsync(f[0], rows.Select(r => r.Code).ToArray());
+        await group.WriteAsync(f[1], new ReadOnlyMemory<long>(rows.Select(r => Ms(r.Date)).ToArray()));
+        await group.WriteAsync(f[2], new ReadOnlyMemory<double?>(rows.Select(r => (double?)r.Cash).ToArray()));
+        await group.WriteAsync(f[3], new ReadOnlyMemory<double?>(rows.Select(r => (double?)r.Bonus).ToArray()));
+    }
+
+    internal static byte[] Json(object data) => JsonSerializer.SerializeToUtf8Bytes(new { code = 0, data });
+
+    private static string Request(ScreeningRequest request) => JsonSerializer.Serialize(request, ScreeningProtocol.Json);
+    private static Reply<T> Reply<T>(string json) => JsonSerializer.Deserialize<Reply<T>>(json, ScreeningProtocol.Json)!;
+
+    internal static void Check(bool ok, string name) { if (!ok) throw new Exception("价值红利后台断言失败：" + name); }
+
+    private static async Task Throws<T>(Func<Task> action, string name) where T : Exception
+    {
+        try { await action(); }
+        catch (T) { return; }
+        throw new Exception("未抛出预期异常：" + name);
+    }
+}
+
+internal sealed class FixedClock(DateTimeOffset now) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => now.ToUniversalTime();
+}
+
+/// <summary>
+/// 模拟 Worker 网关和宿主上下文。合成市场：代码 600001.SH 起，每 10 只中第 1 只是金融股；
+/// 每 5 只中有 1 只满足全部规则（PE 8、PB 1、股息率 6%、扣非 ROE 15%）。
+/// </summary>
+internal sealed class FakeGateway(string directory) : IBackgroundHostContext, IBackgroundFinancialDatasetContext
+{
+    public int Tickers = 3500;
+    public bool Valuations = true;
+    public int TooLargeOver = int.MaxValue;
+    public string? Stop;
+    public readonly List<(string? Dataset, IReadOnlyList<string> Codes, int? Limit, string? Dump)> Calls = [];
+    private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
+
+    public string PluginId => "crs.equity-research";
+    public string DataDirectory => directory;
+    public byte[] OpenDataKey() => key.ToArray();
+
+    private static string Code(int i) => (600001 + i).ToString(System.Globalization.CultureInfo.InvariantCulture) + ".SH";
+    private static bool Good(string code) => int.Parse(code[..6], System.Globalization.CultureInfo.InvariantCulture) % 5 == 1;
+
+    public Task<FinancialDataReply> FetchDatasetAsync(FinancialDatasetRequest request, CancellationToken token)
+    {
+        Calls.Add((request.Dataset, request.Codes, request.Limit, null));
+        if (Stop is { } stop) return Task.FromResult(new FinancialDataReply(stop));
+        if (request.Codes.Count > TooLargeOver) return Task.FromResult(new FinancialDataReply("PayloadTooLarge"));
+        object data = request.Dataset switch
+        {
+            "tickers" => new { item = Enumerable.Range(request.Offset ?? 0, Math.Max(0, Math.Min(request.Limit ?? 0, Tickers - (request.Offset ?? 0))))
+                .Select(i => new { thscode = Code(i), name = "合成" + i, asset_type = "a-share", list_date = "2010-01-01" }).ToArray() },
+            "valuations" => new { item = Valuations ? request.Codes.Select(c => new { thscode = c, pe_ttm = Good(c) ? 8.0 : 30.0, pb_mrq = 1.0 }).ToArray() : [] },
+            // 合成行业：881155 银行（10 只），881100–881107 各 400 余只按代码轮流分配；884xxx 三级行业不应被采用。
+            "index-catalog" => new { item = new[] { new { thscode = "881155.TI", name = "银行" }, new { thscode = "884155.TI", name = "国有大型银行" } }
+                .Concat(Enumerable.Range(0, 8).Select(i => new { thscode = $"8811{i:00}.TI", name = "行业" + i })).ToArray() },
+            "index-members" => new { item = Members(request.Codes[0]) },
+            "income" or "balance" or "cashflow" => new { item = request.Codes.Select(c => new { thscode = c, item = Enumerable.Range(2022, 5).Select(y => Report(request.Dataset, y)).ToArray() }).ToArray() },
+            "indicators" => new { abilities = new[] { new { ability = "profitability", indicators = new[] { new { index_id = "index_deduct_weighted_avg_roe", value = "15" } } } } },
+            _ => throw new InvalidOperationException(request.Dataset)
+        };
+        return Task.FromResult(new FinancialDataReply("Ok", Checks.Json(data)));
+    }
+
+    public bool IndustryCatalog = true;
+
+    private object[] Members(string index)
+    {
+        if (!IndustryCatalog) return [];
+        var codes = index switch
+        {
+            "881155.TI" => Enumerable.Range(0, 10).Select(i => i * 10),
+            "884155.TI" => Enumerable.Range(0, Tickers),
+            _ when index.StartsWith("8811", StringComparison.Ordinal) =>
+                Enumerable.Range(0, Tickers).Where(i => i % 10 != 0 || i >= 100).Where(i => i % 8 == int.Parse(index[4..6], System.Globalization.CultureInfo.InvariantCulture)),
+            _ => []
+        };
+        return codes.Select(i => (object)new { thscode = Code(i) }).ToArray();
+    }
+
+    private static Dictionary<string, object> Report(string dataset, int year)
+    {
+        var row = new Dictionary<string, object> { ["period"] = "annual", ["fiscal_period"] = "FY", ["fiscal_year"] = year, ["currency"] = "CNY" };
+        if (dataset == "income") { row["parent_holder_net_profit"] = 1e9; row["basic_eps"] = 1.0; row["operating_income"] = year == 2026 ? 1.05e10 : 1e10; }
+        if (dataset == "balance") { row["accounts_receivable"] = year == 2026 ? 1.05e9 : 1e9; row["cash"] = 3e9; row["total_debt"] = 1e9; }
+        if (dataset == "cashflow") { row["act_cash_flow_net"] = 1.5e9; row["pay_fixed_assets_etc_cash"] = 3e8; row["pay_dividends_profits_interest_cash"] = 6e8; }
+        return row;
+    }
+
+    public async Task<FinancialDumpReply> StageDumpAsync(FinancialDumpRequest request, CancellationToken token)
+    {
+        Calls.Add((null, [], null, request.Dump));
+        if (Stop is { } stop) return new(stop);
+        var folder = Path.Combine(directory, "datasets");
+        Directory.CreateDirectory(folder);
+        var name = Guid.NewGuid().ToString("N") + ".parquet";
+        var path = Path.Combine(folder, name);
+        if (request.Dump == "adjustment-factors")
+            await Checks.WriteActionsAsync(path, Enumerable.Range(0, Tickers).Where(i => Good(Code(i)))
+                .SelectMany(i => new[] { 2024, 2025, 2026 }.Select(y => (Code(i), new DateOnly(y, 7, 1), 0.6, 0.0))).ToArray());
+        else
+        {
+            var days = Enumerable.Range(0, 40).Select(d => Checks.AsOf.AddDays(-d)).Where(d => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).ToArray();
+            await Checks.WriteBarsAsync(path, Enumerable.Range(0, Tickers).SelectMany(i => days.Select(d => (Code(i), d, 10.0, 1e8))).ToArray());
+        }
+        var bytes = await File.ReadAllBytesAsync(path, token);
+        return new("Ok", name, Convert.ToHexString(SHA256.HashData(bytes)), bytes.Length, DateTimeOffset.UtcNow);
+    }
+}

@@ -104,7 +104,9 @@ internal static class DumpReader
 
     private static async Task<string?[]> Strings(ParquetRowGroupReader rows, DataField field, int count, CancellationToken token)
     {
-        if (field.ClrType != typeof(string)) throw new DumpFormatException($"列 {field.Name} 不是字符串。");
+        // Parquet.Net 6 把 UTF-8 字符串列的 ClrType 报为 ReadOnlyMemory<char>，旧版本报为 string。
+        if (field.ClrType != typeof(string) && field.ClrType != typeof(ReadOnlyMemory<char>))
+            throw new DumpFormatException($"列 {field.Name} 不是字符串。");
         var values = new string?[count];
         await rows.ReadAsync(field, values.AsMemory(), null, token);
         return values;

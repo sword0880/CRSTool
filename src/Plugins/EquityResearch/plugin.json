@@ -7,6 +7,11 @@
   "schemaVersion": 1,
   "entryAssembly": "CRS.Plugins.EquityResearch.Wpf.dll",
   "entryType": "CRS.Plugins.EquityResearch.Wpf.EquityResearchPluginEntry",
+  "hostContract": "2.0",
+  "backgroundEntry": {
+    "assembly": "CRS.Plugins.EquityResearch.Jobs.dll",
+    "type": "CRS.Plugins.EquityResearch.Jobs.EquityResearchBackgroundEntry"
+  },
   "requestedCapabilities": ["navigation"],
   "files": ["CRS.Plugins.EquityResearch.Wpf.dll", "CRS.Plugins.EquityResearch.Wpf.deps.json"]
 }
