@@ -33,6 +33,9 @@ internal static partial class WorkspaceWindowChecks
             var page = Find<InvestmentAccountsPage>(window) ?? throw new Exception("账户页面未加载，当前页 "+Find<Page>(window)?.GetType().Name);
             var vm=shell.Accounts;
             var ibkr=(await AccountReports.FileAsync("tests/fixtures/ibkr_activity.xml",default)).Single();
+            var flexChecks=AccountReconciliation.Calculate(ibkr).Checks;
+            if (flexChecks.Length!=2 || flexChecks.Any(c=>c.Status!="报表相符" || !c.ReportOnly) ||
+                flexChecks.Sum(c=>c.Expected)!=496) throw new Exception("IBKR 成交净额核对错误");
             var futu=await AccountReports.FileAsync("tests/fixtures/futu_performance.xlsx",default);
             if (ibkr.Label.Contains("UTEST001") || ibkr.Lines.Count(x=>x.Section=="成交")!=2 ||
                 !futu.Any(a=>a.Lines.Any(l=>l.Section=="成交"))) throw new Exception("报表解析异常");
@@ -248,7 +251,8 @@ internal static partial class WorkspaceWindowChecks
             var legacy=vault.Accounts[b.Key];
             var first=new AccountLine("成交","US.TEST","BUY OK","USD",40,10,Time:"2026-01-01",EventKey:"US/1",Market:"US");
             var second=first with {EventKey="US/2",Quantity=60};
-            await vault.StoreAccountAsync(b.Key,legacy with {Lines=[first,second]},default);
+            var payment=new AccountLine("流水","TEST","股票买入成交","USD",Value:-1001,Time:"2026-01-02");
+            await vault.StoreAccountAsync(b.Key,legacy with {Lines=[first,second,payment]},default);
             vm.Display(await vault.ReadAccountsAsync(default));
             vm.Scope=vm.Scopes.Single(s=>s.Index>=0 && s.Label.Contains(b.Label));
             vm.Search="US.TEST";
@@ -275,7 +279,9 @@ internal static partial class WorkspaceWindowChecks
             await Task.Delay(250);
             if (vm.Trades.Length!=2 || !((Button)page.FindName("QueryOrderFee")).IsEnabled) throw new Exception("未选中可查费成交");
             await vm.QueryFeeCommand.ExecuteAsync(null);
-            if (calls!=1 || vault.Accounts[b.Key].OrderFees is not [{Total:1}] || vm.Trades.Any(r=>r.Fee!="见订单") ||
+            if (calls!=1 || vault.Accounts[b.Key].OrderFees is not [{Total:1}] ||
+                !vm.Trades.Select(r=>r.Fee).Order().SequenceEqual(["估算 USD 0.40","估算 USD 0.60"]) ||
+                vm.Trades.Any(r=>r.Settlement!="已匹配") || vm.Movements.Single().Settlement!="已匹配" ||
                 !vm.OrderHint.Contains("100.00") || !vm.OrderHint.Contains("USD 1,000.00") ||
                 !vm.FeeHint.Contains("USD 1.00") || !vm.FeeHint.Contains("平台费 0.25"))
                 throw new Exception("整单费用归集错误 "+vm.Status);
@@ -284,10 +290,28 @@ internal static partial class WorkspaceWindowChecks
             if (vm.Trades.Length!=2) throw new Exception("未按同单筛选");
             await Task.Delay(350);
             Capture(window,Path.Combine(directory,"order-fee.png"));
+            tabs.SelectedItem=page.FindName("SettlementTab");
+            vm.SettlementSearch="TEST";
+            await Task.Delay(300);
+            var results=(DataGrid)page.FindName("SettlementGrid");
+            results.SelectedIndex=0;
+            await Task.Delay(300);
+            if (!results.IsVisible || results.ClipboardCopyMode!=DataGridClipboardCopyMode.None ||
+                vm.SettlementRows is not [{Result:"已匹配",Expected:"USD -1,001.00",Difference:"USD 0.00"}] ||
+                vm.SelectedSettlement?.Evidence.Contains("股票买入成交")!=true) throw new Exception("对账结果或依据未绑定");
+            Capture(window,Path.Combine(directory,"settlement.png"));
+            vm.ReviewOnly=true;
+            if (vm.SettlementRows.Length!=0 || vm.SelectedSettlement!=null) throw new Exception("待核筛选错误");
+            vm.SettlementSearch="";
+            if (vm.SettlementRows.Length!=8) throw new Exception("待核笔数错误");
+            vm.ReviewOnly=false;
             toggle.Toggle();
+            if (vm.SettlementRows.Any(row=>row.Actual.Contains("1,001") || row.Evidence.Contains("0.40")) ||
+                vm.Trades.Any(row=>row.NetCash!="••••" || row.Fee.Contains("0.60"))) throw new Exception("结算遮罩错误");
             if (vm.FeeHint.Contains("0.75") || vm.OrderHint.Contains("100.00") || vm.OrderHint.Contains("1,000") || !vm.FeeHint.Contains("••••"))
                 throw new Exception("订单费用遮罩错误");
             toggle.Toggle();
+            tabs.SelectedItem=page.FindName("HistoryTab");
             wrong=true;
             await vm.QueryFeeCommand.ExecuteAsync(null);
             if (calls!=2 || !vm.Status.Contains("失败") || vault.Accounts[b.Key].OrderFees is not [{OrderKey:"same"}])
@@ -302,6 +326,8 @@ internal static partial class WorkspaceWindowChecks
             window.PrepareLock();
             delayed.SetResult(new FutuAccountPage("Ok",Accounts:[new("ref",b.Label,["US"],b.Key,1)]));
             await lateFee;
+            if (vm.SettlementRows.Length!=0 || vm.SelectedSettlement!=null || vm.SettlementSummary!="")
+                throw new Exception("锁定残留对账数据");
             if (vm.SelectedTrade!=null || vm.FeeHint!="" || vm.OrderHint!="" || vm.QueryFeeCommand.CanExecute(null))
                 throw new Exception("锁定后残留订单费用");
             if (vm.Trades.Length!=0 || vm.Overview.Length!=0 || vm.Scopes.Length!=0 || vm.Combined.Length!=0 ||

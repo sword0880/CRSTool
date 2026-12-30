@@ -216,6 +216,18 @@ internal static class FinancialDatasetChecks
         Check(report.LinkHost == DumpHost && !text.Contains("secret-signature") && !text.Contains("a.parquet") && handler.DumpCalls == 0,
             "探测只回传下载主机名，不回传签名链接，也不下载");
         Check((await service.ProbeDatasetAsync(new(1, "daily-k", ["600000.SH"]), default)).Status == "InvalidRequest", "文件探测拒绝附加参数");
+        Check((await service.ProbeDatasetAsync(new(1, "daily-k", [], Tag: "stage"), default)).Status == "InvalidRequest" && handler.DumpCalls == 0,
+            "探测不暂存 10 年日线");
+        Check((await service.ProbeDatasetAsync(new(1, "daily-k-10d", [], Tag: "stage"), default)).Status == "Unavailable" && handler.DumpCalls == 0,
+            "未配置数据目录时不暂存");
+        var staging = new FinancialDataService(repo, sources, new HithinkHttpClient(new HttpClient(handler, false)),
+            dumps: new HithinkDumpClient(handler, new HashSet<string>([DumpHost])), dataRoot: root);
+        handler.Api = $$$"""{"code":0,"data":{"presigned_url":"https://{{{DumpHost}}}/a.parquet?sig=x","presigned_url_expires_at":"{{{DateTimeOffset.UtcNow.AddMinutes(5):O}}}"}}""";
+        handler.Dump = "PAR1probe"u8.ToArray();
+        var staged = await staging.ProbeDatasetAsync(new(1, "adjustment-factors", [], Tag: "stage"), default);
+        Check(staged is { Status: "Ok", StagedBytes: 9, StagedFile.Length: 40 } &&
+              File.Exists(Path.Combine(root, "plugins", "crs.equity-research", "datasets", staged.StagedFile)), "探测把小文件暂存到研究插件目录");
+        Check(HithinkDumpClient.Hosts.SetEquals(["o.thsi.cn"]), "下载白名单只含实测主机");
         Check(!text.Contains(Secret), "探测报告不含密钥");
     }
 

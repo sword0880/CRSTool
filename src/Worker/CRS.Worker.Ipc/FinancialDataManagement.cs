@@ -30,8 +30,10 @@ public sealed record FutuSnapshot(string Code, decimal Price, DateTimeOffset? Up
 public sealed record FutuResult(string Status, FutuPermissions? Permissions = null, FutuSnapshot? Snapshot = null);
 
 // 同花顺研究数据集探测：只含字段名、JSON 类型、计数和不超过 3 个截断样本；全市场文件只含下载主机名和过期时间。
+// Tag=stage 时把小文件下载到研究插件目录，只回传 Worker 生成的文件名、摘要和字节数。
 public sealed record FinancialDatasetProbeReport(string Status, int Bytes = 0, int Records = 0, string? DataKind = null,
-    string[]? TopLevel = null, FinancialDatasetProbeField[]? Fields = null, string? LinkHost = null, string? LinkExpiresAt = null);
+    string[]? TopLevel = null, FinancialDatasetProbeField[]? Fields = null, string? LinkHost = null, string? LinkExpiresAt = null,
+    string? StagedFile = null, string? StagedSha256 = null, long StagedBytes = 0);
 public sealed record FinancialDatasetProbeField(string Name, string[] Kinds, int Count, int Nulls, string[] Samples);
 
 // 交易只读诊断：Step 为 accounts、trades 或 cash；Account 是授权账户列表中的序号，不传账户 ID。

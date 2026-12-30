@@ -12,7 +12,8 @@ namespace CRS.DesktopClient.ViewModels;
 public sealed record AccountChoice(string Label, int Index);
 public sealed record AccountOverview(string Label,string Source,string Period,string Nav,string Cash,string Counts,string Coverage,string Updated,string ReportNav,string ReportCash,string History,string Synced);
 public sealed record AccountDetail(string Account,string Symbol,string Kind,string Currency,string Quantity,
-    string Price,string Value,string Cost,string Time,string Fee,string Converted,string Source,int TradeIndex=-1);
+    string Price,string Value,string Cost,string Time,string Fee,string Converted,string Source,int TradeIndex=-1,
+    string Settlement="",string NetCash="");
 
 public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultService? vault,
     CRS.Application.Performance.IPerformanceUseCases? performance=null) : ObservableObject
@@ -317,6 +318,10 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         active?.Cancel();
         ResetPreview();
         saved=[];
+        scopedAccounts=[];
+        focusedOrder=null;
+        ReviewOnly=false;
+        SettlementSearch="";
         preferences=new();
         SyncStart=null;
         SyncOnOpen=false;

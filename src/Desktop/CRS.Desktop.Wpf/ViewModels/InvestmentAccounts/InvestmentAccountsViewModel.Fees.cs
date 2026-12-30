@@ -7,7 +7,7 @@ namespace CRS.DesktopClient.ViewModels;
 
 public partial class InvestmentAccountsViewModel
 {
-    private sealed record Trade(AccountSnapshot Account,AccountLine Line)
+    private sealed record Trade(AccountSnapshot Account,AccountLine Line,int Index)
     {
         public string Source => Line.Origin??Account.Source;
         public (string Account,string? Order) Group => (Account.Key,Line.OrderKey);
@@ -30,19 +30,20 @@ public partial class InvestmentAccountsViewModel
     {
         var prior=Selection;
         SelectedTrade=null;
-        var fees=accounts.SelectMany(a=>(a.OrderFees??[]).Select(f=>(a.Key,f.OrderKey))).ToHashSet();
-        tradeRows=accounts.SelectMany(a=>a.Lines.Where(l=>l.Section=="成交").Select(l=>new Trade(a,l)))
+        tradeRows=accounts.SelectMany(a=>a.Lines.Select((l,i)=>new Trade(a,l,i)).Where(t=>t.Line.Section=="成交"))
             .Where(t=>focusedOrder is {} group ? t.Group==group : Matches(t.Line))
             .OrderByDescending(t=>t.Line.Time,StringComparer.Ordinal).ThenBy(t=>t.Account.Key,StringComparer.Ordinal).ToArray();
         Trades=tradeRows.Select((t,i)=>
         {
             var l=t.Line;
-            var fee=t.Source=="富途 API" && l.OrderKey!=null
-                ? fees.Contains((t.Account.Key,l.OrderKey)) ? "见订单" : "待查询"
-                : Format(l.Commission,l.CommissionCurrency);
+            var fill=settlements[t.Account.Key].Fills[t.Index];
+            var fee=fill is {Allocated:true} ? "估算 "+Format(fill.Fee,fill.Currency)
+                : l.Evidence?.MissingFee==true || t.Source=="年度 XLSX" && l.Evidence==null && l.Commission==0 ? "待核对"
+                : l.Commission!=null ? Format(l.Commission,l.CommissionCurrency)
+                : t.Source=="富途 API" ? (l.OrderKey!=null && orderKeys.Contains((t.Account.Key,l.OrderKey))?"见订单":"待查询") : "—";
             return new AccountDetail(t.Account.Label,l.Symbol,l.Kind,l.Currency==""?"—":l.Currency,
                 Format(l.Quantity),Format(l.Price),Format(l.Value is {} total?Math.Abs(total):null),Format(l.Cost),
-                l.Time??"",fee,"",t.Source,i);
+                l.Time??"",fee,"",t.Source,i,SettlementLabel(t.Account.Key,t.Index),Format(fill?.Net,fill?.Currency));
         }).ToArray();
         TradeCount=focusedOrder!=null?$"同单 {Trades.Length} 笔":HistoryFrom>HistoryTo?"日期范围无效":$"{Trades.Length} 笔";
         if (prior?.Line.EventKey is {} id)
@@ -86,15 +87,18 @@ public partial class InvestmentAccountsViewModel
         try { warning=fee.Items.Length>0 && fee.Items.Sum(x=>x.Amount)!=fee.Total?" · 分项与总额不符，请核对":""; }
         catch (OverflowException) { warning=" · 分项合计超出计算范围"; }
         FeeHint=$"整单费用 {Format(fee.Total,fee.Currency)} · {parts}{warning} · {fee.Checked.ToLocalTime():yyyy-MM-dd HH:mm} 核对";
+        if (settlements[trade.Account.Key].Fills[trade.Index] is {Allocated:true} fill)
+            FeeHint+=" · 本笔按本地成交额估算 "+Format(fill.Fee,fill.Currency);
     }
 
-    private void ResetOrderFocus() { focusedOrder=null; Refresh(); }
+    // 成交页的筛选不改变整单范围，也不重跑或重置对账页。
+    private void ResetOrderFocus() { focusedOrder=null; RefreshTrades(scopedAccounts); }
     private bool CanFocusOrder() => focusedOrder!=null || Selection?.Line.OrderKey!=null;
     [RelayCommand(CanExecute=nameof(CanFocusOrder))]
     private void FocusOrder()
     {
         focusedOrder=focusedOrder==null ? Selection?.Group : null;
-        Refresh();
+        RefreshTrades(scopedAccounts);
     }
 
     private bool CanQueryFee() => !Busy && !Choosing && !closed &&

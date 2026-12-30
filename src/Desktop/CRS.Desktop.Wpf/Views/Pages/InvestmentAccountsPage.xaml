@@ -184,7 +184,9 @@
        <DataGridTextColumn Header="数量" Binding="{Binding Quantity}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
        <DataGridTextColumn Header="成交价" Binding="{Binding Price}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
        <DataGridTextColumn Header="成交额" Binding="{Binding Value}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
-       <DataGridTextColumn Header="费用" Binding="{Binding Fee}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="费用 / 分摊" Binding="{Binding Fee}" Width="Auto" MinWidth="92" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="预计净额" Binding="{Binding NetCash}" Width="Auto" MinWidth="92" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="对账结果" Binding="{Binding Settlement}" Width="Auto" MinWidth="88" ElementStyle="{DynamicResource UiGridText}"/>
        <DataGridTextColumn Header="来源" Binding="{Binding Source}" Width="Auto" MinWidth="74" ElementStyle="{DynamicResource UiGridText}"/>
       </DataGrid.Columns>
      </DataGrid>
@@ -199,6 +201,7 @@
        <DataGridTextColumn Header="证券" Binding="{Binding Symbol}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
        <DataGridTextColumn Header="币种" Binding="{Binding Currency}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
        <DataGridTextColumn Header="变动金额" Binding="{Binding Value}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+       <DataGridTextColumn Header="对账结果" Binding="{Binding Settlement}" Width="Auto" MinWidth="88" ElementStyle="{DynamicResource UiGridText}"/>
        <DataGridTextColumn Header="来源" Binding="{Binding Source}" Width="Auto" MinWidth="74" ElementStyle="{DynamicResource UiGridText}"/>
       </DataGrid.Columns>
      </DataGrid>
@@ -266,6 +269,47 @@
        </StackPanel>
       </StackPanel>
      </ScrollViewer>
+    </TabItem>
+    <TabItem Header="成交对账" Padding="14,7" x:Name="SettlementTab">
+     <DockPanel>
+      <StackPanel DockPanel.Dock="Top" Margin="4,4,4,8">
+       <WrapPanel>
+        <TextBlock Text="证券代码" VerticalAlignment="Center" Margin="0,0,6,0"/>
+        <TextBox Text="{Binding SettlementSearch,UpdateSourceTrigger=PropertyChanged,Delay=200}" Width="118"
+                 AutomationProperties.Name="搜索对账证券" ToolTip="按证券代码筛选"/>
+        <CheckBox Content="仅看待核" IsChecked="{Binding ReviewOnly}" Margin="12,0,20,0" VerticalAlignment="Center"/>
+        <TextBlock Text="{Binding SettlementSummary}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+       </WrapPanel>
+       <TextBlock Style="{StaticResource UiHintText}" TextWrapping="Wrap" Margin="0,6,0,0"
+          Text="核对成交日至其后 5 个自然日的结算流水。报表相符仅核对成交行净额。差额为核对金额减预计净额。"/>
+      </StackPanel>
+      <Border DockPanel.Dock="Bottom" Style="{StaticResource Summary}" Margin="0,6,0,0" Padding="10,7">
+       <StackPanel>
+        <TextBlock Text="{Binding SelectedSettlement.Reason,TargetNullValue=选中记录查看核对依据,FallbackValue=选中记录查看核对依据}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="78">
+         <TextBlock Text="{Binding SelectedSettlement.Evidence}" Style="{StaticResource UiHintText}" TextWrapping="Wrap"/>
+        </ScrollViewer>
+       </StackPanel>
+      </Border>
+      <DataGrid x:Name="SettlementGrid" ItemsSource="{Binding SettlementRows}" SelectedItem="{Binding SelectedSettlement,Mode=TwoWay}"
+                AutoGenerateColumns="False" IsReadOnly="True" ClipboardCopyMode="None" FrozenColumnCount="2" CanUserAddRows="False"
+                RowHeight="34" SelectionMode="Single" HeadersVisibility="Column" Style="{StaticResource UiReadOnlyDataGrid}">
+       <DataGrid.Columns>
+        <DataGridTextColumn Header="结果" Binding="{Binding Result}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="证券" Binding="{Binding Symbol}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="方向 / 类型" Binding="{Binding Side}" Width="Auto" MinWidth="86" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="预计净额" Binding="{Binding Expected}" Width="Auto" MinWidth="100" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="核对金额" Binding="{Binding Actual}" Width="Auto" MinWidth="100" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="差额" Binding="{Binding Difference}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="费用含税" Binding="{Binding Fee}" Width="Auto" MinWidth="85" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="成交额" Binding="{Binding Gross}" Width="Auto" MinWidth="88" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="账户" Binding="{Binding Account}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="来源时间" Binding="{Binding Time}" Width="Auto" MinWidth="108" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="来源" Binding="{Binding Source}" Width="Auto" MinWidth="74" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="说明" Binding="{Binding Reason}" Width="Auto" MinWidth="130" ElementStyle="{DynamicResource UiGridText}"/>
+       </DataGrid.Columns>
+      </DataGrid>
+     </DockPanel>
     </TabItem>
    </TabControl>
    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,45,0,0" IsHitTestVisible="False">

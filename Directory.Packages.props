@@ -28,6 +28,8 @@
     <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlcipher" Version="2.1.11" />
     <PackageVersion Include="Konscious.Security.Cryptography.Argon2" Version="1.3.1" />
     <PackageVersion Include="Dapper" Version="2.1.89" />
+    <!-- 价值红利选股后台读取同花顺全市场 Parquet 文件。纯托管实现，依赖 MIT/BSD-3-Clause，无原生压缩库。 -->
+    <PackageVersion Include="Parquet.Net" Version="6.1.0" />
     <!-- 离线二维码仅生成内存 PNG，不保存绑定秘密。 -->
     <PackageVersion Include="QRCoder" Version="1.7.0" />
     <!-- 修复 GHSA-7hqp-7c5m-4vq6，统一覆盖 NPOI 引入的 XML 加密依赖。 -->

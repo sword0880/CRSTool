@@ -18,7 +18,8 @@ public sealed partial class FinancialDataService
     {
         if (request.Version != FinancialDatasetRequest.CurrentVersion) return new("UnsupportedVersion");
         var dump = request.Dataset is "daily-k" or "daily-k-10d" or "adjustment-factors";
-        var path = dump ? (request.Codes is { Count: 0 } ? DumpRoutes[request.Dataset] : null) : DatasetPath(request);
+        if (dump && request.Tag == "stage") return await StageProbeAsync(request, token);
+        var path = dump ? (request.Codes is { Count: 0 } && request.Tag is null ? DumpRoutes[request.Dataset] : null) : DatasetPath(request);
         if (path is null) return new("InvalidRequest");
         var reply = await FetchPathAsync("settings", path, token, ProbeMaxBytes);
         if (reply.Status != "Ok") return new(reply.Status);
@@ -62,6 +63,19 @@ public sealed partial class FinancialDataService
         {
             return new("InvalidResponse", body.Length);
         }
+    }
+
+    /// <summary>
+    /// P0 下载小型全市场文件到研究插件目录，供管理员离线核对 Parquet 结构。
+    /// 管道处理期限只有 24 秒，10 年日线 daily-k 不在此处下载，由插件任务取得。
+    /// </summary>
+    private async Task<FinancialDatasetProbeReport> StageProbeAsync(FinancialDatasetRequest request, CancellationToken token)
+    {
+        if (request.Dataset == "daily-k" || request.Codes is not { Count: 0 } || request.Report is not null || request.Period is not null ||
+            request.Limit is not null || request.Offset is not null) return new("InvalidRequest");
+        if (dataRoot is null) return new("Unavailable");
+        var staged = await StageDumpAsync("settings", Path.Combine(dataRoot, "plugins", ResearchPluginId), new(FinancialDumpRequest.CurrentVersion, request.Dataset), token);
+        return new(staged.Status, StagedFile: staged.FileName, StagedSha256: staged.Sha256, StagedBytes: staged.Length);
     }
 
     /// <summary>识别常见的 item[] 与批量返回的 item[].item[] 两层结构。</summary>

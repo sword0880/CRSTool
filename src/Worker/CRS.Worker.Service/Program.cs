@@ -169,7 +169,7 @@ namespace CRS.Worker.Service
                     FormattableString.Invariant($"{phase}.ElapsedMs={elapsed}"));
                 void StartupPhase(string phase) => Record(phase, startup.ElapsedMilliseconds);
                 foreach (var item in storageTimes) Record(item.Phase, item.Elapsed);
-                var financialData = new FinancialDataService(repository,sources);
+                var financialData = new FinancialDataService(repository,sources,dataRoot:locations.Data);
                 StartupPhase("StorageReady");
                 await using var catalog = await preparing.ActivateAsync(package => new IsolatedPluginSession(
                     Path.Combine(AppContext.BaseDirectory,"Runner","CRS.Worker.PluginRunner.exe"),locations.Plugins,locations.Trust,package,

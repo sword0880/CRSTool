@@ -124,7 +124,8 @@ public static class AccountReports
                             if (corrected) gaps.Add("更正成交待核对");
                             Add(Optional(row,"tradeID"),new("成交",symbol,Optional(row,"buySell")+(corrected?" · 更正":""),
                                 ccy,Amount(row,"quantity"),Amount(row,"tradePrice"),Amount(row,"proceeds"),Time:time,
-                                Commission:Amount(row,"ibCommission"),CommissionCurrency:Optional(row,"ibCommissionCurrency"),Market:Optional(row,"listingExchange")));
+                                Commission:Amount(row,"ibCommission"),CommissionCurrency:Optional(row,"ibCommissionCurrency"),Market:Optional(row,"listingExchange"),
+                                Evidence:new(Optional(row,"assetCategory"),Amount(row,"multiplier"),Amount(row,"taxes"),Amount(row,"netCash"))));
                             break;
                         case ("CashTransactions","CashTransaction") when detail=="DETAIL":
                             Add(Optional(row,"transactionID"),new("流水",symbol,Optional(row,"type"),ccy,Value:Amount(row,"amount"),Time:time));
@@ -176,6 +177,8 @@ public static class AccountReports
             .ToLookup(r=>(FutuFields.Key("FUTU:"+r["账户号码"],r["代码名称"],r["币种"],r["交易所/市场"]),
                 FutuFields.Date(r["日期"]),FutuFields.Money(r["数量/面值"],"数量/面值")));
         var result = new List<AccountSnapshot>();
+        var amounts=data.TradeAmountChecks.ToDictionary(x=>x.TradeId);
+        var missingFees=data.Issues.Where(i=>i.Code=="MISSING_TRADE_FEES").Select(i=>i.RecordId).ToHashSet();
         foreach (var source in data.Sources)
         {
             token.ThrowIfCancellationRequested();
@@ -188,8 +191,13 @@ public static class AccountReports
                 lines.Add(new("持仓",p.Key.Instrument,p.Key.Market,p.Key.Currency,p.Quantity,Value:value,Market:p.Key.Market));
             }
             foreach (var t in data.Trades.Where(x=>x.Key.Account==id))
+            {
+                var check=amounts[t.Id];
                 lines.Add(new("成交",t.Key.Instrument,t.Side,t.Key.Currency,t.Quantity,t.Price,t.Gross,
-                    Time:t.Time.ToString(t.HasOffset ? "yyyy-MM-dd HH:mm:ss zzz" : "yyyy-MM-dd HH:mm:ss"),Commission:t.Fee,CommissionCurrency:t.Key.Currency,Market:t.Key.Market));
+                    Time:t.Time.ToString(t.HasOffset ? "yyyy-MM-dd HH:mm:ss zzz" : "yyyy-MM-dd HH:mm:ss"),Commission:t.Fee,CommissionCurrency:t.Key.Currency,Market:t.Key.Market,
+                    Evidence:new(t.Asset,1,0,check.ReportedNet,missingFees.Contains(t.Id),
+                        check.ReportedGross is {} gross && Math.Abs(check.ExpectedGross-gross)>0.01m)));
+            }
             foreach (var f in data.FundMovements.Where(x=>x.Account==id))
                 lines.Add(new("流水",f.Symbol,f.Type,f.Currency,Value:f.Amount,Time:f.Date.ToString("yyyy-MM-dd")));
             foreach (var c in data.CashChecks.Where(x=>x.Account==id))

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 后台入口：同花顺数据同步、Parquet 导入、私有库、筛选运行与查询。不引用桌面程序集。 -->
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <Version Condition="'$(WorkerPluginVersion)' != ''">$(WorkerPluginVersion)</Version>
+    <OutputPath Condition="'$(WorkerPluginOutput)' != ''">$(WorkerPluginOutput)</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../Worker/CRS.Worker.Storage.SqlCipher/WorkerCipherConnection.cs" Link="Storage/WorkerCipherConnection.cs" />
+    <Compile Include="../ScreeningProtocol.cs" Link="ScreeningProtocol.cs" />
+    <InternalsVisibleTo Include="CRS.Tests.EquityResearch" />
+    <InternalsVisibleTo Include="CRS.Tests.Background" />
+    <ProjectReference Include="../CRS.Plugins.EquityResearch.Core/CRS.Plugins.EquityResearch.Core.csproj" />
+    <ProjectReference Include="../../../Worker/CRS.Worker.Abstractions/CRS.Worker.Abstractions.csproj" Condition="'$(WorkerPluginHostDirectory)' == ''" />
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlcipher" />
+    <PackageReference Include="Parquet.Net" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(WorkerPluginHostDirectory)' != ''">
+    <Reference Include="$(WorkerPluginHostDirectory)/CRS.Worker.Abstractions.dll;$(WorkerPluginHostDirectory)/CRS.Common.dll" />
+    <Reference Include="$(WorkerPluginHostDirectory)/CRS.Maintenance.Contracts.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.Maintenance.Contracts.dll')" />
+    <Reference Include="$(WorkerPluginHostDirectory)/CRS.FinancialData.Contracts.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.FinancialData.Contracts.dll')" />
+    <Reference Include="$(WorkerPluginHostDirectory)/CRS.Timing.dll" Condition="Exists('$(WorkerPluginHostDirectory)/CRS.Timing.dll')" />
+  </ItemGroup>
+</Project>

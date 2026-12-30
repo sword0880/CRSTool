@@ -154,7 +154,8 @@ public partial class InvestmentAccountsViewModel
             ? new AccountScopeResult([saved[selected.Index]],0,0) : AccountPortfolio.Combine(saved,preferences);
         var accounts=scope.Accounts;
         var fx=new AccountValuation(Currency,preferences.Rates.Concat(cached).Concat(saved.SelectMany(x=>x.Rates??[])));
-        var details=accounts.SelectMany(a=>a.Lines.Select(line=>(a,line))).ToArray();
+        var details=accounts.SelectMany(a=>a.Lines.Select((line,i)=>(a,line,i))).ToArray();
+        RefreshSettlements(accounts);
         var dates=accounts.Select(x=>x.To).Distinct().Order().ToArray();
         var partial=scope.Unconfirmed>0 || dates.Length>1;
         var net=AccountValuation.Total(accounts.Select(a=>fx.Convert(a.To,a.Currency,a.NetAssets)));
@@ -204,7 +205,8 @@ public partial class InvestmentAccountsViewModel
             .Select(x=>new AccountDetail(x.a.Label,x.line.Symbol,x.line.Kind,x.line.Currency==""?"—":x.line.Currency,
                 Format(x.line.Quantity),Format(x.line.Price),Format(section=="成交" && x.line.Value is {} total ? Math.Abs(total) : x.line.Value),
                 Format(x.line.Cost),x.line.Time??"",Format(x.line.Commission,x.line.CommissionCurrency),
-                section=="持仓"?Format(fx.Convert(x.a.To,x.line.Currency,x.line.Value),Currency):"",x.line.Origin??x.a.Source)).ToArray();
+                section=="持仓"?Format(fx.Convert(x.a.To,x.line.Currency,x.line.Value),Currency):"",x.line.Origin??x.a.Source,
+                Settlement:section=="流水"?SettlementLabel(x.a.Key,x.i):"")).ToArray();
         Positions=Lines("持仓"); Movements=Lines("流水");
         RefreshTrades(accounts);
         OnPropertyChanged(nameof(Empty));

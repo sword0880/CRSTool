@@ -4,8 +4,10 @@ using CRS.Common.Net;
 namespace CRS.Worker.Service;
 
 /// <summary>Worker owns the provider key and shares its request budget across callers.</summary>
-public sealed partial class FinancialDataService(IFinancialDataSettingsStore store, SourceBudgetRegistry sources, HithinkHttpClient? client = null, FutuQuoteClient? futu = null, FutuTradeClient? futuTrade = null, HithinkDumpClient? dumps = null)
+public sealed partial class FinancialDataService(IFinancialDataSettingsStore store, SourceBudgetRegistry sources, HithinkHttpClient? client = null, FutuQuoteClient? futu = null, FutuTradeClient? futuTrade = null, HithinkDumpClient? dumps = null, string? dataRoot = null)
 {
+    // 只用于管理员 P0 探测把文件暂存到研究插件目录；插件调用使用自己的上下文目录。
+    private readonly string? dataRoot = dataRoot;
     private readonly IFinancialDataSettingsStore store = store;
     private readonly SourceBudgetRegistry sources = sources;
     private readonly FutuTradeClient? futuTrade = futuTrade;

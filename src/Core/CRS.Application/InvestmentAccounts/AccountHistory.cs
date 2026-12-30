@@ -22,12 +22,22 @@ public static class AccountHistory
         // 旧版未保存 Market。仅旧行缺少该字段时允许补齐，不能跨已知市场匹配。
         static AccountLine Content(AccountLine line) => line with { EventKey=null, Market=null, OrderKey=null, FillWindow=null, Evidence=null };
         static bool Conflicts(AccountLine a,AccountLine b) =>
-            a.OrderKey!=null && b.OrderKey!=null && a.OrderKey!=b.OrderKey ||
-            a.Evidence!=null && b.Evidence!=null && a.Evidence!=b.Evidence;
+            a.OrderKey!=null && b.OrderKey!=null && a.OrderKey!=b.OrderKey;
+        static TradeEvidence? MergeEvidence(TradeEvidence? a,TradeEvidence? b)
+        {
+            if (a==null || b==null || a==b) return a??b;
+            if (a.Asset!="" && b.Asset!="" && a.Asset!=b.Asset ||
+                a.Multiplier!=null && b.Multiplier!=null && a.Multiplier!=b.Multiplier ||
+                a.ReportedNet!=null && b.ReportedNet!=null && a.ReportedNet!=b.ReportedNet ||
+                a.Taxes!=null && b.Taxes!=null && a.Taxes!=b.Taxes || a.GrossMismatch!=b.GrossMismatch)
+                throw new CrsException("同一成交的结算依据发生变化，已保留原记录，请核对报表。");
+            return new(a.Asset==""?b.Asset:a.Asset,a.Multiplier??b.Multiplier,a.Taxes??b.Taxes,
+                a.ReportedNet??b.ReportedNet,a.MissingFee && b.MissingFee,a.GrossMismatch);
+        }
         static AccountLine Enrich(AccountLine prior,AccountLine next) => prior with
         {
             OrderKey=next.OrderKey??prior.OrderKey, FillWindow=next.FillWindow??prior.FillWindow,
-            EventKey=next.EventKey??prior.EventKey, Market=next.Market??prior.Market, Evidence=next.Evidence??prior.Evidence
+            EventKey=next.EventKey??prior.EventKey, Market=next.Market??prior.Market, Evidence=MergeEvidence(prior.Evidence,next.Evidence)
         };
         void Add(AccountLine line)
         {

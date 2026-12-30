@@ -16,8 +16,11 @@ public sealed class HithinkDumpClient(HttpMessageHandler? transport = null, IRea
     public const long MaximumBytes = 2L * 1024 * 1024 * 1024;
     public static readonly TimeSpan Deadline = TimeSpan.FromMinutes(10);
 
-    /// <summary>P0 实测下载域名后写入。空集合时一律拒绝，不能凭链接内容放行。</summary>
-    public static readonly IReadOnlySet<string> Hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// 2026-12-30 P0 实测：三个全市场文件接口的预签名链接都指向 o.thsi.cn。
+    /// 新增主机必须先实测再写入，不能凭链接内容放行。
+    /// </summary>
+    public static readonly IReadOnlySet<string> Hosts = new HashSet<string>(["o.thsi.cn"], StringComparer.OrdinalIgnoreCase);
 
     private static readonly HttpClient Shared = new(new SocketsHttpHandler
     {

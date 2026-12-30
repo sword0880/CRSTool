@@ -25,11 +25,15 @@ public static class AccountPortfolio
             var years=file.FileYears??[file.To.Year];
             var cashYears=AccountHistory.CashCoverage(file);
             var latest=api.To>=file.To || file.HistoryOnly ? api : file;
-            var apiEvents=api.Lines.Where(l=>AccountHistory.IsEvent(l) &&
-                (EventDate(l) is not {} day || !(l.Section=="流水"?cashYears:years).Contains(day.Year)));
+            bool Covered(AccountLine l) => EventDate(l) is {} day && (l.Section=="流水"?cashYears:years).Contains(day.Year);
+            var apiEvents=api.Lines.Where(l=>AccountHistory.IsEvent(l) && !Covered(l));
+            // 年报替换了订单中的部分成交时，不能把原整单费用全摊给余下的 API 成交。
+            var replaced=api.Lines.Where(l=>l.Section=="成交" && l.OrderKey!=null && Covered(l))
+                .Select(l=>l.OrderKey).ToHashSet();
             apis[link]=latest with
             {
-                Key=link, Label=api.Label, Source="富途 API + 年报", Sync=api.Sync, OrderFees=api.OrderFees,
+                Key=link, Label=api.Label, Source="富途 API + 年报", Sync=api.Sync,
+                OrderFees=api.OrderFees?.Where(f=>!replaced.Contains(f.OrderKey)).ToArray(),
                 Lines=[..latest.Lines.Where(l=>!AccountHistory.IsEvent(l)).Select(l=>l with {Origin=latest.Source}),
                     ..apiEvents.Select(l=>l with {Origin=api.Source}),
                     ..file.Lines.Where(AccountHistory.IsEvent).Select(l=>l with {Origin=file.Source})],
