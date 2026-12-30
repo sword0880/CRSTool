@@ -186,10 +186,11 @@ internal sealed class SecurityRules
     private RuleResult TroughYield(decimal? payout)
     {
         if (close is null) return new("R15", Missing, null, "筛选日无收盘价");
+        if (payout is null) return new("R15", Missing, null, "每股收益缺失");
         var minimum = decimal.MaxValue;
         for (int n = fiscal - 4; n <= fiscal; n++)
         {
-            if (payout is null || AdjustedEps(n) is not { } eps) return new("R15", Missing, null, "每股收益缺失");
+            if (AdjustedEps(n) is not { } eps) return new("R15", Missing, null, "每股收益缺失");
             minimum = Math.Min(minimum, eps);
         }
         if (minimum <= 0m) return new("R15", Flag, null, "5 年内有亏损年度");

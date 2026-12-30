@@ -40,6 +40,10 @@ internal static class Program
         Click(view.Open);
         Check(view.Checklist.Items.Count == 7 && view.Rules.Items.Count == 2 && view.Events.Items.Count == 1 &&
             view.Reports.Items.Count == 1 && view.Valuation.Text.Contains("6.00%"), "证据卡和周期压力复核");
+        Check(Display.Basis(new("R7", Outcome.Pass), false, new Dictionary<string, decimal> { ["minYield"] = 0.057m }).Contains("5.70%") &&
+            Display.Basis(new("R6", Outcome.NotApplicable), true, Summary.Parameters) == "金融股不适用" &&
+            Display.Basis(new("R5", Outcome.Fail, -3m, "亏损"), false, Summary.Parameters) == "亏损",
+            "证据卡使用本次运行阈值，保留豁免和失败原因");
         Check(Display.Value(new("R9", Outcome.Pass, 15m)) == "15.00%" &&
             Display.Value(new("R7", Outcome.Pass, 0.04m)) == "4.00%" &&
             Display.Value(new("R10", Outcome.Missing)) == "—", "百分数、小数与缺失值");

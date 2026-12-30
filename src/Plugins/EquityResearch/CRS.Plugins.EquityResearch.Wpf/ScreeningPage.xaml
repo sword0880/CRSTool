@@ -139,7 +139,7 @@
      <TabItem Header="组合变化" Style="{DynamicResource UiWorkspaceTab}">
       <DockPanel Margin="8">
        <TextBlock DockPanel.Dock="Top" x:Name="ChangeHint" Style="{DynamicResource UiHintText}" Margin="0,0,0,8"/>
-       <DataGrid x:Name="Changes" Style="{DynamicResource UiDenseDataGrid}" AutomationProperties.Name="影子组合变化"/>
+       <DataGrid x:Name="Changes" Style="{DynamicResource UiDenseDataGrid}" RowHeight="NaN" MinRowHeight="33" AutomationProperties.Name="影子组合变化"/>
       </DockPanel>
      </TabItem>
     </TabControl>
@@ -156,7 +156,7 @@
      <TabItem Header="规则证据" Style="{DynamicResource UiWorkspaceTab}">
       <DockPanel Margin="8">
        <TextBlock DockPanel.Dock="Top" x:Name="RuleSummary" Style="{DynamicResource UiBodyText}" Margin="0,2,0,10"/>
-       <DataGrid x:Name="Rules" Style="{DynamicResource UiDenseDataGrid}" RowHeight="33" AutomationProperties.Name="规则证据"/>
+       <DataGrid x:Name="Rules" Style="{DynamicResource UiDenseDataGrid}" RowHeight="NaN" MinRowHeight="33" AutomationProperties.Name="规则证据"/>
       </DockPanel>
      </TabItem>
      <TabItem Header="分红送转" Style="{DynamicResource UiWorkspaceTab}">

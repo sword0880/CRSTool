@@ -69,6 +69,10 @@ internal partial class ScreeningPage : UserControl
         key.Setters.Add(new Setter(FontWeightProperty, FontWeights.SemiBold));
         var name = new Style(typeof(TextBlock), text);
         name.Setters.Add(new Setter(FontWeightProperty, FontWeights.SemiBold));
+        var explanation = new Style(typeof(TextBlock), text);
+        explanation.Setters.Add(new Setter(TextBlock.TextWrappingProperty, TextWrapping.Wrap));
+        explanation.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.None));
+        explanation.Setters.Add(new Setter(MarginProperty, new Thickness(8, 5, 8, 5)));
         foreach (var (title, field) in columns)
         {
             if (field == "Badge")
@@ -87,7 +91,7 @@ internal partial class ScreeningPage : UserControl
             var min = field switch
             {
                 "Row.Rank" => 48, "Row.Code" => 90, "Row.Name" => 96, "Rule" => 190, "Reason" => 174,
-                "Industry" => 86, "Value" => 168, "Trough" => 94, "Guide.Name" => 118,
+                "Industry" => 90, "Value" => 168, "Trough" => 94, "Guide.Name" => 118,
                 _ => numeric ? 80 : 70
             };
             var column = new DataGridTextColumn
@@ -96,7 +100,9 @@ internal partial class ScreeningPage : UserControl
                 Width = flexible ? new DataGridLength(field == "Reason" ? 2 : 1, DataGridLengthUnitType.Star) : DataGridLength.Auto,
                 MinWidth = min, MaxWidth = 620, ElementStyle = field switch
                 {
-                    "Discount" or "Yield" => key, "Row.Name" => name, _ => numeric ? number : text
+                    "Discount" or "Yield" => key, "Row.Name" => name,
+                    "Reason" when grid == Rules || grid == Changes => explanation,
+                    _ => numeric ? number : text
                 }
             };
             if (numeric)
@@ -162,7 +168,7 @@ internal partial class ScreeningPage : UserControl
         Overview.Visibility = Visibility.Visible;
         Detail.Visibility = Visibility.Collapsed;
         run = null;
-        AsOf.Text = "等待筛选结果";
+        AsOf.Text = "沪深 A 股    ·    仅供研究";
         Total.Text = Eligible.Text = Missing.Text = "—";
         Portfolio.Text = Parameters.Text = ChangeHint.Text = CoverageHint.Text = "";
         EligibleRate.Text = "";
@@ -270,7 +276,7 @@ internal partial class ScreeningPage : UserControl
         Previous.IsEnabled = previousOffsets.Count > 0;
         Next.IsEnabled = end < data.Total;
         Export.IsEnabled = data.Total > 0;
-        Message("双击证券或按 Enter 查看证据卡。导出包含当前筛选条件下的所有页。");
+        Message(data.Total == 0 ? "请尝试其他筛选条件。" : "双击证券或按 Enter 查看证据卡。导出包含当前筛选条件下的所有页。");
     }
 
     private async void NextClick(object sender, RoutedEventArgs e) =>

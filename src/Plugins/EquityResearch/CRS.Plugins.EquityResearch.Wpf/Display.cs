@@ -48,6 +48,39 @@ internal static class Display
         Outcome.Pass => "通过", Outcome.Fail => "不通过", Outcome.Flag => "周期复核",
         Outcome.Missing => "数据缺失", Outcome.NotCollected => "未采集", _ => "不适用"
     };
+
+    // 只解释这次运行的参数，不用当前默认值补写历史阈值。
+    public static string Basis(RuleFact rule, bool financial, IReadOnlyDictionary<string, decimal> parameters)
+    {
+        if (!string.IsNullOrWhiteSpace(rule.Reason)) return rule.Reason;
+        if (rule.Outcome == Outcome.NotCollected) return "预筛已排除，未采集此项数据";
+        if (financial && rule.Outcome == Outcome.NotApplicable) return "金融股不适用";
+        string Limit(string key, string fallback)
+        {
+            foreach (var (name, value) in parameters)
+                if (name.Equals(key, StringComparison.OrdinalIgnoreCase)) return Parameter(name, value);
+            return fallback;
+        }
+        return rule.RuleId switch
+        {
+            "R1" => "截至筛选日上市满 3 年",
+            "R2" => "按证券名称识别风险警示和退市标记",
+            "R3" => Limit("MinMarketCap", "收盘价 × 年报估算股本"),
+            "R4" => "近 20 个交易日 · " + Limit("MinTurnover", "日均成交额"),
+            "R5" => "PE TTM 为正 · " + Limit("MaxPe", "按本次市盈率上限核对"),
+            "R6" => "PB MRQ 为正 · " + Limit("MaxPb", "按本次市净率上限核对"),
+            "R7" => "近 12 个月已除息 · " + Limit("MinYield", "按送转换算每股现金"),
+            "R8" => "近 3 个完整自然年每年均有现金分红",
+            "R9" => "最近年报扣非加权 ROE > 0",
+            "R10" => "三年自由现金流合计 ≥ 对应现金分红合计",
+            "R11" => "年报现金减负债，仅作参考",
+            "R12" => Limit("MaxReceivableGap", "应收账款增速减营业收入增速"),
+            "R13" => "在人工检查中核对商誉、存货、受限资金和质押",
+            "R14" => Limit(financial ? "MinPayoutFinancial" : "MinPayout", "三年每股现金分红与对应每股收益之比"),
+            "R15" => Limit("TroughYieldFlag", "按五年最低每股收益估算") + "，仅提示复核",
+            _ => "—"
+        };
+    }
     public static string Verdict(Decision? value) => value switch
     {
         Decision.Pass => "通过", Decision.Fail => "不通过", Decision.Uncertain => "存疑", _ => "待检查"
@@ -57,7 +90,7 @@ internal static class Display
     {
         "通过" or "入选" => "Good",
         "不通过" or "未入选" => "Failed",
-        "周期复核" or "数据缺失" or "存疑" => "Review",
+        "入选 · 复核" or "周期复核" or "数据缺失" or "存疑" => "Review",
         _ => "Neutral"
     };
 }
@@ -65,9 +98,9 @@ internal static class Display
 internal sealed record StockView(StockRow Row)
 {
     public string Industry => Display.Industry(Row);
-    public string Badge => Row is { Eligible: true, CycleReview: true } ? "周期复核" : Display.Conclusion(Row);
+    public string Badge => Row is { Eligible: true, CycleReview: true } ? "入选 · 复核" : Display.Conclusion(Row);
     public string Tone => Display.Tone(Badge);
-    public string Reason => Row.CycleReview ? "周期复核 · " + (Row.Reason ?? "见 R15") : Row.Reason ?? "—";
+    public string Reason => Row.CycleReview && !Row.Eligible ? "周期复核 · " + (Row.Reason ?? "见 R15") : Row.Reason ?? "—";
     public string Discount => Display.Percent(Row.Discount);
     public string Yield => Display.Percent(Row.DividendYield);
     public string Payout => Display.Percent(Row.Payout);

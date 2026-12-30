@@ -17,7 +17,7 @@ internal partial class ScreeningPage
 
     private void SetEvidenceColumns()
     {
-        SetColumns(Rules, ("规则", "Rule"), ("结论", "Badge"), ("原值", "Value"), ("说明", "Reason"));
+        SetColumns(Rules, ("规则", "Rule"), ("结论", "Badge"), ("原值", "Value"), ("判断依据与原因", "Reason"));
         SetColumns(Events, ("除息日", "Date"), ("每股现金（元）", "Cash"), ("每股送转（股）", "Bonus"));
         SetColumns(Reports, ("财年", "FiscalYear"), ("经营现金流", "Flow"), ("资本开支", "Capex"),
             ("自由现金流", "Free"), ("基本 EPS（元）", "Eps"), ("扣非 ROE", "Roe"),
@@ -50,7 +50,7 @@ internal partial class ScreeningPage
                     "R13" when !view.Row.IsFinancial => "人工检查",
                     _ => Display.Result(r.Outcome)
                 },
-                Value = Display.Value(r), r.Reason
+                Value = Display.Value(r), Reason = Display.Basis(r, view.Row.IsFinancial, run.Parameters)
             }).ToArray();
             EventHint.Text = evidence.Events.Length == 0 ? "暂无分红送转记录。" : "按除息日列示原始记录，股息率以 R7 的送转换算结果为准。";
             Events.ItemsSource = evidence.Events.OrderByDescending(c => c.ExDate).Select(c => new
