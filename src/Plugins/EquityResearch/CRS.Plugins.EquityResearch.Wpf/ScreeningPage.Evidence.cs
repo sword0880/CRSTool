@@ -30,13 +30,21 @@ internal partial class ScreeningPage
 
     private async void OpenClick(object sender, RoutedEventArgs e)
     {
-        if (run is null || Stocks.SelectedItem is not StockView view) return;
+        var fromHolding = sender == Holdings || sender == OpenHolding;
+        var view = fromHolding ? Holdings.SelectedItem is HoldingView holding ? new StockView(holding.Row) : null
+            : Stocks.SelectedItem as StockView;
+        var id = fromHolding ? portfolio?.RunId : run?.RunId;
+        if (id is null || view is null) return;
         await ExecuteAsync("正在读取证据卡…", async token =>
         {
-            var evidence = await client.SecurityAsync(run.RunId, view.Row.Code, token);
+            var sourceRun = run?.RunId == id ? run : await client.RunAsync(id, token);
+            if (sourceRun.RunId != id) throw new System.IO.InvalidDataException();
+            var evidence = await client.SecurityAsync(id, view.Row.Code, token);
+            evidenceCard = evidence;
+            openedFromHolding = fromHolding;
             var checks = evidence.Checks.ToDictionary(c => c.Item);
             SecurityTitle.Text = $"{view.Row.Name}   {view.Row.Code}    ·    {view.Industry}";
-            Valuation.Text = $"截至 {run.AsOf:yyyy-MM-dd}    上市 {evidence.ListDate?.ToString("yyyy-MM-dd") ?? "—"}    " +
+            Valuation.Text = $"截至 {sourceRun.AsOf:yyyy-MM-dd}    上市 {evidence.ListDate?.ToString("yyyy-MM-dd") ?? "—"}    " +
                 $"收盘价 {Display.Number(evidence.Close)}    PE {view.Pe}    PB {view.Pb}    股息率 {view.Yield}    折价 {view.Discount}";
             RuleSummary.Text = string.Join("      ", evidence.Rules.GroupBy(r => r.Outcome)
                 .Where(g => g.Key != Outcome.NotApplicable).Select(g => $"{Display.Result(g.Key)}  {g.Count()} 项"));
@@ -50,7 +58,7 @@ internal partial class ScreeningPage
                     "R13" when !view.Row.IsFinancial => "人工检查",
                     _ => Display.Result(r.Outcome)
                 },
-                Value = Display.Value(r), Reason = Display.Basis(r, view.Row.IsFinancial, run.Parameters)
+                Value = Display.Value(r), Reason = Display.Basis(r, view.Row.IsFinancial, sourceRun.Parameters)
             }).ToArray();
             EventHint.Text = evidence.Events.Length == 0 ? "暂无分红送转记录。" : "按除息日列示原始记录，股息率以 R7 的送转换算结果为准。";
             Events.ItemsSource = evidence.Events.OrderByDescending(c => c.ExDate).Select(c => new
@@ -59,7 +67,7 @@ internal partial class ScreeningPage
                 Bonus = Display.Number(c.BonusPerShare, "0.#######")
             }).ToArray();
             ReportHint.Text = evidence.Reports.Length == 0 ? "暂无年报记录。" :
-                $"金额单位为元，缺失以 — 表示。R10 对照 {run.AsOf.Year - 4}–{run.AsOf.Year - 2} 财年，含利息支出项仅供参考。";
+                $"金额单位为元，缺失以 — 表示。R10 对照 {sourceRun.AsOf.Year - 4}–{sourceRun.AsOf.Year - 2} 财年，含利息支出项仅供参考。";
             Reports.ItemsSource = evidence.Reports.OrderByDescending(r => r.FiscalYear).Select(r => new
             {
                 r.FiscalYear, Flow = Display.Number(r.OperatingCashFlow), Capex = Display.Number(r.CapitalExpenditure),
@@ -73,7 +81,9 @@ internal partial class ScreeningPage
             drafts.Clear();
             Checklist.Items.Clear();
             foreach (var guide in CheckGuide.For(view.Row))
-                Checklist.Items.Add(new CheckView(guide, checks.GetValueOrDefault(guide.Item)));
+                Checklist.Items.Add(new CheckView(guide.Item == CheckItem.Cycle
+                    ? guide with { Guide = guide.Guide + " " + Stress(evidence, sourceRun.AsOf) } : guide,
+                    checks.GetValueOrDefault(guide.Item)));
             Checklist.SelectedIndex = 0;
             UpdateCheckProgress();
             EvidenceTabs.SelectedIndex = 0;
@@ -96,6 +106,9 @@ internal partial class ScreeningPage
         editing = Checklist.SelectedItem as CheckView;
         Editor.IsEnabled = Checklist.SelectedItem is CheckView;
         if (editing is not { } item) return;
+        ExitKind.ItemsSource = item.Guide.Item == CheckItem.Dividend
+            ? new[] { "取消分红", "大幅削减分红", "重大问题" } : new[] { "重大问题" };
+        ExitKind.SelectedIndex = 0;
         CheckTitle.Text = item.Guide.Name;
         Guide.Text = item.Guide.Guide;
         Verdict.SelectedIndex = item.Saved is null ? -1 : (int)item.Saved.Decision;
@@ -107,6 +120,7 @@ internal partial class ScreeningPage
             Note.Text = draft.Note;
             CheckedAt.Text += " · 有未保存的修改";
         }
+        UpdateExitControls();
     }
 
     private void RememberDraft()
@@ -121,7 +135,7 @@ internal partial class ScreeningPage
 
     private async void SaveClick(object sender, RoutedEventArgs e)
     {
-        if (run is null || Stocks.SelectedItem is not StockView stock || Checklist.SelectedItem is not CheckView item) return;
+        if (evidenceCard is not { } card || Checklist.SelectedItem is not CheckView item) return;
         if (Verdict.SelectedIndex < 0 || string.IsNullOrWhiteSpace(Note.Text))
         {
             Message("请选择结论并填写核对依据。", true);
@@ -131,7 +145,7 @@ internal partial class ScreeningPage
         var input = new CheckInput(item.Guide.Item, (Decision)Verdict.SelectedIndex, Note.Text.Trim());
         await ExecuteAsync("正在保存检查结论…", async token =>
         {
-            var saved = await client.SaveAsync(run.RunId, stock.Row.Code, input, token);
+            var saved = await client.SaveAsync(card.RunId, card.Code, input, token);
             editing = null;
             drafts.Remove(item.Guide.Item);
             Checklist.Items[index] = item with { Saved = saved };
@@ -151,7 +165,7 @@ internal partial class ScreeningPage
         editing = null;
         Detail.Visibility = Visibility.Collapsed;
         Overview.Visibility = Visibility.Visible;
-        Stocks.Focus();
+        (openedFromHolding ? Holdings : Stocks).Focus();
         Message("双击证券或按 Enter 查看证据卡。");
     }
 }

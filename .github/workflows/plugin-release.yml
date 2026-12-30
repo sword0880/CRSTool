@@ -48,10 +48,27 @@ jobs:
           Import-Module ./tools/release/PluginReleaseBaselines.psm1 -Force
           $baselines = Resolve-CrsPluginHostBaselines @(Get-CrsPublishedReleaseCatalog $env:GITHUB_REPOSITORY)
           if ($env:PLUGIN_ID -eq 'crs.equity-research') {
-            # Reject pre-registration hosts before the version step can push a commit.
+            # 首次发布需要两个已登记通道的正式宿主。在改动插件版本之前一次列出所有阻塞项。
+            $missing = @()
             foreach ($tag in "desktop-v$($baselines.Desktop)", "worker-v$($baselines.Worker)") {
-              git grep -q -F -- $env:PLUGIN_ID $tag -- src/Update/CRS.Update.Core/PluginRegistry.cs
-              if ($LASTEXITCODE) { throw "Publish a full host with $env:PLUGIN_ID registered first. Incompatible baseline $tag." }
+              git rev-parse --verify --quiet "refs/tags/$tag^{commit}" | Out-Null
+              if ($LASTEXITCODE) { throw "Could not resolve the published host tag $tag. Check the checkout and release tags." }
+              git grep -q -F -- $env:PLUGIN_ID "refs/tags/$tag" -- src/Update/CRS.Update.Core/PluginRegistry.cs
+              if ($LASTEXITCODE -eq 1) { $missing += $tag }
+              elseif ($LASTEXITCODE) { throw "Could not inspect the plugin registry in $tag." }
+            }
+            if ($missing.Count) {
+              $reason = "Missing $env:PLUGIN_ID registration in $($missing -join ', ')."
+              $instructions = @(
+                "### EquityResearch 首次发布",
+                $reason,
+                "请从含选股通道的 main 分支发布下列完整宿主。候选包和草稿不能作为独立插件基线。"
+              )
+              if ($missing -like 'desktop-*') { $instructions += '- Publish CRS Desktop → publish' }
+              if ($missing -like 'worker-*') { $instructions += '- Publish CRS Worker → publish（含选股后台及新版安装管理器）' }
+              $instructions += "宿主正式发布后，从最新 main 重新发起 Publish CRS Plugin。本次未修改插件版本。"
+              $instructions >> $env:GITHUB_STEP_SUMMARY
+              throw "$reason See the run summary for the required full releases. Dispatch a new plugin run afterwards."
             }
           }
           "desktop=$($baselines.Desktop)" >> $env:GITHUB_OUTPUT
@@ -190,6 +207,13 @@ jobs:
             $archive = (Get-ChildItem -LiteralPath $output -Filter '*.zip' -File).FullName
             Expand-VerifiedArchive $archive $delta (Get-FileHash -LiteralPath $archive).Hash
             $merged = Merge-WorkerPluginDelta $worker $delta (Join-Path $root 'worker-candidate') $env:PLUGIN_ID
+            if ($env:PLUGIN_ID -eq 'crs.equity-research') {
+              $fixtures = Join-Path $root 'equity-fixtures'
+              dotnet run --project tests/Plugin/CRS.Tests.EquityResearch.Jobs -c Release --no-restore -- --runner-fixtures $fixtures
+              if ($LASTEXITCODE) { throw 'Could not generate synthetic Parquet fixtures.' }
+              dotnet run --project tests/CRS.Tests.Background -c Release --no-restore -- --equity-research-runner (Join-Path $root 'worker-candidate') $fixtures
+              if ($LASTEXITCODE) { throw 'Isolated EquityResearch import failed.' }
+            }
             $outputs += $output
             $coreAssets = Join-Path $root 'worker-core-assets'
             dotnet run --project src/Installer/CRS.Installer.Cli -c Release --no-restore -- pack-plugin $worker $workerHash (Join-Path $root 'worker-candidate') $merged.ManifestSha256 $env:PLUGIN_ID $coreAssets

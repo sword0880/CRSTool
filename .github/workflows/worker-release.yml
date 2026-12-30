@@ -189,6 +189,14 @@ jobs:
         with:
           name: worker-package
           path: ${{ runner.temp }}/worker
+      - name: Verify EquityResearch Parquet decoding inside the packaged Runner
+        shell: pwsh
+        run: |
+          $fixtures = Join-Path $env:RUNNER_TEMP 'equity-fixtures'
+          dotnet run --project tests/Plugin/CRS.Tests.EquityResearch.Jobs -c Release -- --runner-fixtures $fixtures
+          if ($LASTEXITCODE) { throw 'Could not generate synthetic Parquet fixtures.' }
+          dotnet run --project tests/CRS.Tests.Background -c Release --no-build -- --equity-research-runner (Join-Path $env:RUNNER_TEMP 'worker') $fixtures
+          if ($LASTEXITCODE) { throw 'Isolated EquityResearch import failed.' }
       - uses: actions/download-artifact@v7
         with:
           name: worker-manager

@@ -16,6 +16,15 @@ internal sealed class ScreeningClient(Func<BackgroundRequest, CancellationToken,
     public Task<RunSummary?> LatestAsync(CancellationToken token) =>
         AskAsync<RunSummary>(new(Operation.GetRun), token);
 
+    public Task<RunSummary> RunAsync(string runId, CancellationToken token) =>
+        ReadAsync<RunSummary>(new(Operation.GetRun, runId), token);
+
+    public Task<ShadowPortfolio?> PortfolioAsync(CancellationToken token) =>
+        AskAsync<ShadowPortfolio>(new(Operation.GetPortfolio), token);
+
+    public Task<HoldingExit> RemoveAsync(string runId, string code, RemovalRequest removal, CancellationToken token) =>
+        ReadAsync<HoldingExit>(new(Operation.RemoveHolding, runId, code, Removal: removal), token);
+
     public async Task<RowPage> RowsAsync(string runId, RowFilter filter, int offset, CancellationToken token)
     {
         var page = await ReadAsync<RowPage>(new(Operation.GetRows, runId, Filter: filter, Offset: offset), token);
@@ -49,7 +58,7 @@ internal sealed class ScreeningClient(Func<BackgroundRequest, CancellationToken,
 
     private async Task<T?> AskAsync<T>(ScreeningRequest request, CancellationToken token) where T : class
     {
-        var write = request.Operation == Operation.SaveManualCheck;
+        var write = request.Operation is Operation.SaveManualCheck or Operation.RemoveHolding;
         var payload = JsonSerializer.Serialize(request, ScreeningProtocol.Json);
         if (payload.Length > 4096) throw new ScreeningException("检查依据过长，请缩短后保存。");
         var message = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(),
@@ -76,6 +85,7 @@ internal sealed class ScreeningClient(Func<BackgroundRequest, CancellationToken,
         "Forbidden" or "AccessDenied" => "无操作权限。保存人工检查需要管理员权限。",
         "UnknownQuery" or "UnsupportedVersion" => "后台尚未提供配套的价值红利选股接口，请检查 Worker 和研究插件版本。",
         "Busy" or "PluginBusy" or "RateLimited" or "Maintenance" => "后台繁忙或正在维护，请稍后重试。",
+        "ExitConflict" => "持仓或检查依据已变化，请刷新组合并重新核对。",
         "RunNotFound" => "这次筛选记录已不可用，请返回并刷新。",
         "CommandOutcomeUnknown" => "保存结果未确认，请重新打开证据卡核对。",
         _ => "后台未能完成请求，请稍后重试或检查插件状态。"

@@ -172,7 +172,7 @@ internal static class DumpReader
         var count = checked((int)rows.RowCount);
         var values = new T[count];
         var levels = field.IsNullable ? new int[count] : null;
-        await rows.ReadRawAsync(field, values.AsMemory(), levels is null ? null : levels.AsMemory(), null, token);
+        await rows.ReadRawAsync(field, values.AsMemory(), levels is null ? (Memory<int>?)null : levels.AsMemory(), null, token);
         var index = 0;
         for (var i = 0; i < count; i++)
         {

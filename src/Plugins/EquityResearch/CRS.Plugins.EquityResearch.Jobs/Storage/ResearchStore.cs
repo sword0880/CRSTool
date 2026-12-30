@@ -40,6 +40,14 @@ internal sealed partial class ResearchStore : IDisposable
                 Initialize();
             else if (application != ApplicationId || version != SchemaVersion)
                 throw new InvalidDataException("研究库存储格式不兼容。");
+            // 兼容已有冻结批次，退出记录独立追加，不改写初始建仓结果。
+            Execute("""
+                CREATE TABLE IF NOT EXISTS holding_exit(
+                    run_id TEXT NOT NULL, code TEXT NOT NULL, reason TEXT NOT NULL,
+                    evidence TEXT NOT NULL, recorded_utc TEXT NOT NULL,
+                    PRIMARY KEY(run_id,code), FOREIGN KEY(run_id,code) REFERENCES screening_row(run_id,code)
+                ) WITHOUT ROWID;
+                """);
         }
         catch { db.Dispose(); throw; }
     }
@@ -96,6 +104,7 @@ internal sealed partial class ResearchStore : IDisposable
             Bind(command, ("$code", row.Code), ("$name", row.Name), ("$list", Text(row.ListDate)), ("$seen", Text(seen)));
             command.ExecuteNonQuery();
         }
+        RecordRiskWarnings(rows, seen, transaction);
         transaction.Commit();
         return rows.Count;
     }
@@ -325,6 +334,8 @@ internal sealed partial class ResearchStore : IDisposable
     public DateTimeOffset? LastSuccess(string dataset) =>
         Scalar("SELECT max(retrieved_utc) FROM source_batch WHERE dataset=$dataset AND state='Ok'", null, ("$dataset", dataset)) is string text
             ? DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : null;
+
+    public long FinancialCount() => Convert.ToInt64(Scalar("SELECT count(*) FROM security WHERE is_financial=1"), CultureInfo.InvariantCulture);
 
     public long Count(string table) => table is "security" or "valuation" or "daily_bar" or "cash_event" or "annual_report" or "indicator"
         ? Convert.ToInt64(Scalar($"SELECT count(*) FROM {table}"), CultureInfo.InvariantCulture)

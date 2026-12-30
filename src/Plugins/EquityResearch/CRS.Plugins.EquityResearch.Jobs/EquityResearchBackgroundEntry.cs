@@ -140,10 +140,14 @@ internal static class ScreeningQueries
         try { request = JsonSerializer.Deserialize<ScreeningRequest>(payload, ScreeningProtocol.Json) ?? throw new JsonException(); }
         catch (JsonException) { return Error("InvalidRequest"); }
         if (request.Version != ScreeningProtocol.Version) return Error("UnsupportedVersion");
-        if (write != (request.Operation == Operation.SaveManualCheck)) return Error("InvalidRequest");
+        if (write != (request.Operation is Operation.SaveManualCheck or Operation.RemoveHolding)) return Error("InvalidRequest");
+        if ((request.Operation == Operation.RemoveHolding) != (request.Removal is not null) ||
+            (request.Operation == Operation.SaveManualCheck) != (request.Check is not null)) return Error("InvalidRequest");
         if (store is null) return Error("NotStarted");
         return request.Operation switch
         {
+            Operation.GetPortfolio => Portfolio(store, request.RunId),
+            Operation.RemoveHolding => Remove(store, request, clock),
             Operation.GetCoverage => Encode(Coverage(store)),
             // 未指定运行且尚无记录时 data 为 null，这是正常状态；指定的运行不存在才报错。
             Operation.GetRun => store.ReadRun(request.RunId) is { } run ? Encode(run)
@@ -164,8 +168,28 @@ internal static class ScreeningQueries
         new("cash-events", store.Count("cash_event"), LastSuccess: store.LastSuccess("adjustment-factors")),
         new("annual-reports", store.Count("annual_report"), LastSuccess: store.LastSuccess("financials")),
         new("indicators", store.Count("indicator"), LastSuccess: store.LastSuccess("financials")),
-        new("financial", 0, LastSuccess: store.LastSuccess("financial"))
+        new("financial", store.FinancialCount(), LastSuccess: store.LastSuccess("financial"))
     ];
+
+    private static string Portfolio(ResearchStore store, string? runId)
+    {
+        var portfolio = store.ReadPortfolio(runId);
+        if (portfolio is null && runId is not null) return Error("RunNotFound");
+        var reply = Encode(portfolio);
+        if (portfolio is null || Fits(reply)) return reply;
+        // 极长依据只缩短列表摘要，研究库保留原文。
+        return Encode(portfolio with { Holdings = portfolio.Holdings.Select(h =>
+            h.Exit is { Evidence.Length: > 120 } exit
+                ? h with { Exit = exit with { Evidence = exit.Evidence[..120] + "…" } } : h).ToArray() });
+    }
+
+    private static string Remove(ResearchStore store, ScreeningRequest request, TimeProvider clock)
+    {
+        if (request.RunId is not { } id || request.Code is not { } code || request.Removal is not { } removal ||
+            removal.Reason == ExitReason.RiskWarning || !Enum.IsDefined(removal.Reason) || !Enum.IsDefined(removal.Item))
+            return Error("InvalidRequest");
+        return store.RemoveHolding(id, code, removal, clock.GetUtcNow()) is { } exit ? Encode(exit) : Error("ExitConflict");
+    }
 
     private static string Rows(ResearchStore store, ScreeningRequest request)
     {

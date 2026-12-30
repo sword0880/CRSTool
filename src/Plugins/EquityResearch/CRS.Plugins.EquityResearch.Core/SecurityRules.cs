@@ -77,13 +77,8 @@ internal sealed class SecurityRules
         _ => new("R1", Pass, null, null)
     };
 
-    private RuleResult Risk()
-    {
-        var name = stock.Security.Name;
-        return name.StartsWith("ST", StringComparison.Ordinal) || name.StartsWith("*ST", StringComparison.Ordinal) ||
-            name.StartsWith("S*ST", StringComparison.Ordinal) || name.StartsWith("SST", StringComparison.Ordinal) ||
-            name.Contains('退') ? new("R2", Fail, null, "名称含风险警示标记") : new("R2", Pass, null, null);
-    }
+    private RuleResult Risk() => ValueDividendScreen.HasRiskWarning(stock.Security.Name)
+        ? new("R2", Fail, null, "名称含风险警示标记") : new("R2", Pass, null, null);
 
     private RuleResult MarketCap()
     {

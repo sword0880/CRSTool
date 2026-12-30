@@ -9,7 +9,7 @@
 - `ScreeningProtocol.cs` 是按[架构 §4.4](../../../docs/modules/VALUE_DIVIDEND_SCREENING_ARCHITECTURE.md)拟定的第一版前后台接口，只有 BCL 依赖。Jobs 项目可用 `<Compile Include="../ScreeningProtocol.cs" Link="ScreeningProtocol.cs" />` 链接。Core 和 Jobs 均放在本目录，与 Wpf 平级。
 - `plugin.json` 同时声明 WPF 和 Jobs 入口。首次发布需先发行已登记该通道的桌面宿主、含 Jobs 的完整 Worker 和配套安装器。后续在 **Publish CRS Plugin** 中选择 `crs.equity-research`，使用 `plugin-equity-research-vX.Y.Z` 标签，插件版本须高于 Worker 内置版本。
 
-## 给 Jobs 的接口约定（待实机联调）
+## Jobs 与桌面接口约定
 
 使用 `ScreeningProtocol.Json` 序列化 `ScreeningRequest` 和 `Reply<T>`。属性为 camelCase，枚举为字符串，版本为 1。拒绝未知版本和操作，禁止通过普通查询分派写入。业务失败返回 `error` 代码，如 `RunNotFound`、`UnsupportedVersion`，不回传异常原文。成功时 `data` 按下表返回。
 
@@ -19,6 +19,8 @@
 | QueryPlugin | GetCoverage | 无 | Coverage[]，当前同步情况与冻结运行分开 |
 | QueryPlugin | GetRows | runId、filter、offset、limit | RowPage，total 为过滤后的总数 |
 | QueryPlugin | GetSecurity | runId、code | Evidence，包括该次运行的年报、分红、逐条证据和已保存检查 |
+| QueryPlugin | GetPortfolio | runId 可选，省略则取最近一次建仓 | ShadowPortfolio，包含建仓成分和已剔除记录 |
+| PrivatePluginData | RemoveHolding | runId、code、removal（原因、检查项、保存时间） | HoldingExit，过期或重复操作返回 ExitConflict |
 | PrivatePluginData | SaveManualCheck | runId、code、check | SavedCheck，按运行、股票、项目更新单项并返回核对时间 |
 
 ```json
@@ -30,7 +32,7 @@
 - `counts` 每条规则分别统计，不合并为去重总数。`missing` 总数按证券去重。预筛已排除且未请求财报的项目建议由 Jobs 按同步事实展示为 NotCollected，与已请求但字段缺失的 Missing 分开。该区分只用于展示，不能改变 Core 判定。
 - 货币单位为元。比例用小数传递，R9 和年报 deductedRoePercent 用百分数。null 表示缺失。R15 的 Missing 不代表自动淘汰，Flag 只显示周期复核。金融股跳过 R13 对应的四项检查，周期压力情景只在有标记时出现。
 - 人工结论为 Pass、Fail 或 Uncertain。备注须提供依据。写入无自动重试。当前按架构使用普通查询读证据卡，若备注需要仅限管理员查看，联调时应拆出私有读取。
-- `previewReason` 非空时表示覆盖不足，不能同时返回 `portfolioBuilt=true`。无预览原因且未建组时只显示候选清单。
+- `previewReason` 非空时表示覆盖不足或持有期复筛，不能同时返回 `portfolioBuilt=true`。当前组合独立查询。持有期内在影子组合打开建仓证据卡，保存“不通过”后才可确认剔除。仅分红项可确认取消或大幅削减分红。
 
 ## 验证
 

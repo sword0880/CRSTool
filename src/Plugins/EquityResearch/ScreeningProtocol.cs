@@ -18,7 +18,7 @@ internal static class ScreeningProtocol
     };
 }
 
-internal enum Operation { GetCoverage, GetRun, GetRows, GetSecurity, SaveManualCheck }
+internal enum Operation { GetCoverage, GetRun, GetRows, GetSecurity, SaveManualCheck, GetPortfolio, RemoveHolding }
 internal enum RowScope { Eligible, Excluded, All }
 internal enum Decision { Pass, Fail, Uncertain }
 internal enum CheckItem { Goodwill, Inventory, RestrictedCash, Pledge, Dividend, OneOff, Cycle }
@@ -26,7 +26,7 @@ internal enum Outcome { Pass, Fail, Missing, Flag, NotApplicable, NotCollected }
 
 internal sealed record ScreeningRequest(Operation Operation, string? RunId = null, string? Code = null,
     RowFilter? Filter = null, int Offset = 0, int Limit = ScreeningProtocol.PageSize,
-    CheckInput? Check = null, int Version = ScreeningProtocol.Version);
+    CheckInput? Check = null, int Version = ScreeningProtocol.Version, RemovalRequest? Removal = null);
 internal sealed record RowFilter(RowScope Scope, bool CycleReviewOnly = false, string? FailedRule = null);
 internal sealed record CheckInput(CheckItem Item, Decision Decision, string Note);
 internal sealed record Reply<T>(int Version, T? Data = default, string? Error = null);
@@ -52,3 +52,9 @@ internal sealed record Report(int FiscalYear, decimal? ParentNetProfit = null, d
     decimal? DeductedRoePercent = null, decimal? DividendInterestCash = null);
 internal sealed record ManualCheck(CheckItem Item, Decision Decision, string Note, DateTimeOffset CheckedAt);
 internal sealed record SavedCheck(string RunId, string Code, ManualCheck Check);
+
+internal enum ExitReason { RiskWarning, DividendCancelled, DividendCut, MajorFinding }
+internal sealed record RemovalRequest(ExitReason Reason, CheckItem Item, DateTimeOffset CheckedAt);
+internal sealed record HoldingExit(ExitReason Reason, string Evidence, DateTimeOffset RecordedAt);
+internal sealed record Holding(StockRow Stock, HoldingExit? Exit = null);
+internal sealed record ShadowPortfolio(string RunId, DateOnly AsOf, Holding[] Holdings);

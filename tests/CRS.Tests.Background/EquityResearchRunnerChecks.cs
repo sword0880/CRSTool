@@ -10,7 +10,7 @@ using CRS.Worker.Service;
 /// </summary>
 internal static class EquityResearchRunnerChecks
 {
-    public static async Task RunAsync(string package)
+    public static async Task RunAsync(string package, string? fixtures = null)
     {
         var plugins = Path.Combine(package, "Plugins");
         var trust = Path.Combine(package, "trusted-background-plugins.json");
@@ -24,8 +24,8 @@ internal static class EquityResearchRunnerChecks
             using var repo = new EncryptedTaskRepository(Path.Combine(root, "scheduler-config.db"), key);
             repo.SaveFinancialData(new(true, 0, "synthetic-runner-key"));
             using var sources = new SourceBudgetRegistry(new SqliteSourceBudgetStore(root, key));
-            var handler = new Handler();
-            var data = new FinancialDataService(repo, sources, new HithinkHttpClient(new HttpClient(handler, false)));
+            var handler = new Handler(fixtures);
+            var data = new FinancialDataService(repo, sources, new HithinkHttpClient(new HttpClient(handler, false)), dumps: new HithinkDumpClient(handler));
             var packages = JsonSerializer.Deserialize<TrustedPackage[]>(File.ReadAllText(trust), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
             var equity = packages.Single(p => p.Id == "crs.equity-research");
             var context = new WorkerPluginContext(equity.Id, root, key, sources: sources, financialData: data);
@@ -44,6 +44,14 @@ internal static class EquityResearchRunnerChecks
                 "任务经 Runner 通道调用 Worker 数据网关：" + result.Status + " " + result.Checkpoint);
             Check(handler.Keys.All(k => k == "synthetic-runner-key"), "密钥只在 Worker 侧附加");
 
+            if (fixtures is not null)
+            {
+                var imported = await session.ExecuteAsync("sync-dumps", default);
+                Check(imported.Status == "Succeeded" && imported.Checkpoint!.Contains("日线 1 行") &&
+                    imported.Checkpoint.Contains("公司行动 1 条"), "隔离进程必须能够实际解码两种 Parquet 文件");
+                Console.WriteLine("PASS 发布包 Runner 实际导入日线和公司行动");
+            }
+
             var other = new WorkerPluginContext("crs.xueqiu-watch", root, key, sources: sources, financialData: data);
             Check((await other.FetchDatasetAsync(new(1, "tickers", []), default)).Status == "Forbidden", "其他插件仍被拒绝");
             await session.StopAsync(default);
@@ -56,14 +64,28 @@ internal static class EquityResearchRunnerChecks
         }
     }
 
-    private sealed class Handler : HttpMessageHandler
+    private sealed class Handler(string? fixtures) : HttpMessageHandler
     {
         public readonly List<string> Paths = [];
         public readonly List<string> Keys = [];
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Paths.Add(request.RequestUri!.PathAndQuery);
+            if (fixtures is not null && request.RequestUri.Host == "o.thsi.cn")
+            {
+                Check(!request.Headers.Contains("X-api-key"), "文件下载不得带 API 密钥");
+                var file = request.RequestUri.AbsolutePath == "/action" ? "action.parquet" : "bar.parquet";
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = new StreamContent(File.OpenRead(Path.Combine(fixtures, file))) });
+            }
             Keys.Add(request.Headers.GetValues("X-api-key").Single());
+            if (fixtures is not null && request.RequestUri.AbsolutePath.EndsWith("/download-url", StringComparison.Ordinal))
+            {
+                var name = request.RequestUri.AbsolutePath.Contains("adjustment-factors") ? "action" : "bar";
+                var json = JsonSerializer.Serialize(new { code = 0, data = new {
+                    presigned_url = "https://o.thsi.cn/" + name, presigned_url_expires_at = DateTimeOffset.UtcNow.AddMinutes(5) } });
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+            }
             // 只返回 2 只证券，任务应判定证券表不完整并失败，不覆盖已有数据。
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {

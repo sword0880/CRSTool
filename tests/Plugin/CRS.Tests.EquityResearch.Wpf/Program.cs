@@ -31,6 +31,7 @@ internal static class Program
         Check(view.Preview.Text == Summary.PreviewReason && view.Datasets.Items.Count == 1 &&
             view.Stocks.Items.Count == 1 && view.Next.IsEnabled && !view.Previous.IsEnabled,
             "预览、覆盖与缩页清单 " + view.Status.Text);
+        Check(view.Holdings.Items.Count == 2 && view.Portfolio.Text == "持有 1 只", "复筛后展示原组合");
         Click(view.Next);
         Check(lastRows?.Offset == 1 && !view.Next.IsEnabled && view.Previous.IsEnabled, "按实际返回行数翻页");
         Click(view.Open);
@@ -66,6 +67,21 @@ internal static class Program
         Check(saves == 2 && view.CheckedAt.Text.Contains("2027-05-07 00:05") && view.Status.Text.Contains("已保存"),
             "私有通道写入和北京时间回显 " + view.Status.Text);
         Click(view.Back);
+        Click(view.OpenHolding);
+        Check(view.SecurityTitle.Text.Contains(First.Code), "建仓批次独立读取");
+        view.Checklist.SelectedIndex = 6;
+        Check(view.Guide.Text.Contains("3.20%"), "情景收益率");
+        view.Verdict.SelectedIndex = (int)Decision.Fail;
+        view.Note.Text = "依据";
+        Check(view.ExitControls.Visibility == Visibility.Collapsed, "未保存不能剔除");
+        Click(view.Save);
+        Check(view.ExitControls.Visibility == Visibility.Visible, "建仓批次保存后允许确认剔除");
+        view.Note.Text = "编辑中";
+        Check(view.ExitControls.Visibility == Visibility.Collapsed, "修改检查时禁止剔除");
+        view.Note.Text = "依据";
+        Click(view.Back);
+        Check(client.RemoveAsync("initial", First.Code, new(ExitReason.MajorFinding, CheckItem.Cycle, DateTimeOffset.UtcNow),
+            default).GetAwaiter().GetResult().Reason == ExitReason.MajorFinding, "剔除只使用私有通道");
         view.Scope.SelectedIndex = 1;
         view.FailedRule.SelectedIndex = 5;
         Check(lastRows?.Filter is { Scope: RowScope.Excluded, FailedRule: "R5" } && view.Stocks.Items.Count == 0 &&
@@ -98,31 +114,34 @@ internal static class Program
     {
         token.ThrowIfCancellationRequested();
         var query = JsonSerializer.Deserialize<ScreeningRequest>(request.Payload!, ScreeningProtocol.Json)!;
-        var write = query.Operation == Operation.SaveManualCheck;
+        var write = query.Operation is Operation.SaveManualCheck or Operation.RemoveHolding;
         if (request.PluginId != ScreeningProtocol.PluginId || query.Version != 1 ||
             request.Command != (write ? WorkerProtocol.PrivatePluginData : "QueryPlugin") ||
-            (query.Operation is not (Operation.GetRun or Operation.GetCoverage) && query.RunId != Summary.RunId))
+            (query.Operation is not (Operation.GetRun or Operation.GetCoverage or Operation.GetPortfolio) && query.RunId != Summary.RunId && query.RunId != "initial"))
             throw new Exception("错误的查询路由");
         Task<BackgroundResponse> Ok<T>(T data) => Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,
             request.RequestId, "Ok", Payload: JsonSerializer.Serialize(new Reply<T>(1, data), ScreeningProtocol.Json)));
         switch (query.Operation)
         {
             case Operation.GetCoverage: return Ok(new[] { new Coverage("年报", 34, 1) });
-            case Operation.GetRun: return Ok(noData ? null : Summary);
+            case Operation.GetPortfolio: return Ok(new ShadowPortfolio("initial", Summary.AsOf, [new(First, null),
+                new(Second, new(ExitReason.RiskWarning, "风险警示", DateTimeOffset.UtcNow))]));
+            case Operation.RemoveHolding: return Ok(new HoldingExit(query.Removal!.Reason, "依据", DateTimeOffset.UtcNow));
+            case Operation.GetRun: return Ok(noData ? null : query.RunId == "initial" ? Summary with { RunId = "initial" } : Summary);
             case Operation.GetRows:
                 lastRows = query;
                 if (query.Filter?.Scope == RowScope.Excluded) return Ok(new RowPage(Summary.RunId, 0, 0, []));
                 return Ok(new RowPage(wrongRun ? "sample-2" : Summary.RunId, query.Offset, 2,
                     [query.Offset == 0 || duplicate ? First : Second]));
             case Operation.GetSecurity:
-                return Ok(new Evidence(Summary.RunId, query.Code!, [new("R7", Outcome.Pass, 0.06m),
+                return Ok(new Evidence(query.RunId!, query.Code!, [new("R7", Outcome.Pass, 0.06m),
                     new("R9", Outcome.Missing, Reason: "扣非 ROE 为空")], [new(new(2026, 6, 2), 0.6m, 0m)],
                     [new(2026, BasicEps: 1m)], [], 10m));
             case Operation.SaveManualCheck:
                 saves++;
                 if (deny) return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version, request.RequestId, "Forbidden"));
                 if (query.Check?.Item != CheckItem.Cycle || query.Code != First.Code) throw new Exception();
-                return Ok(new SavedCheck(Summary.RunId, query.Code, new(query.Check.Item, query.Check.Decision,
+                return Ok(new SavedCheck(query.RunId!, query.Code, new(query.Check.Item, query.Check.Decision,
                     query.Check.Note, new(2027, 5, 6, 16, 5, 0, TimeSpan.Zero))));
             default: throw new Exception();
         }

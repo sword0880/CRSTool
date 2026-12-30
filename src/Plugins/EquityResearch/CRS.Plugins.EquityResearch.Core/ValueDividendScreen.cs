@@ -7,6 +7,11 @@ public static class ValueDividendScreen
 {
     public const string RuleVersion = "value-dividend-cn-v1";
 
+    public static bool HasRiskWarning(string name) =>
+        name.StartsWith("ST", StringComparison.Ordinal) || name.StartsWith("*ST", StringComparison.Ordinal) ||
+        name.StartsWith("S*ST", StringComparison.Ordinal) || name.StartsWith("SST", StringComparison.Ordinal) ||
+        name.Contains('退');
+
     public static IReadOnlyList<string> Prefilter(ScreeningInput input)
     {
         var days = RecentDays(input);

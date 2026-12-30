@@ -25,12 +25,19 @@ internal static class Screening
         var input = Input(store, asOf, store.CurrentHoldings());
         var result = ValueDividendScreen.Run(input);
         var preview = Preview(store, input, result, asOf);
+        // 持有期允许重新计算清单，但不能因当日排名、估值或缺失数据换仓。
+        if (preview is null && store.ReadPortfolio() is { } current && !CanRebalance(current.AsOf, asOf))
+            preview = $"持有期复筛，保留 {current.AsOf:yyyy-MM-dd} 组合，不调仓";
         var collected = store.CollectedCodes();
         var runId = store.SaveRun(input, result, collected, preview, now);
         var eligible = result.Securities.Count(s => s.Eligible);
         return (runId, string.Create(CultureInfo.InvariantCulture,
             $"筛选日 {asOf:yyyy-MM-dd}，证券 {result.Securities.Count}，合格 {eligible}，{(preview is null ? (result.PortfolioBuilt ? $"组合 {result.Portfolio.Count} 只" : "合格不足，只出候选") : "预览：" + preview)}"));
     }
+
+    // 首次可建仓。此后按 5 月至次年 4 月划分年度，以首个有完整数据的交易日为准。
+    internal static bool CanRebalance(DateOnly previous, DateOnly asOf) =>
+        asOf > previous && LatestFiscalYear(asOf) > LatestFiscalYear(previous);
 
     private static string? Preview(ResearchStore store, ScreeningInput input, ScreeningResult result, DateOnly asOf)
     {

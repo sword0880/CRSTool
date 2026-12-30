@@ -31,6 +31,11 @@ internal partial class ScreeningPage : UserControl
         SetColumns(Datasets, ("数据集", "Dataset"), ("最近成功（北京时间）", "LastSuccess"),
             ("行数", "Rows"), ("缺失", "Missing"), ("进度", "Progress"));
         SetColumns(Changes, ("代码", "Code"), ("变动", "Action"), ("原因", "Reason"));
+        SetColumns(Holdings, ("代码", "Row.Code"), ("名称", "Row.Name"), ("行业", "Industry"), ("状态", "State"),
+            ("初始权重", "Weight"), ("建仓排名", "Row.Rank"), ("剔除时间（北京）", "Time"), ("剔除依据", "Reason"));
+        Holdings.SelectionChanged += (_, _) => OpenHolding.IsEnabled = Holdings.SelectedItem is HoldingView;
+        Verdict.SelectionChanged += (_, _) => UpdateExitControls();
+        Note.TextChanged += (_, _) => UpdateExitControls();
         SetEvidenceColumns();
 
         FailedRule.Items.Add(new ComboBoxItem { Content = "所有淘汰规则" });
@@ -101,7 +106,7 @@ internal partial class ScreeningPage : UserControl
                 MinWidth = min, MaxWidth = 620, ElementStyle = field switch
                 {
                     "Discount" or "Yield" => key, "Row.Name" => name,
-                    "Reason" when grid == Rules || grid == Changes => explanation,
+                    "Reason" when grid == Rules || grid == Changes || grid == Holdings => explanation,
                     _ => numeric ? number : text
                 }
             };
@@ -168,6 +173,9 @@ internal partial class ScreeningPage : UserControl
         Overview.Visibility = Visibility.Visible;
         Detail.Visibility = Visibility.Collapsed;
         run = null;
+        portfolio = null;
+        Holdings.ItemsSource = null;
+        PortfolioHint.Text = "暂无影子组合。";
         AsOf.Text = "沪深 A 股    ·    仅供研究";
         Total.Text = Eligible.Text = Missing.Text = "—";
         Portfolio.Text = Parameters.Text = ChangeHint.Text = CoverageHint.Text = "";
@@ -201,6 +209,14 @@ internal partial class ScreeningPage : UserControl
         catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
         {
             CoverageHint.Text = "暂时无法读取数据覆盖情况，请稍后刷新。";
+        }
+        if (summary is not null)
+        {
+            try { ShowPortfolio(await client.PortfolioAsync(token)); }
+            catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+            {
+                PortfolioHint.Text = "无法读取影子组合，请刷新或检查后台插件版本。";
+            }
         }
     });
 
@@ -304,7 +320,7 @@ internal partial class ScreeningPage : UserControl
 
     private void StockDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(Stocks, source) is DataGridRow)
+        if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement((DataGrid)sender, source) is DataGridRow)
             OpenClick(sender, e);
     }
 

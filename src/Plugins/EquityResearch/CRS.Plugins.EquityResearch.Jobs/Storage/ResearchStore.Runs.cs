@@ -11,22 +11,14 @@ internal sealed partial class ResearchStore
     private static readonly string[] AutomaticRules = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R12", "R14"];
 
     /// <summary>上一次已建立影子组合的运行中入选的股票。没有时为空，Core 按首次建仓处理。</summary>
-    public IReadOnlyList<string> CurrentHoldings()
-    {
-        var run = Scalar("SELECT run_id FROM screening_run WHERE portfolio_built=1 ORDER BY created_utc DESC LIMIT 1") as string;
-        if (run is null) return [];
-        using var command = Command("SELECT code FROM screening_row WHERE run_id=$run AND in_portfolio=1 ORDER BY code", null, ("$run", run));
-        using var reader = command.ExecuteReader();
-        var codes = new List<string>();
-        while (reader.Read()) codes.Add(reader.GetString(0));
-        return codes;
-    }
+    public IReadOnlyList<string> CurrentHoldings() =>
+        ReadPortfolio()?.Holdings.Where(h => h.Exit is null).Select(h => h.Stock.Code).Order(StringComparer.Ordinal).ToArray() ?? [];
 
     /// <summary>一次事务写入整次运行。preview 不为空时不建立影子组合，下次运行不会把它当作持仓。</summary>
     public string SaveRun(Core.ScreeningInput input, Core.ScreeningResult result, IReadOnlySet<string> collected,
         string? preview, DateTimeOffset now)
     {
-        var runId = now.UtcDateTime.ToString("yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture) + "-" + result.InputSha256[..8].ToLowerInvariant();
+        var runId = now.UtcDateTime.ToString("yyyyMMdd'T'HHmmssfffffff", CultureInfo.InvariantCulture) + "-" + result.InputSha256[..8].ToLowerInvariant();
         var built = result.PortfolioBuilt && preview is null;
         var portfolio = built ? result.Portfolio.ToHashSet(StringComparer.Ordinal) : [];
         var facts = input.Securities.ToDictionary(x => x.Security.Code, StringComparer.Ordinal);

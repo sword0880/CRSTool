@@ -12,6 +12,15 @@ using CRS.Worker.Abstractions;
 using Parquet;
 using Parquet.Schema;
 
+if (args is ["--runner-fixtures", var directory])
+{
+    Directory.CreateDirectory(directory);
+    var day = DateOnly.FromDateTime(DateTime.Today.AddDays(-1));
+    await Checks.WriteBarsAsync(Path.Combine(directory, "bar.parquet"), [("600000.SH",day,10,1e8)]);
+    await Checks.WriteActionsAsync(Path.Combine(directory, "action.parquet"), [("600000.SH",day,0.5,0.3)]);
+    return;
+}
+
 var root = Path.Combine(Path.GetTempPath(), "CRS.EquityResearch.Jobs", Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 try
@@ -173,7 +182,10 @@ internal static class Checks
         Check(run.PreviewReason is null && run.PortfolioBuilt && run.Total == 3500, "全部数据齐备时建立影子组合：" + screened);
         Check(store.CurrentHoldings().Count == 30, "影子组合 30 只");
         var reran = Screening.Run(store, AsOf, clock.GetUtcNow().AddMinutes(1));
-        Check(store.ReadRun(reran.RunId)!.Changes.All(c => c.Action == "Keep"), "相同数据重跑保留全部持仓");
+        Check(store.ReadRun(reran.RunId) is { PortfolioBuilt: false, Changes.Length: 0, PreviewReason: not null }
+            && store.ReadPortfolio()?.RunId == runId, "复筛保留建仓批次，不能再调仓");
+        Check(!Screening.CanRebalance(AsOf, new(2028,4,30)) && Screening.CanRebalance(AsOf, new(2028,5,2))
+            && !Screening.CanRebalance(AsOf, AsOf.AddYears(-1)), "跨五月才允许再次调仓");
 
         gateway.Valuations = false;
         await sync.SyncUniverseAsync(false, default);
@@ -183,6 +195,23 @@ internal static class Checks
             "估值覆盖不足时只出预览");
         Check(store.CurrentHoldings().Count == 30, "预览不改变影子组合");
 
+        var now = clock.GetUtcNow();
+        var held = store.CurrentHoldings();
+        for (var i = 0; i < 2; i++)
+            store.UpsertSecurities([(held[0], "*ST示例", null)], now.AddHours(i));
+        Check(store.CurrentHoldings().Count == 29 && store.ReadPortfolio()!.Holdings.Single(h => h.Exit != null)
+            .Exit is { Reason: ExitReason.RiskWarning } risk && risk.RecordedAt == now, "风险警示只剔除一次，不补仓");
+        var removal = new RemovalRequest(ExitReason.DividendCut, CheckItem.Dividend, now);
+        store.SaveCheck(runId, held[1], new(CheckItem.Dividend, Decision.Uncertain, "待核"), now);
+        Check(store.RemoveHolding(runId, held[1], removal, now) is null, "存疑不剔除");
+        store.SaveCheck(runId, held[1], new(CheckItem.Dividend, Decision.Fail, "公告依据"), now.AddSeconds(1));
+        Check(store.RemoveHolding(runId, held[1], removal, now) is null, "拒绝旧依据");
+        removal = removal with { CheckedAt = now.AddSeconds(1) };
+        Check(store.RemoveHolding(runId, held[1], removal, now.AddMinutes(1))?.Evidence == "公告依据" &&
+            store.RemoveHolding(runId, held[1], removal, now.AddMinutes(2)) is null, "凭已保存依据确认且不可重复剔除");
+        store.SaveCheck(runId, held[1], new(CheckItem.Dividend, Decision.Pass, "恢复"), now.AddMinutes(3));
+        Check(store.CurrentHoldings().Count == 28 && store.ReadPortfolio()!.Holdings.Single(h => h.Stock.Code == held[1])
+            .Exit?.Evidence == "公告依据", "后续编辑不覆盖剔除快照");
         gateway.Stop = "RateLimited";
         await Throws<GatewayStopException>(() => sync.SyncUniverseAsync(false, default), "限流时中止");
         CryptographicOperations.ZeroMemory(key);
@@ -236,6 +265,17 @@ internal static class Checks
         Check(Reply<object>(await query.QueryAsync("""{"version":2,"operation":"GetRun"}""", default)).Error == "UnsupportedVersion", "未知版本");
         Check(Reply<object>(await query.QueryAsync("""{"version":1,"operation":"GetRows","runId":"x","filter":{"scope":"All","failedRule":"R1;"}}""", default)).Error is "RunNotFound" or "InvalidRequest", "拒绝非法规则名");
 
+        var portfolio = Reply<ShadowPortfolio>(await query.QueryAsync(Request(new(Operation.GetPortfolio)), default)).Data!;
+        var held = portfolio.Holdings[0].Stock.Code;
+        var fail = new ScreeningRequest(Operation.SaveManualCheck, run.RunId, held, Check: new(CheckItem.OneOff, Decision.Fail, "重大问题证据"));
+        var receipt = Reply<SavedCheck>(await write.AccessPrivateDataAsync(Request(fail), default)).Data!;
+        var removal = new ScreeningRequest(Operation.RemoveHolding, run.RunId, held,
+            Removal: new(ExitReason.MajorFinding, CheckItem.OneOff, receipt.Check.CheckedAt));
+        Check(Reply<object>(await query.QueryAsync(Request(removal), default)).Error == "InvalidRequest", "普通查询不能剔除");
+        Check(Reply<object>(await write.AccessPrivateDataAsync(Request(removal with {
+            Removal = removal.Removal! with { Reason = ExitReason.DividendCancelled } }), default)).Error == "ExitConflict", "非分红依据不能确认取消分红");
+        Check(Reply<HoldingExit>(await write.AccessPrivateDataAsync(Request(removal), default)).Data?.Evidence == "重大问题证据", "私有通道剔除");
+        Check(Reply<object>(await write.AccessPrivateDataAsync(Request(removal), default)).Error == "ExitConflict", "重复剔除被拒绝");
         context.Stop = "RateLimited";
         Check((await session.ExecuteAsync("sync-universe", default)).Status == "RetryDeferred", "限流映射为延后重试");
         context.Stop = "AuthorizationFailed";
