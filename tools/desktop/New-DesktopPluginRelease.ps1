@@ -1,6 +1,6 @@
 #Requires -Version 7.4
 param(
-    [Parameter(Mandatory)][ValidateSet('crs.xueqiu-watch','crs.national-team')][string]$PluginId,
+    [Parameter(Mandatory)][ValidateSet('crs.xueqiu-watch','crs.national-team','crs.equity-research')][string]$PluginId,
     [Parameter(Mandatory)][string]$DesktopDirectory,
     [Parameter(Mandatory)][string]$PluginVersion,
     [Parameter(Mandatory)][string]$OutputDirectory,
@@ -29,11 +29,8 @@ if ((Test-Path -LiteralPath $destination) -or
 $repository = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 Import-Module (Join-Path $repository 'tools/background/WorkerMaintenance.psm1') -Force
 $profile = Get-WorkerPluginUpdateProfile $PluginId
-$project = if ($PluginId -eq 'crs.national-team') {
-    Join-Path $repository 'src/Plugins/NationalTeam/CRS.Plugins.NationalTeamWatch'
-} else {
-    Join-Path $repository 'src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf'
-}
+Import-Module (Join-Path $repository 'tools/release/ReleaseVersions.psm1') -Force
+$project = Split-Path -Parent (Join-Path $repository (Get-CrsReleaseProfile $PluginId).Xml[0])
 $entryName = Split-Path $project -Leaf
 $hotSwap = $false
 $capability = Join-Path $desktop 'desktop-plugin-hot-swap.json'

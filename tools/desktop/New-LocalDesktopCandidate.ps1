@@ -25,12 +25,12 @@ if ($Install) {
     }
 }
 
-# 先按正式规则核验纯宿主，再使用其真实 DLL 编译两份本地插件。
+# 先按正式规则核验纯宿主，再使用其真实 DLL 编译本地插件。
 & "$repo/tests/Publish-Plugins.ps1" -HostOnly -LocalBuildVersion $Version -OutputDirectory $desktop
 $actual = [Diagnostics.FileVersionInfo]::GetVersionInfo("$desktop/CRS.Desktop.Wpf.dll").ProductVersion.Split('+')[0]
 if ($actual -cne "$Version") { throw '桌面实际安装序号不一致。' }
 $index = @()
-foreach ($id in 'crs.national-team','crs.xueqiu-watch') {
+foreach ($id in 'crs.national-team','crs.xueqiu-watch','crs.equity-research') {
     $release = Get-CrsReleaseVersion $id
     $profile = Get-CrsReleaseProfile $id
     $project = Join-Path $repo $profile.Xml[0]

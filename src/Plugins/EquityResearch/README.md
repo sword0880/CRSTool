@@ -7,7 +7,7 @@
 
 - `CRS.Plugins.EquityResearch.Wpf` 提供筛选清单、规则和覆盖统计、影子组合变化、证据卡、人工检查与 CSV 导出。
 - `ScreeningProtocol.cs` 是按[架构 §4.4](../../../docs/modules/VALUE_DIVIDEND_SCREENING_ARCHITECTURE.md)拟定的第一版前后台接口，只有 BCL 依赖。Jobs 项目可用 `<Compile Include="../ScreeningProtocol.cs" Link="ScreeningProtocol.cs" />` 链接。Core 和 Jobs 均放在本目录，与 Wpf 平级。
-- 当前 `plugin.json` 只有桌面入口。W2 集成时在同一份清单补充后台入口、宿主版本和发布登记，并将 Jobs 加入桌面的开发包同步列表。桌面开发模式不需要预先安装 Worker 插件。
+- `plugin.json` 同时声明 WPF 和 Jobs 入口。首次发布需先发行已登记该通道的桌面宿主、含 Jobs 的完整 Worker 和配套安装器。后续在 **Publish CRS Plugin** 中选择 `crs.equity-research`，使用 `plugin-equity-research-vX.Y.Z` 标签，插件版本须高于 Worker 内置版本。
 
 ## 给 Jobs 的接口约定（待实机联调）
 

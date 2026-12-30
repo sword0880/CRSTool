@@ -41,7 +41,7 @@ try {
     $null = New-Item -ItemType Directory -Path $tools
     Copy-Item -LiteralPath (Join-Path $repository 'tools/release/ReleaseVersions.psm1'), (Join-Path $repository 'tools/release/Test-ReleaseAvailability.ps1'), (Join-Path $repository 'tools/release/Prepare-PublishVersion.ps1') -Destination $tools
     $script = Join-Path $tools 'Prepare-PublishVersion.ps1'
-    foreach ($component in @('desktop','worker','crs.national-team','crs.xueqiu-watch')) {
+    foreach ($component in @('desktop','worker','crs.national-team','crs.xueqiu-watch','crs.equity-research')) {
         Import-Module (Join-Path $repository 'tools/release/ReleaseVersions.psm1') -Force
         $profile = Get-CrsReleaseProfile $component
         $current = Get-CrsReleaseVersion $component

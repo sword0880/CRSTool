@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $repository = Split-Path -Parent $PSScriptRoot
 Import-Module (Join-Path $repository 'tools/release/ReleaseVersions.psm1') -Force
-$components = @('desktop','worker','crs.national-team','crs.xueqiu-watch')
+$components = @('desktop','worker','crs.national-team','crs.xueqiu-watch','crs.equity-research')
 $root = Join-Path ([IO.Path]::GetTempPath()) ('CRS.VersionTests-'+[guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $root
 function Assert-True($Condition,[string]$Message) { if (!$Condition) { throw $Message } }

@@ -7,8 +7,7 @@ Import-Module (Join-Path $repository 'tools/release/ReleaseVersions.psm1') -Forc
 if (!$HeartbeatOnly) {
     $etfVersion=Get-CrsReleaseVersion 'crs.national-team'
     $xueqiuVersion=Get-CrsReleaseVersion 'crs.xueqiu-watch'
-    $equityVersion=([xml](Get-Content -Raw -LiteralPath (Join-Path $repository 'src/Plugins/EquityResearch/CRS.Plugins.EquityResearch.Jobs/CRS.Plugins.EquityResearch.Jobs.csproj'))).Project.PropertyGroup.Version | Where-Object { $_ -is [string] } | Select-Object -First 1
-    if ((Get-Content -Raw -LiteralPath (Join-Path $repository 'src/Plugins/EquityResearch/plugin.json') | ConvertFrom-Json).version -cne $equityVersion) { throw '价值红利选股 plugin.json 与 Jobs 项目版本不一致。' }
+    $equityVersion=Get-CrsReleaseVersion 'crs.equity-research'
 }
 Import-Module (Join-Path $repository 'tools/release/WindowsPayload.psm1') -Force
 $output=[IO.Path]::GetFullPath($OutputDirectory)
@@ -84,7 +83,6 @@ if(-not $HeartbeatOnly){
         $xueqiuHashes[$relative]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
     }
     $index+=@{id='crs.xueqiu-watch';version=$xueqiuVersion;directory="crs.xueqiu-watch/$xueqiuVersion";files=$xueqiuHashes}
-    # 价值红利选股随 Worker 整包发行，尚未登记为可独立更新的插件通道。
     $equity=Join-Path $output "Plugins/crs.equity-research/$equityVersion"
     & (Join-Path $PSScriptRoot 'Publish-EquityResearchPackage.ps1') -OutputDirectory $equity -Configuration $Configuration -BackgroundOnly
     if ([Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $equity 'CRS.Plugins.EquityResearch.Jobs.dll')).ProductVersion.Split('+')[0] -cne $equityVersion -or

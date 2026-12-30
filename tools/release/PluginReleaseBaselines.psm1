@@ -59,24 +59,30 @@ function Resolve-CrsPluginHostBaselines([object[]]$Catalog) {
         DesktopAsset=$desktopAsset.name; WorkerAsset=$workerAsset.name }
 }
 
-function Find-CrsCompanionWorkerDelta([object[]]$Catalog, [string]$PluginId, [string]$WorkerVersion,
-    [string]$WorkerManifestSha256, [string]$BundledVersion) {
-    if ($WorkerManifestSha256 -cnotmatch '^[a-fA-F0-9]{64}$' -or $WorkerVersion -cnotmatch "^$stable$" -or $BundledVersion -cnotmatch "^$stable$") {
+function Find-CrsCompanionWorkerDeltas([object[]]$Catalog, [string]$PluginId, [string]$WorkerVersion,
+    [string]$WorkerManifestSha256, [object[]]$Index) {
+    if ($WorkerManifestSha256 -cnotmatch '^[a-fA-F0-9]{64}$' -or $WorkerVersion -cnotmatch "^$stable$") {
         throw 'Invalid Worker baseline identity.'
     }
-    $profile = switch -CaseSensitive ($PluginId) {
-        'crs.national-team' { @{ Id='crs.xueqiu-watch'; Tag='plugin-xueqiu-watch-v'; Name='XueqiuWatch' } }
-        'crs.xueqiu-watch' { @{ Id='crs.national-team'; Tag='plugin-national-team-v'; Name='NationalTeam' } }
-        default { throw 'Unknown plugin.' }
-    }
+    Import-Module (Join-Path $PSScriptRoot '../background/WorkerMaintenance.psm1')
+    $null = Get-WorkerPluginUpdateProfile $PluginId
     $shortHash = $WorkerManifestSha256.Substring(0,12).ToLowerInvariant()
-    foreach ($release in (Get-CrsStableComponentReleases $Catalog $profile.Tag)) {
-        if ($release.Version -le [version]$BundledVersion) { continue }
-        $name = "CRS.$($profile.Name).Worker-$($release.Version)-worker-$WorkerVersion-$shortHash-win-x64.zip"
-        $asset = Find-CrsVerifiedAsset $release @($name)
-        if ($asset) { return [pscustomobject]@{ PluginId=$profile.Id; Version=$release.Version.ToString(); Tag=$release.Tag; Asset=$asset.name } }
+    foreach ($id in Get-WorkerPluginUpdateIds) {
+        if ($id -ceq $PluginId) { continue }
+        $entries = @($Index | Where-Object { $_.id -ceq $id })
+        if (!$entries.Count) { continue } # Older hosts may not bundle every channel.
+        if ($entries.Count -ne 1 -or $entries[0].version -cnotmatch "^$stable$") { throw "Invalid bundled version for $id." }
+        $profile = Get-WorkerPluginUpdateProfile $id
+        foreach ($release in (Get-CrsStableComponentReleases $Catalog $profile.Tag)) {
+            if ($release.Version -le [version]$entries[0].version) { continue }
+            $name = "CRS.$($profile.Name).Worker-$($release.Version)-worker-$WorkerVersion-$shortHash-win-x64.zip"
+            $asset = Find-CrsVerifiedAsset $release @($name)
+            if ($asset) {
+                [pscustomobject]@{ PluginId=$id; Version=$release.Version.ToString(); Tag=$release.Tag; Asset=$asset.name }
+                break
+            }
+        }
     }
-    return $null
 }
 
-Export-ModuleMember -Function Get-CrsPublishedReleaseCatalog,Resolve-CrsPluginHostBaselines,Find-CrsCompanionWorkerDelta
+Export-ModuleMember -Function Get-CrsPublishedReleaseCatalog,Resolve-CrsPluginHostBaselines,Find-CrsCompanionWorkerDeltas

@@ -13,8 +13,11 @@ internal static class ReleaseCatalogChecks
         var passed = 0;
         var national = PluginRegistry.GetWorker("crs.national-team");
         var xueqiu = PluginRegistry.GetWorker("crs.xueqiu-watch");
-        Check(PluginRegistry.WorkerPlugins.Count == 2 && PluginRegistry.DesktopPlugins.Count == 2 &&
-            PluginRegistry.UpgradeMarkers.SequenceEqual(["nationalTeamPluginUpgradeFromSha256", "xueqiuPluginUpgradeFromSha256"]) &&
+        var equity = PluginRegistry.GetWorker("crs.equity-research");
+        Check(PluginRegistry.WorkerPlugins.Count == 3 && PluginRegistry.DesktopPlugins.Count == 3 &&
+            PluginRegistry.UpgradeMarkers.SequenceEqual(["nationalTeamPluginUpgradeFromSha256", "xueqiuPluginUpgradeFromSha256", "equityResearchPluginUpgradeFromSha256"]) &&
+            equity is { Channel: "EquityResearch", TagPrefix: "plugin-equity-research-v", Worker.Schema: 1,
+                Desktop.EntryAssembly: "CRS.Plugins.EquityResearch.Wpf.dll" } &&
             national.Worker is { Schema: 2, MigrationEntryType: not null } && xueqiu.Worker is { Schema: 1, MigrationEntryType: null } &&
             PluginRegistry.FindWorker("crs.heartbeat") is null && PluginRegistry.DisplayName("crs.national-team") == "国家队",
             "Registry identities changed. Persisted tags, assets and manifest markers must stay stable.");

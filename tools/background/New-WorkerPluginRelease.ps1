@@ -1,7 +1,7 @@
 #Requires -Version 7.4
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('crs.xueqiu-watch','crs.national-team')][string]$PluginId,
+    [Parameter(Mandatory)][ValidateSet('crs.xueqiu-watch','crs.national-team','crs.equity-research')][string]$PluginId,
     [Parameter(Mandatory)][string]$BaselineDirectory,
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$BaselineManifestSha256,
     [Parameter(Mandatory)][ValidatePattern('^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$')][string]$PluginVersion,
@@ -76,8 +76,7 @@ try {
     Write-WorkerJson (Get-WorkerChild $plugin 'plugin.json') $manifest
 
     $candidate=Get-Content -LiteralPath (Get-WorkerChild $baseline 'release.json') -Raw | ConvertFrom-Json -AsHashtable
-    $null=$candidate.Remove('xueqiuPluginUpgradeFromSha256')
-    $null=$candidate.Remove('nationalTeamPluginUpgradeFromSha256')
+    foreach ($marker in Get-WorkerPluginUpgradeMarkers) { $null=$candidate.Remove($marker) }
     $candidate[$profile.Marker]=$BaselineManifestSha256.ToUpperInvariant()
     foreach ($name in @($candidate.files.Keys)) {
         if ($name.StartsWith($old.Prefix,[StringComparison]::Ordinal)) { $null=$candidate.files.Remove($name) }

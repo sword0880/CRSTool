@@ -863,13 +863,13 @@ internal static class DesktopPluginUpdateChecks
 
     internal static async Task VerifyPublishedPackageAsync(string storage, string bundled, string archive, Version version)
     {
-        var nationalTeam = Path.GetFileName(archive).StartsWith("CRS.NationalTeam.", StringComparison.Ordinal);
-        var channel = nationalTeam ? DesktopPluginChannel.NationalTeam : DesktopPluginChannel.Xueqiu;
+        var channel = DesktopPluginChannelRegistry.All.Single(candidate =>
+            Path.GetFileName(archive).StartsWith($"CRS.{candidate.AssetName}.Desktop-", StringComparison.Ordinal));
         var store = Store(storage, channel);
         using var http = new HttpClient(new FakeGitHub(version, File.ReadAllBytes(archive), channel) { PublicOnly = true });
         await StageAsync(new DesktopPluginReleaseService(http, Host), new Version(0,0,0), store);
-        var other = Store(storage, nationalTeam ? DesktopPluginChannel.Xueqiu : DesktopPluginChannel.NationalTeam);
-        if (other.PendingVersion is not null) throw new Exception("A plugin update leaked into the other update channel.");
+        foreach (var other in DesktopPluginChannelRegistry.All.Where(candidate => candidate.Id != channel.Id))
+            if (Store(storage, other).PendingVersion is not null) throw new Exception("A plugin update leaked into another update channel.");
         await CheckStartupAsync(Path.Combine(storage,"no-bundled-plugins"), storage, store, version);
         await CheckStartupAsync(Path.Combine(storage,"no-bundled-plugins"), storage, Store(storage,channel), version);
         Console.WriteLine("PASS packaged plugin was verified and loaded twice against its WPF baseline without bundled plugins.");

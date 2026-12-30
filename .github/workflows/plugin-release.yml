@@ -9,6 +9,7 @@ on:
         options:
           - crs.national-team
           - crs.xueqiu-watch
+          - crs.equity-research
         required: true
 
 permissions:
@@ -42,9 +43,17 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          PLUGIN_ID: ${{ inputs.plugin }}
         run: |
           Import-Module ./tools/release/PluginReleaseBaselines.psm1 -Force
           $baselines = Resolve-CrsPluginHostBaselines @(Get-CrsPublishedReleaseCatalog $env:GITHUB_REPOSITORY)
+          if ($env:PLUGIN_ID -eq 'crs.equity-research') {
+            # Reject pre-registration hosts before the version step can push a commit.
+            foreach ($tag in "desktop-v$($baselines.Desktop)", "worker-v$($baselines.Worker)") {
+              git grep -q -F -- $env:PLUGIN_ID $tag -- src/Update/CRS.Update.Core/PluginRegistry.cs
+              if ($LASTEXITCODE) { throw "Publish a full host with $env:PLUGIN_ID registered first. Incompatible baseline $tag." }
+            }
+          }
           "desktop=$($baselines.Desktop)" >> $env:GITHUB_OUTPUT
           "worker=$($baselines.Worker)" >> $env:GITHUB_OUTPUT
           "Plugin host baselines: Desktop $($baselines.Desktop), Worker $($baselines.Worker)" >> $env:GITHUB_STEP_SUMMARY
@@ -186,25 +195,24 @@ jobs:
             dotnet run --project src/Installer/CRS.Installer.Cli -c Release --no-restore -- pack-plugin $worker $workerHash (Join-Path $root 'worker-candidate') $merged.ManifestSha256 $env:PLUGIN_ID $coreAssets
             if ($LASTEXITCODE -ne 0) { throw 'Worker plugin bundle verification failed.' }
             $outputs += $coreAssets
-            $companionId = if ($env:PLUGIN_ID -eq 'crs.xueqiu-watch') { 'crs.national-team' } else { 'crs.xueqiu-watch' }
-            $bundledVersion = (Get-WorkerPluginIndex $worker $companionId).Entry.version
-            $companion = Find-CrsCompanionWorkerDelta @(Get-CrsPublishedReleaseCatalog $env:GITHUB_REPOSITORY) $env:PLUGIN_ID $env:WORKER_VERSION $workerHash $bundledVersion
-            if ($companion) {
+            $index = (Get-WorkerPluginIndex $worker $env:PLUGIN_ID).Index
+            $companions = @(Find-CrsCompanionWorkerDeltas @(Get-CrsPublishedReleaseCatalog $env:GITHUB_REPOSITORY) $env:PLUGIN_ID $env:WORKER_VERSION $workerHash $index)
+            foreach ($companion in $companions) {
+              $peer = Join-Path $root $companion.PluginId
+              $null = [IO.Directory]::CreateDirectory($peer)
               $archive = Get-VerifiedReleaseAsset $companion.Tag @($companion.Asset)
-              $companionDelta = Join-Path $root 'companion-delta'
+              $companionDelta = Join-Path $peer 'companion-delta'
               Expand-VerifiedArchive $archive $companionDelta (Get-FileHash -LiteralPath $archive).Hash
-              $combined = Join-Path $root 'worker-with-companion'
+              $combined = Join-Path $peer 'worker-with-companion'
               $baseline = Merge-WorkerPluginDelta $worker $companionDelta $combined $companion.PluginId
-              $output = Join-Path $root 'worker-after-companion-assets'
+              $output = Join-Path $peer 'worker-after-companion-assets'
               ./tools/background/New-WorkerPluginRelease.ps1 -PluginId $env:PLUGIN_ID -BaselineDirectory $combined -BaselineManifestSha256 $baseline.ManifestSha256 -PluginVersion $env:PLUGIN_VERSION -OutputDirectory $output
               $archive = (Get-ChildItem -LiteralPath $output -Filter '*.zip' -File).FullName
-              $delta = Join-Path $root 'worker-after-companion-delta'
+              $delta = Join-Path $peer 'worker-after-companion-delta'
               Expand-VerifiedArchive $archive $delta (Get-FileHash -LiteralPath $archive).Hash
-              Merge-WorkerPluginDelta $combined $delta (Join-Path $root 'worker-with-both-candidate') $env:PLUGIN_ID
+              Merge-WorkerPluginDelta $combined $delta (Join-Path $peer 'worker-with-both-candidate') $env:PLUGIN_ID
               $outputs += $output
               "Additional Worker baseline: $($companion.PluginId) $($companion.Version), fingerprint $($baseline.ManifestSha256)" >> $env:GITHUB_STEP_SUMMARY
-            } else {
-              Write-Host 'No newer companion plugin with exactly the same Worker release fingerprint; build the standard baseline only.'
             }
           }
 
@@ -222,7 +230,7 @@ jobs:
           if ($env:WORKER_VERSION) {
             $notes += " 支持 V2 的 Worker 安装管理器可使用 core- 开头的宿主指纹包连续更新。旧版管理器仍需选择与 release.json 指纹前缀匹配的包。"
           }
-          if ($companion) {
+          foreach ($companion in $companions) {
             $notes += " If $($companion.PluginId) $($companion.Version) is already installed, select the additional archive whose fingerprint prefix matches the installed release.json."
           }
           if ($env:PLUGIN_ID -eq 'crs.xueqiu-watch' -and $env:WORKER_VERSION -eq '2.0.3') {

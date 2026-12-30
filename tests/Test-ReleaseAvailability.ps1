@@ -27,7 +27,7 @@ function Assert-Rejected([scriptblock]$Action,[string]$Expected) {
 $previousSummary = $env:GITHUB_STEP_SUMMARY
 $env:GITHUB_STEP_SUMMARY = ''
 try {
-    foreach ($component in @('desktop','worker','crs.national-team','crs.xueqiu-watch')) {
+    foreach ($component in @('desktop','worker','crs.national-team','crs.xueqiu-watch','crs.equity-research')) {
         $version = Get-CrsReleaseVersion $component
         $tag = (Get-CrsReleaseProfile $component).Tag + $version
         $params = @{Component=$component; Repository='example/test'}

@@ -36,7 +36,10 @@ public static class PluginRegistry
             new(2, "CRS.Plugins.NationalTeamWatch.dll")),
         new("crs.xueqiu-watch", "观点追踪", "plugin-xueqiu-watch-v", "XueqiuWatch", "xueqiuPluginUpgradeFromSha256",
             new("CRS.Plugins.XueqiuWatch.Jobs.dll", "CRS.Plugins.XueqiuWatch.Jobs.XueqiuBackgroundEntry", 1, null),
-            new(1, "CRS.Plugins.XueqiuWatch.Wpf.dll"))
+            new(1, "CRS.Plugins.XueqiuWatch.Wpf.dll")),
+        new("crs.equity-research", "价值红利选股", "plugin-equity-research-v", "EquityResearch", "equityResearchPluginUpgradeFromSha256",
+            new("CRS.Plugins.EquityResearch.Jobs.dll", "CRS.Plugins.EquityResearch.Jobs.EquityResearchBackgroundEntry", 1, null),
+            new(1, "CRS.Plugins.EquityResearch.Wpf.dll"))
     ]);
 
     public static IReadOnlyList<PluginDefinition> WorkerPlugins { get; } = All.Where(x => x.Worker is not null).ToArray();

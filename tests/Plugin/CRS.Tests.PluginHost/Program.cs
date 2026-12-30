@@ -80,7 +80,9 @@ internal static class Program
   Check(!PluginHotSwapPolicy.Evaluate(currentManifest, hotManifest with { Version = "0.9.0" }, true, true, false, true, 0, 2).IsEligible,
       "Common policy rejects a candidate that is not newer");
   var channels = DesktopPluginChannelRegistry.All;
-  Check(channels.Count == 2, "All first-party desktop plugins are registered centrally");
+  Check(channels.Count == 3 && DesktopPluginChannelRegistry.GetRequired("crs.equity-research") is
+      { AssetName: "EquityResearch", TagPrefix: "plugin-equity-research-v", EntryAssembly: "CRS.Plugins.EquityResearch.Wpf.dll" },
+      "All first-party desktop plugins are registered centrally");
   Check(channels.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count() == channels.Count,
       "Desktop plugin registry IDs are unique");
   Check(channels.All(x => !string.IsNullOrWhiteSpace(x.TagPrefix) && !string.IsNullOrWhiteSpace(x.AssetName)),

@@ -160,21 +160,36 @@ function Test-WorkerPackage([string]$Directory, [string]$Publisher, [switch]$Dev
     return $release
 }
 
-function Get-WorkerPluginUpdateProfile([string]$PluginId) {
-    switch -CaseSensitive ($PluginId) {
-        'crs.xueqiu-watch' { return @{
-            Name='XueqiuWatch'; Tag='plugin-xueqiu-watch-v'; Schema=1; Marker='xueqiuPluginUpgradeFromSha256'
-            Project='XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs'; Manifest='XueqiuWatch/plugin.json'
-            Assembly='CRS.Plugins.XueqiuWatch.Jobs.dll'; EntryType='CRS.Plugins.XueqiuWatch.Jobs.XueqiuBackgroundEntry'; MigrationType=$null
-        } }
-        'crs.national-team' { return @{
-            Name='NationalTeam'; Tag='plugin-national-team-v'; Schema=2; Marker='nationalTeamPluginUpgradeFromSha256'
-            Project='NationalTeam/CRS.Plugins.NationalTeam.Jobs'; Manifest='NationalTeam/CRS.Plugins.NationalTeamWatch/plugin.json'
-            Assembly='CRS.Plugins.NationalTeam.Jobs.dll'; EntryType='CRS.Plugins.NationalTeam.Jobs.NationalTeamBackgroundEntry'
-            MigrationType='CRS.Plugins.NationalTeam.Jobs.NationalTeamStorageMigrationEntry'
-        } }
-        default { throw '此后台插件没有独立更新通道。' }
+$script:WorkerPluginProfiles = [ordered]@{
+    'crs.xueqiu-watch' = @{
+        Name='XueqiuWatch'; Tag='plugin-xueqiu-watch-v'; Schema=1; Marker='xueqiuPluginUpgradeFromSha256'
+        Project='XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs'; Manifest='XueqiuWatch/plugin.json'
+        Assembly='CRS.Plugins.XueqiuWatch.Jobs.dll'; EntryType='CRS.Plugins.XueqiuWatch.Jobs.XueqiuBackgroundEntry'; MigrationType=$null
     }
+    'crs.national-team' = @{
+        Name='NationalTeam'; Tag='plugin-national-team-v'; Schema=2; Marker='nationalTeamPluginUpgradeFromSha256'
+        Project='NationalTeam/CRS.Plugins.NationalTeam.Jobs'; Manifest='NationalTeam/CRS.Plugins.NationalTeamWatch/plugin.json'
+        Assembly='CRS.Plugins.NationalTeam.Jobs.dll'; EntryType='CRS.Plugins.NationalTeam.Jobs.NationalTeamBackgroundEntry'
+        MigrationType='CRS.Plugins.NationalTeam.Jobs.NationalTeamStorageMigrationEntry'
+    }
+    'crs.equity-research' = @{
+        Name='EquityResearch'; Tag='plugin-equity-research-v'; Schema=1; Marker='equityResearchPluginUpgradeFromSha256'
+        Project='EquityResearch/CRS.Plugins.EquityResearch.Jobs'; Manifest='EquityResearch/plugin.json'
+        Assembly='CRS.Plugins.EquityResearch.Jobs.dll'; EntryType='CRS.Plugins.EquityResearch.Jobs.EquityResearchBackgroundEntry'; MigrationType=$null
+    }
+}
+
+function Get-WorkerPluginUpdateProfile([string]$PluginId) {
+    if ($PluginId -cnotin $script:WorkerPluginProfiles.Keys) { throw '此后台插件没有独立更新通道。' }
+    return $script:WorkerPluginProfiles[$PluginId].Clone()
+}
+
+function Get-WorkerPluginUpdateIds {
+    $script:WorkerPluginProfiles.Keys
+}
+
+function Get-WorkerPluginUpgradeMarkers {
+    $script:WorkerPluginProfiles.Values | ForEach-Object { $_.Marker }
 }
 
 function Get-WorkerPluginIndex([string]$Root,[string]$PluginId) {
@@ -215,7 +230,7 @@ function Test-WorkerPluginVersion([string]$Root,[string]$Prefix,[string]$Version
 
 function Assert-WorkerPluginCandidate([string]$Program,[string]$CandidateRoot,$Previous,$Candidate,[string]$BaseHash,[string]$PluginId) {
     $profile=Get-WorkerPluginUpdateProfile $PluginId
-    $markers=@('xueqiuPluginUpgradeFromSha256','nationalTeamPluginUpgradeFromSha256')
+    $markers=@(Get-WorkerPluginUpgradeMarkers)
     if ($Candidate.version -cne $Previous.version -or $Candidate.development -ne $false -or $Previous.development -ne $false -or
         $Candidate[$profile.Marker] -ne $BaseHash -or
         @($markers | Where-Object { $_ -ne $profile.Marker -and $Candidate.Contains($_) }).Count -gt 0 -or

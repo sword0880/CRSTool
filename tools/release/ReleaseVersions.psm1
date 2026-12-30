@@ -6,6 +6,7 @@ $script:Profiles = @{
     worker = @{ Tag='worker-v'; Xml=@('src/Worker/WorkerVersion.props') }
     'crs.national-team' = @{ Tag='plugin-national-team-v'; Manifest='src/Plugins/NationalTeam/CRS.Plugins.NationalTeamWatch/plugin.json'; Xml=@('src/Plugins/NationalTeam/CRS.Plugins.NationalTeamWatch/CRS.Plugins.NationalTeamWatch.csproj','src/Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/CRS.Plugins.NationalTeam.Jobs.csproj') }
     'crs.xueqiu-watch' = @{ Tag='plugin-xueqiu-watch-v'; Manifest='src/Plugins/XueqiuWatch/plugin.json'; Xml=@('src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/CRS.Plugins.XueqiuWatch.Wpf.csproj','src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/CRS.Plugins.XueqiuWatch.Jobs.csproj') }
+    'crs.equity-research' = @{ Tag='plugin-equity-research-v'; Manifest='src/Plugins/EquityResearch/plugin.json'; Xml=@('src/Plugins/EquityResearch/CRS.Plugins.EquityResearch.Wpf/CRS.Plugins.EquityResearch.Wpf.csproj','src/Plugins/EquityResearch/CRS.Plugins.EquityResearch.Jobs/CRS.Plugins.EquityResearch.Jobs.csproj') }
 }
 function Get-CrsReleaseProfile([string]$Component) {
     if (!$script:Profiles.ContainsKey($Component)) { throw "Unknown release component '$Component'." }

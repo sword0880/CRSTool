@@ -62,7 +62,7 @@ function Invoke-WorkerUpgradeTransaction {
         [string]$Publisher,[switch]$Development,[scriptblock]$Checkpoint=$null,
         [ValidateRange(300,1800)][int]$StartupTimeoutSeconds=300,[switch]$AllowInstalledDevelopmentPackage,
         [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedManifestSha256,
-        [ValidateSet('crs.xueqiu-watch','crs.national-team')][string]$PluginUpdate)
+        [ValidateSet('crs.xueqiu-watch','crs.national-team','crs.equity-research')][string]$PluginUpdate)
     if($ExpectedManifestSha256 -and $Development){throw '正式清单核验不能与开发安装模式同时使用。'}
     if($PluginUpdate -and -not $ExpectedManifestSha256){throw '后台插件更新必须核验正式发行摘要。'}
     Assert-WorkerNoLinks $Data;Assert-WorkerNoLinks $Program

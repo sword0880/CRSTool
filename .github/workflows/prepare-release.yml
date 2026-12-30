@@ -7,7 +7,7 @@ on:
         description: Component to prepare (other versions are unchanged)
         type: choice
         required: true
-        options: [desktop, worker, crs.national-team, crs.xueqiu-watch]
+        options: [desktop, worker, crs.national-team, crs.xueqiu-watch, crs.equity-research]
       bump:
         description: Version increment relative to the last used version
         type: choice
