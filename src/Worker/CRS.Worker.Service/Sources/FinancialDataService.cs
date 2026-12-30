@@ -4,17 +4,21 @@ using CRS.Common.Net;
 namespace CRS.Worker.Service;
 
 /// <summary>Worker owns the provider key and shares its request budget across callers.</summary>
-public sealed partial class FinancialDataService(IFinancialDataSettingsStore store, SourceBudgetRegistry sources, HithinkHttpClient? client = null, FutuQuoteClient? futu = null, FutuTradeClient? futuTrade = null)
+public sealed partial class FinancialDataService(IFinancialDataSettingsStore store, SourceBudgetRegistry sources, HithinkHttpClient? client = null, FutuQuoteClient? futu = null, FutuTradeClient? futuTrade = null, HithinkDumpClient? dumps = null)
 {
     private readonly IFinancialDataSettingsStore store = store;
     private readonly SourceBudgetRegistry sources = sources;
     private readonly FutuTradeClient? futuTrade = futuTrade;
+    private readonly HithinkDumpClient dumps = dumps ?? new HithinkDumpClient();
     public FinancialDataSettings Read() => store.ReadFinancialData().Settings;
     public FinancialDataSettings Save(FinancialDataEdit edit) => store.SaveFinancialData(edit);
 
-    public async Task<FinancialDataReply> FetchAsync(string caller, FinancialDataRequest request, CancellationToken token)
+    public Task<FinancialDataReply> FetchAsync(string caller, FinancialDataRequest request, CancellationToken token) =>
+        FetchPathAsync(caller, PathFor(request), token);
+
+    /// <summary>路径必须由本类按白名单生成。HithinkHttpClient 会再按路由表校验一次。</summary>
+    private async Task<FinancialDataReply> FetchPathAsync(string caller, string path, CancellationToken token)
     {
-        var path = PathFor(request);
         var configuration = store.ReadFinancialData();
         if (!configuration.Settings.Enabled || !configuration.Settings.HasKey) return new("NotConfigured");
         var revision = configuration.Settings.Revision;

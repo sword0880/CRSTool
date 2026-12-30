@@ -18,10 +18,32 @@ public sealed class HithinkHttpClient(HttpClient? transport = null)
         AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(10), MaxConnectionsPerServer = 2
     }) { Timeout = Timeout.InfiniteTimeSpan };
     private static readonly BoundedWorkAdmission Admission = new(2, 4, TimeSpan.FromSeconds(3));
+    // 原有两条路径的 data 必须是对象。研究数据集的返回结构由 P0 实测确认，允许对象或数组。
+    private static readonly HashSet<string> LegacyRoutes = new(StringComparer.Ordinal)
+    {
+        "/api/fund/holders/top", "/api/a-share-index/prices/historical"
+    };
+    internal static readonly HashSet<string> DatasetRoutes = new(StringComparer.Ordinal)
+    {
+        "/api/meta/tickers/list",
+        "/api/a-share/valuations/snapshot",
+        "/api/a-share/financials/income-statements-batch",
+        "/api/a-share/financials/balance-sheets-batch",
+        "/api/a-share/financials/cash-flow-statements-batch",
+        "/api/a-share/financials/indicators",
+        "/api/a-share-index/catalog/ths-index-list",
+        "/api/a-share-index/constituents/ths-stock-list",
+        "/api/dump/market-dumps/daily-k/download-url",
+        "/api/dump/market-dumps/daily-k-10d/download-url",
+        "/api/dump/market-dumps/adjustment-factors/download-url"
+    };
+
     public async Task<byte[]> GetAsync(string path, string? key, CancellationToken token)
     {
-        if (!path.StartsWith("/api/fund/holders/top?", StringComparison.Ordinal) &&
-            !path.StartsWith("/api/a-share-index/prices/historical?", StringComparison.Ordinal))
+        var separator = path.IndexOf('?');
+        var route = separator < 0 ? path : path[..separator];
+        var legacy = separator > 0 && LegacyRoutes.Contains(route);
+        if (!legacy && !DatasetRoutes.Contains(route))
             throw new ArgumentException("Unsupported financial data endpoint.", nameof(path));
         if (string.IsNullOrWhiteSpace(key)) throw new HithinkFinanceException("同花顺 API Key 未配置。", 401);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -40,7 +62,8 @@ public sealed class HithinkHttpClient(HttpClient? transport = null)
             using var json = JsonDocument.Parse(bytes);
             var code = json.RootElement.GetProperty("code").GetInt32();
             if (code != 0) throw new HithinkFinanceException($"同花顺业务错误 {code}。", code switch { 2001 => 401, 2003 or 2004 => 403, 4001 => 429, >= 5000 => 503, _ => 0 });
-            if (json.RootElement.GetProperty("data").ValueKind != JsonValueKind.Object) throw new HithinkFinanceException("同花顺响应数据无效。");
+            var kind = json.RootElement.GetProperty("data").ValueKind;
+            if (kind != JsonValueKind.Object && (legacy || kind != JsonValueKind.Array)) throw new HithinkFinanceException("同花顺响应数据无效。");
             return bytes;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new HithinkFinanceException("同花顺请求超时。", 503); }
