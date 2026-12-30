@@ -3,7 +3,7 @@
  <!-- FluentWindow 会重设窗口背景，工作区自己保留动态系统配色。 -->
  <Grid Background="{DynamicResource BrandCanvasBrush}"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BrandBorderBrush}">
-   <ui:NavigationView x:Name="Navigation" PaneDisplayMode="Left" OpenPaneLength="182" CompactPaneLength="56" IsPaneToggleVisible="False" IsBackButtonVisible="Collapsed" IsPaneOpen="True">
+   <ui:NavigationView x:Name="Navigation" PaneDisplayMode="Left" OpenPaneLength="220" CompactPaneLength="64" IsPaneToggleVisible="False" IsBackButtonVisible="Collapsed" IsPaneOpen="True">
     <ui:NavigationView.MenuItems>
      <ui:NavigationViewItem Content="概览" TargetPageType="{x:Type pages:DashboardPage}" Icon="{ui:SymbolIcon Grid24}"/>
      <ui:NavigationViewItem Content="投资账户" TargetPageType="{x:Type pages:InvestmentAccountsPage}" Icon="{ui:SymbolIcon Wallet24}"/>
@@ -45,18 +45,45 @@
   </Border>
   <!-- NavigationView 在前，品牌栏的数据触发器才能稳定解析 ElementName。 -->
   <!-- 首次展开导航与常用记录；折叠后保留分类菜单。 -->
-  <!-- 非客户区命中区隔离：标题栏保留拖动及窗口按钮，左侧品牌按钮独立可交互。 -->
+  <!-- 非客户区命中区隔离：标题栏保留拖动及窗口按钮，侧栏开关独立可交互。 -->
   <Grid Grid.Row="0" Height="40">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
   <!-- 品牌区与原生标题栏使用不同网格列，避免标题栏的拖拽命中覆盖点击。 -->
   <Grid x:Name="BrandHeader" Grid.Column="0" Height="40" HorizontalAlignment="Left" VerticalAlignment="Center">
    <Grid.Style><Style TargetType="Grid"><Setter Property="Width" Value="{Binding CompactPaneLength,ElementName=Navigation}"/><Style.Triggers>
     <DataTrigger Binding="{Binding IsPaneOpen,ElementName=Navigation}" Value="True"><Setter Property="Width" Value="{Binding OpenPaneLength,ElementName=Navigation}"/></DataTrigger>
    </Style.Triggers></Style></Grid.Style>
-   <!-- 保持导航按钮命中区，折叠态只显示展开符号，不显示Logo与品牌文字。 -->
+   <!-- 品牌栏宽度同时决定插件左边距，开关必须放在相邻列。 -->
+   <Grid.ColumnDefinitions>
+    <ColumnDefinition Width="{Binding CompactPaneLength,ElementName=Navigation}"/>
+    <ColumnDefinition Width="*"/>
+   </Grid.ColumnDefinitions>
+   <Image Source="pack://application:,,,/CRS.Desktop.Wpf;component/Assets/Brand/XiaoCaiNiu_256.png" Width="30" Height="30" Grid.Column="0" RenderOptions.BitmapScalingMode="HighQuality"/>
+   <StackPanel x:Name="BrandIdentity" Grid.Column="1" VerticalAlignment="Center" ClipToBounds="True">
+    <StackPanel.Style>
+     <Style TargetType="StackPanel">
+      <Setter Property="Visibility" Value="Collapsed"/>
+      <Style.Triggers>
+       <DataTrigger Binding="{Binding IsPaneOpen,ElementName=Navigation}" Value="True">
+        <Setter Property="Visibility" Value="Visible"/>
+        <DataTrigger.EnterActions>
+         <BeginStoryboard>
+          <Storyboard>
+           <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.2" FillBehavior="Stop"/>
+          </Storyboard>
+         </BeginStoryboard>
+        </DataTrigger.EnterActions>
+       </DataTrigger>
+      </Style.Triggers>
+     </Style>
+    </StackPanel.Style>
+      <TextBlock Text="{x:Static services:ProductIdentity.Name}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource BrandTextPrimaryBrush}"/>
+   </StackPanel>
+   <Border Grid.ColumnSpan="2" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource BrandBorderBrush}" IsHitTestVisible="False"/>
+  </Grid>
    <Button x:Name="NavigationToggleButton" Click="OnNavigationToggleClick" shell:WindowChrome.IsHitTestVisibleInChrome="True"
-           HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-           Width="Auto" Height="40">
+           Grid.Column="1" VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+           Width="32" Height="32" Margin="2,0">
     <Button.Style><Style TargetType="Button" BasedOn="{StaticResource BrandNavigationToggle}">
      <Setter Property="ToolTip" Value="收起侧边栏"/>
      <Setter Property="AutomationProperties.Name" Value="收起侧边栏"/>
@@ -65,9 +92,7 @@
       <Setter Property="AutomationProperties.Name" Value="展开侧边栏"/>
      </DataTrigger></Style.Triggers>
     </Style></Button.Style>
-    <Grid Height="40">
-     <Grid.ColumnDefinitions><ColumnDefinition Width="56"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-     <Path Grid.Column="0" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center"
+     <Path Width="16" Height="16" Stretch="Uniform" HorizontalAlignment="Center"
            Stroke="{DynamicResource BrandTextSecondaryBrush}" StrokeThickness="1.5" StrokeLineJoin="Round"
            StrokeStartLineCap="Round" StrokeEndLineCap="Round" IsHitTestVisible="False">
       <Path.Style><Style TargetType="Path">
@@ -77,18 +102,9 @@
        </DataTrigger></Style.Triggers>
       </Style></Path.Style>
      </Path>
-     <StackPanel x:Name="BrandIdentity" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" IsHitTestVisible="False">
-      <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers>
-       <DataTrigger Binding="{Binding IsPaneOpen,ElementName=Navigation}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
-      </Style.Triggers></Style></StackPanel.Style>
-      <Image Source="pack://application:,,,/CRS.Desktop.Wpf;component/Assets/Brand/XiaoCaiNiu_256.png" Width="30" Height="30" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality"/>
-      <TextBlock Text="{x:Static services:ProductIdentity.Name}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource BrandTextPrimaryBrush}"/>
-     </StackPanel>
-    </Grid>
    </Button>
-  </Grid>
    <!-- 使用TitleBar正式的交互内容区域；同级覆盖层仍会被其原生命中钩子识别为窗口拖动区。 -->
-   <ui:TitleBar Grid.Column="1" Title="" AutomationProperties.Name="{x:Static services:ProductIdentity.Name}" Height="40" ShowClose="True" ShowMinimize="True" ShowMaximize="True" ForceShutdown="False">
+   <ui:TitleBar Grid.Column="2" Title="" AutomationProperties.Name="{x:Static services:ProductIdentity.Name}" Height="40" ShowClose="True" ShowMinimize="True" ShowMaximize="True" ForceShutdown="False">
     <ui:TitleBar.Header>
      <ContentControl x:Name="PluginHeaderContent" Margin="8,0,12,0" HorizontalAlignment="Left" VerticalAlignment="Center"
                      HorizontalContentAlignment="Left" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>

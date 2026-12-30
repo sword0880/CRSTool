@@ -69,6 +69,7 @@ public partial class MainWindow : FluentWindow
         foreach(var item in NavigationEntries().Where(x=>x.TargetPageType is not null)) item.Click+=(_,_)=>HidePlugin();
         foreach(var item in Navigation.FooterMenuItems.OfType<NavigationViewItem>().Where(x=>x.TargetPageType is not null)) item.Click+=(_,_)=>HidePlugin();
         InitializeCompactNavigation();
+        RestoreNavigationPreference();
         if(startWorkspace)Loaded+=(_,_)=>{shell.StatusBar.Start(taskPageLifetime.Token);shell.Settings?.Cleanup.StartTaskMonitoring(taskPageLifetime.Token);pluginStartup=StartPluginsAsync();};
         Closed+=(_,_)=>closeCleanup=CleanupClosedWorkspaceAsync(shell);
     }
@@ -361,10 +362,40 @@ public partial class MainWindow : FluentWindow
         foreach(var group in Navigation.MenuItems.OfType<NavigationViewItem>().Where(x=>x.MenuItems.Count>0))
             group.IsExpanded=Navigation.IsPaneOpen && ReferenceEquals(group,selected);
     }
-    /// <summary>统一标题栏折叠入口。继续由NavigationView管理侧栏状态，插件偏移及品牌可见性复用同一IsPaneOpen绑定。</summary>
+    /// <summary>统一标题栏折叠入口。继续由NavigationView管理侧栏状态，插件偏移及品牌文字可见性复用同一IsPaneOpen绑定。</summary>
     private void OnNavigationToggleClick(object sender,System.Windows.RoutedEventArgs e)
     {
-        Navigation.IsPaneOpen=!Navigation.IsPaneOpen;
+        CloseCompactNavigation();
+        Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
+        // 只记录用户主动切换，窗口缩放和锁屏不覆盖偏好。
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(NavigationPreferenceKey);
+            key.SetValue("PaneOpen", Navigation.IsPaneOpen ? 1 : 0);
+        }
+        catch (Exception ex) when (IsPreferenceAccessError(ex))
+        {
+            System.Diagnostics.Trace.TraceWarning("无法保存导航偏好：{0}", ex.Message);
+        }
+    }
+
+    private const string NavigationPreferenceKey = @"Software\CRSTool\Desktop";
+
+    private static bool IsPreferenceAccessError(Exception ex) =>
+        ex is UnauthorizedAccessException or System.IO.IOException or System.Security.SecurityException;
+
+    private void RestoreNavigationPreference()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(NavigationPreferenceKey);
+            if (key?.GetValue("PaneOpen") is int value && value is 0 or 1)
+                Navigation.IsPaneOpen = value == 1;
+        }
+        catch (Exception ex) when (IsPreferenceAccessError(ex))
+        {
+            System.Diagnostics.Trace.TraceWarning("无法读取导航偏好：{0}", ex.Message);
+        }
     }
     private void OnSettings(object sender, System.Windows.RoutedEventArgs e) => OpenSettings(null);
     internal void OpenSettings(string? broker)
