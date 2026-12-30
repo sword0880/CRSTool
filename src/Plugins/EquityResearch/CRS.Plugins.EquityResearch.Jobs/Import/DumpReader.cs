@@ -1,6 +1,5 @@
 using Parquet;
 using Parquet.Schema;
-using CRS.Plugins.EquityResearch.Core;
 
 namespace CRS.Plugins.EquityResearch.Jobs.Import;
 
@@ -9,7 +8,7 @@ internal sealed record DumpBar(string Code, DateOnly Date, decimal Close, decima
 /// <summary>同花顺全市场文件的一条公司行动。<see cref="BonusPerShare"/> 是每 1 股送转的股数。</summary>
 internal sealed record DumpAction(string Code, DateOnly ExDate, decimal DividendPerShare, decimal BonusPerShare);
 
-internal sealed class DumpFormatException(string message) : InvalidDataException(message);
+internal sealed class DumpFormatException(string message) : IOException(message);
 
 /// <summary>
 /// 按行组流式读取 Parquet。只读取需要的列，内存占用与行组大小相关，与文件总大小无关。
@@ -106,7 +105,7 @@ internal static class DumpReader
     private static async Task<string?[]> Strings(ParquetRowGroupReader rows, DataField field, int count, CancellationToken token)
     {
         if (field.ClrType != typeof(string)) throw new DumpFormatException($"列 {field.Name} 不是字符串。");
-        var values = new string[count];
+        var values = new string?[count];
         await rows.ReadAsync(field, values.AsMemory(), null, token);
         return values;
     }
@@ -144,6 +143,4 @@ internal static class DumpReader
     {
         try { return convert(value); } catch (OverflowException) { return null; }
     }
-
-    internal static CashEvent ToCore(DumpAction action) => new(action.ExDate, action.DividendPerShare, action.BonusPerShare);
 }

@@ -8,8 +8,7 @@
   <ItemGroup>
     <Compile Include="../../../Worker/CRS.Worker.Storage.SqlCipher/WorkerCipherConnection.cs" Link="Storage/WorkerCipherConnection.cs" />
     <Compile Include="../ScreeningProtocol.cs" Link="ScreeningProtocol.cs" />
-    <InternalsVisibleTo Include="CRS.Tests.EquityResearch" />
-    <InternalsVisibleTo Include="CRS.Tests.Background" />
+    <InternalsVisibleTo Include="CRS.Tests.EquityResearch.Jobs" />
     <ProjectReference Include="../CRS.Plugins.EquityResearch.Core/CRS.Plugins.EquityResearch.Core.csproj" />
     <ProjectReference Include="../../../Worker/CRS.Worker.Abstractions/CRS.Worker.Abstractions.csproj" Condition="'$(WorkerPluginHostDirectory)' == ''" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" />

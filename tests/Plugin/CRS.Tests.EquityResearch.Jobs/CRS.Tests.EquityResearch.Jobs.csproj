@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 研究插件后台：Parquet 导入、私有库、同步续跑、筛选保存与查询协议。使用模拟网关，不联网。 -->
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Plugins/EquityResearch/CRS.Plugins.EquityResearch.Jobs/CRS.Plugins.EquityResearch.Jobs.csproj" />
+    <PackageReference Include="Parquet.Net" />
+  </ItemGroup>
+</Project>
