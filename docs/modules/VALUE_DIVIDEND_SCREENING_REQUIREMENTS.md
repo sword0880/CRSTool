@@ -89,7 +89,8 @@ R14 和 R10 互补：R14 看公司愿不愿意分红，R10 看现金流撑不撑
 
 | 数据 | 接口 | 批量 | 用于 |
 |---|---|---|---|
-| 证券表 | `/api/meta/tickers-list`，`asset_type=a-share` | 每页最多 10,000 | R1、R2、证券范围 |
+| 证券表 | `/api/meta/tickers/list`，`asset_type=a-share` | 每页最多 10,000 | R1、R2、证券范围 |
+| 行业指数及成分 | `/api/a-share-index/catalog/ths-index-list?tag=industry`、`/api/a-share-index/constituents/ths-stock-list` | 成分每次 1 个指数 | 金融股识别、行业上限 |
 | 10 年未复权日线 | `/api/dump/market-dumps/daily-k/download-url` → Parquet | 全市场一个文件，约 945 万行 | R3、R4、R7 |
 | 近 10 日日线 | `/api/dump/market-dumps/daily-k-10d/download-url` | 全市场一个文件 | 日常增量 |
 | 分红送配全历史 | `/api/dump/market-dumps/adjustment-factors/download-url` | 全市场一个文件，约 5.2 万行 | R7、R8、R10 |
@@ -144,6 +145,8 @@ R14 和 R10 互补：R14 看公司愿不愿意分红，R10 看现金流撑不撑
 **周期股可选复核。** 在“分红可持续”项下记录产品降价、成本上涨或新增产能投放时，下一期每股收益和普通股息可能降到多少。区分年报事实与情景假设，缺依据时注明待核。详见[超级鹿鼎公案例与 L1 实验](DIVIDEND_LOW_VOLATILITY_DESIGN.md#97-超级鹿鼎公的价值选股与仓位管理)。情景股息率与 R7 已除息股息率分列，不新增自动淘汰条件。
 
 ## 6. 系统改动
+
+本节列出改动范围。接口定义、数据流、任务拆分和外包任务说明见[价值红利选股架构](VALUE_DIVIDEND_SCREENING_ARCHITECTURE.md)。
 
 ### 6.1 Worker
 

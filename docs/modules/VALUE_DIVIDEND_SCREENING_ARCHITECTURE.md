@@ -1,0 +1,342 @@
+# 价值红利选股架构与工作分解
+
+2026-12-30 北京时间 · v0.1 架构稿 · 对应[选股需求](VALUE_DIVIDEND_SCREENING_REQUIREMENTS.md)
+
+本文定义数据怎么从同花顺进入 CRS、规则在哪里计算、结果怎么到桌面，以及每块工作的接口和验收。§9 列出适合单独交给其他开发者（包括 GPT）的任务说明。
+
+## 1. 约束
+
+以下是现有代码里的硬限制，架构围绕它们设计。
+
+| 约束 | 位置 | 影响 |
+|---|---|---|
+| 同花顺 API Key 只在 Worker 内，插件和桌面拿不到 | `FinancialDataService`、`WorkerPluginContext` | 所有同花顺请求都由 Worker 代发 |
+| 插件运行在独立 Runner 进程，与 Worker 之间单帧最大 128 KiB | `RunnerProtocol.cs:81` | 大数据不能走 Runner 通道 |
+| `FinancialDataReply.Response` 是 `byte[]`，JSON 序列化后膨胀约 1/3，Worker 原始回复上限 80,000 字节 | `FinancialDataService.cs:31` | 单次 JSON 回复要控制在 80 KB 内 |
+| 同花顺请求共用 `HITHINK` 来源预算：串行、间隔 3 秒、每插件最多排队 8 个 | `SourceBudgetRegistry.cs` | 请求量直接决定耗时 |
+| 单次任务执行默认 15 分钟超时 | `BackgroundRuntime.cs:404` | 长任务必须能分段续跑 |
+| 同花顺客户端只放行两条固定路径，HTTP 读取上限 4 MiB | `HithinkHttpClient.cs:23`、`:36` | 新接口要逐条加入白名单 |
+| 未登记域名不能取得来源预算 | `SourceBudgetRegistry.cs:60` | 全市场文件的下载域名要单独登记 |
+| 新增一个插件 ID，仓库里约 40 个文件要登记 | 以 `crs.xueqiu-watch` 为例 `git grep` 的结果 | 插件接入是一项独立工作 |
+
+## 2. 总体结构
+
+```text
+同花顺 fuyao.aicubes.cn ──┐
+S3 预签名下载（域名待 P0）─┤
+                          ▼
+Worker（持有密钥）
+  FinancialDataService.Datasets   JSON 数据集：校验参数 → 白名单路径 → 80 KB 回复
+  FinancialDataService.Dumps      全市场文件：取链接 → 下载到插件目录 → 返回文件名和 SHA-256
+  WorkerPluginContext             按插件 ID 授权数据集
+          │ Runner 通道（只传小 JSON 和文件引用）
+          ▼
+插件 crs.equity-research（Runner 进程）
+  Jobs   同步任务、Parquet 导入、私有库、筛选运行、查询接口
+  Core   纯函数：预筛、R1–R15、ROE 折价排序、年度调仓
+          │ QueryPlugin（分页）
+          ▼
+桌面插件页（WPF）  覆盖率、清单、证据卡、人工检查表、导出 CSV
+```
+
+### 2.1 为什么做成独立插件
+
+| 方案 | 结论 |
+|---|---|
+| 新插件 `crs.equity-research` | **采用。** 拥有自己的数据、调度和验收周期，与[红利低波设计 §6.1](DIVIDEND_LOW_VOLATILITY_DESIGN.md#61-模块边界)一致，后续红利低波主线也放在这里 |
+| 并入国家队插件 | 不采用。国家队插件的数据边界是 ETF 和机构持股，加入策略和模拟组合会混淆两种生命周期 |
+| 只做桌面功能 | 不可行。桌面拿不到密钥，也没有定时任务 |
+
+代价是插件接入的登记工作较多（§8 W2）。
+
+### 2.2 为什么 Parquet 在插件里解析
+
+全市场日线约 945 万行，无法经 Runner 通道传输。所以 Worker 只负责把文件原样下载到插件的数据目录，并校验大小和哈希；解析放在插件里。
+
+这样 Worker 不引入 Parquet 依赖，也不需要理解行情数据的格式。Worker 往插件目录写文件已有先例：`WorkerDocumentInbox` 写入 `plugins/<id>/document-inbox`。但 `StagedDocumentStore` 的单文件上限是 8 MiB，装不下全市场文件，所以要另设目录。
+
+## 3. Worker 数据网关
+
+### 3.1 契约
+
+新增类型放在 `CRS.FinancialData.Contracts`，现有 `FinancialDataRequest` 和 `IBackgroundFinancialDataContext` 不动。国家队插件和绩效模块继续用原接口。
+
+```csharp
+// CRS.FinancialData.Contracts
+public sealed record FinancialDatasetRequest(int Version, string Dataset, IReadOnlyList<string> Codes,
+    string? Report = null, string? Period = null, int? Limit = null, int? Offset = null, string? Tag = null);
+public sealed record FinancialDumpRequest(int Version, string Dump);
+public sealed record FinancialDumpReply(string Status, string? FileName = null, string? Sha256 = null,
+    long Length = 0, DateTimeOffset? RetrievedAt = null);
+
+// CRS.Worker.Abstractions
+public interface IBackgroundFinancialDatasetContext
+{
+    Task<FinancialDataReply> FetchDatasetAsync(FinancialDatasetRequest request, CancellationToken token);
+    Task<FinancialDumpReply> StageDumpAsync(FinancialDumpRequest request, CancellationToken token);
+}
+```
+
+- `Version` 首版为 1。Worker 不认识的版本返回 `UnsupportedVersion`，不猜测。
+- 状态值沿用现有的 `Ok`、`NotConfigured`、`AuthorizationFailed`、`RateLimited`、`Unavailable`、`PayloadTooLarge`、`ConfigurationChanged`，新增 `Forbidden`（数据集未授权）、`InvalidRequest`、`UnsupportedVersion`、`DiskFull`。
+- 契约程序集由宿主共享给插件（`BackgroundPluginCatalog.cs` 的 `SharedAssemblies`）。新插件在旧 Worker 上会加载失败，所以插件清单的 `minHostVersion` 设为带本功能的 Worker 版本。
+
+### 3.2 数据集白名单
+
+Worker 按 `Dataset` 查表拼接路径，调用方不能传入路径或 URL。
+
+| Dataset | 路径 | 参数校验 |
+|---|---|---|
+| `tickers` | `/api/meta/tickers/list?asset_type=a-share` | `Limit` 1–1000，`Offset` ≥ 0，`Codes` 为空 |
+| `valuations` | `/api/a-share/valuations/snapshot` | `Codes` 1–100 个 |
+| `income` / `balance` / `cashflow` | `/api/a-share/financials/{income-statements,balance-sheets,cash-flow-statements}-batch` | `Codes` 1–10 个，`Period` 只能为 `annual`，`Limit` 1–5 |
+| `indicators` | `/api/a-share/financials/indicators` | `Codes` 恰好 1 个，`Report` 匹配 `^\d{4}-[1-4]$` |
+| `index-catalog` | `/api/a-share-index/catalog/ths-index-list` | `Tag` 只能为 `industry` |
+| `index-members` | `/api/a-share-index/constituents/ths-stock-list` | `Codes` 恰好 1 个，格式为 `^\d{6}\.TI$` |
+
+- 证券代码统一校验为 `^\d{6}\.(SH|SZ)$`，去重后计数。
+- 参数值一律经 `Uri.EscapeDataString` 编码。
+- 回复超过 80,000 字节时返回 `PayloadTooLarge`，由插件把批次减半后重试。各接口实际的单次回复大小在 P0 实测。
+
+### 3.3 全市场文件
+
+| Dump | 下载链接接口 |
+|---|---|
+| `daily-k` | `/api/dump/market-dumps/daily-k/download-url` |
+| `daily-k-10d` | `/api/dump/market-dumps/daily-k-10d/download-url` |
+| `adjustment-factors` | `/api/dump/market-dumps/adjustment-factors/download-url` |
+
+流程：
+
+1. 经 `HITHINK` 预算请求下载链接，读取 `data.presigned_url` 和 `data.presigned_url_expires_at`。
+2. 校验链接：必须是 `https`，端口 443，主机在固定白名单内（P0 确认后写死），不含用户信息，并且尚未过期。
+3. 用独立的 `HttpClient` 下载：禁止重定向，不带 Cookie，**不带 `X-api-key`**。预签名链接自带授权，把同花顺密钥发给 S3 等于泄露密钥。
+4. 下载主机登记为单独的来源 `HITHINK-DUMP`，与 API 请求分开冷却。
+5. 流式写入 `plugins/<id>/datasets/<guid>.parquet.partial`，边写边算 SHA-256。超过大小上限就中止并删除临时文件（上限在 P0 实测文件大小后定，暂定 2 GiB）。下载前检查剩余空间，不足上限两倍时返回 `DiskFull`。
+6. 写完后原子改名为 `<guid>.parquet`，返回文件名、SHA-256 和字节数。整个下载限时 10 分钟。
+7. 文件由插件导入后删除。Worker 启动时清理该目录下的 `.partial` 文件，以及超过 48 小时的文件。
+
+链接 403 或过期时最多重新取一次链接，不循环重试。
+
+### 3.4 授权与运行环境
+
+- `WorkerPluginContext` 增加一张按插件 ID 授权的表。`crs.equity-research` 可使用 §3.2 和 §3.3 的全部数据集。未列入的插件调用新接口时返回 `Forbidden`，国家队插件只放行 `holders` 的现有规则不变。
+- Runner 端：`SupervisedRunner` 的宿主代理实现新接口，新增通道命令 `FinancialDataset` 和 `FinancialDump`；`IsolatedPluginSession` 增加对应的分派。Runner 协议版本号不变，旧命令照旧。
+- Linux Worker 首版不支持，新接口返回 `Unavailable`。
+- 管理员诊断命令 `ProbeFinancialDataset`：登记在 `WorkerCommands` 中，只允许管理员在控制通道调用，复用同一套校验。它只返回每个字段的名称、类型、空值数、样本值，以及记录数、回复字节数、HTTP 状态和业务码。P0 用这个命令探测。
+
+## 4. 插件内部
+
+### 4.1 项目划分
+
+沿用雪球插件的三层结构：
+
+| 项目 | 职责 | 依赖 |
+|---|---|---|
+| `CRS.Plugins.EquityResearch.Core` | 规则计算：输入冻结的数据，输出结论。不联网、不读库、不读当前时间、不用随机数 | 只依赖 BCL |
+| `CRS.Plugins.EquityResearch.Jobs` | 后台入口、同步任务、Parquet 导入、私有库、筛选运行、查询接口 | Core、Worker.Abstractions、Parquet 库 |
+| `CRS.Plugins.EquityResearch.Wpf` | 桌面页面 | Core 的结果 DTO、宿主 UI 契约 |
+
+### 4.2 存储
+
+插件私有 SQLite 库，打开方式与雪球插件相同（`context.OpenDataKey()`）。数据都是公开行情，加密只是为了与现有插件保持一致；如果 P0 实测加密明显拖慢日线导入，再评估改用不加密的库。
+
+| 表 | 主键 | 内容 |
+|---|---|---|
+| `source_batch` | `batch_id` | 数据集、请求摘要、取得时间、状态、行数、文件 SHA-256 |
+| `security` | `code` | 名称、上市日期、是否金融、行业、来源批次 |
+| `industry_member` | `index_code, code` | 同花顺行业指数成分 |
+| `daily_bar` | `code, date` | 收盘价、成交额。只保留最近 400 个交易日 |
+| `cash_event` | `code, ex_date` | 每股现金、每股送转、配股比例和价格 |
+| `valuation` | `code, as_of` | PE TTM、PB MRQ |
+| `annual_report` | `code, fiscal_year` | 需求 §4.2 用到的报表字段和披露日期 |
+| `indicator` | `code, report` | 扣非加权 ROE |
+| `sync_cursor` | `job, dataset` | 断点游标 |
+| `screening_run` | `run_id` | 筛选日、规则版本、参数、输入和结果的 SHA-256、压缩后的完整输入 |
+| `screening_row` | `run_id, code` | 名次、是否入选、折价、股息率、周期复核标记、各规则结论 |
+| `portfolio_change` | `run_id, code` | 保留、新增、替换、剔除及原因 |
+| `manual_check` | `run_id, code, item` | 人工检查结论、备注、核对时间 |
+
+- **10 年日线不入库。** 首次导入全量文件时只写入最近 400 个交易日，之后每天用 `daily-k-10d` 按 `(code, date)` 更新。现有规则最多只用到近 12 个月的数据。需要更长历史时可以重新下载，这样也解决了需求 §9 里 945 万行的存储问题。
+- **复现性。** 每次筛选把完整的 `ScreeningInput` 压缩后存进 `screening_run`，规模估计为几 MB，每年跑一次。事实表采用更新覆盖，旧运行靠存档的输入复现，不依赖事实表保留历史版本。
+
+### 4.3 任务
+
+每个任务都可以中断续跑，单次运行在 12 分钟时主动保存游标并退出，给 15 分钟超时留余量。
+
+| 任务 | 触发 | 内容 | 估算请求量 |
+|---|---|---|---|
+| `sync-universe` | 交易日 20:30 | 证券表、估值快照；每周一次行业指数成分 | 约 70 次 |
+| `sync-dumps` | 交易日 21:00；全量 `daily-k` 只在首次运行或手动触发时下载 | 近 10 日日线、分红送配文件，下载后导入 | 2–3 次 |
+| `sync-financials` | 每 30 分钟一次，21:30–07:30，游标走完即停 | 先用 Core 预筛出候选，只拉候选的年报和扣非 ROE。年报每年 5 月后刷新一次 | 首次约 800 次，按 3 秒间隔约 40 分钟，分 4 段跑完 |
+| `run-screening` | 手动，或每年 5 月第一个交易日 22:00 | 冻结输入，调用 Core，写入结果。覆盖率不足时只出带原因的预览，不建影子组合 | 0 |
+
+**覆盖率门槛**（暂定，P0 后调整）：99% 的证券有估值和近 20 日日线，候选股的年报和指标齐全率达到 100%。缺数据的股票按规则标“数据缺失”，不跳过。
+
+### 4.4 查询接口
+
+桌面通过 `QueryPlugin` 调用，每次回复都控制在 120 KiB 内（与雪球插件的 `FitsPrivateFrame` 相同）。
+
+| 查询 | 返回 |
+|---|---|
+| `GetCoverage` | 各数据集最近成功时间、行数、缺失数、当前游标进度 |
+| `GetRun` | 最近一次或指定一次运行的摘要：参数、各规则淘汰数、组合变化 |
+| `GetRows` | 分页的筛选结果，可按入选、淘汰规则、周期复核过滤 |
+| `GetSecurity` | 单只股票的证据卡：规则原值、分红记录、5 年年报、估值、人工检查 |
+| `SaveManualCheck` | 写入人工检查结论，走需要管理员权限的私有数据命令 |
+
+CSV 由桌面分页拉取后在本地生成。
+
+## 5. Core 规则引擎接口
+
+§9 的任务一以这一节为准。
+
+```csharp
+namespace CRS.Plugins.EquityResearch.Core;
+
+public sealed record SecurityFact(string Code, string Name, DateOnly? ListDate, bool IsFinancial, string? Industry);
+public sealed record DailyBar(DateOnly Date, decimal Close, decimal Turnover);          // 成交额单位元
+public sealed record CashEvent(DateOnly ExDate, decimal DividendPerShare, decimal BonusPerShare);
+public sealed record AnnualReport(int FiscalYear, decimal? ParentNetProfit, decimal? BasicEps,
+    decimal? OperatingIncome, decimal? AccountsReceivable, decimal? OperatingCashFlow,
+    decimal? CapitalExpenditure, decimal? Cash, decimal? TotalDebt, decimal? DeductedRoePercent);
+public sealed record ValuationFact(decimal? PeTtm, decimal? PbMrq);
+public sealed record SecurityInput(SecurityFact Security, ValuationFact Valuation,
+    IReadOnlyList<DailyBar> Bars, IReadOnlyList<CashEvent> Events, IReadOnlyList<AnnualReport> Reports);
+
+public sealed record ScreeningParameters(
+    decimal MinMarketCap = 5_000_000_000m, decimal MinTurnover = 30_000_000m,
+    decimal MaxPe = 15m, decimal MaxPb = 1.5m, decimal MinYield = 0.04m,
+    decimal MinPayout = 0.50m, decimal MinPayoutFinancial = 0.30m, decimal MaxReceivableGap = 0.20m,
+    decimal TroughYieldFlag = 0.03m, decimal RoeCap = 0.25m,
+    int PortfolioSize = 30, int MinPortfolioSize = 20, int MaxPerIndustry = 6,
+    int KeepRank = 45, decimal SwapGap = 0.15m);
+
+public sealed record ScreeningInput(DateOnly AsOf, string RuleVersion, ScreeningParameters Parameters,
+    IReadOnlyList<DateOnly> TradingDays, IReadOnlyList<SecurityInput> Securities,
+    IReadOnlyList<string> CurrentHoldings);
+
+public enum RuleOutcome { Pass, Fail, Missing, Flag, NotApplicable }
+public sealed record RuleResult(string RuleId, RuleOutcome Outcome, decimal? Value, string? Reason);
+public sealed record SecurityResult(string Code, IReadOnlyList<RuleResult> Rules, bool Eligible,
+    decimal? Discount, decimal? DividendYield, int? Rank, bool CycleReview);
+public sealed record PortfolioChange(string Code, string Action, string Reason);   // Keep / Add / Replace / Remove
+public sealed record ScreeningResult(DateOnly AsOf, string RuleVersion, string InputSha256,
+    IReadOnlyList<SecurityResult> Securities, IReadOnlyList<string> Portfolio,
+    IReadOnlyList<PortfolioChange> Changes, bool PortfolioBuilt);
+
+public static class ValueDividendScreen
+{
+    public const string RuleVersion = "value-dividend-cn-v1";
+    // 只用 R1、R2、R4、R5–R8 和已有数据，决定哪些股票需要拉年报和指标。
+    public static IReadOnlyList<string> Prefilter(ScreeningInput input);
+    public static ScreeningResult Run(ScreeningInput input);
+}
+```
+
+### 5.1 计算约定
+
+需求文档 §3、§4.2 给出规则和公式。实现时还要遵守以下约定：
+
+- **日期窗口。** 设 `Y = AsOf.Year − 1`，即最近一个完整自然年。“近 12 个月”指除息日落在 `(AsOf − 1 年, AsOf]`。R8、R14 的除息年为 `Y−2…Y`，对应财年为 `Y−3…Y−1`，R10 用同样的错位。
+- **交易日。** `TradingDays` 由 Jobs 取全市场日线日期的并集。某只股票上市后在某个交易日没有日线，按停牌处理，成交额记 0；上市前的交易日不计入。“近 20 个交易日”取 `TradingDays` 中不晚于 `AsOf` 的最后 20 天。
+- **送转换算。** 把旧的每股金额换算到当前股数时，除以该日之后全部送转事件的 `(1 + BonusPerShare)` 连乘积。`BonusPerShare` 的单位以 P0 实测为准。配股首版不换算，有配股事件的股票在相关规则的 `Reason` 中注明“含配股，未调整”。
+- **规则逐条判定。** 每只股票的每条规则都要判定，前面的规则不通过时也照样计算。`Eligible` 等于全部自动规则为 `Pass` 或 `NotApplicable`。R11 只展示，结论固定为 `NotApplicable`，`Value` 填净现金；R13 交给人工检查，固定为 `NotApplicable`；R15 只会给出 `Pass` 或 `Flag`，不影响 `Eligible`。
+- **金融股。** `IsFinancial = true` 的股票，R6、R10、R11、R12 结论为 `NotApplicable`。R14 门槛用 `MinPayoutFinancial`。
+- **数值。** 全部用 `decimal`。ROE 的 5 次方用连乘计算，不用 `Math.Pow`，确保不同机器上结果一致。比率按小数存储，例如 4% 存为 0.04。
+- **排序。** 先按折价从高到低，再按股息率从高到低，最后按代码升序。
+- **行业上限。** 按 `Industry` 分组。`Industry` 为空时，金融股归入“金融”组；非金融股不设上限，并在结果中标注“行业未知”。
+- **组合构建与调仓。** `CurrentHoldings` 为空时，按名次依次选入，遇到行业已满就跳过，凑满 `PortfolioSize` 为止。最终不足 `MinPortfolioSize` 只时 `PortfolioBuilt = false`，`Portfolio` 为空。`CurrentHoldings` 不为空时：
+  1. 仍然入选且名次 ≤ `KeepRank` 的持仓保留，其余剔除。
+  2. 按名次补满空位。
+  3. 按名次遍历未持有的候选。候选折价减去当前持仓中最低的折价 ≥ `SwapGap` 时，用候选替换那只持仓。每次替换后重新取最低折价，遍历到候选用尽为止。
+- **输入摘要。** `InputSha256` 是输入规范化 JSON 的 SHA-256。规范化方式：证券按代码排序，各列表按日期或年份排序，用 `System.Text.Json` 默认选项按声明顺序序列化属性。同一输入多次运行，结果必须逐字节一致。
+
+## 6. 安全与隐私
+
+- 密钥只在 Worker 内，不进入日志、回复、文件和 S3 请求。
+- 插件只能把文件写进自己的数据目录。Worker 生成文件名，插件只能拿到文件名，不能指定路径。
+- 只处理公开行情和财报数据，不读取个人账户、持仓和雪球数据。
+- 诊断命令只返回字段结构和样本值，不返回完整数据。
+
+## 7. 测试
+
+| 层 | 内容 | 入口 |
+|---|---|---|
+| Worker 网关 | 路径白名单、参数校验、80 KB 超限、401/403/429、配置版本变化、插件授权、下载链接主机校验、S3 请求不带密钥、超限中止和清理、改名原子性 | `CRS.Tests.Background --financial-data` 增加检查，全部使用模拟 HTTP |
+| 命令登记表 | 新命令的权限和断开取消属性 | `CRS.Tests.Background --command-table` |
+| Core | 需求 §7 的全部用例，以及 §5.1 的边界情况 | 插件测试项目 |
+| Parquet 导入 | 用合成 Parquet 文件验证字段映射、单位、空值、只保留 400 个交易日、重复导入幂等 | 插件测试项目 |
+| 任务 | 游标续跑、12 分钟主动退出、`PayloadTooLarge` 时批次减半、限流后延期 | 插件测试项目，使用模拟上下文 |
+| 端到端 | 合成 Worker 夹具 + 真实 Runner，跑通一次同步和筛选 | P2 结束时补 |
+
+## 8. 工作分解
+
+| 编号 | 内容 | 依赖 | 建议负责 |
+|---|---|---|---|
+| W1 | Worker 网关：§3 全部，含诊断命令和测试 | 无 | Claude。涉及密钥和权限边界 |
+| W1-D | 部署 W1 到本机 Worker，跑 P0 探测，回填本文和需求文档的待核项 | W1 | Claude |
+| W2 | 插件接入：三层项目骨架、`plugin.json`、登记约 40 个文件（插件注册表、桌面渠道、发布脚本和流水线、冷快照导出、Linux 宿主、导航） | 无，可与 W1 并行 | Claude。登记点多，漏一处会在打包或恢复时出错 |
+| W3 | Core 规则引擎：§5 | 无，可立即开始 | **适合交给 GPT**，见 §9.1 |
+| W4 | Parquet 导入器 | W1-D 确认文件结构和压缩格式 | **适合交给 GPT**，见 §9.2 |
+| W5 | 存储、同步任务、查询接口：§4.2–§4.4 | W1、W2、W3 | Claude |
+| W6 | 桌面页面 | W5 的查询接口定型 | 可交给 GPT，接口定型后再写任务说明 |
+| W7 | 端到端验证、部署、首次全市场运行 | 全部 | Claude |
+
+关键路径是 W1 → W1-D → W5 → W7。W3 不依赖任何基础设施，可以马上开始。
+
+## 9. 外包任务说明
+
+每份说明都自成一体，可以直接交给其他开发者。
+
+### 9.1 任务一：Core 规则引擎（W3）
+
+**目标。** 在 `src/Plugins/EquityResearch/CRS.Plugins.EquityResearch.Core/` 新建类库，实现本文 §5 的接口。
+
+**规格来源。**
+
+- 规则表和计算口径：[选股需求](VALUE_DIVIDEND_SCREENING_REQUIREMENTS.md) §3、§4.2。
+- 接口和计算约定：本文 §5、§5.1。两处有冲突时以 §5.1 为准，并把冲突点记下来反馈。
+
+**要求。**
+
+- 目标框架与仓库内其他 Core 项目一致，例如 `CRS.Plugins.XueqiuWatch.Core.csproj`。只依赖 BCL，不引用 Worker、存储或网络相关的程序集。
+- 规则 ID 用 `R1`…`R15`。排序折价、调仓逻辑放在独立的内部类里，便于单独测试。
+- `Reason` 用简短中文，例如“PE 为空”“亏损”“含配股，未调整”。
+- 不读系统时间，不用随机数，不用 `double`。
+
+**测试。** 新建测试项目，至少覆盖：
+
+1. 需求文档 §7“最小验收用例”表中的全部行。
+2. §5.1 的边界：上市前的交易日不计入；送转换算连乘；金融股的 `NotApplicable`；R15 不影响 `Eligible`；行业为空时的分组；首次建仓不足 20 只；调仓的保留、补位、替换；相同输入两次运行结果逐字节一致。
+
+**不做。** 不写数据库、任务调度和界面，不新增插件登记，不修改 Worker。
+
+**交付。** 源码、测试和测试运行输出。测试项目的接入方式参考 `tests/Plugin` 下现有插件测试的做法。
+
+### 9.2 任务二：Parquet 导入器（W4，等 W1-D 后开始）
+
+**目标。** 在 Jobs 项目中实现两个读取器，把 `daily-k` 和 `adjustment-factors` 两种 Parquet 文件流式解析为 `DailyBar` 和 `CashEvent` 行。
+
+**字段。** 见需求文档 §4.1 引用的同花顺[全市场文件文档](https://github.com/Hithink-Tech-Org/Financial-API/blob/main/docs/api/market-dumps.md)。`date_ms` 和 `ex_date_ms` 是北京时间零点的毫秒时间戳，要转成 `DateOnly`。
+
+**要求。**
+
+- 选用纯托管、许可证为 MIT 或 Apache-2.0 的 Parquet 库。如果库依赖原生压缩组件，要说明清楚，因为插件的原生依赖需要列入可信清单。具体选哪个库，由 W1-D 实测文件的压缩格式后决定。
+- 按行组流式读取，内存占用与文件大小无关。
+- 只保留 `AsOf` 前 400 个交易日的日线，日期由调用方传入。
+- 遇到未知列直接忽略；缺少必需列时报错并说明缺哪一列。
+
+**测试。** 用测试代码生成合成 Parquet 文件，覆盖字段映射、时区换算、空值、缺列和截取 400 天。
+
+## 10. 待 P0 确认
+
+| 项目 | 影响 |
+|---|---|
+| S3 下载域名 | §3.3 白名单 |
+| 三个全市场文件的大小、压缩格式 | 下载上限、Parquet 库选型 |
+| `per_share_bonus` 的单位（每股送几股，还是每 10 股） | 送转换算 |
+| 证券表每页 1000 条、财报批量 10 只 × 5 期时的回复大小 | 是否超过 80 KB，以及批次大小 |
+| `total_debt` 是有息负债还是负债合计；`holder_equity_total` 是否含少数股东权益 | R11 能否保留 |
+| 同花顺行业指数是否包含银行、保险、证券 | 金融股识别和行业上限 |
+| 账户的实际权限、日配额和限流 | 任务排程 |
