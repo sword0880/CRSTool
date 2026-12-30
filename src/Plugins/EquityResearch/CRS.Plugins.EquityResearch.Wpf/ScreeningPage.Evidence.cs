@@ -25,6 +25,8 @@ internal partial class ScreeningPage
             ("货币资金", "Cash"), ("负债", "Debt"), ("分配股利、利润及利息支出", "Paid"));
         Reports.FrozenColumnCount = 1;
         SetColumns(Checklist, ("项目", "Guide.Name"), ("结论", "Badge"));
+        SetColumns(FilingRows, ("核实字段","Fact.Item"), ("结果","Fact.Result"), ("比对依据","Fact.Detail"),
+            ("披露日","Date"), ("页码","Page"), ("公告","Fact.Title"));
         Verdict.ItemsSource = Enum.GetValues<Decision>().Select(d => Display.Verdict(d)).ToArray();
     }
 
@@ -41,6 +43,8 @@ internal partial class ScreeningPage
             if (sourceRun.RunId != id) throw new System.IO.InvalidDataException();
             var evidence = await client.SecurityAsync(id, view.Row.Code, token);
             evidenceCard = evidence;
+            FilingRows.ItemsSource=null;
+            FilingHint.Text="";
             openedFromHolding = fromHolding;
             EventTab.Visibility = ReportTab.Visibility = HongKong ? Visibility.Collapsed : Visibility.Visible;
             var checks = evidence.Checks.ToDictionary(c => c.Item);

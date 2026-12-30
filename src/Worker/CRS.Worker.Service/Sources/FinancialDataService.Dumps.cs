@@ -24,8 +24,6 @@ public sealed partial class FinancialDataService
     public async Task<FinancialDumpReply> StageDumpAsync(string caller, string pluginDataDirectory, FinancialDumpRequest request, CancellationToken token)
     {
         if (request.Version != FinancialDumpRequest.CurrentVersion) return new("UnsupportedVersion");
-        if (request.Dump?.StartsWith("filing-", StringComparison.Ordinal) == true)
-            return caller == ResearchPluginId ? await StageFilingAsync(pluginDataDirectory, request.Dump, token) : new("Forbidden");
         if (!DumpRoutes.TryGetValue(request.Dump ?? "", out var route)) return new("InvalidRequest");
         var directory = Path.Combine(pluginDataDirectory, DumpDirectory);
         HithinkDumpClient.Sweep(directory, DateTimeOffset.UtcNow, DumpRetention);

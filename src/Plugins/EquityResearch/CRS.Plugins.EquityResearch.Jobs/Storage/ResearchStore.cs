@@ -46,6 +46,7 @@ internal sealed partial class ResearchStore : IDisposable
                     run_id TEXT NOT NULL, code TEXT NOT NULL, state TEXT NOT NULL, queued INTEGER NOT NULL, review TEXT,
                     PRIMARY KEY(run_id,code), FOREIGN KEY(run_id,code) REFERENCES screening_row(run_id,code)
                 );
+                UPDATE filing_review SET state='上次任务中断，等待续跑' WHERE queued=1 AND state='核实中';
                 CREATE TABLE IF NOT EXISTS hk_status(
                     id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL
                 );

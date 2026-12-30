@@ -94,6 +94,10 @@ internal static class Program
         Click(view.Open);
         Check(view.SecurityTitle.Text.Contains("HK.00700") && view.Checklist.Items.Count == 13 &&
             view.EventTab.Visibility == Visibility.Collapsed, "港股检查表和报价证据");
+        view.FilingTab.IsSelected=true;
+        Check(view.FilingRows.Items.Count==1 && view.FilingHint.Text.Contains("一致"),"港股未依赖行情读取核实内容");
+        Click(view.VerifyStock);
+        Check(view.FilingHint.Text.Contains("已提交"),"港股私有通道发起原文核实");
         Click(view.Back);
         view.Market.SelectedIndex = 0;
         Check(view.PortfolioTab.Visibility == Visibility.Visible && view.Holdings.Items.Count == 2 &&
@@ -123,8 +127,10 @@ internal static class Program
     private static Task<BackgroundResponse> Respond(BackgroundRequest request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (request.Command=="RunNow" && request.JobId=="verify-filings")
+            return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,"Accepted"));
         var query = JsonSerializer.Deserialize<ScreeningRequest>(request.Payload!, ScreeningProtocol.Json)!;
-        var write = query.Operation is Operation.SaveManualCheck or Operation.RemoveHolding;
+        var write = query.Operation is Operation.SaveManualCheck or Operation.RemoveHolding or Operation.QueueFilings;
         if (request.PluginId != ScreeningProtocol.PluginId || query.Version != 1 ||
             request.Command != (write ? WorkerProtocol.PrivatePluginData : "QueryPlugin") ||
             (query.Operation is not (Operation.GetRun or Operation.GetCoverage or Operation.GetPortfolio or Operation.GetHongKong) && query.RunId != Summary.RunId && query.RunId != "initial" && query.RunId != "HK-sample"))
@@ -147,6 +153,9 @@ internal static class Program
                 if (query.Filter?.Scope == RowScope.Excluded) return Ok(new RowPage(Summary.RunId, 0, 0, []));
                 return Ok(new RowPage(wrongRun ? "sample-2" : Summary.RunId, query.Offset, 2,
                     [query.Offset == 0 || duplicate ? First : Second]));
+            case Operation.QueueFilings: return Ok(new FilingQueue(1));
+            case Operation.GetFilings: return Ok(new FilingReview(query.RunId!,query.Code!,"一致",DateTimeOffset.UtcNow,
+                [new("末期股息","一致","5.30 HKD","年報",Summary.AsOf,"https://www1.hkexnews.hk/example.pdf","abc",5,"每股5.30港元")]));
             case Operation.GetSecurity:
                 return Ok(new Evidence(query.RunId!, query.Code!, [new("R7", Outcome.Pass, 0.06m),
                     new("R9", Outcome.Missing, Reason: "扣非 ROE 为空")], [new(new(2026, 6, 2), 0.6m, 0m)],

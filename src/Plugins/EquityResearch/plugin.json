@@ -1,7 +1,7 @@
 {
   "id": "crs.equity-research",
   "displayName": "价值红利选股",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "contractApi": "1.0",
   "minHostVersion": "1.0.0",
   "schemaVersion": 1,

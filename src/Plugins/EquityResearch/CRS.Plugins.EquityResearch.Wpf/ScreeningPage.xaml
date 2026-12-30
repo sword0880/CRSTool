@@ -102,6 +102,8 @@
      <TabItem Header="筛选清单" Style="{DynamicResource UiWorkspaceTab}">
       <DockPanel Margin="8">
        <DockPanel DockPanel.Dock="Top" x:Name="Filters" Margin="0,2,0,10">
+        <Button x:Name="VerifyBatch" Content="核实入选股" Click="VerifyClick" DockPanel.Dock="Right" VerticalAlignment="Center"
+                Margin="6,0,0,0" ToolTip="按筛选日自动下载本批次全部入选股近一年的年报与分派公告，需要管理员权限"/>
         <Button x:Name="ExportChecks" Content="导出复核表" Click="ExportChecksClick" DockPanel.Dock="Right"
                 VerticalAlignment="Center" Margin="6,0,0,0" ToolTip="导出本批次全部入选股的检查进度、依据与待核项目"/>
         <Button x:Name="Export" DockPanel.Dock="Right" Click="ExportClick" ToolTip="导出符合当前筛选条件的所有页" VerticalAlignment="Center">
@@ -174,7 +176,7 @@
       <TextBlock x:Name="Valuation" TextWrapping="Wrap" Style="{DynamicResource UiBodyText}" Margin="0,6,0,0"/>
      </StackPanel>
     </DockPanel>
-    <TabControl x:Name="EvidenceTabs">
+    <TabControl x:Name="EvidenceTabs" SelectionChanged="FilingSelected">
      <TabItem Header="规则证据" Style="{DynamicResource UiWorkspaceTab}">
       <DockPanel Margin="8">
        <TextBlock DockPanel.Dock="Top" x:Name="RuleSummary" Style="{DynamicResource UiBodyText}" Margin="0,2,0,10"/>
@@ -228,6 +230,21 @@
         </StackPanel>
        </ScrollViewer>
       </Grid>
+     </TabItem>
+     <TabItem x:Name="FilingTab" Header="年报与公告" Style="{DynamicResource UiWorkspaceTab}">
+      <DockPanel Margin="8">
+       <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+        <Button x:Name="VerifyStock" Content="提取并核实本股" Click="VerifyClick" Style="{DynamicResource UiPrimaryButton}"/>
+        <Button Content="刷新核实结果" Margin="8,0,0,0" Click="ReadFilingsClick"/>
+        <Button Content="打开原文" Margin="8,0,0,0" Click="OriginalClick"/>
+       </WrapPanel>
+       <TextBlock x:Name="FilingHint" DockPanel.Dock="Top" Style="{DynamicResource UiBodyText}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+       <TextBlock DockPanel.Dock="Bottom" Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,6,0,0"
+         Text="截至筛选日或目录日近一年。年报与业绩取前 50 页，分派公告取前 5 页。仅核实可定位字段，不能代替人工检查。"/>
+       <TextBox DockPanel.Dock="Bottom" IsReadOnly="True" TextWrapping="Wrap" Margin="0,8,0,0" MaxHeight="110"
+                VerticalScrollBarVisibility="Auto" AutomationProperties.Name="原文及文件摘要" Text="{Binding SelectedItem.Source,ElementName=FilingRows,Mode=OneWay}"/>
+       <DataGrid x:Name="FilingRows" Style="{DynamicResource UiDenseDataGrid}" AutomationProperties.Name="披露原文核实结果"/>
+      </DockPanel>
      </TabItem>
     </TabControl>
    </DockPanel>

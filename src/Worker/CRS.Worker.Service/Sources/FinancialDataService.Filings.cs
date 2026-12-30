@@ -151,27 +151,43 @@ public sealed partial class FinancialDataService
     private static string Field(JsonElement row,string field) => row.GetProperty(field).GetString() ?? throw new InvalidDataException();
     private static string Title(string title) => title.Length <= 400 ? Regex.Replace(title,@"<[^>]+>|\s+","") : throw new InvalidDataException();
 
-    private async Task<FinancialDumpReply> StageFilingAsync(string root,string ticket,CancellationToken token)
+    // 每个 Worker 只保留一份待传输原文。按偏移顺序交付，最后一块后立即释放。
+    private readonly SemaphoreSlim filingGate = new(1,1);
+    private sealed record Transfer(string Ticket,byte[] Pdf,byte[] Hash,int Next,DateTimeOffset Until);
+    private Transfer? transfer;
+    private async Task<FinancialDataReply> FilingPagesAsync(FinancialDatasetRequest request,CancellationToken token)
     {
-        if (!tickets.TryRemove(ticket,out var target) || target.Time < DateTimeOffset.UtcNow.AddMinutes(-30)) return new("Expired");
+        if (request.Codes is not { Count:0 } || request.Tag is not { Length:39 } ticket ||
+            !ticket.StartsWith("filing-",StringComparison.Ordinal) || request.Offset is not int offset || offset<0 ||
+            request.Period!=null || request.Report!=null || request.Limit!=null) return new("InvalidRequest");
+        if (!await filingGate.WaitAsync(0,token)) return new("Busy");
         try
         {
-            var pdf=await DisclosureAsync(target.Url,token,true);
-            if (!pdf.AsSpan().StartsWith("%PDF-"u8)) return new("InvalidResponse");
-            var directory=Directory.CreateDirectory(Path.Combine(root,DumpDirectory));
-            foreach(var file in directory.EnumerateFiles("*.pdf"))
-                if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(file.Name),"N",out _) && file.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1))
-                    file.Delete();
-            var name=Guid.NewGuid().ToString("N")+".pdf";
-            var path=Path.Combine(directory.FullName,name);
-            try { await File.WriteAllBytesAsync(path,pdf,token); }
-            catch { File.Delete(path); throw; }
-            return new("Ok",name,Convert.ToHexString(SHA256.HashData(pdf)),pdf.Length,DateTimeOffset.UtcNow);
+            if (offset==0)
+            {
+                if (!tickets.TryRemove(ticket,out var target) || target.Time<DateTimeOffset.UtcNow.AddMinutes(-30))
+                    return new("Expired");
+                transfer=null;
+                var pdf=await DisclosureAsync(target.Url,token,true);
+                if (!pdf.AsSpan().StartsWith("%PDF-"u8)) return new("InvalidResponse");
+                transfer=new(ticket,pdf,SHA256.HashData(pdf),0,DateTimeOffset.UtcNow.AddMinutes(3));
+            }
+            if (transfer is not { } active || active.Ticket!=ticket || active.Next!=offset || active.Until<DateTimeOffset.UtcNow)
+                return new("Expired");
+            var size=Math.Min(64000,active.Pdf.Length-offset);
+            // 长度和整份 SHA-256 随每块发送，不跨信任边界传递路径或文件句柄。
+            var block=new byte[36+size];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(block,active.Pdf.Length);
+            active.Hash.CopyTo(block,4);
+            Buffer.BlockCopy(active.Pdf,offset,block,36,size);
+            transfer=offset+size==active.Pdf.Length?null:active with { Next=offset+size };
+            return new("Ok",block);
         }
         catch (SourceBudgetUnavailableException) { return new("RateLimited"); }
         catch (DisclosureException e) { return new(e.Message); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new("Unavailable"); }
         catch (Exception e) when (e is IOException or HttpRequestException or UnauthorizedAccessException or InvalidDataException)
         { return new("Unavailable"); }
+        finally { filingGate.Release(); }
     }
 }

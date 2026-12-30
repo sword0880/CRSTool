@@ -44,7 +44,8 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
             new(FullDumpJob, "下载 10 年日线全量", "0 0 0 1 1 ? 2099", Zone, false, ManualOnly: true),
             new(FinancialsJob, "同步候选股年报与扣非 ROE", "0 0/30 21-23,0-7 * * ?", Zone, false) { RequiresPlanCreation = true },
             new(HongKongJob, "同步港交所目录与富途港股筛选", "0 30 17 ? * MON-FRI", Zone, false) { RequiresPlanCreation = true },
-            new(ScreeningJob, "运行价值红利筛选", "0 0 22 1-7 5 ?", Zone, false) { RequiresPlanCreation = true }
+            new(ScreeningJob, "运行价值红利筛选", "0 0 22 1-7 5 ?", Zone, false) { RequiresPlanCreation = true },
+            new("verify-filings", "核实 A 股与港股年报及公告", "0 15 19 ? * MON-FRI", Zone, false) { RequiresPlanCreation = true }
         ];
 
         public ValueTask StartAsync(CancellationToken cancellationToken)
@@ -59,7 +60,7 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
         public async Task<BackgroundJobResult> ExecuteAsync(string jobId, CancellationToken cancellationToken)
         {
             if (context is not IBackgroundFinancialDatasetContext data) return new("Failed", "宿主不支持研究数据集，请升级 Worker。");
-            if (jobId == HongKongJob)
+            if (jobId is HongKongJob or "verify-filings")
             {
                 // 网络等待不占用库连接，港股采集期间允许读取 A 股和上次完成的批次。
                 async Task Save(Action<ResearchStore> write)
@@ -68,6 +69,8 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
                     try { write(store ?? throw new InvalidOperationException("研究库未启动。")); }
                     finally { gate.Release(); }
                 }
+                if (jobId == "verify-filings")
+                    return await FilingSync.RunAsync(new ResearchGateway(data),clock,Save,cancellationToken);
                 return await HongKongScreen.RunAsync(data, clock, Save, cancellationToken);
             }
             await gate.WaitAsync(cancellationToken);
@@ -153,12 +156,16 @@ internal static class ScreeningQueries
         try { request = JsonSerializer.Deserialize<ScreeningRequest>(payload, ScreeningProtocol.Json) ?? throw new JsonException(); }
         catch (JsonException) { return Error("InvalidRequest"); }
         if (request.Version != ScreeningProtocol.Version) return Error("UnsupportedVersion");
-        if (write != (request.Operation is Operation.SaveManualCheck or Operation.RemoveHolding)) return Error("InvalidRequest");
+        if (write != (request.Operation is Operation.SaveManualCheck or Operation.RemoveHolding or Operation.QueueFilings)) return Error("InvalidRequest");
         if ((request.Operation == Operation.RemoveHolding) != (request.Removal is not null) ||
             (request.Operation == Operation.SaveManualCheck) != (request.Check is not null)) return Error("InvalidRequest");
         if (store is null) return Error("NotStarted");
         return request.Operation switch
         {
+            Operation.QueueFilings => request.RunId is { } target && store.QueueFilings(target,request.Code) is { } queue
+                ? Encode(queue) : Error("RunNotFound"),
+            Operation.GetFilings => request.RunId is { } key && request.Code is { } symbol && store.FilingResults(key,symbol) is { } review
+                ? FilingPage(review,request.Offset) : Error("RunNotFound"),
             Operation.GetHongKong => Encode(store.ReadHongKong()),
             Operation.GetPortfolio => Portfolio(store, request.RunId),
             Operation.RemoveHolding => Remove(store, request, clock),
@@ -172,6 +179,12 @@ internal static class ScreeningQueries
             Operation.SaveManualCheck => Save(store, request, clock),
             _ => Error("InvalidRequest")
         };
+    }
+
+    private static string FilingPage(FilingReview review,int offset)
+    {
+        if (offset<0 || offset>review.Facts.Length) return Error("InvalidRequest");
+        return Encode(review with { Facts=review.Facts.Skip(offset).Take(12).ToArray() });
     }
 
     private static Coverage[] Coverage(ResearchStore store) =>

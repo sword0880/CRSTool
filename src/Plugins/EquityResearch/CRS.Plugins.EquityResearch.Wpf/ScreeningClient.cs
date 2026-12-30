@@ -21,6 +21,33 @@ internal sealed class ScreeningClient(Func<BackgroundRequest, CancellationToken,
         if (reply.Code is not ("Accepted" or "AlreadyRunning" or "Ok")) throw Failure(reply.Code);
     }
 
+    public async Task<string> QueueFilingsAsync(string id,string? code,CancellationToken token)
+    {
+        var queue=await ReadAsync<FilingQueue>(new(Operation.QueueFilings,id,code),token);
+        if(queue.Count==0) return "本批次没有可核实的入选股。";
+        var response=await send(new(WorkerProtocol.Version,Guid.NewGuid(),"RunNow",ScreeningProtocol.PluginId,"verify-filings")
+            { QueueIfRunning=true },token);
+        return response.Code is "Accepted" or "AlreadyRunning" or "Ok"
+            ? $"已提交 {queue.Count} 只，完成后在证据卡的“年报与公告”页刷新。"
+            : "已保存请求，后台未启动任务。请在任务中心添加并运行“核实 A 股与港股年报及公告”，可保持暂停。";
+    }
+
+    public async Task<FilingReview> FilingsAsync(Evidence card,CancellationToken token)
+    {
+        var facts=new List<FilingFact>();
+        FilingReview? first=null;
+        while(facts.Count<=512)
+        {
+            var reply=await ReadAsync<FilingReview>(new(Operation.GetFilings,card.RunId,card.Code,Offset:facts.Count),token);
+            first??=reply;
+            if(reply.RunId!=card.RunId || reply.Code!=card.Code || reply.CheckedAt!=first.CheckedAt || reply.Facts.Length>12)
+                throw new ScreeningException("核实结果已更新，请刷新。");
+            facts.AddRange(reply.Facts);
+            if(reply.Facts.Length<12) return first with {Facts=facts.ToArray()};
+        }
+        throw new InvalidDataException();
+    }
+
     public Task<Coverage[]> CoverageAsync(CancellationToken token) =>
         ReadAsync<Coverage[]>(new(Operation.GetCoverage), token);
 
@@ -69,7 +96,7 @@ internal sealed class ScreeningClient(Func<BackgroundRequest, CancellationToken,
 
     private async Task<T?> AskAsync<T>(ScreeningRequest request, CancellationToken token) where T : class
     {
-        var write = request.Operation is Operation.SaveManualCheck or Operation.RemoveHolding;
+        var write = request.Operation is Operation.SaveManualCheck or Operation.RemoveHolding or Operation.QueueFilings;
         var payload = JsonSerializer.Serialize(request, ScreeningProtocol.Json);
         if (payload.Length > 4096) throw new ScreeningException("检查依据过长，请缩短后保存。");
         var message = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(),

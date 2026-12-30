@@ -27,6 +27,13 @@ try
 {
     await Checks.ParquetAsync(root);
     Checks.Parser();
+    Checks.CheckFilings();
+    var transfer=new FakeGateway(root){Document=RandomNumberGenerator.GetBytes(128001)};
+    var pdf=await FilingSync.ReadDocumentAsync(new ResearchGateway(transfer),"ticket",default);
+    if(!pdf.SequenceEqual(transfer.Document) || transfer.Calls.Count!=3) throw new Exception("PDF 分块重组失败");
+    transfer.Corrupt=true;
+    try { await FilingSync.ReadDocumentAsync(new ResearchGateway(transfer),"ticket",default); throw new Exception("错误原文未被拒绝"); }
+    catch(InvalidDataException) { Console.WriteLine("PASS 原文分块边界、整份摘要与损坏拒绝"); }
     await Checks.StoreAsync(root);
     await Checks.SyncAsync(root);
     await Checks.SessionAsync(root);
@@ -38,6 +45,27 @@ internal static class Checks
 {
     // 2027-05-06（周四）筛选；年报 F=2026。
     internal static readonly DateOnly AsOf = new(2027, 5, 6);
+
+    internal static void CheckFilings()
+    {
+        var date=new DateOnly(2026,12,30);
+        FilingDocument Doc(string kind,string text,int page=1) => new(new(kind,"2025年年度报告",date.AddMonths(-7),kind,""),kind,[(page,text)]);
+        var cn=new Evidence("run","600019.SH",[],[new(new(2026,6,25),0.18m,0)],[new(2025,BasicEps:0.48m)],[]);
+        var report=Doc("Annual","公司代码:600019 2025年年度报告\n2025年 2024年\n基本每股收益(元/股) 0.48 0.34",6);
+        var dist=Doc("Distribution","证券代码:600019 每10股派发现金红利1.80元(含税) 除权(息)日 现金红利发放日 A股 2026/6/24 - 2026/6/25 2026/6/25");
+        var facts=FilingVerifier.Verify(cn,date,[report,dist]);
+        Check(facts.Count(f=>f.Result=="一致")==2 && facts[0].Page==6 && facts.Any(f=>f.Item=="未定位字段" && f.Result=="待核"),"年报与每十股现金、除息日匹配");
+        Check(FilingVerifier.Verify(cn with {Events=[new(new(2026,6,25),0.19m,0)]},date,[dist]).Single().Result=="有差异","分派金额不符");
+        Check(FilingVerifier.Verify(cn,date,[report with {Source=report.Source with {Date=date.AddDays(1)}}]).Length==0,"排除未来公告");
+        Check(FilingVerifier.Verify(cn with {Code="600000.SH"},date,[report]).Single().Result=="待核","证券不符不能放行");
+        var hk=cn with {Code="HK.00700"};
+        var annual=Doc("Annual","股份代號:700 2025年報 2025年十二月三十一日止年度派發末期股息每股5.30港元");
+        var notice=Doc("Distribution","股份代號00700 股息類型末期 股息性質普通股息 宣派股息的報告期末2025年12月31日 宣派股息每股5.3HKD 除淨日2026年5月15日");
+        Check(FilingVerifier.Verify(hk,date,[annual,notice]).Count(f=>f.Result=="一致")==2,"港股末期股息同币种核实");
+        var other=notice with {Pages=[(1,notice.Pages[0].Text.Replace("HKD","RMB"))]};
+        Check(FilingVerifier.Verify(hk,date,[annual,other]).All(f=>f.Result=="待核"),"异币种不能直接判定");
+        Console.WriteLine("PASS 两地公告原文、除息日、每股口径、财年、身份和币种");
+    }
     private static long Ms(DateOnly d) => new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(8)).ToUnixTimeMilliseconds();
 
     public static async Task ParquetAsync(string root)
@@ -225,7 +253,7 @@ internal static class Checks
         var clock = new FixedClock(new DateTimeOffset(AsOf.ToDateTime(new TimeOnly(21, 0)), TimeSpan.FromHours(8)));
         await using var session = EquityResearchBackgroundEntry.CreateSession(context, clock);
         await session.StartAsync(default);
-        Check(session.DescribeJobs().Count == 6 && session.DescribeJobs().Where(j => !j.ManualOnly).All(j => j.RequiresPlanCreation && !j.EnabledByDefault),
+        Check(session.DescribeJobs().Count == 7 && session.DescribeJobs().Where(j => !j.ManualOnly).All(j => j.RequiresPlanCreation && !j.EnabledByDefault),
             "任务默认关闭，等待管理员创建计划");
         var query = (IBackgroundQuerySession)session;
         var write = (IBackgroundPrivateDataSession)session;
@@ -248,6 +276,10 @@ internal static class Checks
         var r5 = Reply<Evidence>(await query.QueryAsync(Request(new(Operation.GetSecurity, run.RunId, excluded.Rows[0].Code)), default)).Data!;
         Check(r5.Rules.Single(r => r.RuleId == "R5").Outcome == Outcome.Fail, "过滤结果确实 R5 不通过");
         var code = page.Rows[0].Code;
+        var queue=Request(new(Operation.QueueFilings,run.RunId,code));
+        Check(Reply<FilingQueue>(await query.QueryAsync(queue,default)).Error=="InvalidRequest","公开查询不可提交下载");
+        for(int i=0;i<2;i++) Check(Reply<FilingQueue>(await write.AccessPrivateDataAsync(queue,default)).Data?.Count==1,"队列去重");
+        Check(Reply<FilingReview>(await query.QueryAsync(Request(new(Operation.GetFilings,run.RunId,code)),default)).Data?.State=="等待核实","读取队列");
         var evidence = Reply<Evidence>(await query.QueryAsync(Request(new(Operation.GetSecurity, run.RunId, code)), default)).Data!;
         Check(evidence.RunId == run.RunId && evidence.Rules.Length == 15 && evidence.Reports.Length == 5, "证据卡");
         var unrequested = Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, run.RunId, Filter: new(RowScope.Excluded, FailedRule: "R7"))), default)).Data!.Rows[0];
@@ -372,6 +404,8 @@ internal sealed class FakeGateway(string directory) : IBackgroundHostContext, IB
     public int TooLargeOver = int.MaxValue;
     public string? Stop;
     public string? HongKongError;
+    public byte[]? Document;
+    public bool Corrupt;
     public readonly List<(string? Dataset, IReadOnlyList<string> Codes, int? Limit, string? Dump)> Calls = [];
     private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
 
@@ -387,6 +421,15 @@ internal sealed class FakeGateway(string directory) : IBackgroundHostContext, IB
         Calls.Add((request.Dataset, request.Codes, request.Limit, null));
         if (Stop is { } stop) return Task.FromResult(new FinancialDataReply(stop));
         if (request.Codes.Count > TooLargeOver) return Task.FromResult(new FinancialDataReply("PayloadTooLarge"));
+        if (request.Dataset=="filing-pages" && Document is { } pdf && request.Offset is int offset)
+        {
+            var block=new byte[36+Math.Min(64000,pdf.Length-offset)];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(block,pdf.Length);
+            SHA256.HashData(pdf).CopyTo(block,4);
+            Buffer.BlockCopy(pdf,offset,block,36,block.Length-36);
+            if(Corrupt && offset==64000) block[36]^=1;
+            return Task.FromResult(new FinancialDataReply("Ok",block));
+        }
         if (request.Dataset == "hk-tickers")
         {
             using var stream = new MemoryStream();

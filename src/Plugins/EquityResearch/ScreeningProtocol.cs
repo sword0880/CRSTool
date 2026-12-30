@@ -20,7 +20,8 @@ internal static class ScreeningProtocol
 
 internal enum Operation { GetCoverage, GetRun, GetRows, GetSecurity, SaveManualCheck, GetPortfolio, RemoveHolding, GetHongKong, QueueFilings, GetFilings }
 internal sealed record FilingQueue(int Count);
-internal sealed record FilingReview(string RunId, string Code, string State, DateTimeOffset? CheckedAt, FilingFact[] Facts);
+internal sealed record FilingReview(string RunId, string Code, string State,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] DateTimeOffset? CheckedAt, FilingFact[] Facts);
 internal sealed record FilingFact(string Item, string Result, string Detail, string Title, DateOnly Date, string Url, string Sha256, int Page, string Excerpt);
 internal enum RowScope { Eligible, Excluded, All }
 internal enum Decision { Pass, Fail, Uncertain }
