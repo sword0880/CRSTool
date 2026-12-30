@@ -181,6 +181,29 @@ internal static class FutuTradingProbeChecks
                         handler.Queries.Single().Contains("page_flag=next1") && handler.Queries.Single().Contains("1640966400000000"),"上下游拆页无重漏");
                 }
                 Console.WriteLine("PASS 富途账户资金、持仓、SID 隔离、重复游标拦截、51 笔成交与 21 笔流水分页");
+                handler.Reset(("/fills_history",FillsBody),("/fees",FeesBody));
+                var filled=await service.ReadAccountAsync(owner,history with {Dataset="HK"},default);
+                var orderKey=filled.Rows!.Single().OrderKey!;
+                Check(orderKey.Length==64 && !JsonSerializer.Serialize(filled).Contains(OrderId),"成交只返回订单摘要");
+                var feeRequest=new FutuAccountRead("fees",account.Reference,OrderKey:orderKey);
+                foreach (var invalid in new[]{feeRequest with {OrderKey=new string('A',64)},feeRequest with {OrderKey=OrderId},
+                    feeRequest with {From=from},feeRequest with {Cursor="page"},feeRequest with {Dataset="positions"}})
+                    Check((await service.ReadAccountAsync(owner,invalid,default)).Status=="InvalidRequest","只接受同授权成交的费用查询");
+                Check((await service.ReadAccountAsync(other,feeRequest,default)).Status=="Expired" && handler.Calls==1,"费用授权隔离");
+                var feePage=await service.ReadAccountAsync(owner,feeRequest,default);
+                Check(feePage.AccountKey==account.AccountKey && feePage.Fee is {Currency:"HKD",Total:18.71m,Items.Length:2} &&
+                    feePage.Fee.OrderKey==orderKey && feePage.AsOf==filled.AsOf && !JsonSerializer.Serialize(feePage).Contains(OrderId),
+                    "费用总额与分项分别保留");
+                foreach (var malformed in new[]{FeesBody.Replace(OrderId,"other"),FeesBody.Replace("total_fee","missing"),FeesBody.Replace("18.71","")})
+                {
+                    handler.Reset(("/fees",malformed));
+                    Check((await service.ReadAccountAsync(owner,feeRequest,default)).Status=="InvalidResponse","错单或缺金额拒绝入账");
+                }
+                handler.Reset(("authorized_trd_accs",AccountsBody));
+                var fresh=(await service.ReadAccountAsync(owner,new("accounts"),default)).Accounts!.Single();
+                Check((await service.ReadAccountAsync(owner,feeRequest with {Reference=fresh.Reference},default)).Status=="InvalidRequest"
+                    && handler.Calls==1,"新授权必须再次核对成交");
+                Console.WriteLine("PASS 富途订单费用授权、摘要、金额与错单保护");
                 repo.SavePersonalFutu(owner,new(2,true));
                 Check((await service.ReadAccountAsync(owner,new("positions",account.Reference),default)).Status=="Expired","配置修订号失效");
             }

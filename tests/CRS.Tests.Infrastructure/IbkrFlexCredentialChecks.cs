@@ -88,6 +88,24 @@ internal static class IbkrFlexCredentialChecks
         await vault.StoreAccountAsync(snapshot.Key,null,default);
         Check((await vault.ReadAccountsAsync(default)).Length==0 && (await vault.ReadAccountPreferencesAsync(default)).FileLinks.Count==0,"移除账户缓存和关联");
 
+        var fill=new AccountLine("成交","US.TEST","BUY OK","USD",40,10,EventKey:"US/one",Market:"US");
+        var split=fill with {Quantity=60,EventKey="US/two"};
+        var api=snapshot with {Key="api",Source="富途 API",Lines=[fill,split],Sync=earlier.Sync};
+        await vault.StoreAccountAsync(api.Key,api,default);
+        var fee=new OrderFee("order","USD",1,[new("佣金",0.75m),new("平台费",0.25m)],DateTimeOffset.UtcNow);
+        var linked=api.Lines.Select(x=>x with {OrderKey=fee.OrderKey,FillWindow=new(api.From,api.To)}).ToArray();
+        var delta=api with {HistoryOnly=true,Lines=linked,Sync=null,OrderFees=[fee]};
+        await vault.StoreAccountAsync(api.Key,delta,default);
+        await vault.StoreAccountAsync(api.Key,delta with {OrderFees=[fee with {Total=2,Checked=fee.Checked.AddMinutes(-1)}]},default);
+        await vault.StoreAccountAsync(api.Key,api,default);
+        await Reject(()=>vault.StoreAccountAsync(api.Key,delta with {Lines=[linked[0] with {OrderKey="changed"}]},default),"同一成交不能改绑订单");
+        await Reject(()=>vault.StoreAccountAsync(api.Key,delta with {OrderFees=[fee with {OrderKey="absent"}]},default),"拒绝无成交的费用");
+        var enriched=(await vault.ReadAccountsAsync(default)).Single();
+        Check(enriched.Lines.Length==2 && enriched.Lines.All(x=>x.OrderKey=="order" && x.FillWindow!=null && x.Commission==null) &&
+            enriched.OrderFees is [{Total:1,Items.Length:2}] && enriched.NetAssets==api.NetAssets &&
+            enriched.Sync?.Windows.Single()==earlier.Sync!.Windows.Single(),"旧成交升级、按单存费、旧回执不覆盖、同步进度不变");
+        await vault.StoreAccountAsync(api.Key,null,default);
+
         await vault.SaveIbkrFlexAsync(new("778900", Replacement, null));
         Check(vault.IbkrFlexCredential?.Token == Replacement, "替换令牌");
 

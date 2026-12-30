@@ -157,7 +157,24 @@
        <Button Content="重置" Command="{Binding ClearHistoryFilterCommand}" Margin="8,0" Padding="12,5"/>
        <TextBlock Text="{Binding TradeCount}" VerticalAlignment="Center"/>
       </WrapPanel>
-     <DataGrid x:Name="TradesGrid" ItemsSource="{Binding Trades}" AutoGenerateColumns="False" IsReadOnly="True" ClipboardCopyMode="None" FrozenColumnCount="1" CanUserAddRows="False" RowHeight="34" HeadersVisibility="Column" Style="{StaticResource UiReadOnlyDataGrid}">
+      <Border DockPanel.Dock="Bottom" Style="{StaticResource Summary}" Padding="10,7" Margin="0,6,0,0">
+       <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center">
+         <Button Content="{Binding FocusLabel}" Command="{Binding FocusOrderCommand}" Padding="10,5"
+                 ToolTip="查看当前账户中同一订单的全部本地成交，暂时忽略日期和代码筛选"/>
+         <Button x:Name="QueryOrderFee" Content="查询整单费用" Command="{Binding QueryFeeCommand}"
+                 Margin="6,0,0,0" Padding="10,5" Style="{DynamicResource UiPrimaryButton}"
+                 Visibility="{Binding ShowFeeAction,Converter={StaticResource Show}}"/>
+        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="82" VerticalAlignment="Center">
+         <StackPanel>
+          <TextBlock Text="{Binding OrderHint}" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="{Binding ShowFeeAction,Converter={StaticResource Show}}"/>
+          <TextBlock Text="{Binding FeeHint}" TextWrapping="Wrap" Style="{StaticResource UiHintText}"/>
+         </StackPanel>
+        </ScrollViewer>
+       </DockPanel>
+      </Border>
+     <DataGrid x:Name="TradesGrid" ItemsSource="{Binding Trades}" SelectedItem="{Binding SelectedTrade,Mode=TwoWay}" SelectionMode="Single" AutoGenerateColumns="False" IsReadOnly="True" ClipboardCopyMode="None" FrozenColumnCount="1" CanUserAddRows="False" RowHeight="34" HeadersVisibility="Column" Style="{StaticResource UiReadOnlyDataGrid}">
       <DataGrid.Columns>
        <DataGridTextColumn Header="证券" Binding="{Binding Symbol}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>
        <DataGridTextColumn Header="来源时间" Binding="{Binding Time}" Width="Auto" MinWidth="80" ElementStyle="{DynamicResource UiGridText}"/>

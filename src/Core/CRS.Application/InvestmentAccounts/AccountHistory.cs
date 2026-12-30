@@ -20,14 +20,25 @@ public static class AccountHistory
         var occurrences = new Dictionary<AccountLine,Queue<int>>();
         var withoutId = new Dictionary<AccountLine,Queue<int>>();
         // 旧版未保存 Market。仅旧行缺少该字段时允许补齐，不能跨已知市场匹配。
-        static AccountLine Content(AccountLine line) => line with { EventKey=null, Market=null };
+        static AccountLine Content(AccountLine line) => line with { EventKey=null, Market=null, OrderKey=null, FillWindow=null, Evidence=null };
+        static bool Conflicts(AccountLine a,AccountLine b) =>
+            a.OrderKey!=null && b.OrderKey!=null && a.OrderKey!=b.OrderKey ||
+            a.Evidence!=null && b.Evidence!=null && a.Evidence!=b.Evidence;
+        static AccountLine Enrich(AccountLine prior,AccountLine next) => prior with
+        {
+            OrderKey=next.OrderKey??prior.OrderKey, FillWindow=next.FillWindow??prior.FillWindow,
+            EventKey=next.EventKey??prior.EventKey, Market=next.Market??prior.Market, Evidence=next.Evidence??prior.Evidence
+        };
         void Add(AccountLine line)
         {
             if (line.EventKey is {} id)
             {
                 if (ids.TryGetValue((line.Section,id),out var index))
                 {
-                    if (events[index]!=line) throw new CrsException("同一编号的成交或流水内容有变化，已保留原记录，请核对更正报表。");
+                    var prior=events[index];
+                    if (Conflicts(prior,line) || prior with { OrderKey=line.OrderKey, FillWindow=line.FillWindow, Evidence=line.Evidence }!=line)
+                        throw new CrsException("同一编号的成交或流水内容有变化，已保留原记录，请核对更正报表。");
+                    events[index]=Enrich(prior,line);
                     return;
                 }
                 ids.Add((line.Section,id),events.Count);
@@ -65,7 +76,7 @@ public static class AccountHistory
                 {
                     var i=candidates.Dequeue();
                     if (consumed.Contains(i)) continue;
-                    if (row.Market!=null && events[i].Market!=null && events[i].Market!=row.Market)
+                    if (Conflicts(events[i],row) || row.Market!=null && events[i].Market!=null && events[i].Market!=row.Market)
                     { candidates.Enqueue(i); continue; }
                     return i;
                 }
@@ -74,15 +85,26 @@ public static class AccountHistory
             var matched = Match(withoutId) ?? (row.EventKey==null ? Match(occurrences) : null);
             if (matched is not {} index) { Add(row); continue; }
             consumed.Add(index);
-            if (row.EventKey is {} upgraded)
-            {
-                ids.Add((row.Section,upgraded),index);
-                events[index]=row;
-            }
+            if (row.EventKey is {} upgraded) ids.Add((row.Section,upgraded),index);
+            events[index]=Enrich(events[index],row);
         }
         int[]? Years(Func<AccountSnapshot,int[]> select) => latest.Source=="年度 XLSX"
             ? new[]{previous,incoming}.OfType<AccountSnapshot>().SelectMany(select).Distinct().Order().ToArray() : null;
-        return latest with { Lines=[..latest.Lines.Where(x=>!IsEvent(x)),..events],
+        var fees=previous?.OrderFees;
+        if (incoming.OrderFees is {Length:>0} updates)
+        {
+            var orders=events.Where(x=>x.Section=="成交" && x.OrderKey!=null).Select(x=>x.OrderKey).ToHashSet();
+            var byOrder=(fees??[]).ToDictionary(x=>x.OrderKey);
+            foreach (var fee in updates)
+            {
+                if (incoming.Source!="富途 API" || !orders.Contains(fee.OrderKey))
+                    throw new CrsException("订单费用未匹配到账户成交，已保留原记录。");
+                if (!byOrder.TryGetValue(fee.OrderKey,out var saved) || fee.Checked>saved.Checked)
+                    byOrder[fee.OrderKey]=fee;
+            }
+            fees=byOrder.Values.ToArray();
+        }
+        return latest with { Lines=[..latest.Lines.Where(x=>!IsEvent(x)),..events], OrderFees=fees,
             Sync=TransactionCoverage.Merge(previous?.Sync,incoming.Sync),
             FileYears=Years(x=>x.FileYears??[x.To.Year]), CashYears=Years(CashCoverage) };
     }

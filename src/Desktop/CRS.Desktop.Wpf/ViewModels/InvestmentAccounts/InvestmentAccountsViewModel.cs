@@ -12,7 +12,7 @@ namespace CRS.DesktopClient.ViewModels;
 public sealed record AccountChoice(string Label, int Index);
 public sealed record AccountOverview(string Label,string Source,string Period,string Nav,string Cash,string Counts,string Coverage,string Updated,string ReportNav,string ReportCash,string History,string Synced);
 public sealed record AccountDetail(string Account,string Symbol,string Kind,string Currency,string Quantity,
-    string Price,string Value,string Cost,string Time,string Fee,string Converted,string Source);
+    string Price,string Value,string Cost,string Time,string Fee,string Converted,string Source,int TradeIndex=-1);
 
 public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultService? vault,
     CRS.Application.Performance.IPerformanceUseCases? performance=null) : ObservableObject
@@ -44,12 +44,13 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         $"{a.From:yyyy-MM-dd} 至 {a.To:yyyy-MM-dd} · 持仓 {Rows(a,"持仓")} 行 · 成交 {Rows(a,"成交")} 笔 · 流水 {Rows(a,"流水")} 笔 · {a.Coverage}";
     public string ConfirmText => authorized.Length>0 ? "读取明细" : "确认更新";
     private static int Rows(AccountSnapshot a,string section) => a.Lines.Count(x=>x.Section==section);
-    partial void OnBusyChanged(bool value) => OnPropertyChanged(nameof(Ready));
+    partial void OnBusyChanged(bool value) { OnPropertyChanged(nameof(Ready)); QueryFeeCommand.NotifyCanExecuteChanged(); }
     partial void OnHiddenChanged(bool value) => Refresh();
-    partial void OnScopeChanged(AccountChoice? value) { OnPropertyChanged(nameof(HasAccount)); Refresh(); }
+    partial void OnScopeChanged(AccountChoice? value) { focusedOrder=null; OnPropertyChanged(nameof(HasAccount)); Refresh(); }
     partial void OnChoiceChanged(AccountChoice? value) => OnPropertyChanged(nameof(Preview));
     partial void OnChoicesChanged(AccountChoice[] value)
     {
+        QueryFeeCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(Choosing));
         OnPropertyChanged(nameof(ConfirmText));
     }
@@ -266,15 +267,16 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
                     var time=row.Time;
                     if (dataset=="cash" && DateTime.TryParseExact(time,"MM/dd/yyyy HH:mm:ss",CultureInfo.InvariantCulture,DateTimeStyles.None,out var parsed))
                         time=parsed.ToString("yyyy-MM-dd HH:mm:ss");
-                    lines.Add(new(section,row.Symbol,row.Kind,row.Currency,row.Quantity,row.Price,row.Value,row.Cost,time,
-                        EventKey:row.EventKey==null?null:dataset+"/"+row.EventKey,Market:section=="成交"?dataset:null));
+                    lines.Add(section=="成交" ? FutuFill(row,dataset,window) :
+                        new(section,row.Symbol,row.Kind,row.Currency,row.Quantity,row.Price,row.Value,row.Cost,time,
+                            EventKey:row.EventKey==null?null:dataset+"/"+row.EventKey));
                 }
             } while (cursor!=null);
         }
         if (assetsRequired && assets==null) throw new InvalidDataException();
         var markets=choice.Markets.Length==0?"成交未覆盖":string.Join("/",choice.Markets)+" 成交按更新时间";
         return new(key!,choice.Label,"富途 API",window.From,window.To,"USD",assets,lines.ToArray(),
-            markets+" · 现金折美元 · 流水时区未声明 · 不含订单费用",timestamp!.Value,HistoryOnly:!assetsRequired);
+            markets+" · 现金折美元 · 流水时区未声明 · 订单费用按需查询",timestamp!.Value,HistoryOnly:!assetsRequired);
     }
 
     private async Task Run(Func<CancellationToken,Task> work)

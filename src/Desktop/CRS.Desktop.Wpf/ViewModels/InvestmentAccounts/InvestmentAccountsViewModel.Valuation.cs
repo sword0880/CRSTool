@@ -29,9 +29,9 @@ public partial class InvestmentAccountsViewModel
     [ObservableProperty] private string tradeCount="";
     public bool CanLink => FileAccounts.Length>0 && ApiAccounts.Length>2;
     partial void OnCurrencyChanged(string value) => Refresh();
-    partial void OnHistoryFromChanged(DateTime? value) => Refresh();
-    partial void OnHistoryToChanged(DateTime? value) => Refresh();
-    partial void OnSearchChanged(string value) => Refresh();
+    partial void OnHistoryFromChanged(DateTime? value) => ResetOrderFocus();
+    partial void OnHistoryToChanged(DateTime? value) => ResetOrderFocus();
+    partial void OnSearchChanged(string value) => ResetOrderFocus();
     partial void OnRateDateChanged(DateOnly? value) => ResetRateDraft();
     partial void OnUsdChanged(string value) => draftSource="手工";
     partial void OnHkdChanged(string value) => draftSource="手工";
@@ -138,7 +138,7 @@ public partial class InvestmentAccountsViewModel
     }
 
     [RelayCommand]
-    private void ClearHistoryFilter() { HistoryFrom=HistoryTo=null; Search=""; }
+    private void ClearHistoryFilter() { HistoryFrom=HistoryTo=null; Search=""; ResetOrderFocus(); }
 
     private bool Matches(AccountLine line)
     {
@@ -199,14 +199,14 @@ public partial class InvestmentAccountsViewModel
             a.Sync is {} sync?string.Join("、",sync.Windows.Select(w=>w.ToString()))+
                 (a.Source.StartsWith("富途")?$"（另至 {sync.Checked.ToOffset(TimeSpan.FromHours(8)):MM-dd HH:mm}）":"")
                 :a.Source=="年度 XLSX"?"文件导入":"未记录")).ToArray();
-        AccountDetail[] Lines(string section)=>details.Where(x=>x.line.Section==section && (section!="成交" || Matches(x.line)))
+        AccountDetail[] Lines(string section)=>details.Where(x=>x.line.Section==section)
             .OrderByDescending(x=>x.line.Time,StringComparer.Ordinal).ThenBy(x=>x.a.Key,StringComparer.Ordinal)
             .Select(x=>new AccountDetail(x.a.Label,x.line.Symbol,x.line.Kind,x.line.Currency==""?"—":x.line.Currency,
                 Format(x.line.Quantity),Format(x.line.Price),Format(section=="成交" && x.line.Value is {} total ? Math.Abs(total) : x.line.Value),
                 Format(x.line.Cost),x.line.Time??"",Format(x.line.Commission,x.line.CommissionCurrency),
                 section=="持仓"?Format(fx.Convert(x.a.To,x.line.Currency,x.line.Value),Currency):"",x.line.Origin??x.a.Source)).ToArray();
-        Positions=Lines("持仓"); Trades=Lines("成交"); Movements=Lines("流水");
-        TradeCount=HistoryFrom>HistoryTo?"日期范围无效":$"{Trades.Length} 笔";
+        Positions=Lines("持仓"); Movements=Lines("流水");
+        RefreshTrades(accounts);
         OnPropertyChanged(nameof(Empty));
     }
 }

@@ -29,7 +29,7 @@ public static class AccountPortfolio
                 (EventDate(l) is not {} day || !(l.Section=="流水"?cashYears:years).Contains(day.Year)));
             apis[link]=latest with
             {
-                Key=link, Label=api.Label, Source="富途 API + 年报", Sync=api.Sync,
+                Key=link, Label=api.Label, Source="富途 API + 年报", Sync=api.Sync, OrderFees=api.OrderFees,
                 Lines=[..latest.Lines.Where(l=>!AccountHistory.IsEvent(l)).Select(l=>l with {Origin=latest.Source}),
                     ..apiEvents.Select(l=>l with {Origin=api.Source}),
                     ..file.Lines.Where(AccountHistory.IsEvent).Select(l=>l with {Origin=file.Source})],

@@ -244,7 +244,66 @@ internal static partial class WorkspaceWindowChecks
                 throw new Exception("同步界面未绑定");
             Capture(window,Path.Combine(directory,"sync.png"));
             Console.WriteLine("PASS WPF 模拟双券商首次补齐、授权续期、失败窗口回滚、进页续传、跨账户增量幂等");
+            tabs.SelectedItem=page.FindName("HistoryTab");
+            var legacy=vault.Accounts[b.Key];
+            var first=new AccountLine("成交","US.TEST","BUY OK","USD",40,10,Time:"2026-01-01",EventKey:"US/1",Market:"US");
+            var second=first with {EventKey="US/2",Quantity=60};
+            await vault.StoreAccountAsync(b.Key,legacy with {Lines=[first,second]},default);
+            vm.Display(await vault.ReadAccountsAsync(default));
+            vm.Scope=vm.Scopes.Single(s=>s.Index>=0 && s.Label.Contains(b.Label));
+            vm.Search="US.TEST";
+            var calls=0;
+            var wrong=false;
+            vm.ReadFutuPage=(request,t)=>
+            {
+                if (request.Dataset=="accounts") return Task.FromResult(new FutuAccountPage("Ok",
+                    Accounts:[new("ref",b.Label,["US","HK"],b.Key,1)]));
+                if (request.Dataset=="fees" && request.OrderKey=="same")
+                {
+                    calls++;
+                    return Task.FromResult(new FutuAccountPage("Ok",AccountKey:b.Key,AsOf:stamp,
+                        Fee:new(wrong?"other":"same","USD",1,[new("佣金",0.75m),new("平台费",0.25m)])));
+                }
+                if (request.Dataset!="US" || request.From!=new DateOnly(2026,1,1) || request.To!=request.From)
+                    throw new Exception("费用查询窗口错误");
+                var next=request.Cursor==null;
+                return Task.FromResult(new FutuAccountPage("Ok",Rows:[new("US.TEST","BUY OK","USD",next?40:60,10,
+                    Time:first.Time,EventKey:next?"1":"2",OrderKey:"same")],Cursor:next?"second":null,
+                    AccountKey:b.Key,AsOf:stamp,From:request.From,To:request.To));
+            };
+            grid.SelectedIndex=0;
+            await Task.Delay(250);
+            if (vm.Trades.Length!=2 || !((Button)page.FindName("QueryOrderFee")).IsEnabled) throw new Exception("未选中可查费成交");
+            await vm.QueryFeeCommand.ExecuteAsync(null);
+            if (calls!=1 || vault.Accounts[b.Key].OrderFees is not [{Total:1}] || vm.Trades.Any(r=>r.Fee!="见订单") ||
+                !vm.OrderHint.Contains("100.00") || !vm.OrderHint.Contains("USD 1,000.00") ||
+                !vm.FeeHint.Contains("USD 1.00") || !vm.FeeHint.Contains("平台费 0.25"))
+                throw new Exception("整单费用归集错误 "+vm.Status);
+            vm.Search="";
+            vm.FocusOrderCommand.Execute(null);
+            if (vm.Trades.Length!=2) throw new Exception("未按同单筛选");
+            await Task.Delay(350);
+            Capture(window,Path.Combine(directory,"order-fee.png"));
+            toggle.Toggle();
+            if (vm.FeeHint.Contains("0.75") || vm.OrderHint.Contains("100.00") || vm.OrderHint.Contains("1,000") || !vm.FeeHint.Contains("••••"))
+                throw new Exception("订单费用遮罩错误");
+            toggle.Toggle();
+            wrong=true;
+            await vm.QueryFeeCommand.ExecuteAsync(null);
+            if (calls!=2 || !vm.Status.Contains("失败") || vault.Accounts[b.Key].OrderFees is not [{OrderKey:"same"}])
+                throw new Exception("错单不能更新费用");
+            vm.FocusOrderCommand.Execute(null);
+            if (vm.Trades.Length!=10) throw new Exception("退出同单筛选失败");
+            Console.WriteLine("PASS WPF 富途旧成交核对、拆单分页、整单费用、筛选、错单回滚与隐私遮罩");
+            var delayed=new TaskCompletionSource<FutuAccountPage>();
+            vm.ReadFutuPage=(request,t)=>delayed.Task;
+            var lateFee=vm.QueryFeeCommand.ExecuteAsync(null);
+            if (!vm.Busy) throw new Exception("未发起查费");
             window.PrepareLock();
+            delayed.SetResult(new FutuAccountPage("Ok",Accounts:[new("ref",b.Label,["US"],b.Key,1)]));
+            await lateFee;
+            if (vm.SelectedTrade!=null || vm.FeeHint!="" || vm.OrderHint!="" || vm.QueryFeeCommand.CanExecute(null))
+                throw new Exception("锁定后残留订单费用");
             if (vm.Trades.Length!=0 || vm.Overview.Length!=0 || vm.Scopes.Length!=0 || vm.Combined.Length!=0 ||
                 vm.Rates.Length!=0 || vm.Usd!="" || vm.FileAccount!=null || vm.ApiAccount!=null) throw new Exception("锁定后残留");
             Console.WriteLine("PASS WPF 跨账户合并、报告币切换、历史筛选、异日小计、汇率保存与富途关联");

@@ -33,7 +33,7 @@ internal static class FinancialDatasetWorkerTool
             ["valuations", var codes] => new(1, "valuations", Codes(codes)),
             [var s, var codes] when s is "income" or "balance" or "cashflow" => new(1, s, Codes(codes), Period: "annual", Limit: 5),
             [var s, var codes, var n] when s is "income" or "balance" or "cashflow" && Int(n) is { } periods => new(1, s, Codes(codes), Period: "annual", Limit: periods),
-            ["indicators", var code, var report] => new(1, "indicators", [code], Report: report),
+            ["indicators", var code, var period] => new(1, "indicators", [code], Report: period),
             ["index-catalog"] => new(1, "index-catalog", [], Tag: "industry"),
             ["index-members", var index] => new(1, "index-members", [index]),
             [var dump] when dump is "daily-k" or "daily-k-10d" or "adjustment-factors" => new(1, dump, []),
