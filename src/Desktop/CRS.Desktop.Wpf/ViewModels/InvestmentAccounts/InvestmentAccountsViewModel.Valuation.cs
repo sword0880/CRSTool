@@ -2,26 +2,27 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CRS.Infrastructure;
+using CRS.ExchangeRates;
+using CRS.DesktopClient.Services;
 
 namespace CRS.DesktopClient.ViewModels;
 
 public sealed record CombinedHolding(string Symbol,string Currency,string Quantity,string Native,string Report,
     string Weight,string Accounts,string Period,string Note);
-public sealed record ValuationRateRow(string Date,string Pair,string Rate,string Source);
+public sealed record ValuationRateRow(string Date,string QuoteDate,string Pair,string Rate,string Source);
 
 public partial class InvestmentAccountsViewModel
 {
     private AccountPreferences preferences=new();
     private InvestmentRate[] cached=[];
-    private string draftSource="手工";
+    private Dictionary<DateOnly,DateOnly> quoteDates=[];
+    internal Func<DateOnly,CancellationToken,Task<CentralParityQuote?>> ReadValuationQuote {get;set;} = WorkerExchangeRatesGateway.ValuationAsync;
     public string[] Currencies { get; } = ["CNY","HKD","USD"];
     [ObservableProperty] private string currency="CNY";
     [ObservableProperty] private string valuationHint="", securities="—";
     [ObservableProperty] private CombinedHolding[] combined=[];
     [ObservableProperty] private ValuationRateRow[] rates=[];
     [ObservableProperty] private DateOnly[] rateDates=[];
-    [ObservableProperty] private DateOnly? rateDate;
-    [ObservableProperty] private string usd="",hkd="";
     [ObservableProperty] private AccountChoice[] fileAccounts=[],apiAccounts=[];
     [ObservableProperty] private AccountChoice? fileAccount,apiAccount;
     [ObservableProperty] private DateTime? historyFrom,historyTo;
@@ -32,9 +33,6 @@ public partial class InvestmentAccountsViewModel
     partial void OnHistoryFromChanged(DateTime? value) => ResetOrderFocus();
     partial void OnHistoryToChanged(DateTime? value) => ResetOrderFocus();
     partial void OnSearchChanged(string value) => ResetOrderFocus();
-    partial void OnRateDateChanged(DateOnly? value) => ResetRateDraft();
-    partial void OnUsdChanged(string value) => draftSource="手工";
-    partial void OnHkdChanged(string value) => draftSource="手工";
     partial void OnFileAccountChanged(AccountChoice? value)
     {
         if (value==null) { ApiAccount=null; return; }
@@ -46,8 +44,6 @@ public partial class InvestmentAccountsViewModel
     private void UpdateOptions()
     {
         RateDates=saved.Select(x=>x.To).Distinct().OrderDescending().ToArray();
-        RateDate=RateDates.Length>0 ? RateDates[0] : null;
-        ResetRateDraft();
         AccountChoice[] For(string source)=>saved.Select((a,i)=>new AccountChoice(a.Label,i)).Where(x=>saved[x.Index].Source==source).ToArray();
         FileAccount=null;
         FileAccounts=For("年度 XLSX");
@@ -56,58 +52,30 @@ public partial class InvestmentAccountsViewModel
         OnPropertyChanged(nameof(CanLink));
     }
 
-    private async Task LoadRatesAsync(AccountSnapshot[] accounts,CancellationToken token)
+    internal async Task LoadRatesAsync(AccountSnapshot[] accounts,CancellationToken token)
     {
-        if (performance==null || accounts.Length==0) return;
-        try
+        var dates = new Dictionary<DateOnly,DateOnly>();
+        var rates = new List<InvestmentRate>();
+        foreach (var day in accounts.Select(a=>a.To).Distinct())
         {
-            var dates=accounts.Select(a=>a.To).Distinct().ToArray();
-            var rates=await performance.ReadCachedValuationRatesAsync(dates,token);
             token.ThrowIfCancellationRequested();
-            // 绩效可沿用前一交易日。账户中心只取来源日期与资产日期完全相同的报价。
-            cached=rates.Where(r=>r.Source.RowIdentity==r.Date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture))
-                .Select(r=>new InvestmentRate(r.Date,r.From,r.To,r.Rate,"本机中间价")).ToArray();
+            var quote = await ReadValuationQuote(day,token);
+            if (quote is not { Usd: > 0 and <= 1000, Hkd: > 0 and <= 1000 } ||
+                day.DayNumber - quote.Date.DayNumber is < 0 or > 14) continue;
+            dates[day] = quote.Date;
+            rates.Add(new(day,"USD","CNY",quote.Usd,"官方中间价"));
+            rates.Add(new(day,"HKD","CNY",quote.Hkd,"官方中间价"));
         }
-        catch (Exception) when (!token.IsCancellationRequested) { cached=[]; }
-    }
-
-    private void ResetRateDraft()
-    {
-        var day=preferences.Rates.Where(r=>r.Date==RateDate).ToArray();
-        string Edit(string from)=>day.FirstOrDefault(r=>r.From==from)?.Rate.ToString(CultureInfo.InvariantCulture)??"";
-        Usd=Edit("USD");
-        Hkd=Edit("HKD");
-        draftSource=day.FirstOrDefault()?.Source??"手工";
-    }
-
-    [RelayCommand]
-    private Task DownloadRatesAsync()=>Run(async token=>
-    {
-        if (RateDate is not {} day) throw new CrsException("请先读取账户。");
-        Status="正在查询指定日期的公开汇率…";
-        var quotes=await AccountReports.DownloadRatesAsync(day,token);
         token.ThrowIfCancellationRequested();
-        Usd=quotes.Single(x=>x.From=="USD").Rate.ToString(CultureInfo.InvariantCulture);
-        Hkd=quotes.Single(x=>x.From=="HKD").Rate.ToString(CultureInfo.InvariantCulture);
-        draftSource="Yahoo Finance";
-        Status="已取得两组当日汇率，请核对后保存。";
-    });
+        cached = rates.ToArray();
+        quoteDates = dates;
+    }
 
     [RelayCommand]
-    private Task SaveRatesAsync()=>Run(async token=>
+    private Task SaveCurrencyAsync()=>Run(async token=>
     {
-        var next=preferences.Rates.Where(r=>r.Date!=RateDate).ToList();
-        void Parse(string from,string text)
-        {
-            if (RateDate is not {} day || string.IsNullOrWhiteSpace(text)) return;
-            if (!decimal.TryParse(text.Trim(),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var number) ||
-                number is <0.000001m or >1000000m) throw new CrsException("请输入有效的正数汇率，用小数点分隔。");
-            next.Add(new(day,from,"CNY",number,draftSource));
-        }
-        Parse("USD",Usd);
-        Parse("HKD",Hkd);
-        await SaveOptionsAsync(preferences with { Currency=Currency,Rates=next.ToArray() },token);
-        Status="已保存报告币种和估值设置。";
+        await SaveOptionsAsync(preferences with { Currency=Currency },token);
+        Status="已保存报告币种。";
     });
 
     [RelayCommand]
@@ -153,7 +121,7 @@ public partial class InvestmentAccountsViewModel
         var scope=Scope is { Index:>=0 } selected && selected.Index<saved.Length
             ? new AccountScopeResult([saved[selected.Index]],0,0) : AccountPortfolio.Combine(saved,preferences);
         var accounts=scope.Accounts;
-        var fx=new AccountValuation(Currency,preferences.Rates.Concat(cached).Concat(saved.SelectMany(x=>x.Rates??[])));
+        var fx=new AccountValuation(Currency,cached);
         var details=accounts.SelectMany(a=>a.Lines.Select((line,i)=>(a,line,i))).ToArray();
         RefreshSettlements(accounts);
         var dates=accounts.Select(x=>x.To).Distinct().Order().ToArray();
@@ -187,7 +155,8 @@ public partial class InvestmentAccountsViewModel
         Rates=RateDates.SelectMany(date=>Currencies.Where(from=>from!=Currency).Select(from=>
         {
             var quote=fx.Resolve(date,from);
-            return new ValuationRateRow(date.ToString("yyyy-MM-dd"),from+" → "+Currency,
+            var actual = quoteDates.TryGetValue(date,out var day) ? day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture) : "—";
+            return new ValuationRateRow(date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),actual,from+" → "+Currency,
                 quote.Rate?.ToString("0.########",CultureInfo.InvariantCulture)??"—",quote.Source);
         })).ToArray();
         static string HistoryPeriod(AccountSnapshot account)

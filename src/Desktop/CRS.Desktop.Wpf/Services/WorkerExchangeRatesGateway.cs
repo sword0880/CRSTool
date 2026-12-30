@@ -10,6 +10,20 @@ internal static class WorkerExchangeRatesGateway
 {
     private static readonly BackgroundPipeClient Client = new();
 
+    public static async Task<CentralParityQuote?> ValuationAsync(DateOnly day, CancellationToken cancellation)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(28));
+        try
+        {
+            var reply = await Client.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(), WorkerProtocol.GetValuationExchangeRate,
+                Payload: day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), deadline.Token).ConfigureAwait(false);
+            return reply is { Code: "Ok", Payload: { } json } ? JsonSerializer.Deserialize<CentralParityQuote>(json) : null;
+        }
+        catch (Exception error) when (error is BackgroundServiceException or IOException or InvalidDataException or JsonException
+            || error is OperationCanceledException && !cancellation.IsCancellationRequested) { return null; }
+    }
+
     public static Task<CentralParitySnapshot?> ReadAsync(int year, CancellationToken cancellation) =>
         ReadSnapshotAsync(WorkerProtocol.GetAnnualExchangeRates, year, TimeSpan.FromSeconds(2), cancellation);
 

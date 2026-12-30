@@ -64,7 +64,7 @@ internal static class OfficialAnnualExchangeRatesChecks
         }
         var provider = new OfficialAnnualExchangeRates(Read, Refresh, ReadLegacySnapshot, ReadLegacy, ImportLegacy, NewCachePath(), clock);
 
-        var closed = await provider.LoadAsync(2025, default);
+        var closed = await provider.LoadDisplayAsync(2025, default);
         Check(closed.Get(2025, "USD") is { Value: 7.0288m, End: var end, Provisional: false, SourceConfirmed: true }
             && end == new DateOnly(2025, 12, 31), "年末中间价或报价日期不符");
         Check(closed.Get(2025, "HKD").Value == .90322m && closed.Get(2025, "CNY").Value == 1m
@@ -80,6 +80,8 @@ internal static class OfficialAnnualExchangeRatesChecks
         Check(frozenHistory.Get(2022, "USD").Value == 6.7261m &&
             frozenHistory.Get(2022, "USD").SourceConfirmed == true && requests == 3,
             "迁入的旧历史快照优先于后续官方数据，历史汇率不被重算");
+        Check((await provider.LoadDisplayAsync(2023, default)).Fingerprint == holiday.Fingerprint && requests == 3,
+            "切换到已下载的节假日年度不重复联网");
         var recent = await provider.LoadAsync(2026, default);
         Check(recent.Fingerprint == current.Fingerprint && requests == 3, "数据库快照须避免重复查询");
         Check(provider.CachedFingerprint(2025) == closed.Fingerprint, "读取其他年度不得使已完成年度的汇率指纹失效");

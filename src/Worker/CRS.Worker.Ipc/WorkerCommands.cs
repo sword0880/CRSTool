@@ -87,6 +87,7 @@ internal static class WorkerCommands
 
         // 年度汇率。刷新会等待官方来源，期限略长于默认值。
         // 导入桌面快照会写入数据，但按调用者 SID 授权，普通用户通道可用。
+        Query(WorkerProtocol.GetValuationExchangeRate, WorkerCommandRoute.AnnualRates) with { Timeout = MaximumProcessingTimeout },
         Query(WorkerProtocol.GetAnnualExchangeRates, WorkerCommandRoute.AnnualRates),
         Query(WorkerProtocol.RefreshAnnualExchangeRates, WorkerCommandRoute.AnnualRates) with { Timeout = MaximumProcessingTimeout },
         Query(WorkerProtocol.GetLegacyAnnualExchangeRates, WorkerCommandRoute.AnnualRates),

@@ -14,6 +14,8 @@ public interface IDesktopOperations
     /// <summary>为所选年度准备可追溯的汇率，联网适配器可读取同年度缓存。</summary>
     Task<IExchangeRateProvider> LoadRatesAsync(int year, CancellationToken cancellation, bool refresh = false)
         => Task.Run(LoadRates, cancellation);
+    Task<IExchangeRateProvider> LoadDisplayRatesAsync(int year, CancellationToken cancellation)
+        => LoadRatesAsync(year, cancellation);
     /// <summary>读取已使用年度的汇率指纹，供导出时核对。</summary>
     string RateFingerprint(int year) => LoadRates().Fingerprint;
     /// <summary>创建具有独立输入解析状态的计算用例。</summary>

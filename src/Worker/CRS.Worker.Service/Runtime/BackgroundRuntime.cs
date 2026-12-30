@@ -195,6 +195,7 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
         if (annualRates is null) return new(WorkerProtocol.Version, request.RequestId, "UnknownCommand");
         return request.Command switch
         {
+            WorkerProtocol.GetValuationExchangeRate => await annualRates.ValuationQueryAsync(request, caller.Sid, token),
             WorkerProtocol.GetAnnualExchangeRates => annualRates.Query(request, token),
             WorkerProtocol.RefreshAnnualExchangeRates => await annualRates.RefreshQueryAsync(request, token),
             WorkerProtocol.GetLegacyAnnualExchangeRates => annualRates.LegacyQuery(request, token),

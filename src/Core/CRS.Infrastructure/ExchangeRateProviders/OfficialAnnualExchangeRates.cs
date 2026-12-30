@@ -53,7 +53,14 @@ public sealed class OfficialAnnualExchangeRates(
         return rates.ToArray();
     }
 
-    public async Task<IExchangeRateProvider> LoadAsync(int year, CancellationToken cancellation, bool refresh = false)
+    public Task<IExchangeRateProvider> LoadAsync(int year, CancellationToken cancellation, bool refresh = false)
+        => LoadCoreAsync(year, cancellation, refresh, preferStored: false);
+
+    // 浏览年度时直接显示已有资料。核算和手动刷新仍执行原有的时效检查。
+    public Task<IExchangeRateProvider> LoadDisplayAsync(int year, CancellationToken cancellation)
+        => LoadCoreAsync(year, cancellation, refresh: false, preferStored: true);
+
+    private async Task<IExchangeRateProvider> LoadCoreAsync(int year, CancellationToken cancellation, bool refresh, bool preferStored)
     {
         var now = (clock ?? TimeProvider.System).GetUtcNow();
         var today = DateOnly.FromDateTime(BeijingClock.Normalize(now).Date);
@@ -76,11 +83,13 @@ public sealed class OfficialAnnualExchangeRates(
             }
             var cached = await readOfficial(year, cancellation).ConfigureAwait(false);
             if (cached is not null && !ValidSnapshot(year, cached, today)) cached = null;
+            if (preferStored && cached is null && legacySnapshot is not null && ValidSnapshot(year, legacySnapshot, today))
+                cached = legacySnapshot;
             var through = ongoing ? today : CentralParitySnapshot.YearEndRange(year).Through;
             var shouldRefresh = refresh || cached is null ||
                 (ongoing && (cached.Through != through || cached.FetchedAt > now || now - cached.FetchedAt >= TimeSpan.FromHours(1))) ||
                 (!ongoing && cached.Quotes[^1].Date != through);
-            if (shouldRefresh)
+            if (shouldRefresh && (!preferStored || cached is null))
             {
                 try
                 {

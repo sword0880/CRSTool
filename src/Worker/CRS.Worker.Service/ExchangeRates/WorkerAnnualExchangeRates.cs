@@ -79,6 +79,54 @@ public sealed class WorkerAnnualExchangeRates : IBackgroundPluginSession
             : new(WorkerProtocol.Version, request.RequestId, "Ok", Payload: JsonSerializer.Serialize(cached));
     }
 
+    // 临时补查仅在内存复用，不能把跨年或年中窗口写成年度核算快照。
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<DateOnly, CentralParitySnapshot> recent = new();
+
+    internal async Task<BackgroundResponse> ValuationQueryAsync(BackgroundRequest request, string ownerSid, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var now = BeijingClock.Normalize(time.GetUtcNow());
+        var today = DateOnly.FromDateTime(now.Date);
+        BackgroundResponse Reply(string code, CentralParityQuote? quote = null) =>
+            new(WorkerProtocol.Version, request.RequestId, code, Payload: quote is null ? null : JsonSerializer.Serialize(quote));
+        if (request.RequestId == Guid.Empty ||
+            request != new BackgroundRequest(WorkerProtocol.Version, request.RequestId, request.Command, Payload: request.Payload) ||
+            !DateOnly.TryParseExact(request.Payload, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ||
+            date.Year < 2000 || date > today) return Reply("InvalidRequest");
+
+        var official = Read(date.Year);
+        var legacy = Read(date.Year, "DesktopLegacy", ownerSid);
+        var from = date.AddDays(-14);
+        CentralParityQuote? Last(CentralParitySnapshot? snapshot) =>
+            snapshot?.Quotes.LastOrDefault(q => q.Date >= from && q.Date <= date);
+        var primary = date.Year == today.Year ? official : legacy;
+        var secondary = date.Year == today.Year ? legacy : official;
+        var best = Last(primary);
+        if (Last(secondary) is { } other && (best is null || other.Date > best.Date)) best = other;
+        if (best is not null && (best.Date == date || new[] { primary, secondary }.Any(s =>
+            s is not null && s.From <= best.Date && s.Through >= date &&
+            (date < today || now - s.FetchedAt < TimeSpan.FromHours(1))))) return Reply("Ok", best);
+
+        try
+        {
+            if (!recent.TryGetValue(date, out var window) || now - window.FetchedAt >= TimeSpan.FromHours(1))
+            {
+                window = await SafeCentralParityFeed.ReadAsync(from, date, now, token, client).ConfigureAwait(false);
+                if (window.Quotes.Length == 0) throw new InvalidDataException();
+                if (recent.Count >= 256) recent.Clear();
+                recent[date] = window;
+            }
+            var latest = window.Quotes[^1];
+            return Reply("Ok", best is not null && best.Date >= latest.Date ? best : latest);
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException or OperationCanceledException)
+        {
+            token.ThrowIfCancellationRequested();
+            if (from.Year < date.Year && Last(Read(from.Year)) is { } prior && (best is null || prior.Date > best.Date)) best = prior;
+            return best is null ? Reply("NotAvailable") : Reply("Ok", best);
+        }
+    }
+
     internal async Task<BackgroundResponse> RefreshQueryAsync(BackgroundRequest request, CancellationToken token)
     {
         if (!TryYear(request, out var year))

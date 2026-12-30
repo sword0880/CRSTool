@@ -17,27 +17,42 @@ public partial class ExchangeRatesViewModel : ObservableObject
         State = state; year = state.Year;
         state.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(state.IsBusy)) RefreshCommand.NotifyCanExecuteChanged(); };
     }
-    /// <summary>切换年度后清除旧汇率，并提示重新读取。</summary>
-    partial void OnYearChanged(int value) { Rates.Clear(); RateStatus = $"已选择 {value} 年，可点击「更新官方汇率」查看。"; }
+    private int request;
+    internal Task PendingRead { get; private set; } = Task.CompletedTask;
+    partial void OnYearChanged(int value)
+    {
+        Rates.Clear();
+        RateStatus = $"正在读取 {value} 年汇率……";
+        PendingRead = ReadAsync(false, delay: true);
+    }
     private bool CanOperate() => State.IsIdle;
     [RelayCommand(CanExecute = nameof(CanOperate))]
     private Task RefreshAsync() => ReadAsync(true);
-    public Task LoadOnOpenAsync() => ReadAsync(false);
-    private async Task ReadAsync(bool refresh)
+    public Task LoadOnOpenAsync() => PendingRead.IsCompleted ? PendingRead = ReadAsync(false) : PendingRead;
+    private async Task ReadAsync(bool refresh, bool delay = false)
     {
-        // 固定本次请求年度，防止等待后台期间发生年度变化后显示错年的汇率。
+        var current = ++request;
         var requestedYear = Year;
+        if (delay) await Task.Delay(250);
+        if (current != request) return;
+        if (requestedYear < 2000 || requestedYear > CRS.Timing.BeijingClock.Today.Year)
+        {
+            RateStatus = $"请选择 2000 至 {CRS.Timing.BeijingClock.Today.Year} 年之间的年度。";
+            return;
+        }
+        await State.WaitForIdleAsync(default);
+        if (current != request) return;
         var success = await State.RunAsync(async () =>
         {
             RateStatus = State.Status = $"正在读取 {requestedYear} 年官方汇率……";
             var rows = await State.UseCases.RatesAsync(requestedYear, refresh);
-            if (Year != requestedYear) return;
+            if (current != request) return;
             Rates.Clear(); foreach (var row in rows) Rates.Add(row);
             RateStatus = State.Status = rows.Count == 0
                 ? $"{requestedYear} 年暂无可用汇率。"
                 : $"{requestedYear} 年已读取 {rows.Count} 个币种，报价日期和测算口径见下表。";
         });
         // 后台统一处理异常；页面同步显示失败原因，不停留在“正在读取”。
-        if (!success && Year == requestedYear) RateStatus = State.Status;
+        if (!success && current == request) RateStatus = State.Status;
     }
 }

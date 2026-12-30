@@ -10,7 +10,7 @@ internal static class WorkerCommandTableChecks
         "GetTaskActivity", "GetExecution", "GetCommand", WorkerProtocol.GetPluginPlanOptions, "QueryPlugin",
         "GetPluginDocument", "ListPluginDocuments", "GetEmailSettings", "GetWebhookSettings",
         "BeginDataCleanupPreview", "GetDataCleanupStatus", "GetDataCleanupTasks", CRS.Maintenance.DataCleanupTask.HistoryCommand,
-        WorkerProtocol.GetAnnualExchangeRates, WorkerProtocol.RefreshAnnualExchangeRates, WorkerProtocol.GetLegacyAnnualExchangeRates,
+        WorkerProtocol.GetValuationExchangeRate, WorkerProtocol.GetAnnualExchangeRates, WorkerProtocol.RefreshAnnualExchangeRates, WorkerProtocol.GetLegacyAnnualExchangeRates,
         WorkerProtocol.GetLegacyAnnualExchangeRateSnapshot, WorkerProtocol.ImportAnnualExchangeRateSnapshot,
         WorkerProtocol.GetWorkerLogSettings, WorkerProtocol.GetVpnSettings, WorkerProtocol.RefreshVpnNodes, WorkerProtocol.OpenVpnRoute,
         "GetFutuSettings", "GetFinancialDataSettings", "FetchFinancialData"

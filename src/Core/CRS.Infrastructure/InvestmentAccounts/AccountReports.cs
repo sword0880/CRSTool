@@ -38,25 +38,6 @@ public static class AccountReports
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 
-    public static async Task<InvestmentRate[]> DownloadRatesAsync(DateOnly day,CancellationToken token)
-    {
-        if (day.Year<2000 || day>DateOnly.FromDateTime(DateTime.Today))
-            throw new CrsException("请选择有效的估值日期。");
-        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(25));
-        async Task<InvestmentRate> Download(string from)
-        {
-            var response=await YahooPerformanceMarketData.FetchFxAsync(from,"CNY",day,day,timeout.Token).ConfigureAwait(false);
-            var quotes=response.Quotes.Where(q=>q.Date==day).Select(q=>q.Close).Distinct().ToArray();
-            if (quotes.Length!=1) throw new CrsException("当日没有唯一有效的汇率，未沿用其他日期。可手工补录。");
-            return new(day,from,"CNY",quotes[0],"Yahoo Finance");
-        }
-        try { return await Task.WhenAll(Download("USD"),Download("HKD")).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        { throw new CrsException("未能取得当日两组公开汇率。已保留原数据，可核对日期后手工补录。"); }
-    }
-
     private static string Key(string broker,string id) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(broker+"/"+id)));
     private static string Mask(string id) => "••••" + (id.Length > 4 ? id[^4..] : "");
     private static decimal? Amount(BrokerSourceRecord row,string name) => Optional(row,name)=="" ? null : Number(row,name);

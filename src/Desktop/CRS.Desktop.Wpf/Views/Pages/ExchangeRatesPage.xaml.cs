@@ -9,7 +9,7 @@ public partial class ExchangeRatesPage : Page
         InitializeComponent(); DataContext = shell.ExchangeRates;
         Loaded += async (_, _) =>
         {
-            if (shell.State.IsIdle) await shell.ExchangeRates.LoadOnOpenAsync();
+            await shell.ExchangeRates.LoadOnOpenAsync();
         };
     }
     private async void OnReadRates(object sender, System.Windows.RoutedEventArgs e)

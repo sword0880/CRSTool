@@ -92,6 +92,7 @@ public static class WorkerProtocol
     public const string GetPluginPlanOptions = "GetPluginPlanOptions";
     public const string AddPluginPlan = "AddPluginPlan";
     public const string PrivatePluginData = "PrivatePluginData";
+    public const string GetValuationExchangeRate = "GetValuationExchangeRate";
     public const string GetAnnualExchangeRates = "GetAnnualExchangeRates";
     public const string RefreshAnnualExchangeRates = "RefreshAnnualExchangeRates";
     public const string GetLegacyAnnualExchangeRates = "GetLegacyAnnualExchangeRates";

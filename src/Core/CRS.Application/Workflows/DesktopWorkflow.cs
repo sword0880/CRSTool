@@ -41,7 +41,8 @@ public sealed partial class DesktopWorkflow(IDesktopOperations operations,INotif
     public Task<List<AppliedRate>> RatesAsync(int year) => RatesAsync(year, false);
     public async Task<List<AppliedRate>> RatesAsync(int year, bool refresh)
     {
-        var rates = await operations.LoadRatesAsync(year, lifetime.Token, refresh);
+        var rates = refresh ? await operations.LoadRatesAsync(year, lifetime.Token, true)
+            : await operations.LoadDisplayRatesAsync(year, lifetime.Token);
         return rates.ForYear(year);
     }
     /// <summary>优先展示会话交易，完整快照可恢复历史交易；引用型历史不虚构明细。</summary>

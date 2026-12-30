@@ -21,6 +21,8 @@ public sealed class DesktopOperations(ICalculationRepository repository, string 
     public IExchangeRateProvider LoadRates() => LegacyAnnualRates.CreateDefault();
     public Task<IExchangeRateProvider> LoadRatesAsync(int year, CancellationToken cancellation, bool refresh = false)
         => officialRates?.LoadAsync(year, cancellation, refresh) ?? Task.Run(LoadRates, cancellation);
+    public Task<IExchangeRateProvider> LoadDisplayRatesAsync(int year, CancellationToken cancellation)
+        => officialRates?.LoadDisplayAsync(year, cancellation) ?? Task.Run(LoadRates, cancellation);
     public string RateFingerprint(int year) => officialRates?.CachedFingerprint(year) ?? LoadRates().Fingerprint;
     /// <summary>装配年度计算所需基础设施。</summary>
     public CalculationService CreateCalculator(IExchangeRateProvider rates, string broker = "IBKR", int year = 2025)

@@ -98,6 +98,25 @@ internal static class AnnualExchangeRateJobChecks
             clock.Value = clock.Value.AddDays(1);
             Check((await restarted.ExecuteAsync(plan.JobId, default)).Status == "Succeeded"
                 && !restarted.NeedsCatchUp(plan), "后续复查使用补发的年度末日报价");
+
+            var valuation = request with { Command = WorkerProtocol.GetValuationExchangeRate, Payload = "2026-12-30" };
+            var before = handler.Requests;
+            var cached = await runtime.HandleAsync(valuation, user, default);
+            Check(JsonSerializer.Deserialize<CentralParityQuote>(cached.Payload!) == new CentralParityQuote(new(2026,12,30),7.01m,.899m)
+                && before == handler.Requests, "估值复用官方快照，不提前使用下一天报价");
+            handler.QuoteDay = new(2026, 6, 12);
+            var weekend = valuation with { Payload = "2026-06-14" };
+            var midYear = await runtime.HandleAsync(weekend, user, default);
+            Check(JsonSerializer.Deserialize<CentralParityQuote>(midYear.Payload!)?.Date == handler.QuoteDay
+                && (await runtime.HandleAsync(weekend, user, default)).Payload == midYear.Payload
+                && handler.Requests == before + 1 && repository.ReadAnnualExchangeRateSnapshot(2026)!.IsYearEnd(2026),
+                "周末显示实际报价日，年中补查不会覆盖年末数据");
+            handler.QuoteDay = new(2026, 12, 31);
+            var holiday = await runtime.HandleAsync(valuation with { Payload = "2027-01-01" }, user, default);
+            Check(JsonSerializer.Deserialize<CentralParityQuote>(holiday.Payload!)?.Date == handler.QuoteDay
+                && (await runtime.HandleAsync(valuation with { Payload = "2028-01-03" }, user, default)).Code == "InvalidRequest"
+                && (await runtime.HandleAsync(valuation with { Cursor = "x" }, user, default)).Code == "InvalidRequest",
+                "跨年允许前一报价日，拒绝未来资产日和多余字段");
         }
         finally { CryptographicOperations.ZeroMemory(key); }
     }

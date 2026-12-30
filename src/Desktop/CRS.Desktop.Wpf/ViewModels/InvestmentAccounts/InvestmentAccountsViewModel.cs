@@ -15,8 +15,7 @@ public sealed record AccountDetail(string Account,string Symbol,string Kind,stri
     string Price,string Value,string Cost,string Time,string Fee,string Converted,string Source,int TradeIndex=-1,
     string Settlement="",string NetCash="");
 
-public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultService? vault,
-    CRS.Application.Performance.IPerformanceUseCases? performance=null) : ObservableObject
+public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultService? vault) : ObservableObject
 {
     internal Func<FutuAccountRead,CancellationToken,Task<FutuAccountPage>> ReadFutuPage {get;set;} = new WorkerFinancialDataGateway().AccountsAsync;
     internal Func<IbkrFlexCredential,TransactionWindow,CancellationToken,Task<AccountSnapshot[]>> ReadFlex {get;set;} = AccountReports.DownloadAsync;
@@ -61,7 +60,13 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         if (closed || vault?.IsUnlocked!=true) return;
         await Run(async token =>
         {
-            if (loaded) { await AutoSyncAsync(token); return; }
+            if (loaded)
+            {
+                await LoadRatesAsync(saved,token);
+                Refresh();
+                await AutoSyncAsync(token);
+                return;
+            }
             var accounts = await vault.ReadAccountsAsync(token);
             token.ThrowIfCancellationRequested();
             preferences=await vault.ReadAccountPreferencesAsync(token);
@@ -331,6 +336,7 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         SyncOnOpen=false;
         lastAutomatic=null;
         cached=[];
+        quoteDates.Clear();
         HistoryFrom=HistoryTo=null;
         Search="";
         UpdateOptions();

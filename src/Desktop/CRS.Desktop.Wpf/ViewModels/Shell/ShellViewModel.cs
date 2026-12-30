@@ -42,7 +42,7 @@ public sealed class ShellViewModel : ObservableObject
         WorkerClient = workerClient ?? new();
         StatusBar = new(WorkerClient, Settings?.Cleanup);
         Import = new(State, () => { NavigateRequested?.Invoke("tax"); _ = History.RefreshCommand.ExecuteAsync(null); }, vault);
-        Accounts = new(State,vault,performance);
+        Accounts = new(State,vault);
         if (Settings != null) Settings.FlexChanged += Import.ReloadFlex;
         Dashboard = new(State, Performance, settings, page => NavigateRequested?.Invoke(page), year =>
         {
