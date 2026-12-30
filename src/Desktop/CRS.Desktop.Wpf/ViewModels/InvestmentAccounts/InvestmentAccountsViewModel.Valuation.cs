@@ -173,6 +173,8 @@ public partial class InvestmentAccountsViewModel
         Securities=Show(securitiesTotal,partial || accounts.Any(a=>a.Coverage.Contains("缺持仓") || a.Coverage.Contains("持仓 SUMMARY")));
         Count=$"{accounts.Length} 个账户 · {holdings.Length} 项持仓 · {details.Count(x=>x.line.Section=="成交")} 笔成交";
         var notes=new List<string>();
+        var differences=RefreshQuantities();
+        if (differences>0) notes.Add($"富途有 {differences} 组数量差异，详见「数量核对」");
         if (dates.Length>1) notes.Add($"资产日期 {dates.First():yyyy-MM-dd} 至 {dates.Last():yyyy-MM-dd}，跨日仅列小计");
         if (scope.Unconfirmed>0) notes.Add($"{scope.Unconfirmed} 个年报账户待关联，暂未合计");
         if (scope.Linked>0) notes.Add($"{scope.Linked} 个富途账户已关联，重叠年度采用年报");

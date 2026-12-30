@@ -319,6 +319,10 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         ResetPreview();
         saved=[];
         scopedAccounts=[];
+        quantityChecks=[];
+        QuantitySearch="";
+        QuantityType="全部类型";
+        QuantityReviewOnly=false;
         focusedOrder=null;
         ReviewOnly=false;
         SettlementSearch="";

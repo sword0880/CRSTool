@@ -49,27 +49,33 @@ public static class AccountPortfolio
     // 仅当来源能确认上市地和证券类别时跨账户归并。ADR、期权、不同币种与无市场证据的记录不推断同一证券。
     public static string? Listing(AccountLine row)
     {
-        var code=row.Symbol.Trim().ToUpperInvariant();
         var category=row.Kind.Trim().ToUpperInvariant().Split(' ',StringSplitOptions.RemoveEmptyEntries);
         var explicitMarket=Market(row.Market);
         var venue=explicitMarket ?? category.Select(Market).FirstOrDefault(m=>m!=null);
+        var listed=category is ["STK" or "STOCK" or "ETF", ..] or ["LONG","STOCK" or "ETF"] ||
+            category.Length==1 && Market(category[0])!=null;
+        if (!listed || row.Quantity is <0) return null;
+        var listing=ListingCode(row.Symbol,venue);
+        return listing!=null && (listing.StartsWith("HK.") ? row.Currency=="HKD" : row.Currency=="USD") ? listing : null;
+    }
+
+    internal static string? ListingCode(string symbol,string? venue)
+    {
+        var code=symbol.Trim().ToUpperInvariant();
         if (code.StartsWith("HK.") || code.StartsWith("US."))
         {
             if (venue!=null && venue!=code[..2]) return null;
             venue=code[..2];
             code=code[3..];
         }
-        var listed=category is ["STK" or "STOCK" or "ETF", ..] or ["LONG","STOCK" or "ETF"] ||
-            category.Length==1 && Market(category[0])!=null;
-        if (!listed || row.Quantity is <0) return null;
-        if (venue=="HK" && row.Currency=="HKD" && code.Length is >0 and <=5 && code.All(char.IsAsciiDigit))
+        if (venue=="HK" && code.Length is >0 and <=5 && code.All(char.IsAsciiDigit))
             return "HK."+code.PadLeft(5,'0');
-        if (venue=="US" && row.Currency=="USD" && Regex.IsMatch(code,@"^[A-Z][A-Z0-9.\-]{0,13}$"))
+        if (venue=="US" && Regex.IsMatch(code,@"^[A-Z][A-Z0-9.\-]{0,13}$"))
             return "US."+code;
         return null;
     }
 
-    private static string? Market(string? name) => name?.Trim().ToUpperInvariant() switch
+    internal static string? Market(string? name) => name?.Trim().ToUpperInvariant() switch
     {
         "HK" or "HKEX" or "SEHK" or "XHKG" or "港股" or "香港" or "港交所" or "香港联合交易所" => "HK",
         "US" or "USA" or "美股" or "美国" or "NYSE" or "NASDAQ" or "NASDAQ.NMS" or "ISLAND" or "AMEX" or "ARCA" or "NYSEARCA" or "BATS" or "XNAS" or "XNYS" => "US",

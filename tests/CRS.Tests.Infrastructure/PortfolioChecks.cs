@@ -5,6 +5,7 @@ internal static class PortfolioChecks
     public static void Run(AccountSnapshot ibkr)
     {
         SettlementChecks.Run(ibkr);
+        QuantityReviewChecks.Run(ibkr);
         var date=ibkr.To;
         var start=date.AddDays(-399);
         var plan=TransactionCoverage.Plan(null,"US",start,date,30);

@@ -130,6 +130,63 @@ internal static partial class WorkspaceWindowChecks
             vm.ApiAccount=vm.ApiAccounts.Last();
             await vm.LinkCommand.ExecuteAsync(null);
             if (!vm.ValuationHint.Contains("已关联") || vault.AccountOptions.FileLinks.Count!=1) throw new Exception("账户关联未保存");
+            var linkedFile=futu.Single(f=>vault.AccountOptions.FileLinks.ContainsKey(f.Key));
+            var cutoff=new DateOnly(2025,12,31);
+            // 保留测试年报的真实解析结果，验证市场、品类与方向能和接口行对齐。
+            vm.Display([linkedFile,b with {To=cutoff,Lines=[
+                new("成交","US.DEMO","BUY OK","USD",10,100,Time:"2025-01-02 10:00:00",Market:"US"),
+                new("持仓","US.DEMO","LONG STOCK","USD",10)]}]);
+            vm.Scope=vm.Scopes[1];
+            if (vm.QuantityRows.Length!=2 || vm.QuantityRows.Any(r=>r is not {Result:"数量相符",Difference:"0.00"}))
+                throw new Exception("解析后的年报成交和持仓无法与 API 对齐");
+            var buy=new AccountLine("成交","US.TEST","BUY OK","USD",40,10,Time:"2025-12-29 10:00:00",Market:"US");
+            var sell=buy with {Kind="SELL OK",Quantity=20,Time="2025-12-29 11:00:00"};
+            vm.Display([a,b with {To=cutoff,Lines=[
+                buy,buy with {Quantity=60,Time="2025-12-29 10:03:00"},sell,
+                new("持仓","HK.00700","LONG STOCK","HKD",100,Market:"HK"),
+                new("成交","HK.00388","BUY OK","HKD",50,Time:"2025-12-30",Market:"HK")]},
+                linkedFile with {To=cutoff,FileYears=[2025],HistoryOnly=false,Coverage="年度文件",Lines=[
+                    buy with {Symbol="TEST",Kind="BUY",Quantity=90},sell with {Symbol="TEST",Kind="SELL"},
+                    new("持仓","700","港股","HKD",90,Market:"港股")]}]);
+            tabs.SelectedItem=page.FindName("QuantityTab");
+            await Task.Delay(350);
+            var quantityGrid=(DataGrid)page.FindName("QuantityGrid");
+            quantityGrid.SelectedItem=vm.QuantityRows.Single(r=>r.Symbol=="US.TEST" && r.Category=="买入");
+            await Task.Delay(250);
+            if (!quantityGrid.IsVisible || quantityGrid.Items.Count!=4 || quantityGrid.ClipboardCopyMode!=DataGridClipboardCopyMode.None ||
+                vm.SelectedQuantity is not {Difference:"+10.00",Annual:"90.00",Api:"100.00"} ||
+                !vm.AnnualEvidence.Contains("90.00") || !vm.ApiEvidence.Contains("40.00") ||
+                !vm.ApiEvidence.Contains("60.00") || !vm.ValuationHint.Contains("2 组数量差异"))
+                throw new Exception("数量差异或两侧明细未绑定");
+            Capture(window,Path.Combine(directory,"quantity.png"));
+            toggle.Toggle();
+            if (vm.SelectedQuantity is not {Category:"买入",Difference:"••••"} || !vm.ApiEvidence.Contains("••••"))
+                throw new Exception("隐藏股数时丢失选中明细");
+            toggle.Toggle();
+            vm.QuantitySearch="test";
+            vm.QuantityReviewOnly=true;
+            if (vm.QuantityRows is not [{Category:"买入"}]) throw new Exception("数量搜索和待核筛选错误");
+            toggle.Toggle();
+            if (vm.QuantityRows is not [{Annual:"••••",Api:"••••",Difference:"••••"}] ||
+                !vm.ApiEvidence.Contains("••••") || vm.ApiEvidence.Contains("40.00") || vm.AnnualEvidence.Contains("90.00"))
+                throw new Exception("数量及明细未遮罩");
+            toggle.Toggle();
+            vm.QuantitySearch="";
+            vm.QuantityType="持仓";
+            if (vm.QuantityRows is not [{Symbol:"HK.00700",Difference:"+10.00"}]) throw new Exception("持仓筛选错误");
+            vm.Scope=vm.Scopes[1];
+            if (vm.QuantityRows.Length!=0 || vm.SelectedQuantity!=null || vm.ApiEvidence!="" || vm.AnnualEvidence!="")
+                throw new Exception("无关账户残留数量明细");
+            vm.QuantityType="全部类型";
+            vm.QuantityReviewOnly=false;
+            vm.Scope=vm.Scopes[2];
+            if (vm.QuantityRows.Length!=4) throw new Exception("单选接口账户无法回看关联明细");
+            vm.Scope=vm.Scopes[0];
+            tabs.SelectedIndex=6;
+            vm.Display([b with {To=cutoff,Lines=[buy with {Quantity=39.999999999m}]},
+                linkedFile with {To=cutoff,FileYears=[2025],HistoryOnly=false,Coverage="年度文件",Lines=[buy]}]);
+            if (vm.QuantityRows is not [{Difference:"-0.000000001"}]) throw new Exception("碎股差额丢失精度");
+            Console.WriteLine("PASS WPF 合并前原始数量、拆单证据、碎股精度、类型筛选、范围隔离与遮罩");
             var settings = new SettingsWindow(shell.Settings!){ Owner=window,ShowActivated=false };
             shell.Settings!.SelectedSection=shell.Settings.Sections.Single(s=>s.Key=="financial-data");
             settings.SelectAccount("IBKR");
@@ -326,6 +383,8 @@ internal static partial class WorkspaceWindowChecks
             window.PrepareLock();
             delayed.SetResult(new FutuAccountPage("Ok",Accounts:[new("ref",b.Label,["US"],b.Key,1)]));
             await lateFee;
+            if (vm.QuantityRows.Length!=0 || vm.SelectedQuantity!=null || vm.QuantitySummary!="" ||
+                vm.QuantityReason!="" || vm.AnnualEvidence!="" || vm.ApiEvidence!="") throw new Exception("锁定残留数量核对");
             if (vm.SettlementRows.Length!=0 || vm.SelectedSettlement!=null || vm.SettlementSummary!="")
                 throw new Exception("锁定残留对账数据");
             if (vm.SelectedTrade!=null || vm.FeeHint!="" || vm.OrderHint!="" || vm.QueryFeeCommand.CanExecute(null))

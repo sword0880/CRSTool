@@ -311,6 +311,51 @@
       </DataGrid>
      </DockPanel>
     </TabItem>
+    <TabItem Header="数量核对" Padding="14,7" x:Name="QuantityTab">
+     <DockPanel>
+      <StackPanel DockPanel.Dock="Top" Margin="4,4,4,8">
+       <WrapPanel>
+        <ComboBox ItemsSource="{Binding QuantityTypes}" SelectedItem="{Binding QuantityType}"
+                  Width="110" AutomationProperties.Name="核对类型"/>
+        <TextBlock Text="证券代码" VerticalAlignment="Center" Margin="12,0,6,0"/>
+        <TextBox Text="{Binding QuantitySearch,UpdateSourceTrigger=PropertyChanged,Delay=200}" Width="112"
+                 AutomationProperties.Name="搜索核对证券"/>
+        <CheckBox Content="仅看待核" IsChecked="{Binding QuantityReviewOnly}" Margin="12,0,18,0" VerticalAlignment="Center"/>
+        <TextBlock Text="{Binding QuantitySummary}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+       </WrapPanel>
+       <TextBlock Style="{StaticResource UiHintText}" TextWrapping="Wrap" Margin="0,6,0,0"
+          Text="差额为富途 API 数量减年报数量。成交按来源日期和方向合计，持仓只比同日快照。缺失项显示 —。"/>
+      </StackPanel>
+      <Border DockPanel.Dock="Bottom" Style="{StaticResource Summary}" Margin="0,6,0,0" Padding="10,7">
+       <StackPanel>
+        <TextBlock Text="{Binding QuantityReason}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <UniformGrid Columns="2">
+         <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="90" Margin="0,0,8,0">
+          <TextBlock Text="{Binding AnnualEvidence}" Style="{StaticResource UiHintText}" TextWrapping="Wrap"/>
+         </ScrollViewer>
+         <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="90">
+          <TextBlock Text="{Binding ApiEvidence}" Style="{StaticResource UiHintText}" TextWrapping="Wrap"/>
+         </ScrollViewer>
+        </UniformGrid>
+       </StackPanel>
+      </Border>
+      <DataGrid x:Name="QuantityGrid" ItemsSource="{Binding QuantityRows}" SelectedItem="{Binding SelectedQuantity,Mode=TwoWay}"
+                AutoGenerateColumns="False" IsReadOnly="True" ClipboardCopyMode="None" FrozenColumnCount="2"
+                CanUserAddRows="False" RowHeight="34" SelectionMode="Single" HeadersVisibility="Column" Style="{StaticResource UiReadOnlyDataGrid}">
+       <DataGrid.Columns>
+        <DataGridTextColumn Header="结果" Binding="{Binding Result}" Width="Auto" MinWidth="86" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="证券" Binding="{Binding Symbol}" Width="Auto" MinWidth="86" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="来源日期" Binding="{Binding Date}" Width="Auto" MinWidth="100" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="类型" Binding="{Binding Category}" Width="Auto" MinWidth="60" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="年报数量" Binding="{Binding Annual}" Width="Auto" MinWidth="82" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="API 数量" Binding="{Binding Api}" Width="Auto" MinWidth="82" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="差额" Binding="{Binding Difference}" Width="Auto" MinWidth="76" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="币种" Binding="{Binding Currency}" Width="Auto" MinWidth="62" ElementStyle="{DynamicResource UiGridText}"/>
+        <DataGridTextColumn Header="关联账户" Binding="{Binding Account}" Width="*" MinWidth="117" ElementStyle="{DynamicResource UiGridText}"/>
+       </DataGrid.Columns>
+      </DataGrid>
+     </DockPanel>
+    </TabItem>
    </TabControl>
    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,45,0,0" IsHitTestVisible="False">
     <StackPanel.Style>
