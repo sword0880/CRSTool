@@ -35,6 +35,7 @@ internal partial class ScreeningPage : UserControl
         Verdict.SelectionChanged += (_, _) => UpdateExitControls();
         Note.TextChanged += (_, _) => UpdateExitControls();
         SetEvidenceColumns();
+        SetVoiceColumns();
 
         FailedRule.Items.Add(new ComboBoxItem { Content = "所有淘汰规则" });
         foreach (var i in Enumerable.Range(1, 14).Except([11, 13]))
@@ -125,13 +126,14 @@ internal partial class ScreeningPage : UserControl
         Status.Text = text;
     }
 
-    private async Task ExecuteAsync(string text, Func<CancellationToken, Task> action, bool export = false)
+    private async Task ExecuteAsync(string text, Func<CancellationToken, Task> action, bool export = false, bool reading = false)
     {
         if (active is not null || lifetime.IsCancellationRequested) return;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         active = request;
         Workspace.IsEnabled = false;
-        Cancel.Visibility = export ? Visibility.Visible : Visibility.Collapsed;
+        Cancel.Content = reading ? "取消读取" : "取消导出";
+        Cancel.Visibility = export || reading ? Visibility.Visible : Visibility.Collapsed;
         Message(text);
         try
         {
@@ -139,7 +141,7 @@ internal partial class ScreeningPage : UserControl
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
-            if (active == request && !lifetime.IsCancellationRequested) Message("已取消导出。");
+            if (active == request && !lifetime.IsCancellationRequested) Message(reading ? "已取消读取。" : "已取消导出。");
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -171,6 +173,9 @@ internal partial class ScreeningPage : UserControl
         Overview.Visibility = Visibility.Visible;
         Detail.Visibility = Visibility.Collapsed;
         run = null;
+        ClearVoices();
+        RiskRows.ItemsSource=null;
+        RiskHint.Text="请选择有入选股的批次，刷新排雷清单查看五项检查。";
         portfolio = null;
         Holdings.ItemsSource = null;
         PortfolioHint.Text = "暂无影子组合。";
@@ -288,7 +293,7 @@ internal partial class ScreeningPage : UserControl
         page = data;
         Stocks.Columns.OfType<DataGridTextColumn>().Single(c => c.Binding is Binding { Path.Path: "Reason" }).Visibility =
             !HongKong && Filter.Scope == RowScope.Eligible ? Visibility.Collapsed : Visibility.Visible;
-        Stocks.ItemsSource = data.Rows.Select(r => new StockView(r)).ToArray();
+        Stocks.ItemsSource = data.Rows.Select(r => new StockView(r) { Voices = voices.GetValueOrDefault(r.Code) }).ToArray();
         Stocks.SelectedIndex = data.Rows.Length == 0 ? -1 : 0;
         if (Stocks.SelectedItem is not null) Stocks.ScrollIntoView(Stocks.SelectedItem);
         var end = offset + data.Rows.Length;

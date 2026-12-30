@@ -25,6 +25,8 @@ internal partial class ScreeningPage
             ("货币资金", "Cash"), ("负债", "Debt"), ("分配股利、利润及利息支出", "Paid"));
         Reports.FrozenColumnCount = 1;
         SetColumns(Checklist, ("项目", "Guide.Name"), ("结论", "Badge"));
+        SetColumns(RiskRows, ("证券代码","Code"), ("名称","Name"), ("项目","Fact.Item"), ("提示","Fact.Result"),
+            ("识别依据","Fact.Detail"), ("页码","Page"), ("任务状态","State"));
         SetColumns(FilingRows, ("核实字段","Fact.Item"), ("结果","Fact.Result"), ("比对依据","Fact.Detail"),
             ("披露日","Date"), ("页码","Page"), ("公告","Fact.Title"));
         Verdict.ItemsSource = Enum.GetValues<Decision>().Select(d => Display.Verdict(d)).ToArray();

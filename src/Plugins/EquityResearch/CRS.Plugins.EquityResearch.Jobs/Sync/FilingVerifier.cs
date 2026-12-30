@@ -107,9 +107,9 @@ internal static class FilingVerifier
                 continue;
             }
 
-            if (year==0 || !Find(Years(first),hk
-                ? $@"{year}年?(?:年報|報|年度報告|[^。]{{0,24}}止年度(?:全年|末期)?業績)"
-                : $@"{year}年?年度报告").Success)
+            if (year==0 || (hk
+                ? !Find(Years(first),$@"{year}年?(?:年報|報|年度報告|[^。]{{0,24}}止年度(?:全年|末期)?業績)").Success
+                : FinancialRisk.ReportYear(doc)!=year))
             {
                 Add("报告期间","待核","目录和原文未同时识别报告年度");
                 continue;
@@ -159,11 +159,9 @@ internal static class FilingVerifier
                     continue;
                 }
 
-                var units=Regex.Matches(Compact(context),@"单位[:：]?(?:人民币)?(百万元|万元|千元|元)");
-                var unitName=units.Count==0?"":units[^1].Groups[1].Value;
-                var multiplier=unitName switch{"百万元"=>1000000,"万元"=>10000,"千元"=>1000,"元"=>1,_=>0};
-                // 只识别本年在首列、上年在第二列的年报概要，升序或重述表格需另核。
-                if(!Find(Compact(context),$@"{year}年(?:末|度)?{year-1}年").Success || compact.Contains("调整前")) continue;
+                // 从行向前找所属表头。年报与季度表常在同一页，按整页找年份会把一季度错当全年。
+                var preceding=context[..(context.Length-text.Length)];
+                var data=Regex.Split(text,@"分季度|第一季度|一季度\s+二季度|第1季度|1[-至—]3月|[)）] *母公司|母公司(?:财务|报表|主要会计)",RegexOptions.None,TimeSpan.FromMilliseconds(300))[0];
                 foreach(var (label,item,reference) in new (string,string,decimal?)[]
                 {
                     (@"基本每股收益(?:\((?:人民币)?元(?:/股)?\))?","基本 EPS",report?.BasicEps),
@@ -172,9 +170,24 @@ internal static class FilingVerifier
                     (@"经营活动产生的现金流量净额","经营现金流",report?.OperatingCashFlow)
                 })
                 {
-                    var m=Find(text,"^"+label+@"[ \t]+"+Amount+@"(?=\s|$)");
                     var eps=item=="基本 EPS";
-                    if(!Value(m,out var n) || (!eps && multiplier==0) || !found.Add(item)) continue;
+                    var pattern="^"+label+@"(?:\((?:人民币)?(?<unit>百万元|万元|千元|元)\))?[ \t]+"+Amount+@"(?=\s|$)";
+                    var m=Find(data,pattern);
+                    // 深市窄列可能把名称拆成两行，数值夹在中间。前后两段须组成完整字段。
+                    if(!m.Success && item is "归母净利润" or "经营现金流")
+                    {
+                        var split=item=="归母净利润" ? ("归属于上市公司股东","的?净利润") : ("经营活动产生的现金流","量净额");
+                        m=Find(data,"^"+split.Item1+@"的?[ \t]*\r?\n"+Amount+@"[ \t][^\n]{1,130}\n"+split.Item2+@"\((?<unit>百万元|万元|千元|元)\)");
+                    }
+                    if(!Value(m,out var n)) continue;
+                    var prefix=Compact(preceding+data[..m.Index]);
+                    var local=prefix.Length>750?prefix[^750..]:prefix;
+                    var header=Find(local,$@"{year}年(?:度)?{year-1}年");
+                    if(!header.Success || Find(local,@"母公司(?:财务|报表|主要会计)|[)）]母公司").Success || Find(local[header.Index..],@"调整前|调整后|分季度|第一季度|第1季度|一季度二季度|半年度|本年末比上年末").Success) continue;
+                    var units=Regex.Matches(local,@"单位[:：]?(?:人民币)?(百万元|万元|千元|元)");
+                    var unitName=m.Groups["unit"].Success?m.Groups["unit"].Value:units.Count==0?"":units[^1].Groups[1].Value;
+                    var multiplier=unitName switch{"百万元"=>1000000,"万元"=>10000,"千元"=>1000,"元"=>1,_=>0};
+                    if((!eps && multiplier==0) || !found.Add(item)) continue;
                     var scale=eps?1:multiplier;
                     var digits=m.Groups["amount"].Value.Split('.').ElementAtOrDefault(1)?.Length??0;
                     var delta=scale/2m/(decimal)Math.Pow(10,Math.Min(10,digits));

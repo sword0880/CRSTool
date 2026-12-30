@@ -44,7 +44,14 @@ internal static class FinancialRisk
         var pattern=code.StartsWith("HK.",StringComparison.Ordinal)
             ? $@"(?:股份代號|股票代號|證券代號|股份編號|股份代碼|股份代号)\s*[:：]?\s*0*{code[3..].TrimStart('0')}(?!\d)"
             : $@"(?:公司|证券|股票|A股)代码\s*[:：为]?\s*{code[..6]}(?!\d)";
-        return Match(head,pattern).Success || Match(Compact(head),pattern).Success;
+        var text=Compact(head);
+        if(Match(head,pattern).Success || Match(text,pattern).Success) return true;
+        if(doc.Source.Kind!="Annual") return false;
+        // 双重上市年报有时在公司简介写明上市交易所和带市场后缀的代码。排除投资清单、子公司代码和错配交易所。
+        var listing=code.StartsWith("HK.",StringComparison.Ordinal)
+            ? $@"香港聯合交易所(?:主板)?\(0*{code[3..].TrimStart('0')}\.HK\)"
+            : (code.EndsWith(".SH",StringComparison.Ordinal)?"上海":"深圳") + @"证券交易所\("+Regex.Escape(code)+@"\)";
+        return Match(text,@"(?:^|[。;])(?:本)?公司(?:在|於|于)[^。;]{0,55}?"+listing+@"[^。;]{0,45}?上市").Success;
     }
 
     internal static FilingFact[] Scan(Evidence card,DateOnly date,IEnumerable<FilingDocument> docs)
@@ -72,7 +79,7 @@ internal static class FinancialRisk
         return result.ToArray();
     }
 
-    private static int ReportYear(FilingDocument doc)
+    internal static int ReportYear(FilingDocument doc)
     {
         static string Normalize(string s)
         {
@@ -81,8 +88,10 @@ internal static class FinancialRisk
         }
         var head=Normalize(string.Concat(doc.Pages.Take(12).Select(p=>p.Text)));
         var year=Match(Normalize(doc.Source.Title),@"20[0-9]{2}").Value;
-        if(year.Length==0) year=Match(head,@"20[0-9]{2}(?=年報|年?年度报[告]|年度報告)").Value;
+        if(year.Length==0) year=Match(head,@"20[0-9]{2}(?=年報|年?年度报告|年度報告)").Value;
         if(!int.TryParse(year,out var n) || n>doc.Source.Date.Year || n<doc.Source.Date.Year-2) return 0;
+        // 封面可能是图片，允许用年报释义里的完整自然年报告期与目录年度交叉确认。
+        if(head.Contains("年度报告") && Match(head,$@"报告期(?:指|为|:){year}年0?1月0?1日(?:至|-){year}年12月31日").Success) return n;
         return Match(head,$@"{year}(?:年?年度报告|年報|年度報告|年[^。]{{0,16}}止年度)|(?:年報|年度報告){year}").Success?n:0;
     }
 
@@ -101,7 +110,7 @@ internal static class FinancialRisk
                     Parse(m.Groups["amount"].Value) is not decimal amount || amount>held ||
                     Parse(m.Groups["percent"].Value) is not decimal percent || Math.Abs(amount/held*100-percent)>0.02m) continue;
                 var who=m.Groups["who"].Value;
-                var controller=who!="合计" && all.Any(x=>Match(x.Text,@"控股股[东東](?:为|為|:)?"+who+@"|"+who+@"(?:科技|实业|投資|投资|集团|有限|股份|公司){0,6}(?:为|為)(?:本)?公司控股股[东東]").Success);
+                var controller=who!="合计" && who!="合計" && all.Any(x=>Match(x.Text,@"控股股[东東](?:为|為|:)?"+who+@"|"+who+@"(?:科技|实业|投資|投资|集团|有限|股份|公司){0,6}(?:为|為)(?:本)?公司控股股[东東]").Success);
                 rows.Add((p,who,line,amount/held*100,controller));
             }
         }
@@ -124,6 +133,39 @@ internal static class FinancialRisk
         if(note!=null) return note.Fact("股东质押","待核","已找到股东质押变动公告，需区分解除、本次新增和累计余额。");
         var issue=Find(annual,@"(?:控股股東|主要股東|控股股东)[^。;]{0,36}(?:已將|已将|已把|已抵押|已質押|已质押)[^。;]{0,25}(?:股份|本公司股票)");
         if(issue!=null) return issue.Fact("股东质押","关注","年报提及股东股份担保或质押，核对持股主体、用途与当前余额。");
+        foreach(var p in annual.Where(p=>p.Text.Contains("股东名称") && p.Text.Contains("报告期末持股") && p.Text.Contains("质押")))
+        {
+            // 股东性质列可能换行。用限售与无限售之和复算持股数量，再核对控股股东姓名。
+            var m=Regex.Match(p.Raw,@"^(?<name>[\u4e00-\u9fff]{2,5}) +[0-9.]+% +(?<held>[\d,]+) +(?:增加|减少|无|[-+\d,]+) +(?<locked>[\d,]+) +(?<free>[\d,]+) +质押 +(?<amount>[\d,]+)\s*$",RegexOptions.Multiline,Timeout);
+            if(!m.Success || Parse(m.Groups["held"].Value) is not decimal held || held<=0 ||
+                Parse(m.Groups["amount"].Value) is not decimal amount || amount<=0 || amount>held ||
+                Parse(m.Groups["locked"].Value)+Parse(m.Groups["free"].Value)!=held) continue;
+            var name=m.Groups["name"].Value;
+            if(!annual.Any(x=>Match(x.Text,@"控股股东"+name+@"(?:先生|女士)?为本公司的实际控制人|控股股东姓名.{0,50}"+name+"中国").Success)) continue;
+            var share=amount/held*100;
+            return p.Fact("股东质押",share>50?"重点关注":"已披露",$"年报期末控股股东 {name} 质押占自身持股 {share:F2}%，非实时余额，核对后续变动。",m.Value);
+        }
+        var noController=Find(annual,@"(?:公司|本行|本公司|本集团|本集團|本銀行)(?:並無|無|无|不存在|並無任何)控股股[东東](?:[。,、;]|和实际控制人|及實際控制人|$)|股权(?:结构)?(?:比较|较为)?分散[、,]不存在控股股东和实际控制人");
+        if(noController!=null)
+        {
+            var other=Find(annual.Where(p=>p.Text.Contains("股东")),@"质押[1-9][\d,]{3,}");
+            return other?.Fact("股东质押","待核","年报披露无控股股东，股东表有质押股数，需核对主体及分母。")
+                ??noController.Fact("股东质押","已披露","年报披露无控股股东。仍应核对主要股东质押及后续变更。");
+        }
+        // 年报表只作为期末快照。必须与控股股东情况中的完整名称一致。
+        foreach(var p in annual.Where(p=>p.Text.Contains("质押") && p.Text.Contains("期末持股数量") && p.Text.Contains("股份状态")))
+        {
+            foreach(var line in p.Raw.Split('\n'))
+            {
+                var m=Match(line,@"^(?<name>[\u4e00-\u9fff()]{4,36}公司)\s+[-+\d,]+\s+(?<held>[\d,]+)\s+\d+(?:\.\d+)?%?\s+[\d,]+\s+(?<state>无|质押)\s+(?<amount>[\d,]+)(?:\s|$)");
+                if(!m.Success || Parse(m.Groups["held"].Value) is not decimal held || held<=0 ||
+                    Parse(m.Groups["amount"].Value) is not decimal amount || amount>held || (amount==0)!=(m.Groups["state"].Value=="无")) continue;
+                var name=m.Groups["name"].Value;
+                if(!annual.Any(x=>Match(x.Text,@"控股股东情况.{0,25}名称"+Regex.Escape(name)+@"(?:单位负责人|法定代表人)").Success)) continue;
+                var share=amount/held*100;
+                return p.Fact("股东质押",share>50?"重点关注":"已披露",$"年报期末控股股东 {name} 质押占自身持股 {share:F2}%，非实时余额，核对后续变动。",line);
+            }
+        }
         var row=annual.FirstOrDefault(p=>p.Text.Contains("股东") && Match(p.Raw,@"质押\s*[1-9][\d,]{3,}").Success);
         if(row!=null) return Find([row],@"质押[1-9][\d,]{3,}")?.Fact("股东质押","待核","股东表含质押股数，需辨明持股主体及分母。");
         return null;
@@ -133,7 +175,7 @@ internal static class FinancialRisk
     {
         // 排除公司治理问卷、内部控制报告、审计师责任说明及对上年度意见的引用。
         var statements=pages.Where(p=>Match(p.Text,@"审计报告|審計報告|核數師報告|审计意见|意見的基礎|意見之基礎|我們認為,該等綜合").Success).ToArray();
-        var modified=Find(statements,@"(?:^|[、。:)(\d])(?:一、)?(?:形成)?(?:无法表示意见|拒絕發表意見|不發表意見|無法表示意見|否定意见|否定意見|保留意见|保留意見)(?:的基础|的基礎|之基礎|我们|我們|本所)|(?:审计意见类型|审计报告意见类型|出具了?)(?:为|:)?(?:保留意见|否定意见|无法表示意见)(?:审计报告|的审计报告|审计报告签署日期)|我們不對.{0,14}綜合財務報表發表意見");
+        var modified=Find(statements,@"(?:^|[、。:)(\d])(?:一、)?(?:形成)?(?:无法表示意见|拒絕發表意見|不發表意見|無法表示意見|否定意见|否定意見|保留意见|保留意見)(?:的基础|的基礎|之基礎|我们|我們|本所)|(?:审计意见类型|审计报告意见类型)(?:为|:|：)?(?:保留意见|否定意见|无法表示意见)|(?:独立核數師報告|獨立核數師報告)(?:[^。]{0,60})?(?:保留意見|否定意見|無法表示意見)(?:我們|吾等|之基礎|的基礎)|我們不對.{0,14}綜合財務報表發表意見");
         if(modified!=null && !modified.Hit.Value.Contains("内控"))
             return modified.Fact("审计意见","重点关注","原文出现非无保留意见表述，复核意见类型和形成基础。");
         var emphasis=Find(statements,@"(?:与持续经营相关的重大不确定性|與持續經營[有相]關的重大不確定性|強調事項|强调事项段)(?:我们|我們|[：:、]|本段|的无保留意见)");
@@ -146,47 +188,64 @@ internal static class FinancialRisk
 
     private static FilingFact? Goodwill(Page[] pages)
     {
-        var charge=Find(pages,@"(?:对|對|就)[^。;]{0,20}(?:相关的|相關的)?商[誉譽](?:的賬面價值|账面价值)?(?:作出|確認|确认|计提|計提)(?:了)?(?:減值撥備|減值虧損|减值准备|减值损失)(?:約|约|为)?(?:人民币|人民幣|港幣)?"+Number+@"(?:億|亿|万|萬|元|港元)");
-        if(charge!=null && !Match(charge.Hit.Value,@"未|无需|無需|毋須|預計|预计|并無|並無").Success)
-            return charge.Fact("商誉减值","重点关注","披露具体商誉减值金额，核对本期影响及资产组假设。");
+        var charge=Find(pages,@"(?:对|對|就)[^。;]{0,20}(?:相关的|相關的)?商[誉譽](?:的賬面價值|账面价值)?(?:作出|確認|确认|计提|計提)(?:了)?(?:減值撥備|減值虧損|减值准备|减值损失)(?:約|约|为)?(?<sum>(?:人民币|人民幣|港幣)?(?<v>"+Number+@")(?:億元|亿元|万元|萬元|元|港元))");
+        if(charge!=null && Parse(charge.Hit.Groups["v"].Value)>0 && !Match(charge.Hit.Value,@"未|无需|無需|毋須|預計|预计|并無|並無").Success)
+            return charge.Fact("商誉减值","重点关注",$"披露商誉减值 {charge.Hit.Groups["sum"].Value}，核对计提期间及资产组假设。");
         foreach(var p in pages)
         {
-            var m=Regex.Match(p.Raw,@"(?:^|[、 ])商誉减值损失[ \t]+(?<amt>-?"+Number+@")(?=\s|$)",RegexOptions.Multiline,Timeout);
-            if(!m.Success || Parse(m.Groups["amt"].Value) is not decimal n || n==0 || !p.Text.Contains("本期")) continue;
+            var m=Regex.Match(p.Raw,@"(?:^|[、 ])商誉减值损失[ \t]+(?<amt>-?"+Number+@")[ \t]+-?"+Number+@"(?=\s|$)",RegexOptions.Multiline,Timeout);
+            if(!m.Success || Parse(m.Groups["amt"].Value) is not decimal n || n==0 || !Match(p.Text,@"本期发生额上期发生额|本期金额上期金额").Success) continue;
             return p.Fact("商誉减值","重点关注",$"损失表列示本期 {n:N2}，单位见原表，核对是否为当期计提。",m.Value);
         }
         var none=Find(pages,@"商誉减值准备□适用[√☑]不适用|(?:本期|本年度|报告期内).{0,15}(?:未计提|無需計提|并无|並無|未发生)商[誉譽][减減]值");
         if(none!=null) return none.Fact("商誉减值","已披露","附注列示不适用或本期未计提，仍需核查余额与测试假设。");
-        return Find(pages,@"商誉减值准备|商譽減值(?:撥備|虧損)|商誉减值测试|商譽減值測試")?.Fact("商誉减值","待核","已定位减值披露，未确认当期独立计提金额。");
+        var noTest=Find(pages,@"商誉减值测试报告.{0,12}是否进行减值测试□是[√☑]否");
+        if(noTest!=null) return noTest.Fact("商誉减值","已披露","年报勾选未进行商誉减值测试，需核实商誉余额及原因。");
+        return Find(pages.Reverse(),@"商誉减值准备|商譽減值(?:撥備|虧損)|商誉减值测试|商譽減值測試")?.Fact("商誉减值","待核","已定位减值披露，未确认当期独立计提金额。");
     }
 
     private static FilingFact? Restricted(Page[] pages,Report? report)
     {
-        var amount=Find(pages,@"(?:受限(?:制)?的?货币资金|受限资金|受限制存款|受限制現金)[^。;()0-9]{0,46}?(?:人民币|人民幣|港幣)(?<n>"+Number+@")(?<u>亿元|萬元|万元|億元|元)");
+        var amount=Find(pages,@"(?:受限(?:制)?的?货币资金|受限资金|受限制存款|受限制現金)[^。;()0-9]{0,46}?(?<currency>人民币|人民幣|港幣)(?<n>"+Number+@")(?<u>亿元|萬元|万元|億元|元)");
         if(amount!=null && Parse(amount.Hit.Groups["n"].Value) is decimal value && value>0)
         {
             var unit=amount.Hit.Groups["u"].Value;
             var cash=value*(unit is "億元" or "亿元"?100000000:unit is "万元" or "萬元"?10000:1);
-            return amount.Fact("受限资金","关注","披露受限资金 "+amount.Hit.Groups["n"].Value+unit+"。"+Ratio(cash,report));
+            return amount.Fact("受限资金","关注","披露受限资金 "+amount.Hit.Groups["currency"].Value+amount.Hit.Groups["n"].Value+unit+"。"+Ratio(cash,amount.Hit.Groups["currency"].Value=="港幣"?null:report));
         }
+        FilingFact? unscaled=null;
         foreach(var page in pages)
         {
             if(!Match(page.Text,@"受限|使用权受到限制|使用权受限制|限制类型|受抵押").Success) continue;
             var m=Regex.Match(page.Raw,@"^货币资金[ \t]+(?<n>"+Number+@")[^\n]{0,64}(?:质押|保证金|冻结|银行承兑)",RegexOptions.Multiline,Timeout);
             if(!m.Success || Parse(m.Groups["n"].Value) is not decimal n || n<=0) continue;
-            var unit=Match(page.Text,@"单位:(?:人民币)?(百万元|万元|千元|元)").Groups[1].Value;
+            // 单位只能来自同一张受限资产表，避免误用上一段的万元或百分比。
+            var before=Compact(page.Raw[..m.Index]);
+            var unit=Match(before,@"(?:资产权利受限情况|使用权受(?:到)?限制的资产|受限资产|受限情况)[^。]{0,25}?单位[:：](?:人民币)?(百万元|万元|千元|元)(?:(?!单位).){0,110}$").Groups[1].Value;
+            if(unit.Length==0)
+            {
+                unscaled??=page.Fact("受限资金","关注",$"受限表货币资金 {n:N2}，需核对原表单位和用途。",m.Value);
+                continue;
+            }
             return page.Fact("受限资金","关注",$"受限表货币资金 {n:N2}{unit}。"+(unit=="元"?Ratio(n,report):"请核对原表单位和资金用途。"),m.Value);
         }
-        return Find(pages,@"受限(?:制)?的?货币资金|受限资金|受限制現金|受限制銀行存款|使用受限的現金|受限制存款")?.Fact("受限资金","待核","存在受限资金相关披露，金额与可用现金范围待核。");
+        foreach(var p in pages)
+        {
+            var line=Regex.Match(p.Raw,@"(?:期末)?受限制?的?货币资金(?:明细如下|情况)[:：]\s*项目\s*(?:期末|年末)余额[^\n]{0,35}\n(?:(?!合计|[0-9]+[、.])[^\n]{1,120}\n){1,12}合计[ \t]+(?<n>"+Number+@")(?=\s|$)",RegexOptions.None,Timeout);
+            if(line.Success && Parse(line.Groups["n"].Value) is decimal total && total>0)
+                return p.Fact("受限资金","关注",$"受限货币资金明细期末合计 {total:N2}，单位与可支配范围需核对原表。",line.Value.Length<=155?line.Value:line.Value[..65]+"…"+line.Value[^85..]);
+        }
+        return unscaled??Find(pages,@"受限(?:制)?的?货币资金|受限资金|受限制現金|受限制銀行存款|使用受限的現金|受限制存款")?.Fact("受限资金","待核","存在受限资金相关披露，金额与可用现金范围待核。")
+            ??Find(pages.Reverse(),@"(?:所有权或使用权受到限制的资产|受限制資產|受到限制的資產).{0,95}(?:质押|抵押|債券|存款|受限类型)")?.Fact("受限资金","待核","已定位受限资产表，未独立确认现金份额，勿把债券、票据等计入资金。");
     }
     private static string Ratio(decimal n,Report? report)=>report?.Cash is >0 && n<=report.Cash
-        ? $"占冻结年报货币资金 {n/report.Cash.Value:P2}，短债覆盖另核。" : "可用金额和短债覆盖另核。";
+        ? $"占筛选批次同年货币资金 {n/report.Cash.Value:P2}，短债覆盖另核。" : "可用金额和短债覆盖另核。";
 
     private static FilingFact? Related(Page[] notices,Page[] pages)
     {
         var all=notices.Concat(pages).ToArray();
-        var unusual=Find(all,@"(?:关联交易|關連交易).{0,30}(?:超出(?:年度|预计)|违反上市规则|違反上市規則|超過年度上限)|(?:存在|發生|发生)(?:控股股东|关联方|關連方).{0,12}非经营性资金占用");
-        if(unusual!=null && !Match(unusual.Hit.Value,@"未|並無|不存在|没有|可能|预期|预计将").Success)
+        var unusual=Find(all,@"(?:关联交易|關連交易)[^。;]{0,30}(?:已超出(?:年度|预计)|违反上市规则|違反上市規則|已超過年度上限)|(?<![不未無无])(?:存在|發生|发生)(?:控股股东|关联方|關連方)[^。;]{0,12}非经营性资金占用");
+        if(unusual!=null && !Match(unusual.Hit.Value,@"未|並無|不存在|没有|可能|预期|预计将|如有|若|是否|沒有|并无").Success)
             return unusual.Fact("关联交易","重点关注","披露涉及超限、违规或占款字样，需确认事实和整改进展。");
         var notice=Find(notices,@"日常关联交易|关联交易|持續關連交易|關連交易|關聯交易");
         if(notice!=null) return notice.Fact("关联交易","已披露","已定位相关公告，核对交易对手、定价和限额，区分预计与实际发生。");

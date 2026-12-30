@@ -19,6 +19,10 @@
    <Setter Property="BorderBrush" Value="{DynamicResource BrandBorderSubtleBrush}"/>
    <Setter Property="BorderThickness" Value="1,0,0,0"/>
   </Style>
+  <DataTemplate x:Key="VoiceButton">
+   <Button Content="{Binding Voice}" Click="StockVoiceClick" Padding="6,1" Margin="3,1"
+           MaxWidth="170" ToolTip="{Binding VoiceTip}" AutomationProperties.Name="{Binding VoiceTip}"/>
+  </DataTemplate>
   <DataTemplate x:Key="ResultBadge">
    <Border x:Name="Pill" CornerRadius="4" Padding="7,2" Margin="6,0" HorizontalAlignment="Left"
            VerticalAlignment="Center" Background="{DynamicResource BrandSurfaceAltBrush}">
@@ -98,12 +102,12 @@
       <TextBlock TextWrapping="Wrap" x:Name="Preview" Style="{DynamicResource UiStatusWarningText}"/>
      </DockPanel>
     </Border>
-    <TabControl x:Name="Sections">
+    <TabControl x:Name="Sections" SelectionChanged="VoiceSelected">
      <TabItem Header="筛选清单" Style="{DynamicResource UiWorkspaceTab}">
       <DockPanel Margin="8">
        <DockPanel DockPanel.Dock="Top" x:Name="Filters" Margin="0,2,0,10">
         <Button x:Name="VerifyBatch" Content="核实入选股" Click="VerifyClick" DockPanel.Dock="Right" VerticalAlignment="Center"
-                Margin="6,0,0,0" ToolTip="按筛选日自动下载本批次全部入选股近一年的年报与分派公告，需要管理员权限"/>
+                Margin="6,0,0,0" ToolTip="按筛选日核实全部入选股近一年年报和公告，执行五项财务排雷，需要管理员权限" IsEnabled="{Binding IsEnabled,ElementName=ExportChecks}"/>
         <Button x:Name="ExportChecks" Content="导出复核表" Click="ExportChecksClick" DockPanel.Dock="Right"
                 VerticalAlignment="Center" Margin="6,0,0,0" ToolTip="导出本批次全部入选股的检查进度、依据与待核项目"/>
         <Button x:Name="Export" DockPanel.Dock="Right" Click="ExportClick" ToolTip="导出符合当前筛选条件的所有页" VerticalAlignment="Center">
@@ -136,6 +140,35 @@
        </Grid>
       </DockPanel>
      </TabItem>
+     <TabItem x:Name="VoiceTab" Header="雪球观点" Style="{DynamicResource UiWorkspaceTab}">
+      <DockPanel Margin="8">
+       <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+        <ComboBox x:Name="VoiceDays" Width="122" SelectedIndex="1" AutomationProperties.Name="观点发表时间范围">
+         <ComboBoxItem Content="近 30 天"/><ComboBoxItem Content="近 90 天"/><ComboBoxItem Content="近 365 天"/>
+        </ComboBox>
+        <Button x:Name="VoiceBatch" Content="读取全部入选股" Click="VoiceReadClick" Margin="8,0,0,0" IsEnabled="{Binding IsEnabled,ElementName=ExportChecks}"/>
+        <Button x:Name="VoiceSingle" Content="刷新所选股" Click="VoiceReadClick" Margin="8,0,0,0"/>
+        <Button x:Name="VoiceExport" Content="导出观点明细" Click="VoiceExportClick" Margin="8,0,0,0" IsEnabled="False"/>
+        <Button x:Name="VoiceOpen" Content="打开雪球原帖" Click="VoiceOriginalClick" Margin="8,0,0,0"/>
+       </WrapPanel>
+       <TextBlock x:Name="VoiceHint" DockPanel.Dock="Top" TextWrapping="Wrap" Style="{DynamicResource UiBodyText}" Margin="0,0,0,6"/>
+       <TextBlock DockPanel.Dock="Bottom" Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,5,0,0"
+          Text="按发表日回看。仅统计已标为作者本人观点的最新方向，中性覆盖旧方向。看多不等同于推荐，措辞线索需核对原帖。"/>
+       <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="46*"/><ColumnDefinition Width="54*"/></Grid.ColumnDefinitions>
+        <DataGrid x:Name="VoiceStocks" Style="{DynamicResource UiDenseDataGrid}" SelectionMode="Single" Margin="0,0,8,0"
+                  AutomationProperties.Name="雪球观点按股汇总" SelectionChanged="VoiceStockSelected"/>
+        <DockPanel Grid.Column="1">
+         <TextBlock DockPanel.Dock="Top" x:Name="VoiceNames" TextWrapping="Wrap" MaxHeight="63" TextTrimming="CharacterEllipsis"
+                    Style="{DynamicResource UiBodyText}" Margin="0,0,0,4" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+         <TextBox DockPanel.Dock="Bottom" Height="92" Margin="0,5,0,0" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" IsReadOnly="True"
+                  Text="{Binding SelectedItem.Source,ElementName=VoicePosts,Mode=OneWay}" AutomationProperties.Name="雪球原文摘录及链接"/>
+         <DataGrid x:Name="VoicePosts" Style="{DynamicResource UiDenseDataGrid}" SelectionMode="Single"
+                   AutomationProperties.Name="雪球观点与提及明细" SelectionChanged="VoicePostSelected"/>
+        </DockPanel>
+       </Grid>
+      </DockPanel>
+     </TabItem>
      <TabItem Header="规则与参数" Style="{DynamicResource UiWorkspaceTab}">
       <DockPanel Margin="8">
        <TextBlock x:Name="Parameters" DockPanel.Dock="Top" Style="{DynamicResource UiBodyText}" Margin="0,0,0,8"/>
@@ -164,6 +197,21 @@
       <DockPanel Margin="8">
        <TextBlock DockPanel.Dock="Top" x:Name="ChangeHint" Style="{DynamicResource UiHintText}" Margin="0,0,0,8"/>
        <DataGrid x:Name="Changes" Style="{DynamicResource UiDenseDataGrid}" RowHeight="NaN" MinRowHeight="33" AutomationProperties.Name="影子组合变化"/>
+      </DockPanel>
+     </TabItem>
+     <TabItem x:Name="RiskTab" Header="财务排雷" Style="{DynamicResource UiWorkspaceTab}">
+      <DockPanel Margin="8">
+       <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+        <Button x:Name="QueueRisks" Content="核实全部入选股" Click="VerifyClick" IsEnabled="{Binding IsEnabled,ElementName=ExportChecks}"/>
+        <Button x:Name="ReadRisks" Content="刷新排雷清单" Click="RiskClick" Margin="8,0,0,0" IsEnabled="{Binding IsEnabled,ElementName=ExportChecks}"/>
+        <Button x:Name="ExportRisks" Content="导出排雷表" Click="RiskClick" Margin="8,0,0,0" IsEnabled="{Binding IsEnabled,ElementName=ExportChecks}"/>
+       </WrapPanel>
+       <TextBlock x:Name="RiskHint" DockPanel.Dock="Top" Style="{DynamicResource UiBodyText}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+       <TextBlock DockPanel.Dock="Bottom" Style="{DynamicResource UiHintText}" TextWrapping="Wrap"
+         Text="按批次读取全部入选股。待核表示证据不足，已披露仍需复核。提示不改变评分、持仓或人工结论。"/>
+       <TextBox DockPanel.Dock="Bottom" IsReadOnly="True" TextWrapping="Wrap" Height="96" Margin="0,6"
+         VerticalScrollBarVisibility="Auto" AutomationProperties.Name="排雷依据及出处" Text="{Binding SelectedItem.Source,ElementName=RiskRows,Mode=OneWay}"/>
+       <DataGrid x:Name="RiskRows" Style="{DynamicResource UiDenseDataGrid}" AutomationProperties.Name="入选股财务排雷结果"/>
       </DockPanel>
      </TabItem>
     </TabControl>
@@ -240,7 +288,7 @@
        </WrapPanel>
        <TextBlock x:Name="FilingHint" DockPanel.Dock="Top" Style="{DynamicResource UiBodyText}" TextWrapping="Wrap" Margin="0,0,0,6"/>
        <TextBlock DockPanel.Dock="Bottom" Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,6,0,0"
-         Text="截至筛选日或目录日近一年。年报与业绩取前 50 页，分派公告取前 5 页。仅核实可定位字段，不能代替人工检查。"/>
+         Text="截至筛选日或目录日近一年。年报最多 700 页，分派公告前 5 页，业绩及专项公告前 50 页。仅核实可定位字段，不能代替人工检查。"/>
        <TextBox DockPanel.Dock="Bottom" IsReadOnly="True" TextWrapping="Wrap" Margin="0,8,0,0" MaxHeight="110"
                 VerticalScrollBarVisibility="Auto" AutomationProperties.Name="原文及文件摘要" Text="{Binding SelectedItem.Source,ElementName=FilingRows,Mode=OneWay}"/>
        <DataGrid x:Name="FilingRows" Style="{DynamicResource UiDenseDataGrid}" AutomationProperties.Name="披露原文核实结果"/>

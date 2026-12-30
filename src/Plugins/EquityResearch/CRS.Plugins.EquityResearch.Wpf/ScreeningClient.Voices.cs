@@ -1,0 +1,183 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using CRS.Worker.Ipc;
+
+namespace CRS.Plugins.EquityResearch.Wpf;
+
+// 只消费雪球插件现有的三个只读操作，不装载另一个插件的程序集或读取其私有库。
+internal sealed partial class ScreeningClient
+{
+    private const string WatchId = "crs.xueqiu-watch";
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+    private sealed record Writer(string Account, string Name, string? Group, bool Archived);
+    private sealed record DirectoryPage(Writer[] Authors, int? NextOffset);
+    private sealed record WatchStock(string Market, string Code, string Name, string Industry);
+    private sealed record Post(string Account, string Url, DateTimeOffset? PublishedAt, string? Excerpt,
+        int? Stance, int? Attribution, string? Evidence, WatchStock? Security);
+    private sealed record Posts(Post[] Rows, int Total);
+    private sealed record Response(DirectoryPage? AuthorDirectory, Posts? Detail, Posts? Mentions, string? Error);
+
+    private async Task<Response> WatchAsync(string operation, object filter, CancellationToken token)
+    {
+        var payload = JsonSerializer.Serialize(new { operation, filter }, Web);
+        for (var retry = 0; ; retry++)
+        {
+            var response = await send(new(WorkerProtocol.Version, Guid.NewGuid(),
+                WorkerProtocol.PrivatePluginData, WatchId, Payload: payload), token);
+            token.ThrowIfCancellationRequested();
+            if (retry < 6 && response.Code is "Busy" or "RateLimited" or "PluginBusy")
+            {
+                await Task.Delay(350 * (retry + 1), token);
+                continue;
+            }
+            if (response.Code is "Forbidden" or "AccessDenied")
+                throw new ScreeningException("没有读取雪球观点的权限，请使用有权限的账户。");
+            if (response.Code != "Ok" || response.Payload is null ||
+                JsonSerializer.Deserialize<Response>(response.Payload, Web) is not { Error: null } result)
+                throw new ScreeningException("雪球观点暂不可用，请检查观点追踪插件和后台状态后重试。");
+            return result;
+        }
+    }
+
+    private static WatchStock ToWatchStock(StockRow stock)
+    {
+        var symbol = stock.Code;
+        if (Regex.IsMatch(symbol, @"\AHK\.[0-9]{5}\z"))
+            return new("港股", symbol[3..], stock.Name, "");
+        if (Regex.IsMatch(symbol, @"\A[0-9]{6}\.(SH|SZ)\z"))
+            return new(symbol.EndsWith(".SH", StringComparison.Ordinal) ? "沪市" : "深市", symbol[..6], stock.Name, "");
+        throw new ScreeningException("该市场暂不支持按代码匹配雪球观点。");
+    }
+
+    public async Task<VoiceReport> VoicesAsync(RunSummary run, StockRow? single, int days,
+        Action<int,int> progress, CancellationToken token)
+    {
+        if (days is not (30 or 90 or 365)) throw new ArgumentOutOfRangeException(nameof(days));
+        var stocks = new List<StockRow>();
+        if (single != null) stocks.Add(single);
+        else
+        {
+            var codes = new HashSet<string>();
+            while (stocks.Count < run.Eligible)
+            {
+                var data = await RowsAsync(run.RunId, new(RowScope.Eligible), stocks.Count, token);
+                if (data.Total != run.Eligible || data.Rows.Any(r => !r.Eligible || !codes.Add(r.Code)))
+                    throw new InvalidDataException();
+                stocks.AddRange(data.Rows);
+            }
+        }
+
+        var authors = new Dictionary<string,Writer>(StringComparer.Ordinal);
+        for (var offset = 0; ; )
+        {
+            var dir = (await WatchAsync("author-directory", new { offset }, token)).AuthorDirectory
+                ?? throw new ScreeningException("雪球插件未提供作者目录。");
+            foreach (var author in dir.Authors)
+                if (!author.Archived && !authors.TryAdd(author.Account, author)) throw Changed();
+            if (dir.NextOffset is not { } next) break;
+            if (next <= offset || next > 1_000_000) throw Changed();
+            offset = next;
+        }
+        var from = run.AsOf.AddDays(1 - days);
+        var rows = new List<VoiceStock>();
+        foreach (var stock in stocks)
+        {
+            var security = ToWatchStock(stock);
+            var lines = new List<VoiceLine>();
+            var seen = new HashSet<(string,string)>();
+            var latest = new HashSet<string>();
+            // latest 不支持历史截止日，需先限制真实发表日再取同作者最新有效立场。
+            foreach (var operation in new[] { "detail", "mentions" })
+            {
+                int? total = null;
+                var offset = 0;
+                var received = new HashSet<(string,string)>();
+                do
+                {
+                    var result = await WatchAsync(operation, new { days = 0, security, mode = "timeline",
+                        offset, watchlistOnly = true, pagedAuthors = true, mentionPageSize = 20 }, token);
+                    var page = (operation == "detail" ? result.Detail : result.Mentions) ?? throw Changed();
+                    total ??= page.Total;
+                    if (page.Total != total || page.Total < offset + page.Rows.Length ||
+                        page.Rows.Length == 0 && offset < total) throw Changed();
+                    var pastWindow = false;
+                    foreach (var post in page.Rows)
+                    {
+                        if (post.PublishedAt is not { } at) continue;
+                        var local = at.ToOffset(TimeSpan.FromHours(8));
+                        var date = DateOnly.FromDateTime(local.DateTime);
+                        if (date < from) { pastWindow = true; break; }
+                        if (date > run.AsOf || !authors.TryGetValue(post.Account, out var author)) continue;
+                        var key = (post.Account, post.Url);
+                        if (!received.Add(key) && post.Url.Length != 0) throw Changed();
+                        string kind;
+                        if (operation == "detail")
+                        {
+                            if (post.Security?.Market != security.Market || post.Security.Code != security.Code) throw Changed();
+                            // 对应观点追踪协议 Attribution.Author=0，Stance 的 1/2/3 分别为看多、看空、中性。
+                            if (post.Attribution != 0 || post.Stance is not (1 or 2 or 3)) continue;
+                            kind = post.Stance switch { 1 => "已标看多", 2 => "已标看空", _ => "已标中性" };
+                            if (!latest.Add(author.Account)) kind = "历史" + kind[2..];
+                        }
+                        else kind = VoiceLine.Clue(post.Excerpt ?? "", security.Code, stock.Name);
+                        if (post.Url.Length > 0 && !seen.Add(key)) continue;
+                        lines.Add(new(author.Account, author.Name, author.Group, local, kind,
+                            operation == "detail" ? post.Evidence ?? "" : post.Excerpt ?? "", post.Url));
+                    }
+                    offset += page.Rows.Length;
+                    if (pastWindow) break;
+                } while (offset < total);
+            }
+            rows.Add(new(stock, lines.OrderBy(x => x.Priority).ThenByDescending(x => x.Time).ToArray()));
+            progress(rows.Count, stocks.Count);
+            if (rows.Count < stocks.Count) await Task.Delay(120, token);
+        }
+        return new(run.RunId, from, run.AsOf, authors.Count, rows.ToArray());
+    }
+
+    private static ScreeningException Changed() => new("雪球记录在读取时发生变化或返回不完整，请重新读取。");
+}
+
+internal sealed record VoiceReport(string RunId, DateOnly From, DateOnly AsOf, int Authors, VoiceStock[] Rows);
+
+internal sealed record VoiceStock(StockRow Stock, VoiceLine[] Lines)
+{
+    private string Names(string kind) => string.Join("、", Lines.Where(x => x.Kind == kind).Select(x => x.Author));
+    public string Bullish => Names("已标看多");
+    public string Bearish => Names("已标看空");
+    public string Neutral => Names("已标中性");
+    public string Leads => string.Join("、", Lines.Where(x => x.Kind == "推荐措辞待核").DistinctBy(x => x.Account).Select(x => x.Author));
+    public string Discussed => string.Join("、", Lines.DistinctBy(x => x.Account).Select(x => x.Author));
+    public int People => Lines.DistinctBy(x => x.Account).Count();
+    public string Summary => Bullish.Length > 0 && Bearish.Length > 0 ? "多空分歧" :
+        Bullish.Length > 0 ? "看多 · " + Bullish : Bearish.Length > 0 ? "看空 · " + Bearish :
+        Leads.Length > 0 ? "待核 · " + Leads : People > 0 ? $"{People} 人提及" : "未见记录";
+}
+
+internal sealed record VoiceLine(string Account, string Author, string? Group, DateTimeOffset Time, string Kind, string Text, string Url)
+{
+    public int Priority => Kind.StartsWith("已标", StringComparison.Ordinal) ? 0 : Kind == "推荐措辞待核" ? 1 :
+        Kind is "持仓措辞" or "条件措辞" or "减持措辞" ? 2 : 3;
+    public string Date => Time.ToString("yyyy-MM-dd HH:mm");
+    public string Source => $"{Text}\n{Url}";
+
+    // 仅标记可供回读的同句措辞。提问、转引和多股并列不能当作作者对单只股票的推荐。
+    internal static string Clue(string excerpt, string code, string name)
+    {
+        var own = excerpt.Split("//@", 2, StringSplitOptions.None)[0];
+        if (string.IsNullOrWhiteSpace(name)) return "提及";
+        foreach (var sentence in own.Split(['。','\n','；','！']))
+        {
+            if (!sentence.Contains(code, StringComparison.Ordinal) && !sentence.Contains(name, StringComparison.Ordinal)) continue;
+            if (sentence.IndexOfAny(['?','？','“','”','「','」']) >= 0 || sentence.Count(c => c == '$') > 2 ||
+                sentence.Contains("转发") || sentence.Contains("回复@")) continue;
+            if (Regex.IsMatch(sentence, "如果|假如|等到|要是|将来|才会|除非")) return "条件措辞";
+            if (Regex.IsMatch(sentence, "我(?:个人|仍然|继续|明确)?推荐(?:买入|关注)?[：: ]*"+@"(?:\$[^$]{1,25}\([A-Z]*"+code+@"\)\$|"+Regex.Escape(name)+")") &&
+                !Regex.IsMatch(sentence, "不|没|曾经|之前|去年|当时|以前|有人|别人|让我|问我")) return "推荐措辞待核";
+            if (Regex.IsMatch(sentence, "继续持有|第一重仓股|我持有|我的持仓")) return "持仓措辞";
+            if (Regex.IsMatch(sentence, "减仓|减持|清仓|卖出")) return "减持措辞";
+        }
+        return own.Length < excerpt.Length && !own.Contains(code) && !own.Contains(name) ? "转引提及" : "提及";
+    }
+}

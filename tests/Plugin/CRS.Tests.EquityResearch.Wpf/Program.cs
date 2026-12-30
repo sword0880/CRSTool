@@ -97,7 +97,7 @@ internal static class Program
         view.FilingTab.IsSelected=true;
         Check(view.FilingRows.Items.Count==1 && view.FilingHint.Text.Contains("一致"),"港股未依赖行情读取核实内容");
         Click(view.VerifyStock);
-        Check(view.FilingHint.Text.Contains("已提交"),"港股私有通道发起原文核实");
+        Check(view.FilingHint.Text.Contains("已提交"),"港股私有通道发起原文核实，已有排队任务可合并");
         Click(view.Back);
         view.Market.SelectedIndex = 0;
         Check(view.PortfolioTab.Visibility == Visibility.Visible && view.Holdings.Items.Count == 2 &&
@@ -128,7 +128,7 @@ internal static class Program
     {
         token.ThrowIfCancellationRequested();
         if (request.Command=="RunNow" && request.JobId=="verify-filings")
-            return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,"Accepted"));
+            return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,request.QueueIfRunning?"AlreadyQueued":"InvalidRequest"));
         var query = JsonSerializer.Deserialize<ScreeningRequest>(request.Payload!, ScreeningProtocol.Json)!;
         var write = query.Operation is Operation.SaveManualCheck or Operation.RemoveHolding or Operation.QueueFilings;
         if (request.PluginId != ScreeningProtocol.PluginId || query.Version != 1 ||
@@ -154,6 +154,9 @@ internal static class Program
                 return Ok(new RowPage(wrongRun ? "sample-2" : Summary.RunId, query.Offset, 2,
                     [query.Offset == 0 || duplicate ? First : Second]));
             case Operation.QueueFilings: return Ok(new FilingQueue(1));
+            case Operation.GetFilings when query.RunId==Summary.RunId:
+                return Ok(new FilingReview(query.RunId!,query.Code!,query.Code==First.Code?"已读 1 份":"核实中",DateTimeOffset.UtcNow,
+                    [new("股东质押","重点关注","测试","公告",Summary.AsOf,"https://static.cninfo.com.cn/example.pdf","abc",3,"持股比例")]));
             case Operation.GetFilings: return Ok(new FilingReview(query.RunId!,query.Code!,"一致",DateTimeOffset.UtcNow,
                 [new("末期股息","一致","5.30 HKD","年報",Summary.AsOf,"https://www1.hkexnews.hk/example.pdf","abc",5,"每股5.30港元")]));
             case Operation.GetSecurity:
@@ -170,6 +173,53 @@ internal static class Program
         }
     }
 
+    private static async Task CheckVoices(string path)
+    {
+        var hk = false;
+        Task<BackgroundResponse> Source(BackgroundRequest request,CancellationToken token)
+        {
+            if(request.PluginId!="crs.xueqiu-watch") return Respond(request,token);
+            if(request.Command!=WorkerProtocol.PrivatePluginData) throw new Exception("雪球通道错误");
+            var query=JsonDocument.Parse(request.Payload!).RootElement;
+            var filter=query.GetProperty("filter");
+            int offset=filter.GetProperty("offset").GetInt32();
+            Task<BackgroundResponse> Ok(object data)=>Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,
+                request.RequestId,"Ok",Payload:JsonSerializer.Serialize(data)));
+            if(query.GetProperty("operation").GetString()=="author-directory")
+                return Ok(new {authorDirectory=new {authors=new[]{new {account="123",name="作者甲",archived=false},
+                    new {account="456",name="作者乙",archived=false}}}});
+            var security=filter.GetProperty("security");
+            if(hk && (security.GetProperty("code").GetString()!="00700" || security.GetProperty("market").GetString()!="港股")) throw new Exception("市场错误");
+            object Post(string account,int id,string time,int stance=1,int attribution=0)=>new {
+                account,url=$"https://xueqiu.com/{account}/{id}",publishedAt=time,security,stance,attribution,
+                excerpt="回复//@读者:我推荐$招行(SH600036)$",evidence="=持有"};
+            if(query.GetProperty("operation").GetString()=="detail")
+            {
+                if(offset==0) return Ok(new {detail=new{total=4,rows=new[]{
+                    Post("123",1,"2027-05-06T16:01:00Z"), Post("123",2,"2027-05-06T15:59:00Z",3)}}});
+                return Ok(new {detail=new{total=4,rows=new[]{Post("456",3,"2027-05-05T12:00:00Z",1,2),Post("123",4,"2027-04-02T12:00:00Z")}}});
+            }
+            return Ok(new {mentions=new{total=3,rows=new[]{Post("123",2,"2027-05-06T15:59:00Z"),Post("456",3,"2027-05-05T12:00:00Z"),
+                Post("456",5,"2026-10-01T12:00:00Z")}}});
+        }
+        var client=new ScreeningClient(Source);
+        var report=await client.VoicesAsync(Summary,null,90,(_,_)=>{},default);
+        var stock=report.Rows[0];
+        Check(report.Rows.Length==2 && stock.People==2 && stock.Lines.Length==3 && stock.Neutral=="作者甲" &&
+            stock.Bullish=="" && stock.Lines.Any(x=>x.Kind=="历史看多") && stock.Lines.Any(x=>x.Kind=="转引提及"),
+            "雪球批量翻页、北京截止日、中性覆盖旧看多、引文和同帖去重");
+        Check(VoiceLine.Clue("我推荐$招行(SH600036)$","600036","招商银行")=="推荐措辞待核"
+            && VoiceLine.Clue("我不推荐招商银行","600036","招商银行")=="提及"
+            && VoiceLine.Clue("如果便宜我推荐招商银行","600036","招商银行")=="条件措辞"
+            && !ScreeningPage.IsVoiceSource(stock.Lines[0] with { Url="https://xueqiu.com/999/101" }),
+            "推荐措辞待核、否定与条件隔离、原帖账号校验");
+        await ScreeningCsv.WriteVoicesAsync(report,path,default);
+        Check(File.ReadAllText(path).Contains("'=持有"),"雪球导出防公式注入");
+        hk=true;
+        Check((await client.VoicesAsync(Summary,First with { Code="HK.00700" },30,(_,_)=>{},default)).Rows.Single().Lines.Length==2,
+            "港股单股代码与30天窗口");
+    }
+
     private static async Task ExportChecks(ScreeningClient client)
     {
         var path = Path.GetTempFileName();
@@ -177,6 +227,11 @@ internal static class Program
             new(RowScope.Eligible), 2, path, _ => { }, token);
         try
         {
+            await CheckVoices(path);
+            var risks=await ScreeningCsv.RisksAsync(client,Summary,_=>{},default);
+            await ScreeningCsv.WriteRisksAsync(Summary,risks,path,default);
+            Check(risks.Length==10 && risks[0].Code==First.Code && risks[0].Fact.Result=="重点关注"
+                && risks.Count(r=>r.Fact.Result=="待核")==9 && File.ReadAllText(path).Contains("'=测试"),"排雷导出覆盖全部入选股，隔离旧结果并防止公式注入");
             var reviewCount = await ScreeningCsv.ExportReviewsAsync(client, Summary, path, _ => { }, default);
             Check(reviewCount == 9 && File.ReadAllText(path).Contains("分红可持续"), "应用内批量生成检查表");
             var card = new Evidence("test","test",[new("R7", Outcome.Pass, .05m)],

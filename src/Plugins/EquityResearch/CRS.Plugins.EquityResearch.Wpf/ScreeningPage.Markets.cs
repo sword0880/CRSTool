@@ -21,6 +21,10 @@ internal partial class ScreeningPage
                 ("筛选状态", "Badge"), ("原因", "Reason"), ("折价", "Discount"), ("股息率", "Yield"),
                 ("人工检查", "Review"), ("行业", "Industry"), ("PE TTM", "Pe"), ("PB MRQ", "Pb"),
                 ("派息率", "Payout"), ("低谷股息率", "Trough"));
+        Stocks.Columns.Insert(4, new DataGridTemplateColumn
+        {
+            Header = "雪球观点", CellTemplate = (DataTemplate)Resources["VoiceButton"], MinWidth = 95
+        });
         Stocks.FrozenColumnCount = 3;
     }
 
@@ -136,7 +140,7 @@ internal partial class ScreeningPage
         items[index] = new StockView(items[index].Row with
         {
             Reviewed = saved.Length, Concerns = saved.Count(item => item.Saved!.Decision != Decision.Pass)
-        });
+        }) { Voices = items[index].Voices };
         Stocks.ItemsSource = items.ToArray();
         Stocks.SelectedIndex = index;
     }

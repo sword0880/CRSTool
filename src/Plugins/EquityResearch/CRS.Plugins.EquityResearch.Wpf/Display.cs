@@ -107,6 +107,9 @@ internal static class Display
 
 internal sealed record StockView(StockRow Row)
 {
+    public VoiceStock? Voices { get; init; }
+    public string Voice => Voices?.Summary ?? "查看观点";
+    public string VoiceTip => Voices is { People: > 0 } s ? $"{Row.Name} · 提及作者 {s.Discussed}，点击查看依据" : $"查看{Row.Name}的雪球观点";
     public string Review => $"{Row.Reviewed}/{CheckGuide.For(Row).Count()}" + (Row.Concerns > 0 ? $" · {Row.Concerns} 项关注" : "");
     public string Cap => Display.Number(Row.MarketCap / 100000000m);
     public string Turnover => Display.Number(Row.Turnover / 10000m);

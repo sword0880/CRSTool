@@ -64,7 +64,34 @@ internal static class Checks
         Check(FilingVerifier.Verify(hk,date,[annual,notice]).Count(f=>f.Result=="一致")==2,"港股末期股息同币种核实");
         var other=notice with {Pages=[(1,notice.Pages[0].Text.Replace("HKD","RMB"))]};
         Check(FilingVerifier.Verify(hk,date,[annual,other]).All(f=>f.Result=="待核"),"异币种不能直接判定");
-        Console.WriteLine("PASS 两地公告原文、除息日、每股口径、财年、身份和币种");
+        var riskCn=Doc("Annual","公司代码:600019 2025年年度报告\n审计报告 一、保留意见 我们审计了财务报表。\n本期发生额 上期发生额\n商誉减值损失 -20.00 -3.00\n单位:万元\n资产权利受限情况\n货币资金 100 100质押\n不存在控股股东及其关联方非经营性资金占用。",167);
+        var pledge=Doc("Pledge","证券代码:600019 控股股东甲集团 累计质押 占其所持\n甲集团 100 20% 40 60 60% 12%\n合计 300 60% 140 120 40% 24%");
+        var risks=FinancialRisk.Scan(cn,date,[riskCn,pledge]);
+        Check(risks is [{Result:"重点关注"},{Result:"重点关注",Page:167},{Result:"关注"},{Result:"重点关注"},{Result:"待核"}]
+            && risks[0].Detail.Contains("60.00%") && !risks[2].Detail.Contains("万元"),"控股分母、受限表单位、否定占款、非标及减值");
+        var hkRisk=Doc("Annual","股份代號:700 二零二五年報 獨立核數師報告 我們認為,該等綜合財務報表真實而中肯。控股股東已抵押本公司股份。對商譽作出減值撥備人民幣18億元。受限制存款約人民幣69.77億元。",243);
+        var related=Doc("Related","股份代號:700 持續關連交易已超過年度上限");
+        var hkFacts=FinancialRisk.Scan(hk,date,[hkRisk,related]);
+        Check(hkFacts is [{Result:"关注"},{Result:"重点关注"},{Result:"关注"},{Result:"无保留表述"},{Result:"重点关注"}]
+            && hkFacts[1].Detail.Contains("18億元") && hkFacts[2].Detail.Contains("69.77億元"),"港股五项和繁体年报");
+        Check(FinancialRisk.Scan(cn,date,[hkRisk,pledge with { Source=pledge.Source with { Date=date.AddDays(1) } }]).All(f=>f.Result=="待核"),"跨股和未来公告不纳入");
+        var safe=Doc("Annual","公司代码:600019 2025年年度报告 审计报告 审计意见类型 标准无保留意见。资产质押。本期发生额 上期发生额\n商誉减值损失 -123\n日常关联交易未超出预计。");
+        Check(FinancialRisk.Scan(cn,date,[safe]).All(f=>f.Result is "待核" or "无保留表述"),"资产担保、单列历史金额和未超限不得告警");
+        var dated=Doc("Annual","证券代码:600019 本公司年度报告 出具标准无保留意见的审计报告 报告期 指 2025年1月1日至2025年12月31日");
+        Check(FinancialRisk.Scan(cn,date,[dated])[3].Result=="无保留表述" &&
+            FinancialRisk.ReportYear(dated with {Pages=[(1,dated.Pages[0].Text.Replace("12月31日","6月30日"))]})==0,"封面无文字须以完整年度报告期核对目录年份");
+        var dual=Doc("Annual","2025年年度报告。公司在香港联合交易所主板(2318.HK)及上海证券交易所(601318.SH)两地上市。");
+        Check(FinancialRisk.HasCode(dual,"601318.SH") && !FinancialRisk.HasCode(dual,"601319.SH")
+            && !FinancialRisk.HasCode(Doc("Annual","子公司在上海证券交易所(601318.SH)上市。"),"601318.SH")
+            && !FinancialRisk.HasCode(Doc("Annual","本公司在深圳证券交易所(601318.SH)上市。"),"601318.SH")
+            && FinancialRisk.HasCode(Doc("Annual","本公司於香港聯合交易所主板(2318.HK)上市。"),"HK.02318"),"双重上市公司自述与交易所校验");
+        var mixed=Doc("Annual","公司代码:600019 2025年年度报告\n单位:元\n2025年 2024年\n营业收入(元) 100 90\n归属于上市公司股东的\n20 19 1%\n净利润(元)\n分季度主要财务指标\n第一季度 第二季度\n经营活动产生的现金流量净额 5 6\n(二) 母公司\n2025年度 2024年度\n基本每股收益(元/股) 0.15 0.25");
+        var summary=FilingVerifier.Verify(cn with {Reports=[new(2025,OperatingIncome:100,ParentNetProfit:20,BasicEps:0.48m)]},date,[mixed]);
+        Check(summary.Count(f=>f.Result=="一致")==2 && summary.All(f=>f.Item is not ("基本 EPS" or "经营现金流")),"区分合并年度、分季度和母公司报表");
+        var personal=Doc("Annual","证券代码:600019 2025年年度报告 控股股东甲乙先生为本公司的实际控制人 股东名称 报告期末持股\n甲乙 33.00% 300 无 100 200 质押 60\n商誉减值测试报告一、是否进行减值测试 □ 是 √ 否\n受限制的货币资金明细如下:\n项目 年末余额 使用受限制的原因\n保证金 30 保函\n合计 30");
+        var breakdown=FinancialRisk.Scan(cn,date,[personal]);
+        Check(breakdown[0].Detail.Contains("20.00%") && breakdown[1].Detail.Contains("未进行") && breakdown[2].Detail.Contains("30.00"),"年末持股交叉核对与受限表明细");
+        Console.WriteLine("PASS 两地公告核实及五项排雷、原文页码、分母、单位、财年、身份和币种");
     }
     private static long Ms(DateOnly d) => new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(8)).ToUnixTimeMilliseconds();
 

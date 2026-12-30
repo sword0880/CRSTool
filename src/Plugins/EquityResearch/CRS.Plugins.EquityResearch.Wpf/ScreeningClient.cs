@@ -6,7 +6,7 @@ namespace CRS.Plugins.EquityResearch.Wpf;
 
 internal sealed class ScreeningException(string message) : Exception(message);
 
-internal sealed class ScreeningClient(Func<BackgroundRequest, CancellationToken, Task<BackgroundResponse>> send)
+internal sealed partial class ScreeningClient(Func<BackgroundRequest, CancellationToken, Task<BackgroundResponse>> send)
 {
     public ScreeningClient() : this(new BackgroundPipeClient().SendAsync) { }
 
@@ -27,20 +27,29 @@ internal sealed class ScreeningClient(Func<BackgroundRequest, CancellationToken,
         if(queue.Count==0) return "本批次没有可核实的入选股。";
         var response=await send(new(WorkerProtocol.Version,Guid.NewGuid(),"RunNow",ScreeningProtocol.PluginId,"verify-filings")
             { QueueIfRunning=true },token);
-        return response.Code is "Accepted" or "AlreadyRunning" or "Ok"
-            ? $"已提交 {queue.Count} 只，完成后在证据卡的“年报与公告”页刷新。"
-            : "已保存请求，后台未启动任务。请在任务中心添加并运行“核实 A 股与港股年报及公告”，可保持暂停。";
+        var target=code==null?"财务排雷清单":"证据卡的“年报与公告”页";
+        return response.Code switch
+        {
+            "Accepted" or "AlreadyRunning" or "AlreadyQueued" or "Ok" =>
+                $"已提交 {queue.Count} 只，完成后请刷新{target}。",
+            "UnknownJob" or "PlanNotFound" or "NotFound" or "JobUnavailable" =>
+                "已保存请求，请在任务中心添加并运行“核实 A 股与港股年报及公告”，可保持暂停。",
+            _ => "请求已保存，未确认调度状态。请在任务中心查看进度，如未运行可手动续跑。"
+        };
     }
 
-    public async Task<FilingReview> FilingsAsync(Evidence card,CancellationToken token)
+    public Task<FilingReview> FilingsAsync(Evidence card,CancellationToken token) =>
+        FilingsAsync(card.RunId,card.Code,token);
+
+    public async Task<FilingReview> FilingsAsync(string runId,string code,CancellationToken token)
     {
         var facts=new List<FilingFact>();
         FilingReview? first=null;
         while(facts.Count<=512)
         {
-            var reply=await ReadAsync<FilingReview>(new(Operation.GetFilings,card.RunId,card.Code,Offset:facts.Count),token);
+            var reply=await ReadAsync<FilingReview>(new(Operation.GetFilings,runId,code,Offset:facts.Count),token);
             first??=reply;
-            if(reply.RunId!=card.RunId || reply.Code!=card.Code || reply.CheckedAt!=first.CheckedAt || reply.Facts.Length>12)
+            if(reply.RunId!=runId || reply.Code!=code || reply.CheckedAt!=first.CheckedAt || reply.State!=first.State || reply.Facts.Length>12)
                 throw new ScreeningException("核实结果已更新，请刷新。");
             facts.AddRange(reply.Facts);
             if(reply.Facts.Length<12) return first with {Facts=facts.ToArray()};

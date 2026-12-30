@@ -14,13 +14,18 @@ internal partial class ScreeningPage
 
     private async void VerifyClick(object sender,RoutedEventArgs args)
     {
-        var batch=sender==VerifyBatch;
+        var batch=sender==VerifyBatch || sender==QueueRisks;
         var id=batch?run?.RunId:evidenceCard?.RunId;
         if (id is null || (!batch && evidenceCard is null)) return;
         await ExecuteAsync("提交原文核实请求…",async token=>
         {
             var message=await client.QueueFilingsAsync(id,batch?null:evidenceCard!.Code,token);
             if (!batch) FilingHint.Text=message+" 下方保留上次读取的结果。";
+            else
+            {
+                RiskRows.ItemsSource=null;
+                RiskHint.Text=message+" 请刷新排雷清单查看进度。";
+            }
             Message(message);
         });
     }
