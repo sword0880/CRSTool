@@ -1,6 +1,5 @@
 using Parquet;
 using Parquet.Schema;
-using Parquet.Data;
 
 namespace CRS.Plugins.EquityResearch.Jobs.Import;
 
@@ -124,12 +123,11 @@ internal static class DumpReader
 
     private static async Task<string?[]> Strings(ParquetRowGroupReader rows, DataField field, IReadOnlyList<int> indices, CancellationToken token)
     {
-        using var raw = await rows.ReadRawColumnDataBaseAsync(field, token);
-        if (raw is not RawColumnData<ReadOnlyMemory<char>> values)
+        if (field.ClrType != typeof(ReadOnlyMemory<char>))
             throw new DumpFormatException($"列 {field.Name} 不是字符串。");
         var result = new string?[indices.Count];
         var next = 0;
-        Visit(values, rows, field, (i, text) =>
+        await Visit<ReadOnlyMemory<char>>(rows, field, (i, text) =>
         {
             if (next < indices.Count && indices[next] == i) result[next++] = text?.ToString();
         }, token);
@@ -149,19 +147,15 @@ internal static class DumpReader
 
     private static async Task VisitNumbers(ParquetRowGroupReader rows, DataField field, Action<int, decimal?> accept, CancellationToken token)
     {
-        using var raw = await rows.ReadRawColumnDataBaseAsync(field, token);
-        switch (raw)
-        {
-            case RawColumnData<double> column: Read(column, x => double.IsFinite(x) ? (decimal)x : null); break;
-            case RawColumnData<float> column: Read(column, x => float.IsFinite(x) ? (decimal)x : null); break;
-            case RawColumnData<decimal> column: Read(column, x => x); break;
-            case RawColumnData<long> column: Read(column, x => x); break;
-            case RawColumnData<int> column: Read(column, x => x); break;
-            default: throw new DumpFormatException($"列 {field.Name} 的类型 {field.ClrType.Name} 不是数值。");
-        }
+        if (field.ClrType == typeof(double)) await Read<double>(x => double.IsFinite(x) ? (decimal)x : null);
+        else if (field.ClrType == typeof(float)) await Read<float>(x => float.IsFinite(x) ? (decimal)x : null);
+        else if (field.ClrType == typeof(decimal)) await Read<decimal>(x => x);
+        else if (field.ClrType == typeof(long)) await Read<long>(x => x);
+        else if (field.ClrType == typeof(int)) await Read<int>(x => x);
+        else throw new DumpFormatException($"列 {field.Name} 的类型 {field.ClrType.Name} 不是数值。");
 
-        void Read<T>(RawColumnData<T> column, Func<T, decimal?> convert) where T : struct =>
-            Visit(column, rows, field, (i, value) =>
+        Task Read<T>(Func<T, decimal?> convert) where T : struct =>
+            Visit<T>(rows, field, (i, value) =>
             {
                 decimal? number = null;
                 try { if (value is { } v) number = convert(v); }
@@ -171,17 +165,19 @@ internal static class DumpReader
     }
 
     // Parquet 可空列只紧凑存放非空值。按定义级别恢复行号，不展开整列可空对象。
-    private static void Visit<T>(RawColumnData<T> raw, ParquetRowGroupReader rows, DataField field,
+    // 强类型接口不依赖动态绑定，适用于只加载清单依赖的插件进程。
+    private static async Task Visit<T>(ParquetRowGroupReader rows, DataField field,
         Action<int, T?> accept, CancellationToken token) where T : struct
     {
-        var values = raw.Values;
-        var levels = field.IsNullable ? raw.DefinitionLevels : default;
         var count = checked((int)rows.RowCount);
+        var values = new T[count];
+        var levels = field.IsNullable ? new int[count] : null;
+        await rows.ReadRawAsync(field, values.AsMemory(), levels is null ? null : levels.AsMemory(), null, token);
         var index = 0;
         for (var i = 0; i < count; i++)
         {
             if ((i & 8191) == 0) token.ThrowIfCancellationRequested();
-            accept(i, !field.IsNullable || levels[i] != 0 ? values[index++] : null);
+            accept(i, levels is null || levels[i] != 0 ? values[index++] : null);
         }
     }
 }
