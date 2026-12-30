@@ -42,6 +42,9 @@ internal sealed partial class ResearchStore : IDisposable
                 throw new InvalidDataException("研究库存储格式不兼容。");
             // 兼容已有冻结批次，退出记录独立追加，不改写初始建仓结果。
             Execute("""
+                CREATE TABLE IF NOT EXISTS hk_status(
+                    id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS holding_exit(
                     run_id TEXT NOT NULL, code TEXT NOT NULL, reason TEXT NOT NULL,
                     evidence TEXT NOT NULL, recorded_utc TEXT NOT NULL,

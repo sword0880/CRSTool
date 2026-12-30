@@ -10,6 +10,17 @@ internal sealed class ScreeningClient(Func<BackgroundRequest, CancellationToken,
 {
     public ScreeningClient() : this(new BackgroundPipeClient().SendAsync) { }
 
+    public Task<HongKongStatus?> HongKongAsync(CancellationToken token) =>
+        AskAsync<HongKongStatus>(new(Operation.GetHongKong), token);
+
+    public async Task RunScreenAsync(bool hongKong, CancellationToken token)
+    {
+        var reply = await send(new(WorkerProtocol.Version, Guid.NewGuid(), "RunNow", ScreeningProtocol.PluginId, hongKong ? "screen-hk" : "run-screening"), token);
+        if (reply.Code is "UnknownJob" or "PlanNotFound" or "NotFound" or "JobUnavailable")
+            throw new ScreeningException(hongKong ? "请先在任务中心添加“同步港交所目录与富途港股筛选”计划，可保持暂停。" : "请在任务中心添加“运行价值红利筛选”计划，可保持暂停。");
+        if (reply.Code is not ("Accepted" or "AlreadyRunning" or "Ok")) throw Failure(reply.Code);
+    }
+
     public Task<Coverage[]> CoverageAsync(CancellationToken token) =>
         ReadAsync<Coverage[]>(new(Operation.GetCoverage), token);
 

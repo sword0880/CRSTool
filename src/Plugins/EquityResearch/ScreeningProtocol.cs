@@ -18,16 +18,16 @@ internal static class ScreeningProtocol
     };
 }
 
-internal enum Operation { GetCoverage, GetRun, GetRows, GetSecurity, SaveManualCheck, GetPortfolio, RemoveHolding }
+internal enum Operation { GetCoverage, GetRun, GetRows, GetSecurity, SaveManualCheck, GetPortfolio, RemoveHolding, GetHongKong }
 internal enum RowScope { Eligible, Excluded, All }
 internal enum Decision { Pass, Fail, Uncertain }
-internal enum CheckItem { Goodwill, Inventory, RestrictedCash, Pledge, Dividend, OneOff, Cycle }
+internal enum CheckItem { Goodwill, Inventory, RestrictedCash, Pledge, Dividend, OneOff, Cycle, Profitability, CashFlow, Receivables, Payout, Liquidity, NetDebt, Valuation }
 internal enum Outcome { Pass, Fail, Missing, Flag, NotApplicable, NotCollected }
 
 internal sealed record ScreeningRequest(Operation Operation, string? RunId = null, string? Code = null,
     RowFilter? Filter = null, int Offset = 0, int Limit = ScreeningProtocol.PageSize,
     CheckInput? Check = null, int Version = ScreeningProtocol.Version, RemovalRequest? Removal = null);
-internal sealed record RowFilter(RowScope Scope, bool CycleReviewOnly = false, string? FailedRule = null);
+internal sealed record RowFilter(RowScope Scope, bool CycleReviewOnly = false, string? FailedRule = null, string? Search = null);
 internal sealed record CheckInput(CheckItem Item, Decision Decision, string Note);
 internal sealed record Reply<T>(int Version, T? Data = default, string? Error = null);
 internal sealed record Coverage(string Dataset, long Rows, int? Missing = null, DateTimeOffset? LastSuccess = null,
@@ -41,7 +41,10 @@ internal sealed record RowPage(string RunId, int Offset, int Total, StockRow[] R
 internal sealed record StockRow(string Code, string Name, bool IsFinancial, bool Eligible, bool CycleReview,
     string? Industry = null, int? Rank = null, decimal? Discount = null, decimal? DividendYield = null,
     decimal? PeTtm = null, decimal? PbMrq = null, decimal? Payout = null, decimal? TroughYield = null,
-    string? Reason = null);
+    string? Reason = null, decimal? MarketCap = null, decimal? Turnover = null,
+    DateTimeOffset? Updated = null, int Reviewed = 0, int Concerns = 0);
+internal sealed record HongKongStatus(string Status, int Securities, int Processed, DateTimeOffset Attempted,
+    RunSummary? Run = null);
 internal sealed record Evidence(string RunId, string Code, RuleFact[] Rules, CashEvent[] Events,
     Report[] Reports, ManualCheck[] Checks, decimal? Close = null, DateOnly? ListDate = null);
 internal sealed record RuleFact(string RuleId, Outcome Outcome, decimal? Value = null, string? Reason = null);

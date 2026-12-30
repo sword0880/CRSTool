@@ -7,23 +7,24 @@ using CRS.Common.Net;
 
 namespace CRS.Worker.Service;
 
-/// <summary>富途只读 REST。只允许查询行情权限和单标的快照，签名与发送共用同一份字节。</summary>
+/// <summary>富途只读 REST。只允许查询行情权限和受限标的快照，签名与发送共用同一份字节。</summary>
 public sealed class FutuQuoteClient(HttpClient? http = null)
 {
     public const string Host = "webapi.futunn.com";
     private static readonly HttpClient Shared = new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
-    }) { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 256 * 1024 };
+    }) { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
 
-    internal async Task<(FutuResult Result, DateTimeOffset? Retry)> QueryAsync(FutuCredential credential, string? code, CancellationToken token)
+    internal async Task<(FutuResult Result, DateTimeOffset? Retry)> QueryAsync(FutuCredential credential, string? code, CancellationToken token,
+        IReadOnlyList<string>? batch = null, Action<byte[]>? receive = null)
     {
         var path = code is null ? "/api/v1.0/quote/permissions" : "/api/v1.0/quote/snapshot";
         using var request = new HttpRequestMessage(code is null ? HttpMethod.Get : HttpMethod.Post, $"https://{Host}{path}");
         var hash = "";
         if (code is not null)
         {
-            var body = JsonSerializer.SerializeToUtf8Bytes(new { code_list = new[] { code } });
+            var body = JsonSerializer.SerializeToUtf8Bytes(new { code_list = batch ?? new[] { code } });
             hash = Convert.ToHexStringLower(SHA256.HashData(body));
             request.Content = new ByteArrayContent(body);
             request.Content.Headers.ContentType = new("application/json");
@@ -59,7 +60,39 @@ public sealed class FutuQuoteClient(HttpClient? http = null)
                 -3 when code is null => "AuthorizationFailed", -13 => "QuotaUnavailable", _ => "Unavailable"
             }), until);
         var data = root.GetProperty("data");
+        if (batch is not null)
+        {
+            var rows = ProjectSnapshots(data, batch);
+            if (rows is null) return (new("InvalidResponse"), null);
+            receive!(rows);
+            return (new("Connected"), null);
+        }
         return (code is null ? Permissions(data) : Snapshot(data, code), null);
+    }
+
+    // 只投影公开行情字段。单股停牌或缺失不能当作整批失败，不接受重复或未请求的代码。
+    internal static byte[]? ProjectSnapshots(JsonElement data, IReadOnlyList<string> codes)
+    {
+        var pending = codes.ToHashSet(StringComparer.Ordinal);
+        var rows = new List<object>();
+        foreach (var item in data.GetProperty("snapshot_list").EnumerateArray())
+        {
+            var code = item.GetProperty("code").GetString();
+            if (code is null || !pending.Remove(code)) return null;
+            decimal? Number(string key) => item.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.Null
+                ? value.GetDecimal() : null;
+            DateTimeOffset? Time(string key) => item.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.Null &&
+                value.GetInt64() > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(value.GetInt64()) : null;
+            var status = item.TryGetProperty("sec_status", out var state) ? state.GetString() : null;
+            rows.Add(new
+            {
+                Code = code, Status = status is "NORMAL" or "SUSPENDED" or "DELISTED" ? status : "UNKNOWN",
+                Price = Number("last_price"), Updated = Time("update_time"), Listed = Time("listing_date"),
+                Pe = Number("pe_ttm_ratio"), Pb = Number("pb_ratio"), Yield = Number("dividend_ratio_ttm") / 100m,
+                MarketCap = Number("total_market_val"), Turnover = Number("turnover")
+            });
+        }
+        return JsonSerializer.SerializeToUtf8Bytes(rows);
     }
 
     private static FutuResult Permissions(JsonElement data)

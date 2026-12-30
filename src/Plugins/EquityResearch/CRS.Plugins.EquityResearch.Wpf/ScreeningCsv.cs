@@ -4,7 +4,7 @@ using System.Text;
 
 namespace CRS.Plugins.EquityResearch.Wpf;
 
-internal static class ScreeningCsv
+internal static partial class ScreeningCsv
 {
     public static async Task ExportAsync(ScreeningClient client, RunSummary run, RowFilter filter, int total,
         string path, Action<int> progress, CancellationToken token)
@@ -16,7 +16,9 @@ internal static class ScreeningCsv
             await using (var writer = new StreamWriter(new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None),
                 new UTF8Encoding(true)))
             {
-                await writer.WriteLineAsync("筛选日,规则版本,运行编号,组合状态,名次,代码,名称,行业,结论,折价,股息率,PE TTM,PB MRQ,派息率,低谷股息率,周期复核,原因");
+                var hk = run.RunId.StartsWith("HK-", StringComparison.Ordinal);
+                if (hk) await writer.WriteLineAsync("报价日或目录日,规则版本,运行编号,名次,代码,名称,结论,股息率TTM,PE TTM,PB,总市值（港元）,当日成交额（港元）,报价时间（香港）,检查进度,原因");
+                else await writer.WriteLineAsync("筛选日,规则版本,运行编号,组合状态,名次,代码,名称,行业,结论,折价,股息率,PE TTM,PB MRQ,派息率,低谷股息率,周期复核,原因");
                 while (codes.Count < total)
                 {
                     var page = await client.RowsAsync(run.RunId, filter, codes.Count, token);
@@ -25,6 +27,15 @@ internal static class ScreeningCsv
                     {
                         token.ThrowIfCancellationRequested();
                         if (!codes.Add(row.Code)) throw new InvalidDataException();
+                        if (hk)
+                        {
+                            await writer.WriteLineAsync(string.Join(",", run.AsOf.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                                Cell(run.RuleVersion), Cell(run.RunId), row.Rank?.ToString(CultureInfo.InvariantCulture), Cell(row.Code),
+                                Cell(row.Name), Display.Conclusion(row), Ratio(row.DividendYield), row.PeTtm?.ToString(CultureInfo.InvariantCulture),
+                                row.PbMrq?.ToString(CultureInfo.InvariantCulture), row.MarketCap?.ToString(CultureInfo.InvariantCulture),
+                                row.Turnover?.ToString(CultureInfo.InvariantCulture), Cell(Display.Time(row.Updated)), Cell(new StockView(row).Review), Cell(row.Reason)));
+                            continue;
+                        }
                         var line = string.Join(",", run.AsOf.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                             Cell(run.RuleVersion), Cell(run.RunId), Cell(run.PreviewReason ?? (run.PortfolioBuilt ? "已建组合" : "仅清单")),
                             row.Rank?.ToString(CultureInfo.InvariantCulture), Cell(row.Code), Cell(row.Name),

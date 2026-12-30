@@ -42,10 +42,13 @@ internal partial class ScreeningPage
             var evidence = await client.SecurityAsync(id, view.Row.Code, token);
             evidenceCard = evidence;
             openedFromHolding = fromHolding;
+            EventTab.Visibility = ReportTab.Visibility = HongKong ? Visibility.Collapsed : Visibility.Visible;
             var checks = evidence.Checks.ToDictionary(c => c.Item);
             SecurityTitle.Text = $"{view.Row.Name}   {view.Row.Code}    ·    {view.Industry}";
             Valuation.Text = $"截至 {sourceRun.AsOf:yyyy-MM-dd}    上市 {evidence.ListDate?.ToString("yyyy-MM-dd") ?? "—"}    " +
                 $"收盘价 {Display.Number(evidence.Close)}    PE {view.Pe}    PB {view.Pb}    股息率 {view.Yield}    折价 {view.Discount}";
+            if (HongKong)
+                Valuation.Text = $"报价 {view.Updated}（香港）    价格 {Display.Number(evidence.Close)} 港元    上市 {evidence.ListDate?.ToString("yyyy-MM-dd") ?? "—"}    股息率 {view.Yield}";
             RuleSummary.Text = string.Join("      ", evidence.Rules.GroupBy(r => r.Outcome)
                 .Where(g => g.Key != Outcome.NotApplicable).Select(g => $"{Display.Result(g.Key)}  {g.Count()} 项"));
             Rules.ItemsSource = evidence.Rules.Select(r => new
@@ -54,16 +57,17 @@ internal partial class ScreeningPage
                 Tone = Display.Tone(Display.Result(r.Outcome)),
                 Badge = r.RuleId switch
                 {
+                    "H6" or "H7" => "人工检查",
                     "R11" when !view.Row.IsFinancial => "仅展示",
                     "R13" when !view.Row.IsFinancial => "人工检查",
                     _ => Display.Result(r.Outcome)
                 },
                 Value = Display.Value(r), Reason = Display.Basis(r, view.Row.IsFinancial, sourceRun.Parameters)
             }).ToArray();
-            EventHint.Text = evidence.Events.Length == 0 ? "暂无分红送转记录。" : "按除息日列示原始记录，股息率以 R7 的送转换算结果为准。";
+            EventHint.Text = ScreeningCsv.DividendReview(evidence, sourceRun.AsOf);
             Events.ItemsSource = evidence.Events.OrderByDescending(c => c.ExDate).Select(c => new
             {
-                Date = c.ExDate.ToString("yyyy-MM-dd"), Cash = Display.Number(c.DividendPerShare, "0.#######"),
+                Date = c.ExDate.ToString("yyyy-MM-dd") + (c.ExDate > sourceRun.AsOf ? " · 未到期" : ""), Cash = Display.Number(c.DividendPerShare, "0.#######"),
                 Bonus = Display.Number(c.BonusPerShare, "0.#######")
             }).ToArray();
             ReportHint.Text = evidence.Reports.Length == 0 ? "暂无年报记录。" :
@@ -81,9 +85,11 @@ internal partial class ScreeningPage
             drafts.Clear();
             Checklist.Items.Clear();
             foreach (var guide in CheckGuide.For(view.Row))
-                Checklist.Items.Add(new CheckView(guide.Item == CheckItem.Cycle
-                    ? guide with { Guide = guide.Guide + " " + Stress(evidence, sourceRun.AsOf) } : guide,
+            {
+                var reference = ScreeningCsv.Reference(view.Row, evidence, guide.Item, sourceRun.AsOf);
+                Checklist.Items.Add(new CheckView(guide with { Guide = (guide.Guide + " " + reference).Trim() },
                     checks.GetValueOrDefault(guide.Item)));
+            }
             Checklist.SelectedIndex = 0;
             UpdateCheckProgress();
             EvidenceTabs.SelectedIndex = 0;
@@ -151,6 +157,7 @@ internal partial class ScreeningPage
             Checklist.Items[index] = item with { Saved = saved };
             Checklist.SelectedIndex = index;
             UpdateCheckProgress();
+            UpdateReviewRow(card.RunId, card.Code);
             Message($"已保存“{item.Guide.Name}”的检查结论。");
         });
     }

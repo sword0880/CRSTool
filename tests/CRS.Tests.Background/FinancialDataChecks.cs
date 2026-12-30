@@ -76,9 +76,25 @@ internal static class FinancialDataChecks
         var quote = (await service.QueryFutuAsync("HK.00700", default)).Snapshot;
         Check(quote is { Price:363.2m, Suspended:true } && quote.Updated?.ToUnixTimeMilliseconds()==1782357937000);
         Check((await service.QueryFutuAsync("US.AAPL",default)).Status=="NoData");
+        var batch = new FinancialDatasetRequest(1, "hk-snapshots", ["HK.00700","HK.00005"]);
+        const string research = "crs.equity-research";
+        Check((await service.FetchDatasetAsync("other", batch, default)).Status == "Forbidden");
+        foreach (var invalid in new[] { batch with { Codes = ["US.AAPL"] }, batch with { Codes = ["HK.00700","HK.00700"] },
+            batch with { Tag = "other" }, batch with { Codes = [] }, batch with { Codes = ["HK.700"] } })
+            Check((await service.FetchDatasetAsync(research, invalid, default)).Status == "InvalidRequest");
+        handler.Body = """{"ret_code":0,"data":{"snapshot_list":[{"code":"HK.00005","last_price":68,"sec_status":"NORMAL","pe_ttm_ratio":8,"pb_ratio":0.8,"dividend_ratio_ttm":5.5,"total_market_val":10000000000,"turnover":35000000,"secret":"omit"}]}}""";
+        var reply = await service.FetchDatasetAsync(research, batch, default);
+        Check(reply.Status == "Ok");
+        using var doc = JsonDocument.Parse(reply.Response!);
+        var row = doc.RootElement[0];
+        Check(row.GetProperty("Yield").GetDecimal() == 0.055m && row.GetProperty("Code").GetString() == "HK.00005" &&
+            row.GetProperty("MarketCap").GetInt64()==10000000000 && row.GetProperty("Turnover").GetInt64()==35000000 &&
+            row.GetProperty("Pe").GetDecimal()==8 && row.GetProperty("Pb").GetDecimal()==0.8m && !row.TryGetProperty("secret", out _));
+        using var unexpected = JsonDocument.Parse("""{"snapshot_list":[{"code":"HK.09999"}]}""");
+        Check(FutuQuoteClient.ProjectSnapshots(unexpected.RootElement, batch.Codes) is null);
         handler.Body = """{"ret_code":-11,"ret_msg":"secret"}""";
         Check((await service.QueryFutuAsync(null,default)).Status=="RateLimited");
-        Check((await service.QueryFutuAsync(null,default)).Status=="RateLimited" && handler.Calls==5);
+        Check((await service.QueryFutuAsync(null,default)).Status=="RateLimited" && handler.Calls==6);
         Check(service.ReadFutu().Configuration.LastSuccess!=null && sources.Snapshot().Single(x=>x.Source=="FUTU").State=="Cooldown");
         Console.WriteLine("PASS 富途公钥、签名验签、权限与额度、停牌、空行情、独立限频和配置保护");
     }
@@ -106,7 +122,7 @@ internal static class FinancialDataChecks
             {
                 Check(request.Method==HttpMethod.Post && uri.AbsolutePath=="/api/v1.0/quote/snapshot");
                 var bytes = await request.Content!.ReadAsByteArrayAsync(token);
-                Check(System.Text.Encoding.UTF8.GetString(bytes) is """{"code_list":["HK.00700"]}""" or """{"code_list":["US.AAPL"]}""");
+                Check(System.Text.Encoding.UTF8.GetString(bytes) is """{"code_list":["HK.00700"]}""" or """{"code_list":["US.AAPL"]}""" or """{"code_list":["HK.00700","HK.00005"]}""");
                 content=time+"\nPOST\n/api/v1.0/quote/snapshot\n\n"+Convert.ToHexStringLower(SHA256.HashData(bytes));
             }
             using var rsa = RSA.Create();

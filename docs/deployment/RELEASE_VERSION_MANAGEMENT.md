@@ -24,11 +24,25 @@
 
 自动递增只修改选定组件的版本定义，通过普通 fast-forward push 写入 main，再把准确的提交 SHA 传给 Windows 构建、Linux 构建及签名、安装包验收和 GitHub Release。发布前再次检查版本占用。发布工作流之间与手动版本准备共用并发组；建议逐个发起发布。如果 main 在派发后变化或分支保护拒绝 push，工作流会停止；从最新 main 重新发起或使用下面的 PR 准备方式，不绕过分支保护。候选包（candidate）和 Desktop PR 验证不修改源码、不递增版本、不创建 Release。Worker / 插件非空 version 为精确断言，已占用时应清空后重新发起，而不是静默改变指定版本。
 
+## 本机开发版领先时的检查
+
+在已安装桌面和 Worker 的 Windows 开发机上，用 PowerShell 7.4 或以上运行以下命令。需要 GitHub CLI 能读取仓库发行记录、草稿和标签。
+
+```powershell
+./tools/release/Get-LocalHostReleasePlan.ps1 | Format-Table -AutoSize
+```
+
+脚本只读桌面安装回执、Worker 健康探测、当前工作树版本和 GitHub 记录。跨机器核对时可显式传入 `-DesktopVersion` 和 `-WorkerVersion`。使用其他仓库时传 `-Repository owner/repo`。
+
+- `Published` 为最新正式版，`Source` 为本地源码版本，`Installed` 为本机序号。计划发布的源码应与待发布 main 一致。
+- `Automatic` 估算普通发布的自动序号。若 `NeedsCustom` 为真，用下文的 Prepare CRS Release 将该宿主准备到 `Suggested`，再发布完整宿主。建议值沿用正式版本计算规则，额外把本机在用序号视作已占用。
+- 查询失败或发现当前版本只有标签、存在草稿冲突时，先解决对应问题。建议不保留版本号，也不证明插件兼容性，发布时仍须执行正式预检。
+
 ## 首次发布价值红利选股
 
 桌面 1.0.26 和 Worker 2.0.18 的正式标签缺少 `crs.equity-research` 注册信息。旧桌面无法发现该更新，旧 Worker 和其安装管理器也不支持这条通道。打包前先查看插件工作流摘要列出的缺失宿主。
 
-1. 从已合入通道登记和真实 Runner 解码测试的 main 准备正式宿主版本。若开发机版本高于自动递增值，用下节的 custom 准备高于已安装序号的版本。例：桌面本机 1.0.38、Worker 本机 2.0.55，正式版可分别选 1.0.39、2.0.56，仍需通过发布占用检查。
+1. 从已合入通道登记和真实 Runner 解码测试的 main 准备正式宿主版本。若开发机版本高于自动递增值，用下节的 custom 准备高于已安装序号的版本。例如桌面本机 1.0.39、Worker 本机 2.0.56，正式版可分别选 1.0.40、2.0.57，仍需通过发布占用检查。港股所需的目录与批量行情数据集由 Worker 宿主提供，首次上线需同时包含这两项能力。
 2. 依次正式发布缺失的完整 Desktop 和 Worker。Worker 需包含选股插件，部署时安装配套的新管理器。旧管理器即使升级过服务文件，也可能只认识国家队和雪球。
 3. 从最新 main 新建 Publish CRS Plugin 运行，选 `crs.equity-research`。工作流按正式标签检查通道，按完整 Worker 已带版本选取更高插件版本，并在合并后的隔离进程里验证 Parquet 导入。
 

@@ -23,10 +23,8 @@ internal partial class ScreeningPage : UserControl
         InitializeComponent();
         this.client = client;
         this.lifetime = lifetime;
-        SetColumns(Stocks, ("名次", "Row.Rank"), ("代码", "Row.Code"), ("名称", "Row.Name"),
-            ("筛选状态", "Badge"), ("原因", "Reason"), ("折价", "Discount"), ("股息率", "Yield"),
-            ("行业", "Industry"), ("PE TTM", "Pe"), ("PB MRQ", "Pb"), ("派息率", "Payout"), ("低谷股息率", "Trough"));
-        Stocks.FrozenColumnCount = 3;
+        SetStockColumns();
+        Market.SelectionChanged += (_, _) => SwitchMarket();
         SetColumns(Counts, ("规则", "Rule"), ("不通过", "Failed"), ("数据缺失", "Missing"), ("未采集", "NotCollected"));
         SetColumns(Datasets, ("数据集", "Dataset"), ("最近成功（北京时间）", "LastSuccess"),
             ("行数", "Rows"), ("缺失", "Missing"), ("进度", "Progress"));
@@ -176,13 +174,19 @@ internal partial class ScreeningPage : UserControl
         portfolio = null;
         Holdings.ItemsSource = null;
         PortfolioHint.Text = "暂无影子组合。";
-        AsOf.Text = "沪深 A 股    ·    仅供研究";
+        ExportChecks.IsEnabled = false;
+        AsOf.Text = HongKong ? "港股 · 港元柜台    ·    仅供研究" : "沪深 A 股    ·    仅供研究";
         Total.Text = Eligible.Text = Missing.Text = "—";
         Portfolio.Text = Parameters.Text = ChangeHint.Text = CoverageHint.Text = "";
         EligibleRate.Text = "";
         Notice.Visibility = Visibility.Collapsed;
         Counts.ItemsSource = Changes.ItemsSource = Datasets.ItemsSource = null;
         ResetRows();
+        if (HongKong)
+        {
+            await RefreshHongKongAsync(token);
+            return;
+        }
         var summary = await client.LatestAsync(token);
         if (summary is not null)
         {
@@ -227,6 +231,7 @@ internal partial class ScreeningPage : UserControl
             summary.Missing > summary.Total || (summary.PortfolioBuilt && summary.PreviewReason is not null))
             throw new InvalidDataException();
         AsOf.Text = $"数据截至 {summary.AsOf:yyyy-MM-dd}    ·    {summary.RuleVersion}    ·    仅供研究";
+        ExportChecks.IsEnabled = summary.Eligible > 0;
         Total.Text = summary.Total.ToString("N0");
         Eligible.Text = summary.Eligible.ToString("N0");
         EligibleRate.Text = summary.Total > 0 ? Display.Percent((decimal)summary.Eligible / summary.Total) : "";
@@ -250,7 +255,7 @@ internal partial class ScreeningPage : UserControl
     }
 
     private RowFilter Filter => new((RowScope)Scope.SelectedIndex, CycleOnly.IsChecked == true,
-        Scope.SelectedIndex == 0 ? null : (FailedRule.SelectedItem as ComboBoxItem)?.Tag as string);
+        Scope.SelectedIndex == 0 ? null : (FailedRule.SelectedItem as ComboBoxItem)?.Tag as string, search);
 
     private void ResetRows()
     {
@@ -282,7 +287,7 @@ internal partial class ScreeningPage : UserControl
         else if (previousOffsets.Count > 0) previousOffsets.Pop();
         page = data;
         Stocks.Columns.OfType<DataGridTextColumn>().Single(c => c.Binding is Binding { Path.Path: "Reason" }).Visibility =
-            Filter.Scope == RowScope.Eligible ? Visibility.Collapsed : Visibility.Visible;
+            !HongKong && Filter.Scope == RowScope.Eligible ? Visibility.Collapsed : Visibility.Visible;
         Stocks.ItemsSource = data.Rows.Select(r => new StockView(r)).ToArray();
         Stocks.SelectedIndex = data.Rows.Length == 0 ? -1 : 0;
         if (Stocks.SelectedItem is not null) Stocks.ScrollIntoView(Stocks.SelectedItem);
@@ -305,7 +310,7 @@ internal partial class ScreeningPage : UserControl
         if (page is null || run is null) return;
         var dialog = new SaveFileDialog
         {
-            FileName = $"价值红利选股-{run.AsOf:yyyyMMdd}.csv", Filter = "CSV 文件|*.csv", DefaultExt = ".csv"
+            FileName = $"价值红利选股-{(HongKong ? "港股" : "A股")}-{run.AsOf:yyyyMMdd}.csv", Filter = "CSV 文件|*.csv", DefaultExt = ".csv"
         };
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         await ExecuteAsync("准备导出…", async token =>

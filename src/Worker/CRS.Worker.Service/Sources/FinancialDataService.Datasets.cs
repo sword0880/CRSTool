@@ -19,6 +19,15 @@ public sealed partial class FinancialDataService
     public async Task<FinancialDataReply> FetchDatasetAsync(string caller, FinancialDatasetRequest request, CancellationToken token)
     {
         if (request.Version != FinancialDatasetRequest.CurrentVersion) return new("UnsupportedVersion");
+        if (request.Dataset == "hk-tickers")
+        {
+            if (caller != ResearchPluginId) return new("Forbidden");
+            if (request.Codes is not { Count: 0 } || request.Report is not null || request.Period is not null ||
+                request.Limit is not null || request.Offset is not null || request.Tag is not null) return new("InvalidRequest");
+            return await HongKongDirectoryAsync(token);
+        }
+        if (request.Dataset == "hk-snapshots")
+            return caller == ResearchPluginId ? await HongKongSnapshotsAsync(request, token) : new("Forbidden");
         var path = DatasetPath(request);
         return path is null ? new("InvalidRequest") : await FetchPathAsync(caller, path, token);
     }

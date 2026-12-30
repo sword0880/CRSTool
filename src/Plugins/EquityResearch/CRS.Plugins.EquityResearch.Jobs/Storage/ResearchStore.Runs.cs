@@ -58,7 +58,7 @@ internal sealed partial class ResearchStore
     public RunSummary? ReadRun(string? runId)
     {
         var json = runId is null
-            ? Scalar("SELECT summary FROM screening_run ORDER BY created_utc DESC LIMIT 1") as string
+            ? Scalar("SELECT summary FROM screening_run WHERE run_id NOT LIKE 'HK-%' ORDER BY created_utc DESC LIMIT 1") as string
             : Scalar("SELECT summary FROM screening_run WHERE run_id=$id", null, ("$id", runId)) as string;
         return json is null ? null : JsonSerializer.Deserialize<RunSummary>(json, ScreeningProtocol.Json);
     }
@@ -80,14 +80,26 @@ internal sealed partial class ResearchStore
         if (filter.CycleReviewOnly) where += " AND cycle_review=1";
         var parameters = new List<(string, object?)> { ("$run", runId), ("$offset", offset), ("$limit", limit) };
         if (filter.FailedRule is { } rule) { where += " AND instr(failed,$rule)>0"; parameters.Add(("$rule", "," + rule + ",")); }
+        if (!string.IsNullOrWhiteSpace(filter.Search))
+        {
+            where += " AND (instr(code,$search)>0 OR instr(upper(json_extract(row,'$.name')),$search)>0)";
+            parameters.Add(("$search", filter.Search.Trim().ToUpperInvariant()));
+        }
         var total = Convert.ToInt32(Scalar($"SELECT count(*) FROM screening_row WHERE run_id=$run AND {where}", null, [.. parameters]), CultureInfo.InvariantCulture);
         using var command = Command($"""
-            SELECT row FROM screening_row WHERE run_id=$run AND {where}
+            SELECT row,
+                (SELECT count(*) FROM manual_check m WHERE m.run_id=s.run_id AND m.code=s.code),
+                (SELECT count(*) FROM manual_check m WHERE m.run_id=s.run_id AND m.code=s.code AND decision!='Pass')
+            FROM screening_row s WHERE run_id=$run AND {where}
             ORDER BY rank IS NULL, rank, code LIMIT $limit OFFSET $offset
             """, null, [.. parameters]);
         using var reader = command.ExecuteReader();
         var rows = new List<StockRow>();
-        while (reader.Read()) rows.Add(JsonSerializer.Deserialize<StockRow>(reader.GetString(0), ScreeningProtocol.Json)!);
+        while (reader.Read())
+        {
+            var stock = JsonSerializer.Deserialize<StockRow>(reader.GetString(0), ScreeningProtocol.Json)!;
+            rows.Add(stock with { Reviewed = reader.GetInt32(1), Concerns = reader.GetInt32(2) });
+        }
         return new(runId, offset, total, rows.ToArray());
     }
 
@@ -120,6 +132,7 @@ internal sealed partial class ResearchStore
     /// <summary>复现用：取回某次运行的完整输入。</summary>
     public Core.ScreeningInput? ReadInput(string runId)
     {
+        if (runId.StartsWith("HK-", StringComparison.Ordinal)) return null;
         if (Scalar("SELECT input FROM screening_run WHERE run_id=$id", null, ("$id", runId)) is not byte[] blob) return null;
         using var source = new GZipStream(new MemoryStream(blob), CompressionMode.Decompress);
         return JsonSerializer.Deserialize<Core.ScreeningInput>(source);
@@ -178,7 +191,7 @@ internal sealed partial class ResearchStore
         ["keepRank"] = p.KeepRank, ["swapGap"] = p.SwapGap
     };
 
-    private static byte[] Compress(Core.ScreeningInput input)
+    private static byte[] Compress<T>(T input)
     {
         using var memory = new MemoryStream();
         using (var zip = new GZipStream(memory, CompressionLevel.Optimal, leaveOpen: true)) JsonSerializer.Serialize(zip, input);

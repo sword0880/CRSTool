@@ -225,7 +225,7 @@ internal static class Checks
         var clock = new FixedClock(new DateTimeOffset(AsOf.ToDateTime(new TimeOnly(21, 0)), TimeSpan.FromHours(8)));
         await using var session = EquityResearchBackgroundEntry.CreateSession(context, clock);
         await session.StartAsync(default);
-        Check(session.DescribeJobs().Count == 5 && session.DescribeJobs().Where(j => !j.ManualOnly).All(j => j.RequiresPlanCreation && !j.EnabledByDefault),
+        Check(session.DescribeJobs().Count == 6 && session.DescribeJobs().Where(j => !j.ManualOnly).All(j => j.RequiresPlanCreation && !j.EnabledByDefault),
             "任务默认关闭，等待管理员创建计划");
         var query = (IBackgroundQuerySession)session;
         var write = (IBackgroundPrivateDataSession)session;
@@ -276,6 +276,31 @@ internal static class Checks
             Removal = removal.Removal! with { Reason = ExitReason.DividendCancelled } }), default)).Error == "ExitConflict", "非分红依据不能确认取消分红");
         Check(Reply<HoldingExit>(await write.AccessPrivateDataAsync(Request(removal), default)).Data?.Evidence == "重大问题证据", "私有通道剔除");
         Check(Reply<object>(await write.AccessPrivateDataAsync(Request(removal), default)).Error == "ExitConflict", "重复剔除被拒绝");
+        async Task<HongKongStatus> Hk() =>
+            Reply<HongKongStatus>(await query.QueryAsync(Request(new(Operation.GetHongKong)), default)).Data!;
+        context.HongKongError = "AuthorizationFailed";
+        Check((await session.ExecuteAsync("screen-hk", default)).Status == "AccessBlocked" &&
+            (await Hk()).Run is { RuleVersion: "hk-directory", Total: 1501, Eligible: 0 }, "富途不可用只保留目录");
+        context.HongKongError = null;
+        Check((await session.ExecuteAsync("screen-hk", default)).Status == "Succeeded", "港股批量任务");
+        var hk = (await Hk()).Run!;
+        Check(hk.Total == 1501 && hk.Eligible == 1497 && hk.Missing == 2 && !hk.PortfolioBuilt &&
+            context.Calls.Where(c => c.Dataset == "hk-snapshots").All(c => c.Codes.Count <= 80), "港股不混入缺报、停牌、异日报价或低股息");
+        var first = Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, hk.RunId)), default)).Data!.Rows[0];
+        Check(first.Code == "HK.00005" && first.DividendYield == .05m && first.MarketCap == 6e9m, "港股代码、金额和收益率");
+        var manual = new ScreeningRequest(Operation.SaveManualCheck, hk.RunId, first.Code, Check: new(CheckItem.Liquidity, Decision.Uncertain, "待核对"));
+        Check(Reply<SavedCheck>(await write.AccessPrivateDataAsync(Request(manual), default)).Data?.Check.Item == CheckItem.Liquidity,
+            "港股独立人工检查");
+        Check(Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, hk.RunId)), default)).Data!.Rows[0]
+            is { Reviewed: 1, Concerns: 1 }, "检查进度随清单返回");
+        Check(Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, hk.RunId,
+            Filter: new(RowScope.All, Search: "样本1501"))), default)).Data is { Total: 1 }, "按港股名称跨页查询");
+        context.HongKongError = "RateLimited";
+        Check((await session.ExecuteAsync("screen-hk", default)).Status == "RetryDeferred" &&
+            (await Hk()).Run!.RunId == hk.RunId, "限流不覆盖成功结果");
+        Check(Reply<RunSummary>(await query.QueryAsync(Request(new(Operation.GetRun)), default)).Data!.RunId == run.RunId &&
+            Reply<ShadowPortfolio>(await query.QueryAsync(Request(new(Operation.GetPortfolio)), default)).Data!.RunId == portfolio.RunId,
+            "港股任务不改变 A 股清单、持仓和证据卡");
         context.Stop = "RateLimited";
         Check((await session.ExecuteAsync("sync-universe", default)).Status == "RetryDeferred", "限流映射为延后重试");
         context.Stop = "AuthorizationFailed";
@@ -346,6 +371,7 @@ internal sealed class FakeGateway(string directory) : IBackgroundHostContext, IB
     public bool Valuations = true;
     public int TooLargeOver = int.MaxValue;
     public string? Stop;
+    public string? HongKongError;
     public readonly List<(string? Dataset, IReadOnlyList<string> Codes, int? Limit, string? Dump)> Calls = [];
     private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
 
@@ -361,6 +387,22 @@ internal sealed class FakeGateway(string directory) : IBackgroundHostContext, IB
         Calls.Add((request.Dataset, request.Codes, request.Limit, null));
         if (Stop is { } stop) return Task.FromResult(new FinancialDataReply(stop));
         if (request.Codes.Count > TooLargeOver) return Task.FromResult(new FinancialDataReply("PayloadTooLarge"));
+        if (request.Dataset == "hk-tickers")
+        {
+            using var stream = new MemoryStream();
+            using (var zip = new System.IO.Compression.GZipStream(stream, System.IO.Compression.CompressionLevel.Fastest, true))
+                JsonSerializer.Serialize(zip, Enumerable.Range(1,1501).ToDictionary(n => $"HK.{n:D5}", n => "样本" + n));
+            return Task.FromResult(new FinancialDataReply("Ok", stream.ToArray()));
+        }
+        if (request.Dataset == "hk-snapshots")
+        {
+            if (HongKongError != null) return Task.FromResult(new FinancialDataReply(HongKongError));
+            var time = new DateTimeOffset(2027, 5, 6, 8, 0, 0, TimeSpan.Zero);
+            var rows = request.Codes.Where(c => c != "HK.00001").Reverse().Select(c =>
+                new HongKongQuote(c, c == "HK.00002" ? "SUSPENDED" : "NORMAL", 10, c == "HK.00003" ? time.AddDays(-1) : time,
+                    time.AddYears(-4), 8, 1, c == "HK.00004" ? .02m : .05m, 6e9m, 1e8m));
+            return Task.FromResult(new FinancialDataReply("Ok", JsonSerializer.SerializeToUtf8Bytes(rows)));
+        }
         object data = request.Dataset switch
         {
             "tickers" => new { item = Enumerable.Range(request.Offset ?? 0, Math.Max(0, Math.Min(request.Limit ?? 0, Tickers - (request.Offset ?? 0))))

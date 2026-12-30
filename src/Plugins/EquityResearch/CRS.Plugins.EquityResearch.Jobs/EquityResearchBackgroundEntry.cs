@@ -14,6 +14,7 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
     internal const string DumpsJob = "sync-dumps";
     internal const string FullDumpJob = "sync-dumps-full";
     internal const string FinancialsJob = "sync-financials";
+    internal const string HongKongJob = "screen-hk";
     internal const string ScreeningJob = "run-screening";
     private const string Zone = "China Standard Time";
     /// <summary>与 Worker 管道 128 KiB 帧保持余量，同雪球插件。</summary>
@@ -42,6 +43,7 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
             new(DumpsJob, "同步日线增量与分红送配", "0 0 21 ? * MON-FRI", Zone, false) { RequiresPlanCreation = true },
             new(FullDumpJob, "下载 10 年日线全量", "0 0 0 1 1 ? 2099", Zone, false, ManualOnly: true),
             new(FinancialsJob, "同步候选股年报与扣非 ROE", "0 0/30 21-23,0-7 * * ?", Zone, false) { RequiresPlanCreation = true },
+            new(HongKongJob, "同步港交所目录与富途港股筛选", "0 30 17 ? * MON-FRI", Zone, false) { RequiresPlanCreation = true },
             new(ScreeningJob, "运行价值红利筛选", "0 0 22 1-7 5 ?", Zone, false) { RequiresPlanCreation = true }
         ];
 
@@ -57,6 +59,17 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
         public async Task<BackgroundJobResult> ExecuteAsync(string jobId, CancellationToken cancellationToken)
         {
             if (context is not IBackgroundFinancialDatasetContext data) return new("Failed", "宿主不支持研究数据集，请升级 Worker。");
+            if (jobId == HongKongJob)
+            {
+                // 网络等待不占用库连接，港股采集期间允许读取 A 股和上次完成的批次。
+                async Task Save(Action<ResearchStore> write)
+                {
+                    await gate.WaitAsync(CancellationToken.None);
+                    try { write(store ?? throw new InvalidOperationException("研究库未启动。")); }
+                    finally { gate.Release(); }
+                }
+                return await HongKongScreen.RunAsync(data, clock, Save, cancellationToken);
+            }
             await gate.WaitAsync(cancellationToken);
             try
             {
@@ -146,6 +159,7 @@ internal static class ScreeningQueries
         if (store is null) return Error("NotStarted");
         return request.Operation switch
         {
+            Operation.GetHongKong => Encode(store.ReadHongKong()),
             Operation.GetPortfolio => Portfolio(store, request.RunId),
             Operation.RemoveHolding => Remove(store, request, clock),
             Operation.GetCoverage => Encode(Coverage(store)),
@@ -196,6 +210,7 @@ internal static class ScreeningQueries
         if (request.RunId is not { } runId || !store.RunExists(runId)) return Error("RunNotFound");
         if (request.Offset < 0 || request.Limit is < 1 or > ScreeningProtocol.PageSize) return Error("InvalidRequest");
         var filter = request.Filter ?? new(RowScope.All);
+        if (filter.Search is { Length: > 48 } || filter.Search?.Any(char.IsControl) == true) return Error("InvalidRequest");
         if (filter.FailedRule is { } rule && !System.Text.RegularExpressions.Regex.IsMatch(rule, @"\AR(1[0-5]|[1-9])\z")) return Error("InvalidRequest");
         // 按回复大小缩页，至少返回 1 行，保证 offset 能前进。
         for (var limit = request.Limit; ; limit = Math.Max(1, limit / 2))

@@ -9,19 +9,28 @@ internal static class Display
         "人工排查", "利润派息率", "低谷股息率"];
 
     public static string Rule(string id) =>
-        id.StartsWith('R') && int.TryParse(id.AsSpan(1), out var n) && n >= 1 && n <= Names.Length
-            ? $"{id}   {Names[n - 1]}" : id;
+        id switch
+        {
+            "H1" => "H1   报价与交易状态", "H2" => "H2   上市时长", "H3" => "H3   总市值",
+            "H4" => "H4   市盈率 TTM", "H5" => "H5   股息率 TTM", "H6" => "H6   市净率",
+            "H7" => "H7   当日成交额",
+            _ => id.StartsWith('R') && int.TryParse(id.AsSpan(1), out var n) && n >= 1 && n <= Names.Length
+            ? $"{id}   {Names[n - 1]}" : id
+        };
 
     public static string Number(decimal? value, string format = "#,##0.00") =>
         value?.ToString(format, CultureInfo.InvariantCulture) ?? "—";
     public static string Percent(decimal? value) => Number(value, "0.00%");
     public static string Time(DateTimeOffset? value) => value?.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm") ?? "—";
-    public static string Industry(StockRow row) =>
+    public static string Industry(StockRow row) => row.Code.StartsWith("HK.", StringComparison.Ordinal) ? "港股 · HKD" :
         (row.Industry ?? "行业未知") + (row.IsFinancial ? " · 金融" : "");
-    public static string Conclusion(StockRow row) => row.Eligible ? row.Rank is null ? "入选 · 未排名" : "入选" : "未入选";
+    public static string Conclusion(StockRow row) => row.Code.StartsWith("HK.", StringComparison.Ordinal)
+        ? row.Eligible ? "初筛通过" : row.Reason?.StartsWith("缺数据", StringComparison.Ordinal) == true ? "待补数据" : "未通过" : row.Eligible ? row.Rank is null ? "入选 · 未排名" : "入选" : "未入选";
 
     public static string Value(RuleFact fact) => fact.Value is null ? "—" : fact.RuleId switch
     {
+        "H1" or "H3" or "H7" => Number(fact.Value) + " 港元",
+        "H5" => Percent(fact.Value),
         "R3" or "R4" or "R10" or "R11" => Number(fact.Value) + " 元",
         "R7" or "R14" or "R15" => Percent(fact.Value),
         "R9" => Number(fact.Value) + "%",
@@ -31,6 +40,7 @@ internal static class Display
 
     public static string Parameter(string key, decimal value) => key.ToLowerInvariant() switch
     {
+        "minhkdcap" => $"市值 ≥ {Number(value / 1e8m)} 亿港元",
         "minmarketcap" => $"市值 ≥ {Number(value / 1e8m)} 亿元",
         "minturnover" => $"日均成交额 ≥ {Number(value / 10000m)} 万元",
         "maxpe" => $"PE ≤ {value}", "maxpb" => $"PB ≤ {value}",
@@ -97,6 +107,10 @@ internal static class Display
 
 internal sealed record StockView(StockRow Row)
 {
+    public string Review => $"{Row.Reviewed}/{CheckGuide.For(Row).Count()}" + (Row.Concerns > 0 ? $" · {Row.Concerns} 项关注" : "");
+    public string Cap => Display.Number(Row.MarketCap / 100000000m);
+    public string Turnover => Display.Number(Row.Turnover / 10000m);
+    public string Updated => Display.Time(Row.Updated);
     public string Industry => Display.Industry(Row);
     public string Badge => Row is { Eligible: true, CycleReview: true } ? "入选 · 复核" : Display.Conclusion(Row);
     public string Tone => Display.Tone(Badge);
@@ -113,6 +127,16 @@ internal sealed record CheckGuide(CheckItem Item, string Name, string Guide)
 {
     public static IEnumerable<CheckGuide> For(StockRow row)
     {
+        if (row.Code.StartsWith("HK.", StringComparison.Ordinal))
+        {
+            yield return new(CheckItem.Valuation, "估值与口径", "核对行业、报表币种、股份类别及 PB。非金融股参考 PB 不高于 1.5 倍，金融股注明适用口径。");
+            yield return new(CheckItem.Liquidity, "成交额", "快照只列当日成交额。请另核 20 个交易日平均成交额及停牌记录。");
+            yield return new(CheckItem.Profitability, "盈利质量", "核实扣除非经常性项目后的盈利和净资产回报率，核对会计年度。");
+            yield return new(CheckItem.CashFlow, "现金流覆盖", "核对三年经营净现金流减资本开支与实际股息，金融企业说明适用性。");
+            yield return new(CheckItem.NetDebt, "净现金", "核对受限存款和全部有息债务，统一报告币种，不能用负债合计替代。");
+            yield return new(CheckItem.Receivables, "应收款项", "比较应收账款与营收增速，核对应收账龄及减值。");
+            yield return new(CheckItem.Payout, "派息率与低谷", "核对三年普通派息率、五年最低 EPS 和特别股息，区分不同币种。");
+        }
         if (!row.IsFinancial)
         {
             yield return new(CheckItem.Goodwill, "商誉", "年报资产负债表 · 商誉是否不超过归母净资产的 30%？");
@@ -120,7 +144,9 @@ internal sealed record CheckGuide(CheckItem Item, string Name, string Guide)
             yield return new(CheckItem.RestrictedCash, "受限资金", "年报附注 · 记录受限比例，扣除后能否覆盖一年内到期的有息负债？");
             yield return new(CheckItem.Pledge, "大股东质押", "交易所公告、质押统计 · 控股股东质押比例是否不超过 50%？");
         }
-        yield return new(CheckItem.Dividend, "分红可持续", "年报、分红公告 · 是否借款或融资分红？核对分红所属年度和 R8 除息年。");
+        yield return new(CheckItem.Dividend, "分红可持续", row.Code.StartsWith("HK.", StringComparison.Ordinal)
+            ? "核对近三个完整自然年除息、普通与特别股息、股息币种、汇率及资金来源。记录披露易公告日期和出处。"
+            : "年报、分红公告 · 是否借款或融资分红？核对分红所属年度和 R8 除息年。");
         yield return new(CheckItem.OneOff, "一次性收益", "年报非经常性损益表 · 解释近三年扣非利润与归母利润的差异。");
         if (row.CycleReview)
             yield return new(CheckItem.Cycle, "周期股压力情景", "记录售价、单位成本、长协覆盖和扩产时间，区分披露值与假设。假设 EPS 再降 20%、派息率 40%，情景股息率能否达到 3%？请与 R7 分列。");

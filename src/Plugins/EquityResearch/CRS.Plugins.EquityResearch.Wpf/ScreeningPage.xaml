@@ -49,6 +49,12 @@
    <DockPanel x:Name="Overview">
     <DockPanel DockPanel.Dock="Top">
      <Button x:Name="Refresh" DockPanel.Dock="Right" Content="刷新" Click="RefreshClick" MinWidth="76" VerticalAlignment="Center"/>
+     <Button x:Name="RunScreen" DockPanel.Dock="Right" Click="RunScreenClick" Content="运行 A 股筛选"
+             Margin="8,0" VerticalAlignment="Center"/>
+     <ComboBox x:Name="Market" DockPanel.Dock="Right" SelectedIndex="0" MinWidth="138" Margin="8,0" VerticalAlignment="Center" AutomationProperties.Name="筛选市场">
+      <ComboBoxItem Content="沪深 A 股"/>
+      <ComboBoxItem Content="港股 · 港元柜台"/>
+     </ComboBox>
      <StackPanel>
       <TextBlock Text="价值红利选股" Style="{DynamicResource UiPageTitle}"/>
       <TextBlock x:Name="AsOf" Style="{DynamicResource UiHintText}" Margin="0,2,0,0"/>
@@ -58,13 +64,13 @@
      <UniformGrid Columns="4">
       <Border Style="{StaticResource Metric}" BorderThickness="0">
        <StackPanel>
-        <TextBlock Text="沪深 A 股  /  只" Style="{StaticResource MeasureLabel}"/>
+        <TextBlock x:Name="MarketTitle" Text="沪深 A 股  /  只" Style="{StaticResource MeasureLabel}"/>
         <TextBlock x:Name="Total" Style="{StaticResource MeasureValue}"/>
        </StackPanel>
       </Border>
       <Border Style="{StaticResource Metric}">
        <StackPanel>
-        <TextBlock Text="规则入选  /  只" Style="{StaticResource MeasureLabel}"/>
+        <TextBlock x:Name="EligibleTitle" Text="规则入选  /  只" Style="{StaticResource MeasureLabel}"/>
         <StackPanel Orientation="Horizontal">
          <TextBlock x:Name="Eligible" Style="{StaticResource MeasureValue}" Foreground="{DynamicResource BrandAccentBrush}"/>
          <TextBlock x:Name="EligibleRate" Style="{StaticResource MeasureLabel}" VerticalAlignment="Bottom" Margin="8,0,0,3" ToolTip="入选股占全部证券的比例"/>
@@ -79,7 +85,7 @@
       </Border>
       <Border Style="{StaticResource Metric}">
        <StackPanel>
-        <TextBlock Text="影子组合" Style="{StaticResource MeasureLabel}"/>
+        <TextBlock x:Name="PortfolioTitle" Text="影子组合" Style="{StaticResource MeasureLabel}"/>
         <TextBlock x:Name="Portfolio" Style="{DynamicResource UiSectionTitle}" Margin="0,7,0,0"/>
        </StackPanel>
       </Border>
@@ -89,13 +95,15 @@
             Padding="10,6" Background="{DynamicResource BrandStatusWarningSurfaceBrush}">
      <DockPanel>
       <TextBlock Text="仅供预览" Style="{DynamicResource UiStatusWarningText}" FontWeight="SemiBold" Margin="0,0,14,0"/>
-      <TextBlock x:Name="Preview" Style="{DynamicResource UiStatusWarningText}"/>
+      <TextBlock TextWrapping="Wrap" x:Name="Preview" Style="{DynamicResource UiStatusWarningText}"/>
      </DockPanel>
     </Border>
     <TabControl x:Name="Sections">
      <TabItem Header="筛选清单" Style="{DynamicResource UiWorkspaceTab}">
       <DockPanel Margin="8">
        <DockPanel DockPanel.Dock="Top" x:Name="Filters" Margin="0,2,0,10">
+        <Button x:Name="ExportChecks" Content="导出复核表" Click="ExportChecksClick" DockPanel.Dock="Right"
+                VerticalAlignment="Center" Margin="6,0,0,0" ToolTip="导出本批次全部入选股的检查进度、依据与待核项目"/>
         <Button x:Name="Export" DockPanel.Dock="Right" Click="ExportClick" ToolTip="导出符合当前筛选条件的所有页" VerticalAlignment="Center">
          <StackPanel Orientation="Horizontal">
           <Path Data="M8,0 L8,10 M4,6 L8,10 12,6 M1,10 L1,14 15,14 15,10" StrokeThickness="1.4" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -112,6 +120,9 @@
        </DockPanel>
        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
         <Button x:Name="Open" Content="查看证据卡" Click="OpenClick" Style="{DynamicResource UiPrimaryButton}"/>
+        <TextBox x:Name="SearchText" Width="154" Margin="12,0,5,0" MaxLength="48" VerticalAlignment="Center"
+                 AutomationProperties.Name="证券代码或名称" ToolTip="输入证券代码或名称，回车查询，清空后再查询可重置" KeyDown="SearchKeyDown"/>
+        <Button Content="查找" Click="SearchClick" VerticalAlignment="Center"/>
         <Button DockPanel.Dock="Right" x:Name="Next" Click="NextClick" Content="下一页" Margin="8,0,0,0"/>
         <Button DockPanel.Dock="Right" x:Name="Previous" Click="PreviousClick" Content="上一页" Margin="8,0,0,0"/>
         <TextBlock x:Name="Range" VerticalAlignment="Center" HorizontalAlignment="Right" Style="{DynamicResource UiHintText}"/>
@@ -132,11 +143,11 @@
      </TabItem>
      <TabItem Header="数据覆盖" Style="{DynamicResource UiWorkspaceTab}">
       <DockPanel Margin="8">
-       <TextBlock DockPanel.Dock="Top" x:Name="CoverageHint" Style="{DynamicResource UiHintText}" Margin="0,0,0,8"/>
+       <TextBlock DockPanel.Dock="Top" x:Name="CoverageHint" TextWrapping="Wrap" Style="{DynamicResource UiHintText}" Margin="0,0,0,8"/>
        <DataGrid x:Name="Datasets" Style="{DynamicResource UiDenseDataGrid}" AutomationProperties.Name="数据覆盖情况"/>
       </DockPanel>
      </TabItem>
-     <TabItem Header="影子组合" Style="{DynamicResource UiWorkspaceTab}">
+     <TabItem x:Name="PortfolioTab" Header="影子组合" Style="{DynamicResource UiWorkspaceTab}">
       <DockPanel Margin="8">
        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
         <Button DockPanel.Dock="Right" x:Name="OpenHolding" Content="查看建仓证据" Click="OpenClick"
@@ -147,7 +158,7 @@
                  MouseDoubleClick="StockDoubleClick" PreviewKeyDown="StockKeyDown" RowHeight="NaN" MinRowHeight="33"/>
       </DockPanel>
      </TabItem>
-     <TabItem Header="组合变化" Style="{DynamicResource UiWorkspaceTab}">
+     <TabItem x:Name="ChangeTab" Header="组合变化" Style="{DynamicResource UiWorkspaceTab}">
       <DockPanel Margin="8">
        <TextBlock DockPanel.Dock="Top" x:Name="ChangeHint" Style="{DynamicResource UiHintText}" Margin="0,0,0,8"/>
        <DataGrid x:Name="Changes" Style="{DynamicResource UiDenseDataGrid}" RowHeight="NaN" MinRowHeight="33" AutomationProperties.Name="影子组合变化"/>
@@ -160,7 +171,7 @@
      <Button DockPanel.Dock="Right" Content="返回清单" Click="BackClick" x:Name="Back" VerticalAlignment="Center"/>
      <StackPanel>
       <TextBlock x:Name="SecurityTitle" Style="{DynamicResource UiPageTitle}"/>
-      <TextBlock x:Name="Valuation" Style="{DynamicResource UiBodyText}" Margin="0,6,0,0"/>
+      <TextBlock x:Name="Valuation" TextWrapping="Wrap" Style="{DynamicResource UiBodyText}" Margin="0,6,0,0"/>
      </StackPanel>
     </DockPanel>
     <TabControl x:Name="EvidenceTabs">
@@ -170,13 +181,13 @@
        <DataGrid x:Name="Rules" Style="{DynamicResource UiDenseDataGrid}" RowHeight="NaN" MinRowHeight="33" AutomationProperties.Name="规则证据"/>
       </DockPanel>
      </TabItem>
-     <TabItem Header="分红送转" Style="{DynamicResource UiWorkspaceTab}">
+     <TabItem x:Name="EventTab" Header="分红送转" Style="{DynamicResource UiWorkspaceTab}">
       <DockPanel Margin="8">
-       <TextBlock x:Name="EventHint" DockPanel.Dock="Top" Style="{DynamicResource UiHintText}" Margin="0,0,0,8"/>
+       <TextBlock x:Name="EventHint" TextWrapping="Wrap" DockPanel.Dock="Top" Style="{DynamicResource UiHintText}" Margin="0,0,0,8"/>
        <DataGrid x:Name="Events" Style="{DynamicResource UiDenseDataGrid}" AutomationProperties.Name="除息与送转记录"/>
       </DockPanel>
      </TabItem>
-     <TabItem Header="年报与现金流" Style="{DynamicResource UiWorkspaceTab}">
+     <TabItem x:Name="ReportTab" Header="年报与现金流" Style="{DynamicResource UiWorkspaceTab}">
       <DockPanel Margin="8">
        <TextBlock x:Name="ReportHint" DockPanel.Dock="Top" Style="{DynamicResource UiHintText}" Margin="0,0,0,8"/>
        <DataGrid x:Name="Reports" Style="{DynamicResource UiDenseDataGrid}" AutomationProperties.Name="历年财务数据"/>
