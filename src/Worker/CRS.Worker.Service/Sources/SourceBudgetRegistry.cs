@@ -58,7 +58,7 @@ public sealed class SourceBudgetRegistry : IDisposable
         HithinkHttpClient.Host => "HITHINK",
         // 全市场文件的预签名下载与 API 分开冷却，下载失败不阻塞行情和报表请求。
         HithinkDumpClient.BudgetHost => "HITHINK-DUMP",
-        "www.hkex.com.hk" => "HKEX",
+        "www.hkex.com.hk" or "www1.hkexnews.hk" => "HKEX",
         FutuQuoteClient.Host => "FUTU",
         _ => throw new ArgumentException("来源域名尚未获准使用共享预算。", nameof(host))
     };

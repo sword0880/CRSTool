@@ -19,6 +19,8 @@ public sealed partial class FinancialDataService
     public async Task<FinancialDataReply> FetchDatasetAsync(string caller, FinancialDatasetRequest request, CancellationToken token)
     {
         if (request.Version != FinancialDatasetRequest.CurrentVersion) return new("UnsupportedVersion");
+        if (request.Dataset == "filings")
+            return caller == ResearchPluginId ? await FilingIndexAsync(request, token) : new("Forbidden");
         if (request.Dataset == "hk-tickers")
         {
             if (caller != ResearchPluginId) return new("Forbidden");

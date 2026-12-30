@@ -93,6 +93,7 @@
           "CRS.Worker.Abstractions": "[2.0.0, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.12, )",
           "Parquet.Net": "[6.1.0, )",
+          "PdfPig": "[0.1.16, )",
           "SQLitePCLRaw.bundle_e_sqlcipher": "[2.1.11, )"
         }
       },
@@ -124,6 +125,12 @@
         "dependencies": {
           "SQLitePCLRaw.core": "2.1.12"
         }
+      },
+      "PdfPig": {
+        "type": "CentralTransitive",
+        "requested": "[0.1.16, )",
+        "resolved": "0.1.16",
+        "contentHash": "qQcbsNMYVY+K5ELptax2S8thNMk0+rSQq3H/KdYj3LLcko8yTCz8y5KIvsKxIyAuTN0ZYNnfsZkM+0EvxTwHVA=="
       },
       "SQLitePCLRaw.bundle_e_sqlcipher": {
         "type": "CentralTransitive",

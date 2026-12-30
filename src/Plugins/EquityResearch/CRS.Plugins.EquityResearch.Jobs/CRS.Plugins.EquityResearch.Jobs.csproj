@@ -14,6 +14,8 @@
     <PackageReference Include="Microsoft.Data.Sqlite.Core" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlcipher" />
     <PackageReference Include="Parquet.Net" />
+    <PackageReference Include="PdfPig" />
+    <Compile Include="../../../Shared/CRS.Documents/Pdf/PdfTextPages.cs" Link="Import/PdfTextPages.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(WorkerPluginHostDirectory)' != ''">
     <Reference Include="$(WorkerPluginHostDirectory)/CRS.Worker.Abstractions.dll;$(WorkerPluginHostDirectory)/CRS.Common.dll" />
