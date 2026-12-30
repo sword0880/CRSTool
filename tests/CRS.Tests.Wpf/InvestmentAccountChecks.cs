@@ -10,22 +10,50 @@ using CRS.DesktopClient.Views.Pages;
 using CRS.DesktopClient.Views.Settings;
 using CRS.DesktopClient.ViewModels;
 using CRS.Infrastructure;
+using CRS.ExchangeRates;
+using CRS.Domain;
 using CRS.Worker.Ipc;
 
 internal static partial class WorkspaceWindowChecks
 {
+    private sealed class YearCases : FakeUseCases
+    {
+        public readonly List<(int Year, bool Refresh)> Reads = [];
+        public override Task<List<AppliedRate>> RatesAsync(int year, bool refresh)
+        {
+            Reads.Add((year, refresh));
+            return Task.FromResult<List<AppliedRate>>([new(year,"USD",7,"测试","","",null,null,false,true)]);
+        }
+    }
+
     internal static async Task AccountsAsync(string directory)
     {
         Directory.CreateDirectory(directory);
         var vault = new VaultInteractionChecks.FakeVault();
         await vault.CompleteEnrollmentAsync(true);
-        var shell = new ShellViewModel(new WorkspaceCases(),new SilentInteraction(),new SettingsViewChecks.Settings(),vault);
+        var cases = new YearCases();
+        var shell = new ShellViewModel(cases,new SilentInteraction(),new SettingsViewChecks.Settings(),vault);
         var window = new MainWindow(shell,startWorkspace:false){Width=1280,Height=800,ShowActivated=false};
         window.Show();
         try
         {
             // 首次启动时等待导航控件模板加载完毕，再等待账户页完成布局。
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            if (!window.Navigate("rates")) throw new Exception("无法打开汇率页");
+            await Task.Delay(350);
+            var yearPage=Find<ExchangeRatesPage>(window)!;
+            var yearInput=(Wpf.Ui.Controls.NumberBox)yearPage.FindName("YearInput");
+            await shell.ExchangeRates.PendingRead;
+            cases.Reads.Clear();
+            yearInput.SetCurrentValue(Wpf.Ui.Controls.NumberBox.ValueProperty,2018d);
+            yearInput.SetCurrentValue(Wpf.Ui.Controls.NumberBox.ValueProperty,2019d);
+            await shell.ExchangeRates.PendingRead;
+            if (!cases.Reads.SequenceEqual([(2019,false)]) || shell.ExchangeRates.Rates.Single().Year!=2019 ||
+                ((DataGrid)yearPage.FindName("RateRows")).Items.Count!=1) throw new Exception("切换年度没有自动显示最后选中的资料");
+            yearInput.SetCurrentValue(Wpf.Ui.Controls.NumberBox.ValueProperty,2020d);
+            await shell.ExchangeRates.RefreshCommand.ExecuteAsync(null);
+            await shell.ExchangeRates.PendingRead;
+            if (!cases.Reads.SequenceEqual([(2019,false),(2020,true)])) throw new Exception("显式更新重复触发年度查询");
             if (!window.Navigate("accounts")) throw new Exception("无法打开投资账户");
             var deadline=System.Diagnostics.Stopwatch.StartNew();
             while (Find<InvestmentAccountsPage>(window) is not {IsLoaded:true,ActualWidth:>0} && deadline.ElapsedMilliseconds<10000)
@@ -79,7 +107,15 @@ internal static partial class WorkspaceWindowChecks
                 Coverage="现金折美元",Lines=[new("持仓","US.DEMO","LONG STOCK","USD",30,Value:3000),
                 new("持仓","HK.00700","LONG STOCK","HKD",100,Value:40000),new("余额","","现金折合","USD",Value:7000),
                 new("成交","US.DEMO","BUY OK","USD",30,100,Time:"2025-01-01 13:30:00")]};
+            vm.ReadValuationQuote=(date,_)=>Task.FromResult<CentralParityQuote?>(new(date.AddDays(1),7m,.875m));
+            await vm.LoadRatesAsync([a,b],default);
             vm.Display([a,b]);
+            if (vm.Rates.Any(x=>x.Rate!="—" || x.QuoteDate!="—")) throw new Exception("误用了未来报价或券商汇率");
+            var reads=0;
+            vm.ReadValuationQuote=(date,_)=>{reads++;return Task.FromResult<CentralParityQuote?>(new(date.AddDays(-1),7m,.875m));};
+            await vm.LoadRatesAsync([a,b],default);
+            vm.Display([a,b]);
+            if (reads!=1 || vm.Rates.Any(x=>x.QuoteDate!=day.AddDays(-1).ToString("yyyy-MM-dd"))) throw new Exception("资产日未合并查询或报价日期错误");
             if (vm.Net!="CNY 175,000.00" || vm.Securities!="CNY 70,000.00" || vm.Cash!="CNY 105,000.00" ||
                 vm.Combined.Single(x=>x.Symbol=="US.DEMO") is not {Quantity:"50.00",Report:"CNY 35,000.00"})
                 throw new Exception("跨账户折算或数量错误");
@@ -116,15 +152,14 @@ internal static partial class WorkspaceWindowChecks
             tabs.SelectedIndex=6;
             window.Width=1040;
             await Task.Delay(350);
-            vm.RateDate=day;
-            vm.Usd="7.1";
-            vm.Hkd="0.875";
-            await vm.SaveRatesCommand.ExecuteAsync(null);
-            if (!vm.Net.StartsWith("CNY 177,500.00") || vault.AccountOptions.Rates.Length!=2) throw new Exception("手工汇率未生效");
+            vm.ReadValuationQuote=(date,_)=>Task.FromResult<CentralParityQuote?>(new(date,7.1m,.875m));
+            await vm.LoadRatesAsync([a,b],default);
+            await vm.SaveCurrencyCommand.ExecuteAsync(null);
+            if (!vm.Net.StartsWith("CNY 177,500.00") || vault.AccountOptions.Rates.Length!=0) throw new Exception("官方汇率未生效或写入账户");
             await Task.Delay(450);
             var rates=(DataGrid)page.FindName("RatesGrid");
             if (!rates.IsVisible || rates.Items.Count!=vm.Rates.Length ||
-                !rates.Items.OfType<ValuationRateRow>().Any(r=>r.Source=="手工" && r.Rate=="7.1"))
+                !rates.Items.OfType<ValuationRateRow>().Any(r=>r.Source=="官方中间价" && r.QuoteDate==r.Date && r.Rate=="7.1"))
                 throw new Exception("汇率表格未正确绑定");
             Capture(window,Path.Combine(directory,"rates.png"));
             vm.ApiAccount=vm.ApiAccounts.Last();
@@ -390,8 +425,8 @@ internal static partial class WorkspaceWindowChecks
             if (vm.SelectedTrade!=null || vm.FeeHint!="" || vm.OrderHint!="" || vm.QueryFeeCommand.CanExecute(null))
                 throw new Exception("锁定后残留订单费用");
             if (vm.Trades.Length!=0 || vm.Overview.Length!=0 || vm.Scopes.Length!=0 || vm.Combined.Length!=0 ||
-                vm.Rates.Length!=0 || vm.Usd!="" || vm.FileAccount!=null || vm.ApiAccount!=null) throw new Exception("锁定后残留");
-            Console.WriteLine("PASS WPF 跨账户合并、报告币切换、历史筛选、异日小计、汇率保存与富途关联");
+                vm.Rates.Length!=0 || vm.FileAccount!=null || vm.ApiAccount!=null) throw new Exception("锁定后残留");
+            Console.WriteLine("PASS WPF 跨账户合并、报告币切换、历史筛选、异日小计、共享官方报价日、切换年度与富途关联");
             Console.WriteLine("PASS 投资账户双券商文件、WPF 汇总与成交、账户筛选、金额遮罩、IBKR 设置与锁定清理");
         }
         finally { window.PrepareLock(); window.Close(); }

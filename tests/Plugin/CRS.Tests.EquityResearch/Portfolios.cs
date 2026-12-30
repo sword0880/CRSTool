@@ -17,6 +17,10 @@ internal static partial class Program
         var p1 = ValueDividendScreen.Run(Input(Stocks(18)) with { CurrentHoldings = [Code(2), Code(1)] });
         Check(!p1.PortfolioBuilt && p1.Changes.Count == 0 && p1.Portfolio.SequenceEqual(Codes(2)), "P1 不足最低数量保留旧组合");
 
+        var concentrated = ValueDividendScreen.Run(Input(Stocks(35, n => Stock(n, 1m, "A"))));
+        Check(!concentrated.PortfolioBuilt && concentrated.Portfolio.Count == 0 && concentrated.Changes.Count == 0,
+            "行业封顶后不足最低数量，不建组合");
+
         static string Group(int n) => ((char)('A' + (n - 1) / 5)).ToString();
         var p2 = ValueDividendScreen.Run(Input(Stocks(40, n => Stock(n, 1m, Group(n))).Reverse().ToArray()));
         Check(p2.PortfolioBuilt && p2.Portfolio.SequenceEqual(Codes(30)) &&
@@ -31,7 +35,10 @@ internal static partial class Program
         var keep = Codes(30).Select(c => new PortfolioChange(c, "Keep", "")).ToArray();
         var p4 = Swap(0.88m);
         Check(p4.Portfolio.SequenceEqual(Codes(29).Prepend(Code(31))) &&
-            p4.Changes.SequenceEqual([.. keep, new(Code(31), "Add", $"替换 {Code(30)}"), new(Code(30), "Replace", $"被 {Code(31)} 替换")]),
+            p4.Changes.Take(30).SequenceEqual(keep) && p4.Changes.Count == 32 &&
+            p4.Changes[30].Action == "Add" && p4.Changes[30].Reason.StartsWith($"替换 {Code(30)}，折价 ") &&
+            p4.Changes[31].Action == "Replace" && p4.Changes[31].Reason.StartsWith($"被 {Code(31)} 替换，折价 ") &&
+            p4.Changes[31].Reason.Contains("% → ") && p4.Changes[31].Reason.Contains("门槛 15 个百分点"),
             "P4 跨过换股缓冲，折价相同时替换名次靠后者");
         var p5 = Swap(0.92m);
         Check(p5.Portfolio.SequenceEqual(Codes(30)) && p5.Changes.SequenceEqual(keep), "P5 未跨过换股缓冲");

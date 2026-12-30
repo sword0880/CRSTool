@@ -1,5 +1,6 @@
 using Parquet;
 using Parquet.Schema;
+using Parquet.Data;
 
 namespace CRS.Plugins.EquityResearch.Jobs.Import;
 
@@ -32,22 +33,40 @@ internal static class DumpReader
         for (var group = 0; group < reader.RowGroupCount; group++)
         {
             using var rows = reader.OpenRowGroupReader(group);
-            var count = checked((int)rows.RowCount);
-            var codes = await Strings(rows, code, count, token);
-            var dates = await Numbers(rows, date, count, token);
-            var closes = await Numbers(rows, close, count, token);
-            var turnovers = await Numbers(rows, turnover, count, token);
-            var adjust = adjusted is null ? null : await Strings(rows, adjusted, count, token);
-            var money = currency is null ? null : await Strings(rows, currency, count, token);
-            for (var i = 0; i < count; i++)
+            // 实际全量文件单组超过 760 万行。先确定保留的下标，再逐列解码、投影和释放。
+            var indices = new List<int>();
+            var dates = new List<DateOnly>();
+            await VisitNumbers(rows, date, (i, ms) =>
+            {
+                if (ms is null) return;
+                var day = Day(ms.Value);
+                if (day < from) return;
+                indices.Add(i);
+                dates.Add(day);
+            }, token);
+            if (indices.Count == 0) continue;
+            // 仅首次十年大行组需要在列之间回收临时解压缓冲，避免独立 Runner 超过 1 GiB。
+            void ReleaseLargeColumn()
+            {
+                if (rows.RowCount >= 2_000_000) GC.Collect(2, GCCollectionMode.Forced, blocking: true);
+            }
+            ReleaseLargeColumn();
+            var codes = await Strings(rows, code, indices, token);
+            ReleaseLargeColumn();
+            var closes = await Numbers(rows, close, indices, token);
+            var turnovers = await Numbers(rows, turnover, indices, token);
+            ReleaseLargeColumn();
+            var adjust = adjusted is null ? null : await Strings(rows, adjusted, indices, token);
+            ReleaseLargeColumn();
+            var money = currency is null ? null : await Strings(rows, currency, indices, token);
+            ReleaseLargeColumn();
+            for (var i = 0; i < indices.Count; i++)
             {
                 token.ThrowIfCancellationRequested();
                 if (adjust?[i] is { } a && a != "none") throw new DumpFormatException("日线文件不是未复权价格。");
                 if (money?[i] is { } m && m != "CNY") throw new DumpFormatException("日线文件含非人民币价格。");
-                if (codes[i] is not { } c || !Stock(c) || dates[i] is not { } ms || closes[i] is not { } px || px <= 0) continue;
-                var day = Day(ms);
-                if (day < from) continue;
-                yield return new(c, day, px, turnovers[i] is { } t && t >= 0 ? t : 0);
+                if (codes[i] is not { } c || !Stock(c) || closes[i] is not { } px || px <= 0) continue;
+                yield return new(c, dates[i], px, turnovers[i] is { } t && t >= 0 ? t : 0);
             }
         }
     }
@@ -66,11 +85,12 @@ internal static class DumpReader
         {
             using var rows = reader.OpenRowGroupReader(group);
             var count = checked((int)rows.RowCount);
-            var codes = await Strings(rows, code, count, token);
-            var dates = await Numbers(rows, date, count, token);
-            var cashes = await Numbers(rows, cash, count, token);
-            var bonuses = await Numbers(rows, bonus, count, token);
-            var money = currency is null ? null : await Strings(rows, currency, count, token);
+            var indices = Enumerable.Range(0, count).ToArray();
+            var codes = await Strings(rows, code, indices, token);
+            var dates = await Numbers(rows, date, indices, token);
+            var cashes = await Numbers(rows, cash, indices, token);
+            var bonuses = await Numbers(rows, bonus, indices, token);
+            var money = currency is null ? null : await Strings(rows, currency, indices, token);
             for (var i = 0; i < count; i++)
             {
                 token.ThrowIfCancellationRequested();
@@ -102,47 +122,66 @@ internal static class DumpReader
     private static DataField? Optional(ParquetReader reader, string name) =>
         reader.Schema.GetDataFields().FirstOrDefault(f => f.Name == name);
 
-    private static async Task<string?[]> Strings(ParquetRowGroupReader rows, DataField field, int count, CancellationToken token)
+    private static async Task<string?[]> Strings(ParquetRowGroupReader rows, DataField field, IReadOnlyList<int> indices, CancellationToken token)
     {
-        // Parquet.Net 6 把 UTF-8 字符串列的 ClrType 报为 ReadOnlyMemory<char>，旧版本报为 string。
-        if (field.ClrType != typeof(string) && field.ClrType != typeof(ReadOnlyMemory<char>))
+        using var raw = await rows.ReadRawColumnDataBaseAsync(field, token);
+        if (raw is not RawColumnData<ReadOnlyMemory<char>> values)
             throw new DumpFormatException($"列 {field.Name} 不是字符串。");
-        var values = new string?[count];
-        await rows.ReadAsync(field, values.AsMemory(), null, token);
-        return values;
-    }
-
-    private static async Task<decimal?[]> Numbers(ParquetRowGroupReader rows, DataField field, int count, CancellationToken token)
-    {
-        var result = new decimal?[count];
-        if (field.ClrType == typeof(double)) await Read<double>(rows, field, count, result, x => double.IsFinite(x) ? (decimal)x : null, token);
-        else if (field.ClrType == typeof(float)) await Read<float>(rows, field, count, result, x => float.IsFinite(x) ? (decimal)x : null, token);
-        else if (field.ClrType == typeof(decimal)) await Read<decimal>(rows, field, count, result, x => x, token);
-        else if (field.ClrType == typeof(long)) await Read<long>(rows, field, count, result, x => x, token);
-        else if (field.ClrType == typeof(int)) await Read<int>(rows, field, count, result, x => x, token);
-        else throw new DumpFormatException($"列 {field.Name} 的类型 {field.ClrType.Name} 不是数值。");
+        var result = new string?[indices.Count];
+        var next = 0;
+        Visit(values, rows, field, (i, text) =>
+        {
+            if (next < indices.Count && indices[next] == i) result[next++] = text?.ToString();
+        }, token);
         return result;
     }
 
-    private static async Task Read<T>(ParquetRowGroupReader rows, DataField field, int count, decimal?[] result,
-        Func<T, decimal?> convert, CancellationToken token) where T : struct
+    private static async Task<decimal?[]> Numbers(ParquetRowGroupReader rows, DataField field, IReadOnlyList<int> indices, CancellationToken token)
     {
-        if (field.IsNullable)
+        var result = new decimal?[indices.Count];
+        var next = 0;
+        await VisitNumbers(rows, field, (i, value) =>
         {
-            var values = new T?[count];
-            await rows.ReadAsync(field, values.AsMemory(), null, token);
-            for (var i = 0; i < count; i++) result[i] = values[i] is { } v ? Safe(convert, v) : null;
-        }
-        else
-        {
-            var values = new T[count];
-            await rows.ReadAsync(field, values.AsMemory(), null, token);
-            for (var i = 0; i < count; i++) result[i] = Safe(convert, values[i]);
-        }
+            if (next < indices.Count && indices[next] == i) result[next++] = value;
+        }, token);
+        return result;
     }
 
-    private static decimal? Safe<T>(Func<T, decimal?> convert, T value)
+    private static async Task VisitNumbers(ParquetRowGroupReader rows, DataField field, Action<int, decimal?> accept, CancellationToken token)
     {
-        try { return convert(value); } catch (OverflowException) { return null; }
+        using var raw = await rows.ReadRawColumnDataBaseAsync(field, token);
+        switch (raw)
+        {
+            case RawColumnData<double> column: Read(column, x => double.IsFinite(x) ? (decimal)x : null); break;
+            case RawColumnData<float> column: Read(column, x => float.IsFinite(x) ? (decimal)x : null); break;
+            case RawColumnData<decimal> column: Read(column, x => x); break;
+            case RawColumnData<long> column: Read(column, x => x); break;
+            case RawColumnData<int> column: Read(column, x => x); break;
+            default: throw new DumpFormatException($"列 {field.Name} 的类型 {field.ClrType.Name} 不是数值。");
+        }
+
+        void Read<T>(RawColumnData<T> column, Func<T, decimal?> convert) where T : struct =>
+            Visit(column, rows, field, (i, value) =>
+            {
+                decimal? number = null;
+                try { if (value is { } v) number = convert(v); }
+                catch (OverflowException) { /* 不可表示的值按缺失处理。 */ }
+                accept(i, number);
+            }, token);
+    }
+
+    // Parquet 可空列只紧凑存放非空值。按定义级别恢复行号，不展开整列可空对象。
+    private static void Visit<T>(RawColumnData<T> raw, ParquetRowGroupReader rows, DataField field,
+        Action<int, T?> accept, CancellationToken token) where T : struct
+    {
+        var values = raw.Values;
+        var levels = field.IsNullable ? raw.DefinitionLevels : default;
+        var count = checked((int)rows.RowCount);
+        var index = 0;
+        for (var i = 0; i < count; i++)
+        {
+            if ((i & 8191) == 0) token.ThrowIfCancellationRequested();
+            accept(i, !field.IsNullable || levels[i] != 0 ? values[index++] : null);
+        }
     }
 }

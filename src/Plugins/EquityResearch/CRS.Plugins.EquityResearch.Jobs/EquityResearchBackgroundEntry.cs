@@ -82,6 +82,9 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
                 }
             }
             catch (GatewayStopException error) { return Result(error.Status); }
+            catch (Import.DumpFormatException) { return new("SourceSchemaChanged", "全市场文件的列、复权方式、币种或长度校验失败。"); }
+            catch (InvalidOperationException) when (jobId == ScreeningJob && store?.LatestBarDate() is null)
+            { return Result("NoBars"); }
             finally { gate.Release(); }
         }
 
@@ -95,7 +98,7 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
             "HostNotAllowed" or "InvalidUrl" => new("SourceSchemaChanged", "全市场文件下载地址变化，需要更新 Worker 白名单。"),
             "DiskFull" => new("Failed", "磁盘空间不足，无法下载全市场文件。"),
             "UniverseIncomplete" => new("Failed", "证券表数量异常偏少，未覆盖已有数据。"),
-            "NoBars" => new("Failed", "尚无日线，请先运行“下载 10 年日线全量”。"),
+            "NoBars" => new("Failed", "尚无日线，请先运行“同步日线增量与分红送配”，首次自动获取全量。"),
             _ => new("Failed", "数据网关返回 " + status)
         };
 

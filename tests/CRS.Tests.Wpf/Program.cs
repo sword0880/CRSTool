@@ -201,6 +201,7 @@ class FakeUseCases : IDesktopUseCases
     public virtual Task ExportPasswordProtectedAsync(string path,CalculationResult result,string fingerprint,CRS.Application.Abstractions.TaxDocumentFormat format,string password,CancellationToken cancellation=default)=>Task.CompletedTask;
     public virtual Task<string> RestoreEncryptedAsync(string path,string parentDirectory,string password,CancellationToken cancellation=default,SensitiveExportConsent? consent=null)=>Task.FromResult("synthetic-restored");
     public virtual Task DownloadAsync(string queryId,string token,DateOnly from,DateOnly to,string path,CancellationToken cancellation)=>Task.CompletedTask;
+    public virtual Task<List<AppliedRate>> RatesAsync(int year,bool refresh)=>RatesAsync(year);
     public Task<List<AppliedRate>> RatesAsync(int year)=>Task.FromResult(new List<AppliedRate>());
     public virtual IReadOnlyList<Trade> Trades(CalculationResult result)=>[];
     public IReadOnlyList<ReportSection> Sections(CalculationResult result,IReadOnlyList<ReviewNote> reviews)=>[new("税务汇总",TaxSummaryPresentation.Rows(result)),new("待复核",result.Issues)];

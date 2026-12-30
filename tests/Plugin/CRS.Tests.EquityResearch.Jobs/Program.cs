@@ -35,14 +35,14 @@ internal static class Checks
     {
         var file = Path.Combine(root, "bars.parquet");
         await WriteBarsAsync(file, [
-            ("600000.SH", AsOf, 10.5, 1e8), ("600000.SH", AsOf.AddDays(-100), 9.0, 1e8), ("830001.BJ", AsOf, 3.0, 1e6),
+            ("600001.SH", AsOf, double.NaN, 5e6), ("600000.SH", AsOf, 10.5, 1e8), ("600000.SH", AsOf.AddDays(-100), 9.0, 1e8), ("830001.BJ", AsOf, 3.0, 1e6),
             ("000001.SZ", AsOf, 0.0, 1e6)]);
         await using (var stream = File.OpenRead(file))
         {
             var bars = new List<DumpBar>();
             await foreach (var bar in DumpReader.ReadBarsAsync(stream, AsOf.AddDays(-60), default)) bars.Add(bar);
             Check(bars is [{ Code: "600000.SH", Close: 10.5m, Turnover: 100000000m }] && bars[0].Date == AsOf,
-                "日线：北京时间日期、只保留窗口内沪深股、丢弃非正价格");
+                "日线：北京时间日期、只保留窗口内沪深股、丢弃非正和缺失价格且后续各列行号不偏移");
         }
         await using (var stream = File.OpenRead(file))
         {
@@ -258,7 +258,7 @@ internal static class Checks
         await group.WriteAsync(f[1], rows.Select(_ => "CNY").ToArray());
         await group.WriteAsync(f[2], rows.Select(_ => adjust).ToArray());
         await group.WriteAsync(f[3], new ReadOnlyMemory<long>(rows.Select(r => Ms(r.Date)).ToArray()));
-        await group.WriteAsync(f[4], new ReadOnlyMemory<double?>(rows.Select(r => (double?)r.Close).ToArray()));
+        await group.WriteAsync(f[4], new ReadOnlyMemory<double?>(rows.Select(r => double.IsNaN(r.Close) ? null : (double?)r.Close).ToArray()));
         await group.WriteAsync(f[5], new ReadOnlyMemory<double?>(rows.Select(r => (double?)r.Turnover).ToArray()));
     }
 

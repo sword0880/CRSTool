@@ -37,6 +37,9 @@ public static class ValueDividendScreen
 
         var ranked = indices.Select(i => rows[i]).ToArray();
         var (portfolio, changes) = PortfolioBuilder.Build(snapshot, rows, ranked);
+        // 行业上限可能使实际可建仓数少于最低要求。
+        if (portfolio.Length < snapshot.Parameters.MinPortfolioSize)
+            return new(snapshot.AsOf, snapshot.RuleVersion, hash, rows, snapshot.CurrentHoldings, [], false);
         return new(snapshot.AsOf, snapshot.RuleVersion, hash, rows, portfolio, changes, true);
     }
 

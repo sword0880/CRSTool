@@ -48,6 +48,7 @@
     <ProjectReference Include="../../Plugins/NationalTeam/CRS.Plugins.NationalTeamWatch/CRS.Plugins.NationalTeamWatch.csproj" ReferenceOutputAssembly="false" Private="false" DevelopmentPlugin="true" />
     <ProjectReference Include="../../Plugins/NationalTeam/CRS.Plugins.NationalTeam.Jobs/CRS.Plugins.NationalTeam.Jobs.csproj" ReferenceOutputAssembly="false" Private="false" DevelopmentPlugin="true" />
     <ProjectReference Include="../../Plugins/CRS.Plugins.Demo/CRS.Plugins.Demo.csproj" ReferenceOutputAssembly="false" Private="false" DevelopmentPlugin="true" />
+    <ProjectReference Include="../../Plugins/EquityResearch/CRS.Plugins.EquityResearch.Jobs/CRS.Plugins.EquityResearch.Jobs.csproj" ReferenceOutputAssembly="false" Private="false" DevelopmentPlugin="true" />
     <ProjectReference Include="../../Plugins/EquityResearch/CRS.Plugins.EquityResearch.Wpf/CRS.Plugins.EquityResearch.Wpf.csproj" ReferenceOutputAssembly="false" Private="false" DevelopmentPlugin="true" />
     <ProjectReference Include="../../Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/CRS.Plugins.XueqiuWatch.Wpf.csproj" ReferenceOutputAssembly="false" Private="false" DevelopmentPlugin="true" />
     <ProjectReference Include="../../Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs/CRS.Plugins.XueqiuWatch.Jobs.csproj" ReferenceOutputAssembly="false" Private="false" DevelopmentPlugin="true" />

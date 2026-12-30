@@ -59,8 +59,10 @@ internal static class PortfolioBuilder
                 continue;
             held.Remove(lowest.Code);
             held.Add(candidate.Code, candidate);
-            changes.Add(new(candidate.Code, "Add", $"替换 {lowest.Code}"));
-            changes.Add(new(lowest.Code, "Replace", $"被 {candidate.Code} 替换"));
+            var reason = FormattableString.Invariant(
+                $"折价 {lowest.Discount:0.00%} → {candidate.Discount:0.00%}，提高 {(candidate.Discount - lowest.Discount) * 100:0.00} 个百分点，达到换股门槛 {p.SwapGap * 100:0.##} 个百分点");
+            changes.Add(new(candidate.Code, "Add", $"替换 {lowest.Code}，{reason}"));
+            changes.Add(new(lowest.Code, "Replace", $"被 {candidate.Code} 替换，{reason}"));
         }
 
         return (held.Values.OrderBy(s => s.Rank).Select(s => s.Code).ToArray(), changes);
