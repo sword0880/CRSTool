@@ -57,8 +57,10 @@ public sealed partial class FinancialDataService
             var now = DateTimeOffset.UtcNow;
             foreach (var item in tickets.Where(p => p.Value.Time < now.AddMinutes(-30))) tickets.TryRemove(item.Key, out _);
             if (tickets.Count > 1024) return new("RateLimited");
+            // 分派按事件保留，专项公告各取最近一份。避免把不同日期的持股状态拼成当前质押率。
             var selected = list.Where(f => f.Date >= from && f.Date <= date).DistinctBy(f => f.Url)
-                .OrderByDescending(f => f.Date).ToArray();
+                .OrderByDescending(f => f.Date).ThenByDescending(f=>f.Url,StringComparer.Ordinal)
+                .GroupBy(f=>f.Kind).SelectMany(g=>g.Key is "Pledge" or "Related" ? g.Take(1) : g).ToArray();
             if (selected.Length > 32) return new("PayloadTooLarge");
             return new("Ok",JsonSerializer.SerializeToUtf8Bytes(selected.Select(f =>
             {
@@ -86,33 +88,42 @@ public sealed partial class FinancialDataService
         var org = cached.Orgs[code];
         if (!Regex.IsMatch(org,@"\A[A-Za-z0-9]{1,50}\z")) throw new InvalidDataException();
         var list = new List<Filing>();
-        foreach (var annual in new[]{ true,false })
+        foreach (var (kind,term) in new[]{("Annual","category_ndbg_szsh"),("Distribution","实施"),("Pledge","质押"),("Related","关联交易")})
         {
+            var annual=kind=="Annual";
             var form = new Dictionary<string,string>
             {
                 ["stock"]=code+","+org, ["column"]="szse", ["tabName"]="fulltext", ["pageNum"]="1", ["pageSize"]="30",
                 ["seDate"]=FormattableString.Invariant($"{from:yyyy-MM-dd}~{date:yyyy-MM-dd}"),
-                ["sortName"]="time", ["sortType"]="desc", [annual ? "category" : "searchkey"]=annual ? "category_ndbg_szsh" : "实施"
+                ["sortName"]="time", ["sortType"]="desc", [annual ? "category" : "searchkey"]=term
             };
             using var doc = JsonDocument.Parse(await DisclosureAsync(CnSite+"/new/hisAnnouncement/query",token,form:form));
             var root=doc.RootElement;
             var total=root.GetProperty("totalAnnouncement").GetInt32();
             if (total==0) continue;
             var rows=root.GetProperty("announcements");
-            if (rows.GetArrayLength()!=total) throw new DisclosureException("IndexTruncated");
+            // 专项公告只查询按时间倒序的首页，不据此判定不存在相关风险。
+            if (rows.GetArrayLength()!=(kind is "Related" or "Pledge" ? Math.Min(30,total) : total))
+                throw new DisclosureException("IndexTruncated");
             foreach (var row in rows.EnumerateArray())
             {
                 if (Field(row,"secCode")!=code || Field(row,"orgId")!=org) throw new InvalidDataException();
                 var title=Title(Field(row,"announcementTitle"));
-                if (!Regex.IsMatch(title,annual ? @"20\d\d年?年度报告(?:全文)?(?:[（(](?:修订|更新|更正).{0,15}[）)])?$"
-                    : @"(?:分派|分配|派息|分红|派发).{0,12}实施公告$")) continue;
+                var relevant=kind switch
+                {
+                    "Annual"=>Regex.IsMatch(title,@"20\d\d年?年度报告(?:全文)?(?:[（(](?:修订|更新|更正).{0,15}[）)])?$"),
+                    "Pledge"=>Regex.IsMatch(title,@"(?:股份|股东|股票|股权).{0,40}质押.*公告"),
+                    "Related"=>title.Contains("关联交易") && title.Contains("公告") && !title.Contains("核查意见"),
+                    _=>Regex.IsMatch(title,@"(?:分派|分配|派息|分红|派发).{0,12}实施公告$")
+                };
+                if (!relevant) continue;
                 var path=Field(row,"adjunctUrl");
                 if (!Regex.IsMatch(path,@"\Afinalpage/20[0-9]{2}-[0-9]{2}-[0-9]{2}/[0-9]{8,15}\.PDF\z") ||
                     path.Split('/')[2]!=Field(row,"announcementId")+".PDF") throw new InvalidDataException();
                 var published = DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeMilliseconds(row.GetProperty("announcementTime").GetInt64())
                     .ToOffset(TimeSpan.FromHours(8)).Date);
                 if (published!=DateOnly.ParseExact(path.Split('/')[1],"yyyy-MM-dd",CultureInfo.InvariantCulture)) throw new InvalidDataException();
-                list.Add(new(annual?"Annual":"Distribution",title,published,"https://static.cninfo.com.cn/"+path));
+                list.Add(new(kind,title,published,"https://static.cninfo.com.cn/"+path));
             }
         }
         return list;
@@ -138,7 +149,9 @@ public sealed partial class FinancialDataService
             var title=Title(Field(r,"TITLE"));
             var kind=Regex.IsMatch(title,@"(?:年報|年度報告)(?:[（(].*?[）)])?$") ? "Annual"
                 : Regex.IsMatch(title,@"(?:全年|年度|末期)業績") ? "Results"
-                : Regex.IsMatch(title,@"股息|分派") ? "Distribution" : null;
+                : Regex.IsMatch(title,@"股息|分派") ? "Distribution"
+                : Regex.IsMatch(title,@"(?:股東|股份|股權).{0,32}(?:質押|抵押|押記)") ? "Pledge"
+                : Regex.IsMatch(title,@"關連交易|關聯交易") ? "Related" : null;
             if (kind is null) continue;
             var path=Field(r,"FILE_LINK");
             if (!Regex.IsMatch(path,@"\A/listedco/listconews/(?:sehk|gem)/20[0-9]{2}/[0-9]{4}/[0-9]{10,18}_c\.pdf\z",RegexOptions.IgnoreCase))

@@ -32,7 +32,8 @@ internal static class FilingSync
     public static async Task<BackgroundJobResult> RunAsync(ResearchGateway gateway, TimeProvider clock,
         Func<Action<ResearchStore>,Task> save, CancellationToken token)
     {
-        int done=0,failed=0,matched=0,different=0,pending=0;
+        int done=0,failed=0,matched=0,different=0,pending=0,alerts=0;
+        var started=clock.GetTimestamp();
         while (true)
         {
             token.ThrowIfCancellationRequested();
@@ -46,6 +47,12 @@ internal static class FilingSync
                 db.FilingState(next.Run,next.Code,"核实中",true);
             });
             if (card is null) break;
+            // 单轮主动让出执行槽，给宿主 15 分钟超时留出余量。未处理证券继续留在加密队列。
+            if (clock.GetElapsedTime(started)>=TimeSpan.FromMinutes(10))
+            {
+                await save(db=>db.FilingState(card.RunId,card.Code,"等待续跑",true));
+                return new("RetryDeferred",$"本轮处理 {done} 只，失败 {failed} 只，排雷提示 {alerts} 项。剩余证券待续跑。",TimeSpan.FromSeconds(15));
+            }
             var id=card.RunId;
             var code=card.Code;
             Task State(string status,bool retry=false) => save(db=>db.FilingState(id,code,status,retry));
@@ -61,21 +68,40 @@ internal static class FilingSync
                     pending++;done++;continue;
                 }
                 var documents=new List<FilingDocument>();
+                var gaps=new List<FilingFact>();
                 foreach(var source in index)
                 {
-                    var pdf=await ReadDocumentAsync(gateway,source.Ticket,token);
-                    var hash=Convert.ToHexString(SHA256.HashData(pdf));
-                    // 年报取前 50 页的财务概要，股息表与实施公告取前 5 页。
-                    var pages=PdfTextPages.Read(pdf,token).Take(source.Kind=="Distribution"?5:50).ToArray();
-                    documents.Add(new(source,hash,pages));
+                    var hash="";
+                    try
+                    {
+                        var pdf=await ReadDocumentAsync(gateway,source.Ticket,token);
+                        hash=Convert.ToHexString(SHA256.HashData(pdf));
+                        var limit=source.Kind switch { "Annual"=>700,"Distribution"=>5,_=>50 };
+                        var pages=PdfTextPages.Read(pdf,token).Take(limit).ToArray();
+                        var doc=new FilingDocument(source,hash,pages);
+                        if (!FinancialRisk.HasCode(doc,code)) throw new InvalidDataException();
+                        documents.Add(doc);
+                    }
+                    catch(GatewayStopException e) when (e.Status=="RateLimited") {throw;}
+                    catch(Exception e) when(e is not OperationCanceledException and not OutOfMemoryException)
+                    {
+                        gaps.Add(new("原件缺口","待核",hash==""?"下载或摘要验证失败":"未识别证券代码、文字层或文件超限",
+                            source.Title,source.Date,source.Url,hash,0,""));
+                    }
                 }
-                var facts=FilingVerifier.Verify(card,date,documents);
-                var agree=facts.Count(f=>f.Result=="一致");
-                var conflict=facts.Count(f=>f.Result=="有差异");
-                var missing=facts.Length-agree-conflict;
-                var status=$"已读 {documents.Count} 份 · 一致 {agree} · 有差异 {conflict} · 待核 {missing}";
-                if (!index.Any(f=>f.Kind=="Annual")) status+=" · 未找到年报";
-                if (!index.Any(f=>f.Kind=="Distribution")) status+=" · 未找到分派公告";
+                if(documents.Count==0) { await State("原件全部不可用，待重试"); failed++; continue; }
+                var risks=FinancialRisk.Scan(card,date,documents);
+                var financial=FilingVerifier.Verify(card,date,documents.Where(d=>d.Source.Kind is "Annual" or "Distribution" or "Results"));
+                FilingFact[] facts=[..risks,..gaps,..financial];
+                var agree=financial.Count(f=>f.Result=="一致");
+                var conflict=financial.Count(f=>f.Result=="有差异");
+                var missing=facts.Count(f=>f.Result=="待核");
+                var flagged=risks.Count(f=>f.Result is "重点关注" or "关注");
+                alerts+=flagged;
+                var status=$"已读 {documents.Count} 份 · 排雷提示 {flagged} · 一致 {agree} · 有差异 {conflict} · 待核 {missing}";
+                if (gaps.Count!=0) status+=$" · 原件缺口 {gaps.Count} 份";
+                if (!documents.Any(f=>f.Source.Kind=="Annual")) status+=" · 缺年报";
+                if (!documents.Any(f=>f.Source.Kind=="Distribution")) status+=" · 缺分派公告";
                 var review=new FilingReview(id,code,status,clock.GetUtcNow(),facts);
                 token.ThrowIfCancellationRequested();
                 await save(db=>db.FilingState(id,code,status,false,review));
@@ -97,6 +123,6 @@ internal static class FilingSync
                 await State(e is GatewayStopException error ? "披露来源不可用 · "+error.Status : "目录或原件校验、解析失败，待核");
             }
         }
-        return new(failed==0?"Succeeded":"Failed",$"处理 {done} 只，失败 {failed} 只。一致 {matched} 项，有差异 {different} 项，待核 {pending} 项。");
+        return new(failed==0?"Succeeded":"Failed",$"处理 {done} 只，失败 {failed} 只。排雷提示 {alerts} 项，一致 {matched} 项，有差异 {different} 项，待核 {pending} 项。");
     }
 }

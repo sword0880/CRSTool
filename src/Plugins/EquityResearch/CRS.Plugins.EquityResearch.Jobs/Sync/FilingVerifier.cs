@@ -27,7 +27,7 @@ internal static class FilingVerifier
     public static FilingFact[] Verify(Evidence evidence,DateOnly cutoff,IEnumerable<FilingDocument> documents)
     {
         var hk=evidence.Code.StartsWith("HK.",StringComparison.Ordinal);
-        var code=hk ? evidence.Code[3..].TrimStart('0') : evidence.Code[..6];
+        // 复用排雷模块的证券身份检查，年报代码有时只列在公司简介页。
         var records=new List<Observation>();
         var eligible=documents.Where(d=>d.Source.Date<=cutoff && d.Source.Date>cutoff.AddYears(-1))
             .OrderByDescending(d=>d.Source.Date).DistinctBy(d=>d.Source.Url).ToArray();
@@ -35,14 +35,12 @@ internal static class FilingVerifier
         foreach(var doc in eligible)
         {
             var source=doc.Source;
-            var head=string.Join("\n",doc.Pages.Take(4).Select(p=>p.Text));
+            var head=string.Join("\n",doc.Pages.Take(source.Kind=="Annual"?12:4).Select(p=>p.Text));
             var first=Compact(head);
             var year=Year(source.Title);
             void Add(string item,string result,string detail,int page=0,string text="",decimal? value=null,string? unit=null,decimal precision=0)
                 => records.Add(new(new(item,result,detail,Short(source.Title,90),source.Date,source.Url,doc.Hash,page,Short(text)),year,value,unit,precision));
-            var identity=hk ? $@"(?:股份代號|股票代號|證券代號|股份編號)\s*[:：]?\s*0*{code}(?!\d)"
-                : $@"(?:公司|证券|股票|A股)代码\s*[:：]?\s*{code}(?!\d)";
-            if (first.Length<20 || !(Find(head,identity).Success || Find(first,identity).Success))
+            if (first.Length<20 || !FinancialRisk.HasCode(doc,evidence.Code))
             {
                 Add("文件身份","待核",first.Length<20?"缺少文字层或原件读取失败":"原文未定位到对应证券代码");
                 continue;
