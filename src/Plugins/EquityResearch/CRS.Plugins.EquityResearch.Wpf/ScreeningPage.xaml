@@ -5,22 +5,60 @@
  <UserControl.Resources>
   <Style x:Key="MeasureLabel" TargetType="TextBlock">
    <Setter Property="FontSize" Value="12"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
    <Setter Property="Foreground" Value="{DynamicResource BrandTextHintBrush}"/>
   </Style>
   <Style x:Key="MeasureValue" TargetType="TextBlock">
    <Setter Property="FontFamily" Value="{DynamicResource UiNumberFont}"/>
-   <Setter Property="FontSize" Value="23"/>
+   <Setter Property="FontSize" Value="15"/>
    <Setter Property="FontWeight" Value="SemiBold"/>
    <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
-   <Setter Property="Margin" Value="0,2,0,0"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="Margin" Value="6,0,4,0"/>
   </Style>
-  <Style x:Key="Metric" TargetType="Border">
-   <Setter Property="Padding" Value="16,0"/>
-   <Setter Property="BorderBrush" Value="{DynamicResource BrandBorderSubtleBrush}"/>
-   <Setter Property="BorderThickness" Value="1,0,0,0"/>
+  <Style x:Key="MetricDivider" TargetType="Border">
+   <Setter Property="Margin" Value="16,0"/>
+   <Setter Property="Background" Value="{DynamicResource BrandBorderBrush}"/>
+   <Setter Property="Width" Value="1"/>
+   <Setter Property="Height" Value="14"/>
+  </Style>
+  <Style x:Key="MarketSegment" TargetType="ListBoxItem">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="FontSize" Value="13"/>
+   <Setter Property="Foreground" Value="{DynamicResource BrandTextSecondaryBrush}"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ListBoxItem">
+      <Border x:Name="Segment" Background="Transparent" CornerRadius="4" BorderThickness="1"
+              BorderBrush="Transparent" MinWidth="56" MinHeight="28">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Segment" Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/>
+       </Trigger>
+       <Trigger Property="IsSelected" Value="True">
+        <Setter TargetName="Segment" Property="Background" Value="{DynamicResource BrandSurfaceBrush}"/>
+        <Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource BrandAccentDarkBrush}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+       </Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True">
+        <Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/>
+       </Trigger>
+       <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="Segment" Property="Opacity" Value="0.55"/>
+        <Setter Property="Cursor" Value="Arrow"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
   </Style>
   <DataTemplate x:Key="VoiceButton">
-   <Button Content="{Binding Voice}" Click="StockVoiceClick" Padding="6,1" Margin="3,1"
+   <Button Content="{Binding Voice}" Click="StockVoiceClick" Padding="5,1" Margin="2,0"
+           VerticalAlignment="Center" HorizontalAlignment="Left" MinHeight="24" FontSize="12"
+           Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource BrandPortfolioBrush}"
            MaxWidth="170" ToolTip="{Binding VoiceTip}" AutomationProperties.Name="{Binding VoiceTip}"/>
   </DataTemplate>
   <DataTemplate x:Key="ResultBadge">
@@ -51,49 +89,71 @@
   </Grid.RowDefinitions>
   <Grid x:Name="Workspace">
    <DockPanel x:Name="Overview">
-    <DockPanel DockPanel.Dock="Top">
-     <Button x:Name="Refresh" DockPanel.Dock="Right" Content="刷新" Click="RefreshClick" MinWidth="76" VerticalAlignment="Center"/>
-     <Button x:Name="RunScreen" DockPanel.Dock="Right" Click="RunScreenClick" Content="运行 A 股筛选"
-             Margin="8,0" VerticalAlignment="Center"/>
-     <ComboBox x:Name="Market" DockPanel.Dock="Right" SelectedIndex="0" MinWidth="138" Margin="8,0" VerticalAlignment="Center" AutomationProperties.Name="筛选市场">
-      <ComboBoxItem Content="沪深 A 股"/>
-      <ComboBoxItem Content="港股 · 港元柜台"/>
-     </ComboBox>
-     <StackPanel>
-      <TextBlock Text="价值红利选股" Style="{DynamicResource UiPageTitle}"/>
-      <TextBlock x:Name="AsOf" Style="{DynamicResource UiHintText}" Margin="0,2,0,0"/>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+      <ListBox x:Name="Market" SelectedIndex="0" ItemContainerStyle="{StaticResource MarketSegment}"
+               AutomationProperties.Name="筛选市场" KeyboardNavigation.TabNavigation="Once">
+       <ListBox.Template>
+        <ControlTemplate TargetType="ListBox">
+         <Border Background="{DynamicResource BrandSurfaceAltBrush}" CornerRadius="6" Padding="2">
+          <ItemsPresenter/>
+         </Border>
+        </ControlTemplate>
+       </ListBox.Template>
+       <ListBox.ItemsPanel>
+        <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+       </ListBox.ItemsPanel>
+       <ListBoxItem Content="A股" ToolTip="沪深 A 股"/>
+       <ListBoxItem Content="港股" ToolTip="港股 · 港元柜台"/>
+       <ListBoxItem Content="美股" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="美股筛选暂未接入"/>
+      </ListBox>
+      <Button x:Name="RunScreen" Click="RunScreenClick" Style="{DynamicResource UiPrimaryButton}"
+              Width="32" Height="32" Padding="0" Margin="12,0,6,0" ToolTip="运行 A 股筛选"
+              AutomationProperties.Name="{Binding ToolTip,RelativeSource={RelativeSource Self}}">
+       <Path Data="M1,1 L12,8 1,15 Z" Fill="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"
+             Margin="2,0,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Button>
+      <Button x:Name="Refresh" Click="RefreshClick" Width="32" Height="32" Padding="0"
+              ToolTip="刷新筛选结果" AutomationProperties.Name="刷新筛选结果">
+       <Path Data="M14,6 A6.5,6.5 0 1 0 14,10 M14,1.5 V6 H9.5" StrokeThickness="1.6"
+             Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"
+             StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Button>
      </StackPanel>
+     <DockPanel VerticalAlignment="Center">
+      <TextBlock Text="价值红利选股" Style="{DynamicResource UiPageTitle}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+      <TextBlock x:Name="AsOf" Style="{DynamicResource UiHintText}" VerticalAlignment="Center"/>
+     </DockPanel>
     </DockPanel>
-    <Border DockPanel.Dock="Top" Style="{DynamicResource UiSurfaceCard}" Margin="0,12,0,10" Padding="0,11" CornerRadius="7">
-     <UniformGrid Columns="4">
-      <Border Style="{StaticResource Metric}" BorderThickness="0">
-       <StackPanel>
-        <TextBlock x:Name="MarketTitle" Text="沪深 A 股  /  只" Style="{StaticResource MeasureLabel}"/>
+    <Border x:Name="SummaryBar" DockPanel.Dock="Top" Margin="0,0,0,6" Padding="12,7" CornerRadius="6"
+            Background="{DynamicResource BrandSurfaceAltBrush}">
+     <DockPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
+       <TextBlock x:Name="PortfolioTitle" Text="影子组合" Style="{StaticResource MeasureLabel}"/>
+       <TextBlock x:Name="Portfolio" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
+      </StackPanel>
+      <WrapPanel VerticalAlignment="Center">
+       <StackPanel Orientation="Horizontal">
+        <TextBlock x:Name="MarketTitle" Text="共" Style="{StaticResource MeasureLabel}"/>
         <TextBlock x:Name="Total" Style="{StaticResource MeasureValue}"/>
+        <TextBlock Text="只" Style="{StaticResource MeasureLabel}"/>
        </StackPanel>
-      </Border>
-      <Border Style="{StaticResource Metric}">
-       <StackPanel>
-        <TextBlock x:Name="EligibleTitle" Text="规则入选  /  只" Style="{StaticResource MeasureLabel}"/>
-        <StackPanel Orientation="Horizontal">
-         <TextBlock x:Name="Eligible" Style="{StaticResource MeasureValue}" Foreground="{DynamicResource BrandAccentBrush}"/>
-         <TextBlock x:Name="EligibleRate" Style="{StaticResource MeasureLabel}" VerticalAlignment="Bottom" Margin="8,0,0,3" ToolTip="入选股占全部证券的比例"/>
-        </StackPanel>
+       <StackPanel Orientation="Horizontal">
+        <Border Style="{StaticResource MetricDivider}"/>
+        <TextBlock x:Name="EligibleTitle" Text="入选" Style="{StaticResource MeasureLabel}"/>
+        <TextBlock x:Name="Eligible" Style="{StaticResource MeasureValue}" Foreground="{DynamicResource BrandAccentBrush}"/>
+        <TextBlock Text="只" Style="{StaticResource MeasureLabel}"/>
+        <TextBlock x:Name="EligibleRate" Style="{StaticResource MeasureLabel}" Margin="8,0,0,0" ToolTip="入选股占全部证券的比例"/>
        </StackPanel>
-      </Border>
-      <Border Style="{StaticResource Metric}">
-       <StackPanel>
-        <TextBlock Text="数据缺失  /  只" Style="{StaticResource MeasureLabel}"/>
+       <StackPanel Orientation="Horizontal">
+        <Border Style="{StaticResource MetricDivider}"/>
+        <TextBlock Text="数据缺失" Style="{StaticResource MeasureLabel}"/>
         <TextBlock x:Name="Missing" Style="{StaticResource MeasureValue}"/>
+        <TextBlock Text="只" Style="{StaticResource MeasureLabel}"/>
        </StackPanel>
-      </Border>
-      <Border Style="{StaticResource Metric}">
-       <StackPanel>
-        <TextBlock x:Name="PortfolioTitle" Text="影子组合" Style="{StaticResource MeasureLabel}"/>
-        <TextBlock x:Name="Portfolio" Style="{DynamicResource UiSectionTitle}" Margin="0,7,0,0"/>
-       </StackPanel>
-      </Border>
-     </UniformGrid>
+      </WrapPanel>
+     </DockPanel>
     </Border>
     <Border DockPanel.Dock="Top" x:Name="Notice" Visibility="Collapsed" CornerRadius="4" Margin="0,0,0,8"
             Padding="10,6" Background="{DynamicResource BrandStatusWarningSurfaceBrush}">
@@ -105,30 +165,50 @@
     <TabControl x:Name="Sections" SelectionChanged="VoiceSelected">
      <TabItem Header="筛选清单" Style="{DynamicResource UiWorkspaceTab}">
       <DockPanel Margin="8">
-       <DockPanel DockPanel.Dock="Top" x:Name="Filters" Margin="0,2,0,10">
-        <Button x:Name="VerifyBatch" Content="核实入选股" Click="VerifyClick" DockPanel.Dock="Right" VerticalAlignment="Center"
+       <DockPanel DockPanel.Dock="Top" x:Name="Filters" Margin="0,0,0,6">
+        <Button x:Name="VerifyBatch" Content="核实入选股" Click="VerifyClick" DockPanel.Dock="Right" VerticalAlignment="Center" Padding="9,4" FontSize="13"
                 Margin="6,0,0,0" ToolTip="按筛选日核实全部入选股近一年年报和公告，执行五项财务排雷，需要管理员权限" IsEnabled="{Binding IsEnabled,ElementName=ExportChecks}"/>
-        <Button x:Name="ExportChecks" Content="导出复核表" Click="ExportChecksClick" DockPanel.Dock="Right"
+        <Button x:Name="ExportChecks" Content="导出复核表" Click="ExportChecksClick" DockPanel.Dock="Right" Padding="9,4" FontSize="13"
                 VerticalAlignment="Center" Margin="6,0,0,0" ToolTip="导出本批次全部入选股的检查进度、依据与待核项目"/>
-        <Button x:Name="Export" DockPanel.Dock="Right" Click="ExportClick" ToolTip="导出符合当前筛选条件的所有页" VerticalAlignment="Center">
+        <Button x:Name="Export" DockPanel.Dock="Right" Click="ExportClick" ToolTip="导出符合当前筛选条件的所有页" VerticalAlignment="Center" Padding="9,4" FontSize="13">
          <StackPanel Orientation="Horizontal">
           <Path Data="M8,0 L8,10 M4,6 L8,10 12,6 M1,10 L1,14 15,14 15,10" StrokeThickness="1.4" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center" Margin="0,0,7,0"/>
           <TextBlock Text="导出 CSV"/>
          </StackPanel>
         </Button>
         <WrapPanel VerticalAlignment="Center">
-         <ComboBox x:Name="Scope" SelectedIndex="0" Width="122" AutomationProperties.Name="筛选范围" Margin="0,0,10,0">
+         <ComboBox x:Name="Scope" SelectedIndex="0" Width="108" AutomationProperties.Name="筛选范围" Margin="0,2,8,2">
           <ComboBoxItem Content="入选股"/><ComboBoxItem Content="淘汰股"/><ComboBoxItem Content="全部证券"/>
          </ComboBox>
-         <ComboBox x:Name="FailedRule" Width="202" Margin="0,0,14,0" AutomationProperties.Name="淘汰规则"/>
-         <CheckBox x:Name="CycleOnly" Content="仅周期复核" Margin="0,0,16,0" VerticalAlignment="Center"/>
+         <ComboBox x:Name="FailedRule" Width="182" Margin="0,2,8,2" Visibility="Collapsed" AutomationProperties.Name="淘汰规则"/>
+         <StackPanel Orientation="Horizontal" Margin="0,2,6,2">
+          <Grid VerticalAlignment="Center">
+           <TextBox x:Name="SearchText" Width="148" MaxLength="48" KeyDown="SearchKeyDown"
+                    AutomationProperties.Name="证券代码或名称" ToolTip="输入证券代码或名称，回车查询，清空后再查询可重置"/>
+           <TextBlock Text="证券代码或名称" Margin="12,0,0,0" IsHitTestVisible="False">
+            <TextBlock.Style>
+             <Style TargetType="TextBlock" BasedOn="{StaticResource MeasureLabel}">
+              <Setter Property="Visibility" Value="Collapsed"/>
+              <Style.Triggers>
+               <DataTrigger Binding="{Binding Text,ElementName=SearchText}" Value="">
+                <Setter Property="Visibility" Value="Visible"/>
+               </DataTrigger>
+              </Style.Triggers>
+             </Style>
+            </TextBlock.Style>
+           </TextBlock>
+          </Grid>
+          <Button Click="SearchClick" Width="32" Height="32" Padding="0" Margin="4,0,0,0"
+                  VerticalAlignment="Center" ToolTip="查找证券" AutomationProperties.Name="查找证券">
+           <Path Data="M12,6.5 A5.5,5.5 0 1 1 1,6.5 A5.5,5.5 0 1 1 12,6.5 M10.5,10.5 L15,15"
+                 StrokeThickness="1.6" StrokeEndLineCap="Round" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/>
+          </Button>
+         </StackPanel>
+         <CheckBox x:Name="CycleOnly" Content="仅周期复核" Margin="0,2,10,2" VerticalAlignment="Center"/>
         </WrapPanel>
        </DockPanel>
        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
         <Button x:Name="Open" Content="查看证据卡" Click="OpenClick" Style="{DynamicResource UiPrimaryButton}"/>
-        <TextBox x:Name="SearchText" Width="154" Margin="12,0,5,0" MaxLength="48" VerticalAlignment="Center"
-                 AutomationProperties.Name="证券代码或名称" ToolTip="输入证券代码或名称，回车查询，清空后再查询可重置" KeyDown="SearchKeyDown"/>
-        <Button Content="查找" Click="SearchClick" VerticalAlignment="Center"/>
         <Button DockPanel.Dock="Right" x:Name="Next" Click="NextClick" Content="下一页" Margin="8,0,0,0"/>
         <Button DockPanel.Dock="Right" x:Name="Previous" Click="PreviousClick" Content="上一页" Margin="8,0,0,0"/>
         <TextBlock x:Name="Range" VerticalAlignment="Center" HorizontalAlignment="Right" Style="{DynamicResource UiHintText}"/>

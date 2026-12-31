@@ -41,7 +41,6 @@ internal partial class ScreeningPage : UserControl
         foreach (var i in Enumerable.Range(1, 14).Except([11, 13]))
             FailedRule.Items.Add(new ComboBoxItem { Content = Display.Rule($"R{i}"), Tag = $"R{i}" });
         FailedRule.SelectedIndex = 0;
-        FailedRule.IsEnabled = false;
         Scope.SelectionChanged += FilterChanged;
         FailedRule.SelectionChanged += FilterChanged;
         CycleOnly.Click += FilterChanged;
@@ -182,7 +181,8 @@ internal partial class ScreeningPage : UserControl
         ExportChecks.IsEnabled = false;
         AsOf.Text = HongKong ? "港股 · 港元柜台    ·    仅供研究" : "沪深 A 股    ·    仅供研究";
         Total.Text = Eligible.Text = Missing.Text = "—";
-        Portfolio.Text = Parameters.Text = ChangeHint.Text = CoverageHint.Text = "";
+        Portfolio.Text = "—";
+        Parameters.Text = ChangeHint.Text = CoverageHint.Text = "";
         EligibleRate.Text = "";
         Notice.Visibility = Visibility.Collapsed;
         Counts.ItemsSource = Changes.ItemsSource = Datasets.ItemsSource = null;
@@ -235,7 +235,7 @@ internal partial class ScreeningPage : UserControl
             summary.Eligible < 0 || summary.Eligible > summary.Total || summary.Missing < 0 ||
             summary.Missing > summary.Total || (summary.PortfolioBuilt && summary.PreviewReason is not null))
             throw new InvalidDataException();
-        AsOf.Text = $"数据截至 {summary.AsOf:yyyy-MM-dd}    ·    {summary.RuleVersion}    ·    仅供研究";
+        AsOf.Text = $"数据截至 {summary.AsOf:yyyy-MM-dd}    ·    仅供研究";
         ExportChecks.IsEnabled = summary.Eligible > 0;
         Total.Text = summary.Total.ToString("N0");
         Eligible.Text = summary.Eligible.ToString("N0");
@@ -244,7 +244,8 @@ internal partial class ScreeningPage : UserControl
         Portfolio.Text = summary.PortfolioBuilt ? "已建立" : summary.PreviewReason is null ? "仅候选清单" : "暂未建立";
         Preview.Text = summary.PreviewReason ?? "";
         Notice.Visibility = summary.PreviewReason is null ? Visibility.Collapsed : Visibility.Visible;
-        Parameters.Text = string.Join("    ·    ", summary.Parameters.Select(p => Display.Parameter(p.Key, p.Value)));
+        Parameters.Text = string.Join("    ·    ", summary.Parameters.Select(p => Display.Parameter(p.Key, p.Value))
+            .Prepend(summary.RuleVersion));
         Counts.ItemsSource = summary.Counts.Select(c => new
         {
             Rule = Display.Rule(c.RuleId), c.Failed, c.Missing, c.NotCollected
@@ -277,7 +278,7 @@ internal partial class ScreeningPage : UserControl
         if (run is null || active is not null) return;
         await ExecuteAsync("正在更新清单…", async token =>
         {
-            FailedRule.IsEnabled = Scope.SelectedIndex != 0;
+            FailedRule.Visibility = !HongKong && Scope.SelectedIndex != 0 ? Visibility.Visible : Visibility.Collapsed;
             if (Scope.SelectedIndex == 0) FailedRule.SelectedIndex = 0;
             ResetRows();
             await LoadAsync(0, token);

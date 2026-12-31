@@ -6,7 +6,7 @@ namespace CRS.Plugins.EquityResearch.Wpf;
 
 internal partial class ScreeningPage
 {
-    private bool HongKong => Market.SelectedIndex == 1;
+    private bool HongKong { get; set; }
 
     private void SetStockColumns()
     {
@@ -30,21 +30,29 @@ internal partial class ScreeningPage
 
     private void SwitchMarket()
     {
+        // Ctrl 单击可能取消 ListBox 的单选，保持上一个有效市场及其筛选条件。
+        if (Market.SelectedIndex is not (0 or 1))
+        {
+            Market.SelectedIndex = HongKong ? 1 : 0;
+            return;
+        }
+        if (HongKong == (Market.SelectedIndex == 1)) return;
+        HongKong = Market.SelectedIndex == 1;
         run = null;
         Sections.SelectedIndex = 0;
         Scope.IsEnabled = true;
         Scope.SelectedIndex = 0;
         FailedRule.SelectedIndex = 0;
-        FailedRule.IsEnabled = false;
+        FailedRule.Visibility = Visibility.Collapsed;
         CycleOnly.IsChecked = false;
-        RunScreen.Content = HongKong ? "同步并筛选港股" : "运行 A 股筛选";
+        RunScreen.ToolTip = HongKong ? "同步并筛选港股" : "运行 A 股筛选";
         SearchText.Text = "";
         search = null;
-        PortfolioTab.Visibility = ChangeTab.Visibility = FailedRule.Visibility = CycleOnly.Visibility =
+        PortfolioTab.Visibility = ChangeTab.Visibility = CycleOnly.Visibility =
             HongKong ? Visibility.Collapsed : Visibility.Visible;
         PortfolioTitle.Text = HongKong ? "财务排雷" : "影子组合";
-        MarketTitle.Text = HongKong ? "港元股票  /  只" : "沪深 A 股  /  只";
-        EligibleTitle.Text = HongKong ? "行情初筛  /  只" : "规则入选  /  只";
+        MarketTitle.Text = HongKong ? "港元股票共" : "共";
+        EligibleTitle.Text = HongKong ? "行情初筛" : "入选";
         SetStockColumns();
         RefreshData();
     }
@@ -81,7 +89,7 @@ internal partial class ScreeningPage
         var state = await client.HongKongAsync(token);
         var message = state?.Status switch
         {
-            null => "尚无港股数据，点击“同步并筛选港股”。",
+            null => "尚无港股数据，请点击右上角的运行图标同步并筛选港股。",
             "AuthorizationFailed" or "NotConfigured" or "PermissionDenied" =>
                 "富途行情未授权或未启用。请在设置核对 AppKey、公钥和 quote:read 权限后重新同步。",
             "Running" => $"港股同步中，已请求 {state.Processed} / {state.Securities} 只。",

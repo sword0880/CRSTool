@@ -17,6 +17,7 @@ internal static class Program
     private static bool deny, wrongRun, duplicate, noData;
     private static int saves;
     private static ScreeningRequest? lastRows;
+    private static string? lastScreenJob;
 
     [STAThread]
     private static void Main()
@@ -32,6 +33,14 @@ internal static class Program
             view.Stocks.Items.Count == 1 && view.Next.IsEnabled && !view.Previous.IsEnabled,
             "预览、覆盖与缩页清单 " + view.Status.Text);
         Check(view.Holdings.Items.Count == 2 && view.Portfolio.Text == "持有 1 只", "复筛后展示原组合");
+        Check(view.SummaryBar.ActualHeight is > 0 and <= 40 && view.Total.FontSize <= 16 &&
+            view.FailedRule.Visibility == Visibility.Collapsed && view.Parameters.Text.Contains(Summary.RuleVersion),
+            "统计栏单行显示，入选清单隐藏淘汰规则，规则页保留版本");
+        Check(view.Market.Items.Count == 3 && view.Market.Items[2] is ListBoxItem { Content: "美股", IsEnabled: false }
+            && view.Refresh.Content is System.Windows.Shapes.Path && view.RunScreen.Content is System.Windows.Shapes.Path,
+            "市场分段显示、美股禁用、运行和刷新使用图标");
+        Click(view.RunScreen);
+        Check(lastScreenJob == "run-screening" && Equals(view.RunScreen.ToolTip, "运行 A 股筛选"), "A 股运行按钮路由");
         Click(view.Next);
         Check(lastRows?.Offset == 1 && !view.Next.IsEnabled && view.Previous.IsEnabled, "按实际返回行数翻页");
         Click(view.Open);
@@ -83,12 +92,18 @@ internal static class Program
         Check(client.RemoveAsync("initial", First.Code, new(ExitReason.MajorFinding, CheckItem.Cycle, DateTimeOffset.UtcNow),
             default).GetAwaiter().GetResult().Reason == ExitReason.MajorFinding, "剔除只使用私有通道");
         view.Scope.SelectedIndex = 1;
+        Check(view.FailedRule.Visibility == Visibility.Visible, "淘汰股显示规则筛选");
         view.FailedRule.SelectedIndex = 5;
         Check(lastRows?.Filter is { Scope: RowScope.Excluded, FailedRule: "R5" } && view.Stocks.Items.Count == 0 &&
             !view.Export.IsEnabled && !view.Open.IsEnabled, "服务端规则过滤与空结果");
         view.Scope.SelectedIndex = 0;
         Check(lastRows?.Filter is { Scope: RowScope.Eligible, FailedRule: null }, "切回入选清单清除淘汰规则");
         view.Market.SelectedIndex = 1;
+        Click(view.RunScreen);
+        Check(lastScreenJob == "screen-hk" && Equals(view.RunScreen.ToolTip, "同步并筛选港股")
+            && view.RunScreen.Content is System.Windows.Shapes.Path, "切换港股保留图标并更新提示和任务");
+        view.Market.SelectedIndex = -1;
+        Check(view.Market.SelectedIndex == 1 && view.Stocks.Items.Count == 1, "取消单选仍保留当前港股清单");
         Check(view.PortfolioTab.Visibility == Visibility.Collapsed && view.Stocks.Items.Count == 1 &&
             view.Preview.Text.Contains("富途") && view.ExportChecks.IsEnabled, "港股失败保留旧清单并提示权限");
         Click(view.Open);
@@ -129,6 +144,11 @@ internal static class Program
         token.ThrowIfCancellationRequested();
         if (request.Command=="RunNow" && request.JobId=="verify-filings")
             return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,request.QueueIfRunning?"AlreadyQueued":"InvalidRequest"));
+        if (request.Command == "RunNow" && request.JobId is "run-screening" or "screen-hk")
+        {
+            lastScreenJob = request.JobId;
+            return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version, request.RequestId, "Accepted"));
+        }
         var query = JsonSerializer.Deserialize<ScreeningRequest>(request.Payload!, ScreeningProtocol.Json)!;
         var write = query.Operation is Operation.SaveManualCheck or Operation.RemoveHolding or Operation.QueueFilings;
         if (request.PluginId != ScreeningProtocol.PluginId || query.Version != 1 ||
