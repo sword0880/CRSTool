@@ -118,6 +118,8 @@ public sealed class WorkerUpgradeJournal(string dataDirectory)
         if (record.Stage is "Committed" or "RolledBack") return;
         if (record.Stage != "Switched" || record.BackupManifestHash is null)
             throw new InvalidOperationException("后台升级尚未解决，需要显式恢复；禁止自动重启改写数据。");
+        // 旧安装器也可能发起升级。打开数据前最后检查一次，保留安全回滚条件。
+        CRS.Update.RunnerRestartGuard.RequireClear(programDirectory);
         VerifyBackup(record, token);
         token.ThrowIfCancellationRequested();
         Write(record with { Stage = "Starting", NewFactsPossible = true, StorageMigrationReceiptHash = null, UpdatedUtc = CRS.Timing.BeijingClock.Now });

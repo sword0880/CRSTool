@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Update/CRS.Update.Contracts/PluginActivationRequest.cs" Link="Contracts/PluginActivationRequest.cs" />
+    <Compile Include="../../Update/CRS.Update.Contracts/RunnerRestartGuard.cs" Link="Contracts/RunnerRestartGuard.cs" />
     <ProjectReference Include="../CRS.Installer.Core/CRS.Installer.Core.csproj" />
     <PackageReference Include="System.ServiceProcess.ServiceController" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" />

@@ -23,6 +23,12 @@ public sealed partial class PerformanceUseCases
     public Task<bool> AddEventAsync(ManualPerformanceEvent input,CancellationToken cancellation=default)=>Run(cancellation,token=>
     {
         var account=RequireManualAccount(input.AccountId,input.Source,"资金/证券事件必须选择账户并填写原始来源。");
+        // 手工录入没有稳定成交编号，来源相同的重复提交不能依靠随机编号去重。
+        if(store.Load().Data.Events.Any(e=>e.AccountId==account.Id && e.Date==input.Date &&
+            e.Kind==input.Kind && e.Currency==input.Currency && e.Amount==input.Amount &&
+            e.Security==input.Security && e.Market==input.Market && e.Quantity==input.Quantity &&
+            e.Source.RowIdentity.Trim()==input.Source.Trim()))
+            throw new CrsException("同一来源已有相同账户、日期和金额的事件，请核对原记录。拆单请注明不同原件行号。");
         return ImportManualData(new(){Events=[new(Guid.NewGuid().ToString("N"),account.Id,
             CRS.Timing.BeijingClock.At(input.Date,new(12,0)),input.Date,input.Kind,input.Amount,input.Currency,new("",input.Source),
             input.Security,input.Market,input.Quantity,input.Fee,input.Withholding,Confirmed:input.Confirmed)]},token);

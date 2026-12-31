@@ -6,8 +6,8 @@ namespace CRS.Infrastructure;
 /// <summary>富途读取共享解析事实后投影绩效；不调用税务计算或 FIFO 成本。</summary>
 internal static class FutuPerformanceAdapter
 {
-    internal const string ReaderVersion=FutuTradeExcelImporter.ReaderVersion;
-    internal const string ProjectionVersion="FUTU.Performance.v1";
+    internal const string ReaderVersion=FutuTradeExcelImporter.PortfolioReaderVersion;
+    internal const string ProjectionVersion="FUTU.Performance.v2";
     internal static Dictionary<string,string> AccountLabels(FrozenInput input)
     {
         using var table=new FutuTable(input);
@@ -22,9 +22,11 @@ internal static class FutuPerformanceAdapter
         if(table.Read("交易流水",false) is null)throw new CrsException("绩效不将富途年度收入汇总转换为资金事件，请选择包含交易流水的年度工作簿。");
         var rows=table.Read("账户信息",true,"年份","账户号码","账户名称")!;var years=rows.Select(r=>FutuFields.Year(r["年份"])).Distinct().ToArray();
         if(years.Length!=1)throw new CrsException("富途年度工作簿必须包含唯一明确年度。");var year=years[0];
-        var imported=new ImportData{Broker="FUTU"};_=new FutuTradeExcelImporter().Read(input,table,imported,year,cancellation);
+        var imported=new ImportData{Broker="FUTU"};_=new FutuTradeExcelImporter(useTaxEvidence:true,allowUnlistedFundReview:true).Read(input,table,imported,year,cancellation);
         return Project(input,BrokerActivityFacts.Freeze(imported,input.Sha256,ReaderVersion),year,AccountLabels(rows));
     }
+    private static bool BlocksPerformance(CRS.Domain.Issue i) => i.AffectsCost || i.Code is "FUND_POSITION_EVIDENCE" or "UNSUPPORTED_POSITION" or "POSITION_PERIOD" or "UNSUPPORTED_ASSET" or "MISSING_TRADE_FEES" or "TRADE_AMOUNT_MISMATCH" or "ZERO_QUANTITY";
+
     private static PerformanceData Project(FrozenInput input,BrokerActivityFacts imported,int year,Dictionary<string,string> labels)
     {
         var ids=imported.Sources.Select(s=>s.Account).Distinct().ToDictionary(raw=>raw,raw=>AccountId("FUTU",raw));
@@ -39,7 +41,7 @@ internal static class FutuPerformanceAdapter
         }
         foreach(var move in imported.SecurityMovements)
             events.Add(new(input.Sha256+":"+move.Sheet+":"+move.Row,ids[move.Key.Account],End(move.Date),move.Date,InvestmentEventKind.Unsupported,0,move.Key.Currency.Length==3?move.Key.Currency:"HKD",Source(move.Sheet+":"+move.Row),move.Key.Instrument,move.Key.Market,move.Quantity));
-        foreach(var issue in imported.Issues.Where(i=>i.AffectsCost || i.Code is "UNSUPPORTED_ASSET" or "MISSING_TRADE_FEES" or "TRADE_AMOUNT_MISMATCH" or "ZERO_QUANTITY"))
+        foreach(var issue in imported.Issues.Where(BlocksPerformance))
         {
             var account=ids.GetValueOrDefault(issue.Account,ids.Values.First());var date=issue.Date??new DateOnly(year,12,31);
             events.Add(new(input.Sha256+":Issue:"+events.Count,account,End(date),date,InvestmentEventKind.Unsupported,0,issue.Currency.Length==3?issue.Currency:"HKD",Source(issue.Code+":"+issue.RecordId),issue.Instrument));

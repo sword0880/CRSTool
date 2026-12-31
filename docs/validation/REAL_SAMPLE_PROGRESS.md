@@ -1,5 +1,32 @@
 # 真实样本验收进展
 
+## 第五阶段首轮核验（截至 2025 年）
+
+本轮不使用 2026 年账单。富途五份交易年报、四份收入表和一份收入 PDF，另有 IBKR 一份 Flex XML。11 份原件核验前后摘要一致。独立脚本从原件读取数据，以十进制重建 FIFO、分摊费用、计算库存、收入、预扣、折算、抵免及补税资格。相同交易的多语言表只计一次。成本和费用分摊中间值比至小数点后 12 位。汇率使用同一次计算冻结的 Worker 数据，验证折算过程，未独立核实汇率来源。
+
+| 券商及年度 | 交易行（不含换汇） | 单年匹配 | 从 2021 连算至该年时的当年匹配 | 其中跨年匹配 |
+|---|---:|---:|---:|---:|
+| 富途 2021 | 209 | 81 | — | — |
+| 富途 2022 | 42 | 5 | 7 | 3 |
+| 富途 2023 | 90 | 17 | 15 | 6 |
+| 富途 2024 | 106 | 16 | 25 | 3 |
+| 富途 2025 | 423 | 175 | 217 | 11 |
+| IBKR 2025 年 6 月 17 日至 12 月 31 日 | 43 | 16 | — | — |
+
+- 富途共 870 笔，含基金。23 条可追溯的跨年匹配另按年拆分，经结转文件内存编解码后重算一致，其中 3 条涉及账户升级。该检查只覆盖可追溯批次，不能据此生成整户正式结转。
+- IBKR 另核对 103 笔换汇，单独计入现金变动。港元、美元现金核平，10 笔卖出与券商损益之差均在原币 0.02 以内。年中开始的文件只支持期间核对。
+- 修复后 10 个场景与独立核算无未解释的程序差异。多场景重复使用原件，不能把各场景成交数相加。全部结果仍为 Partial，预计补税和正式结转均未放行。
+
+### 持仓差异与处理
+
+富途 2021 年有三项基金按期初加净变动推算的数量与期末不符，其中一项存在卖出数量不足以由已知库存覆盖的情况。两项差异延续到次年。原程序可能沿用这些批次。新增历史年度逐年校验后，2021–2022 连算的当年匹配从 10 降至 7，2021–2023 从 26 降至 15。后两组仍为 25 和 217。被拦截的匹配保留待复核状态，不能将差额直接视为损益或认定券商出错。
+
+补证时需核对基金份额变动、期初成本、转仓币种、收入账户及 2025 收入 PDF 归属。2022、2023 年港元和美元汇率仍标记暂定。IBKR 需补年初资料或开户依据、账户范围及期初成本证明。受影响的富途多年度任务建议用原件新建复算，保留旧快照供比较。
+
+[复跑方法](../../tests/README.md#第五阶段实账核验)区分独立程序比对与签认验收。当前未取得独立汇率证明和人工签认，未执行正式验收。报告中的 differences 仅记程序比对差异，仍需查看 boundaryGaps 和业务复核项。报告、底稿及原件仅在本机保存。
+
+## 以往技术验证记录（不纳入上述核验）
+
 2026-10-13 P0 续修复验：FUTU 五年度、IBKR 五种组合的只读导入、加密往返与同构建复算通过，原件摘要不变；报告在 `artifacts/p0-followup-acceptance`。账户期间凭证入口已接入，但不从样本起日自动确认真实开户事实。用户确认暂时没有独立计算记录，独立税额签认仍未通过，`ReleaseApproved=false`。
 
 2026-10-13。用户已确认 `sample` 下文件均为真实数据，现已提供 FUTU 2021—2025 年交易及收入 XLSX／PDF，以及 `Sample/IBKR` 的三份真实 XML。未把这些文件视为匿名或合成样本，原件只读且不复制到报告。
@@ -7,7 +34,7 @@
 验证入口：
 
 ```powershell
-dotnet run --project tests/CRS.Tests.Verification -c Release -- --verify-local-real sample/FUTU src/Desktop/CRS.Desktop.Wpf/config artifacts/real-futu-acceptance
+dotnet run --project tests/CRS.Tests.Verification -c Release -- --verify-local-real sample/FUTU artifacts/real-futu-acceptance
 ```
 
 五年度均通过解析、规范化快照、SQLCipher 保存／读取、冻结结果恢复及同构建复算金额和 FIFO 匹配一致性检查。共读取 698 笔交易，原件验收前后 SHA256 一致。报告 `artifacts/real-futu-acceptance/local-real-samples.json` 只含年度、笔数、问题代码、状态、耗时和匿名原件索引／摘要，不含账户、原文件名或真实交易金额。数据存储验证使用独立临时加密保险库，不接触用户现有数据库。
@@ -25,7 +52,7 @@ dotnet run --project tests/CRS.Tests.Verification -c Release -- --verify-local-r
 用户随后补充的 `IBKR_2026.xml` 为主要 2026 验证原件，正文期间为 2026-01-01 至 2026-10-09，共 100 条成交（24 条股票、76 条外汇）及 30 条现金明细。单独导入有 `MISSING_COST`，券商收益核对为 3／4 一致；联合 2025 历史后该成本提示消失，券商收益 4／4 一致、现金 2／2 一致，FIFO 匹配为 9 条。该核对依据券商原始记录，不等于独立税额签认。
 
 ```powershell
-dotnet run --project tests/CRS.Tests.Verification -c Release -- --verify-ibkr-real Sample/IBKR src/Desktop/CRS.Desktop.Wpf/config artifacts/ibkr-real-acceptance
+dotnet run --project tests/CRS.Tests.Verification -c Release -- --verify-ibkr-real Sample/IBKR artifacts/ibkr-real-acceptance
 ```
 
 五种组合（2025、2026 年初至今、年初至今加 2025 历史、单日、单日加 2025 历史）均通过解析、SQLCipher 保存／读取、冻结快照复算与 FIFO／收益／现金核对一致性验证，原件摘要不变。2025 得到 16 条匹配，券商收益 10／10、现金 2／2 一致；2026 单日两种组合均没有当年成交及匹配。2026 四种组合保留临时测算标志。五种组合均为 Partial，预计补税为空，保留 `INCOMPLETE_PERIOD`，未将技术通过当作金额正确。报告 `artifacts/ibkr-real-acceptance/ibkr-real-samples.json` 只记录摘要、期间、计数与状态，不含身份、原件文件名或金额。

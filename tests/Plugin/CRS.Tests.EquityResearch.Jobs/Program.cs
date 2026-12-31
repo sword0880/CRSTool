@@ -444,6 +444,64 @@ internal static class Checks
         Console.WriteLine("PASS 同步、续跑、筛选与预览");
     }
 
+    private static async Task FilingRecoveryAsync(FakeGateway context,TimeProvider clock,string run,string[] codes)
+    {
+        var key=context.OpenDataKey();
+        var previous=clock.GetUtcNow();
+        using (var db=new ResearchStore(context.DataDirectory,key))
+        {
+            db.FilingState(run,codes[0],"核实中",true,new(run,codes[0],"已完成",previous,[]));
+            foreach(var code in codes[1..5]) db.QueueFilings(run,code);
+            db.FilingState(run,codes[1],"上次任务中断，等待续跑",true);
+            db.FilingState(run,codes[2],"已暂停，重新运行可继续",true);
+            db.FilingState(run,codes[3],"来源限流，等待重试",true);
+        }
+        using (var db=new ResearchStore(context.DataDirectory,key))
+        {
+            Check(db.FilingResults(run,codes[0]) is { State:"上次核实异常中断，需手动重新提交" } prior &&
+                prior.CheckedAt==previous,"中断保留上次依据");
+            foreach(var code in codes[2..5])
+            {
+                Check(db.NextFiling()==(run,code),"暂停、限流和未领取项顺序不变");
+                db.FilingState(run,code,"已完成",false);
+            }
+            Check(db.NextFiling() is null,"新旧中断状态都不自动重放");
+        }
+        using (var db=new ResearchStore(context.DataDirectory,key))
+        {
+            Task Save(Action<ResearchStore> action) { action(db); return Task.CompletedTask; }
+            Task<BackgroundJobResult> Run() => FilingSync.RunAsync(new ResearchGateway(context),clock,Save,default);
+            context.Calls.Clear();
+            Check((await Run()).Status=="Succeeded" && context.Calls.Count==0,"再次重开不请求中断原件");
+            Check(db.QueueFilings(run,codes[0])?.Count==1,"允许显式重新提交");
+            context.Stop="RateLimited";
+            Check((await Run()).Status=="RetryDeferred" && db.NextFiling()==(run,codes[0]),"限流后可自动继续");
+            context.Stop=null;
+            context.Document="%PDF-invalid"u8.ToArray();
+            using var events=new FilingEvents();
+            Check((await Run()).Status=="Failed" && db.NextFiling() is null &&
+                db.FilingResults(run,codes[0])?.CheckedAt==previous,"坏原件不覆盖旧依据或循环重试");
+            Check(events.Phases.SequenceEqual(["Claim","Index","Download","Parse","Save","Saved"]),
+                "诊断仅报告实际阶段："+string.Join(",",events.Phases));
+        }
+        CryptographicOperations.ZeroMemory(key);
+        Console.WriteLine("PASS 年报异常中断隔离、手动重提、限流续跑和解析诊断");
+    }
+
+    private sealed class FilingEvents : System.Diagnostics.Tracing.EventListener
+    {
+        public List<string> Phases { get; } = [];
+        protected override void OnEventSourceCreated(System.Diagnostics.Tracing.EventSource source)
+        {
+            if(source.Name=="CRS-EquityResearch-Filings")
+                EnableEvents(source,System.Diagnostics.Tracing.EventLevel.Informational);
+        }
+        protected override void OnEventWritten(System.Diagnostics.Tracing.EventWrittenEventArgs data)
+        {
+            Phases.Add(data.Payload is [string phase] ? phase : "异常事件");
+        }
+    }
+
     public static async Task SessionAsync(string root)
     {
         var data = Path.Combine(root, "session");
@@ -568,6 +626,7 @@ internal static class Checks
         context.Stop = "AuthorizationFailed";
         Check((await session.ExecuteAsync("sync-universe", default)).Status == "AccessBlocked", "授权失败映射为拒绝");
         await session.StopAsync(default);
+        await FilingRecoveryAsync(context,clock,run.RunId,page.Rows.Select(x=>x.Code).ToArray());
         Console.WriteLine("PASS 插件会话、任务与查询协议");
     }
 
@@ -651,6 +710,9 @@ internal sealed class FakeGateway(string directory) : IBackgroundHostContext, IB
         Calls.Add((request.Dataset, request.Codes, request.Limit, null));
         if (Stop is { } stop) return Task.FromResult(new FinancialDataReply(stop));
         if (request.Codes.Count > TooLargeOver) return Task.FromResult(new FinancialDataReply("PayloadTooLarge"));
+        if (request.Dataset=="filings" && Document is not null)
+            return Task.FromResult(new FinancialDataReply("Ok",JsonSerializer.SerializeToUtf8Bytes(
+                new[]{new FilingSource("Annual","测试年报",Checks.AsOf,"test","ticket")})));
         if (request.Dataset=="filing-pages" && Document is { } pdf && request.Offset is int offset)
         {
             var block=new byte[36+Math.Min(64000,pdf.Length-offset)];

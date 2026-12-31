@@ -19,6 +19,8 @@ public sealed class WindowsUpgradePlatform(InstallationProgress? progress = null
     public Task ValidateRegistrationAsync(string program, bool requireAutomatic, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        // 在暂停清理、停服及切换目录以前检查。恢复旧事务仍允许执行。
+        if (requireAutomatic) CRS.Update.RunnerRestartGuard.RequireClear(program);
         _services.VerifyRegistration(Exe(program), requireAutomatic: requireAutomatic);
         return Task.CompletedTask;
     }

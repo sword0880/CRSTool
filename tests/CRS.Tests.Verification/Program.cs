@@ -35,6 +35,31 @@ void Check(string name, Action test) { try { test(); passed++; Console.WriteLine
 void Assert(bool condition) { if (!condition) throw new Exception("断言不满足"); }
 // 检查无效资料明确产生业务异常，而非被静默接受。
 void Reject(Action action) { try { action(); } catch (CrsException) { return; } throw new Exception("预期拒绝但被接受"); }
+Check("REAL-DETAIL-001 独立核对忽略行序但拒绝重复、费用、预扣税、库存与预计金额差异", () =>
+{
+    var a = new RealTrade("A","DEMO","USD","BUY",1,10,1,-11);
+    var b = new RealTrade("B","DEMO","USD","SELL",1,15,1,14);
+    var row = new RealMatch("A","B","DEMO","USD",1,11,1,15,1,3,21);
+    var expected = new RealAmountDetails([a,b], [row], [], [new("DEMO",2025,"USD",1)],
+        [new("DEMO",2025,"USD",10,0)], [new("USD",7,true,false)], 14,4.2m,7,null,false);
+    expected.Verify(expected with { Trades = [b, a] });
+    foreach (var changed in new[]
+    {
+        expected with { Trades = [a, a] },
+        expected with { Matches = [row with { BuyFee = 0 }] },
+        expected with { Matches = [row with { Cost = 10 }] },
+        expected with { Lots = [new("A","DEMO","USD",1,10,1)] },
+        expected with { Withholding = [] },
+        expected with { Rates = [new("USD",7,true,true)] },
+        expected with { Estimated = 0 },
+        expected with { CanCarry = true }
+    })
+    {
+        try { expected.Verify(changed); }
+        catch (InvalidDataException) { continue; }
+        throw new Exception("独立底稿错误通过");
+    }
+});
 var key = new SecurityKey("TEST", "111", "USD");
 // 合成报告每次创建成交都具有独立原始行号，明确表达原有测试已知的成交先后。
 var syntheticRow = 0;

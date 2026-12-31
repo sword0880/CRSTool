@@ -6,8 +6,11 @@ public sealed record TaxImportProvenance(int Version,string Broker,string Source
 {
     public const string FutuAutomaticProjectionVersion = "FUTU.Tax.v2";
 
+    // 多年度导入以 v3 记录跨年数量校验，旧快照保留其原始口径。
+    public const string FutuHistoryProjectionVersion = "FUTU.Tax.v3";
+
     internal static bool UsesFutuAutomaticProjection(IReadOnlyCollection<TaxImportProvenance>? values)
-        => values is { Count: > 0 } && values.All(p => p.ProjectionVersion == FutuAutomaticProjectionVersion);
+        => values is { Count: > 0 } && values.All(p => p.ProjectionVersion is FutuAutomaticProjectionVersion or FutuHistoryProjectionVersion);
 
     internal static void Validate(IEnumerable<SourceReport> sources,IReadOnlyCollection<TaxImportProvenance>? values,string broker)
     {

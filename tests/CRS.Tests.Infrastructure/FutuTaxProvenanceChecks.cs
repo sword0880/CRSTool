@@ -31,11 +31,12 @@ internal static class FutuTaxProvenanceChecks
         Check(combined.ImportProvenance is{Count:2} rows&&rows.Any(p=>p.ReaderVersion==FutuTradeExcelImporter.TaxReaderVersion)
             &&rows.Any(p=>p.ReaderVersion=="FUTU.IncomeExcel.v1")&&rows.All(p=>p.ProjectionVersion==TaxImportProvenance.FutuAutomaticProjectionVersion&&p.Broker=="FUTU"),"交易和收入各记真实读取版本、共用税务投影版本");
         Check(combined.ImportProvenance!.All(p=>p.SourceFileHash==p.ImportBatchId&&combined.Sources.Any(s=>s.Sha256.Equals(p.SourceFileHash,StringComparison.OrdinalIgnoreCase))),"小写批次摘要与既有大写来源摘要正确绑定");
-        Check(FutuPerformanceAdapter.ReaderVersion==FutuTradeExcelImporter.ReaderVersion
-            && FutuPerformanceAdapter.ReaderVersion!=FutuTradeExcelImporter.TaxReaderVersion,"税务新核对口径独立于已归档绩效事实");
+        Check(FutuPerformanceAdapter.ReaderVersion!=FutuTradeExcelImporter.ReaderVersion
+            && FutuPerformanceAdapter.ReaderVersion==FutuTradeExcelImporter.PortfolioReaderVersion,"基金读取保留独立的绩效复核版本标识");
         if(baseline is not null)CompareBefore(baseline,[[income],[pdf],[trades,income]],Check);
         CheckAutomaticFundReconciliation(root, Check);
         CheckAutomaticAccountUpgrade(root, Check);
+        CheckHistoricalBalances(root, Check);
         Reject(()=>new FutuImporter(2025).Parse([income,pdf]),"仍拒绝重复收入主表，不能重复计税");
         using(var canceled=new CancellationTokenSource())
         {
@@ -158,6 +159,12 @@ internal static class FutuTaxProvenanceChecks
             complete.CashChecks.Single().Status == "一致" && calculator.Replay(complete).Complete &&
             ResultLabels.Usage(complete) == "自动核对通过",
             "无需手动确认，自动核对账户范围、基金申赎、现金和周末年末份额，同构建可重放");
+        var account=AccountReports.FileAsync(activity,default).GetAwaiter().GetResult().Single();
+        var performance=FutuPerformanceAdapter.Read(FrozenInput.Read(activity,default),default);
+        check(account.Lines.Single(l=>l.Section=="持仓") is {Quantity:6,Value:90} &&
+            account.Lines.Where(l=>l.Section=="成交").Sum(l=>l.Commission)==3 &&
+            performance.Events.Where(e=>e.Kind is CRS.Domain.Performance.InvestmentEventKind.Buy or CRS.Domain.Performance.InvestmentEventKind.Sell)
+                .Sum(e=>e.Amount-e.Fees)==-43,"三模块基金成交净额、周末市值、费用与税务已实现损益分开核对");
         Activity("", "6", "1");
         var missingCash = calculator.Calculate([activity, income], year, true, true);
         check(!missingCash.Complete && missingCash.CashChecks.Single().ReportedEnding is null,
@@ -170,6 +177,50 @@ internal static class FutuTaxProvenanceChecks
         var missingFee = calculator.Calculate([activity, income], year, true, true);
         check(!missingFee.Complete && missingFee.Matches.Count == 0 && missingFee.Issues.Any(i => i.Code == "FUND_TRADE_EVIDENCE"),
             "基金成交缺费用时保留证据缺口");
+    }
+
+    private static void CheckHistoricalBalances(string root, Action<bool, string> check)
+    {
+        var prior = Path.Combine(root, "history-2022.xlsx");
+        var current = Path.Combine(root, "history-2023.xlsx");
+        var income = Path.Combine(root, "fund-income.xlsx");
+        void Activity(bool first, string opening, string closing)
+        {
+            var year = first ? "2022" : "2023";
+            using var book = new XSSFWorkbook();
+            WriteSheet(book, "账户信息", ["年份", "账户号码", "账户名称"], [year, "FUND01", "合成基金账户"]);
+            WriteSheet(book, "交易流水",
+                ["成交时间", "品类", "代码名称", "方向", "数量/面值", "价格", "币种", "账户号码", "交易所/市场", "总费用", "成交金额", "变动金额"],
+                [year + "-03-01 10:00:00", "基金", "DEMO", first ? "申购" : "赎回", "10", first ? "10" : "12",
+                    "USD", "FUND01", "FUND", "1", first ? "-100" : "120", first ? "-101" : "119"]);
+            WriteSheet(book, "持仓总览", ["时期类型", "日期", "品类", "账户号码", "代码名称", "交易所/市场", "币种", "数量/面值"],
+                ["期初", first ? "20211231" : "20221230", "基金", "FUND01", "DEMO", "FUND", "USD", opening],
+                ["期末", first ? "20221230" : "20231229", "基金", "FUND01", "DEMO", "FUND", "USD", closing]);
+            WriteSheet(book, "资金总览", ["时期类型", "日期", "账户号码", "币种", "金额"],
+                ["期初", first ? "20211231" : "20221230", "FUND01", "USD", first ? "101" : "0"],
+                ["期末", first ? "20221230" : "20231229", "FUND01", "USD", first ? "0" : "119"]);
+            WriteSheet(book, "资金进出", ["日期", "账户号码", "类型", "方向", "币种", "变动金额", "备注"]);
+            using var stream = File.Create(first ? prior : current);
+            book.Write(stream, true);
+        }
+
+        var service = CalculationServices.Create(new Rates(), "FUTU", 2023);
+        foreach (var (close, open) in new[] { ("10","10"), ("9","9"), ("10","9"), ("9","10") })
+        {
+            Activity(true, "0", close);
+            Activity(false, open, "0");
+            var run = service.Calculate([current, income, prior], 2023, true, false, saveCanonicalSnapshot: true);
+            var replay = service.Replay(run);
+            var valid = close == "10" && open == "10";
+            check(run.ImportProvenance is { Count: 3 } versions &&
+                versions.All(v => v.ProjectionVersion == TaxImportProvenance.FutuHistoryProjectionVersion),
+                "多年度原件均标记跨年核验版本");
+            check(new[] { run, replay }.All(r => valid
+                ? r.Matches.Count == 1 && r.Matches[0].Gain == 18 && r.Complete
+                : r.Matches.Count == 0 && r.Issues.Any(i => i.Code == "POSITION_MISMATCH" && i.AffectsCost)
+                    && r.EstimatedTopUpCny is null && !r.Trust.CanCarry),
+                $"历史份额链核对及重放，前期末 {close}，本期初 {open}");
+        }
     }
 
     private static void CheckAutomaticAccountUpgrade(string root, Action<bool, string> check)

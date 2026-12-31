@@ -41,7 +41,7 @@ internal static class BrokerProvenanceChecks
             c.Execute("DROP TRIGGER fail_provenance");
         }
         Check(await cases.ImportAsync(xlsx,"FUTU"),"故障恢复后富途导入成功");
-        Check((await cases.LoadAsync()).Sources.Single(s=>s.Provenance?.Broker=="FUTU").Provenance is {ReaderVersion:"FutuAnnualActivity.v1",ProjectionVersion:"FUTU.Performance.v1"},"富途记录实际共享事实与投影版本");
+        Check((await cases.LoadAsync()).Sources.Single(s=>s.Provenance?.Broker=="FUTU").Provenance is {ReaderVersion:"FutuAnnualActivity.v3",ProjectionVersion:"FUTU.Performance.v2"},"富途记录实际共享事实与投影版本");
         var beforeSettings=Array.Empty<byte>();
         using(var c=vault.OpenForTest())
         {

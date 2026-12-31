@@ -134,6 +134,7 @@ static async Task InstallAsync(Arguments options, InstallationProgress? progress
     var expectedHash = options.Get("--manifest-sha256") ?? throw new ArgumentException("install requires --manifest-sha256 from a trusted source.");
     if (options.Get("--program") is not null || options.Get("--data") is not null) throw new ArgumentException("Production paths are fixed.");
     var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
+    CRS.Update.RunnerRestartGuard.RequireClear(program);
     var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
     var journal = new JsonInstallationJournal(data);
     var log = new InstallerLog(Path.Combine(data, "maintenance", "installer.jsonl"));
@@ -276,6 +277,7 @@ static async Task DeployAsync(string package, string digest, bool registerManage
 {
     var services = new WindowsServiceManager();
     var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CRS", "Background");
+    CRS.Update.RunnerRestartGuard.RequireClear(program);
     var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CRS", "Background");
     var platform = new WindowsFirstInstallPlatform(progress);
     var verifier = new WorkerPackageVerifier();

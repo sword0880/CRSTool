@@ -1,0 +1,49 @@
+name: Core business checks
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core-business:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Locked restore and Release builds
+        id: build
+        run: ./tests/Verify-CoreBusiness.ps1 -Stage Build
+      - name: Independent amounts, conservation and frozen outputs
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: ./tests/Verify-CoreBusiness.ps1 -Stage Amounts
+      - name: Synthetic broker reconciliation, trust and desktop display
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: ./tests/Verify-CoreBusiness.ps1 -Stage Trust
+      - name: Source versions and historical compatibility
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: ./tests/Verify-CoreBusiness.ps1 -Stage Compatibility
+      - name: Roslyn budgets and rounding mutation
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: ./tests/Verify-CoreBusiness.ps1 -Stage Quality
+      - name: Additional fixed-seed conservation histories
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        run: ./tests/Verify-CoreBusiness.ps1 -Stage Extended

@@ -608,3 +608,36 @@ dotnet run --project tests/CRS.Tests.Application -c Release
 dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --tax-trust
 dotnet run --project tests/CRS.Tests.Wpf -c Release -- --tax-trust
 ```
+
+## 第五阶段实账核验
+
+从仓库根目录执行，Python 环境需有 openpyxl 和 pypdf。独立脚本针对本机 Sample 截至 2025 年的 11 份指定格式原件。仅在有授权的私有环境运行，勿将样本或输出提交到仓库。
+
+```powershell
+dotnet build tests/CRS.Tests.Verification -c Release
+python tests/CRS.Tests.Verification/private_amounts.py Sample tests/CRS.Tests.Verification/bin/Release/net10.0-windows/CRS.Tests.Verification.dll artifacts/phase5/private-comparison.json
+dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --futu-tax-provenance
+dotnet run --project tests/CRS.Tests.Verification -c Release --no-build -- --verify-local-real Sample/FUTU artifacts/phase5/FUTU
+```
+
+脚本通过子进程在内存中读取 CRS 明细。请勿单独运行或记录 `--private-real-pipe` 输出。检查脱敏报告中各组 differences、跨年匹配和分年重算数量、持仓缺口及汇率状态。最后一条命令只验证原件导入、持久化和复算一致性。
+
+正式签认另用 `--accept-real`。在私有目录复制[模板](templates/real-sample.example.json)，由独立复核人提供全年范围、授权说明、Expected 和 Details。OpeningZero、OpeningPath、CarryPath 三选一，非零期初须关闭 OpeningZero。Details 按 [RealAmountDetails](CRS.Tests.Verification/RealAmountDetails.cs) 填写 Trades、Matches、Lots、Withholding、Income、Rates 六组明细及 IncomeTax、GainTax、Credit、Estimated、CanCarry。明细忽略顺序，精确比较数值、空值及重复次数。禁止从待验结果反填基准。缺少独立依据时保持待签认。
+
+
+## 第六阶段跨模块回归
+
+```powershell
+dotnet run --project tests/CRS.Tests.Domain -c Release
+dotnet run --project tests/CRS.Tests.Application -c Release
+dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --performance-only
+dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --futu-tax-provenance
+dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --ibkr-flex-only
+```
+
+仅在本机具有第五阶段样本时执行 `dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --cross-module-real`。该专项限定富途 2021–2025 及 IBKR 2025，检查 1,016 条记录与缺资料时的收益率阻断。输出按年度和账户序号列示，差异两侧分别表示未匹配或字段不符的笔数及剩余行数。复核标准见[绩效验收](../docs/validation/PERFORMANCE_ACCEPTANCE.md)。
+
+
+## 第七阶段核心业务门禁
+
+Windows 仓库根目录运行 `./tests/Verify-CoreBusiness.ps1`。每周固定种子扩展验证使用 `./tests/Verify-CoreBusiness.ps1 -Stage Extended`。分组复跑、舍入反例、复杂度预算和远端合并条件见[核心业务 CI](../docs/validation/CORE_BUSINESS_CI.md)。

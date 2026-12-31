@@ -1,3 +1,4 @@
+using System.Diagnostics.Tracing;
 using System.Security.Cryptography;
 using System.Text.Json;
 using CRS.Documents.Pdf;
@@ -6,6 +7,19 @@ using CRS.Plugins.EquityResearch.Jobs.Storage;
 using CRS.Worker.Abstractions;
 
 namespace CRS.Plugins.EquityResearch.Jobs.Sync;
+
+// 仅在诊断监听开启时发送固定阶段名，进程与时间由事件系统提供。
+[EventSource(Name="CRS-EquityResearch-Filings")]
+internal sealed class FilingTrace : EventSource
+{
+    internal static readonly FilingTrace Log = new();
+
+    [Event(1, Level=EventLevel.Informational)]
+    public void Stage(string phase)
+    {
+        if (IsEnabled()) WriteEvent(1,phase);
+    }
+}
 
 internal static class FilingSync
 {
@@ -37,27 +51,37 @@ internal static class FilingSync
         while (true)
         {
             token.ThrowIfCancellationRequested();
+            bool deferred=false;
             Evidence? card=null;
             DateOnly date=default;
             await save(db=>
             {
                 if (db.NextFiling() is not { } next) return;
+                // 到时让出执行槽，不领取下一条，避免退出时误标为异常中断。
+                if (clock.GetElapsedTime(started)>=TimeSpan.FromMinutes(10))
+                {
+                    deferred=true;
+                    return;
+                }
                 card=db.ReadEvidence(next.Run,next.Code) ?? throw new InvalidDataException();
                 date=db.ReadRun(next.Run)!.AsOf;
+                FilingTrace.Log.Stage("Claim");
                 db.FilingState(next.Run,next.Code,"核实中",true);
             });
-            if (card is null) break;
-            // 单轮主动让出执行槽，给宿主 15 分钟超时留出余量。未处理证券继续留在加密队列。
-            if (clock.GetElapsedTime(started)>=TimeSpan.FromMinutes(10))
-            {
-                await save(db=>db.FilingState(card.RunId,card.Code,"等待续跑",true));
+            if (deferred)
                 return new("RetryDeferred",$"本轮处理 {done} 只，失败 {failed} 只，排雷提示 {alerts} 项。剩余证券待续跑。",TimeSpan.FromSeconds(15));
-            }
+            if (card is null) break;
             var id=card.RunId;
             var code=card.Code;
-            Task State(string status,bool retry=false) => save(db=>db.FilingState(id,code,status,retry));
+            Task State(string status,bool retry=false,FilingReview? review=null) => save(db=>
+            {
+                FilingTrace.Log.Stage("Save");
+                db.FilingState(id,code,status,retry,review);
+                FilingTrace.Log.Stage("Saved");
+            });
             try
             {
+                FilingTrace.Log.Stage("Index");
                 var bytes=await gateway.FetchAsync(new(1,"filings",[code],Period:ResearchStore.Text(date)),token);
                 var index=bytes is null ? null : JsonSerializer.Deserialize<FilingSource[]>(bytes);
                 if(index is null || index.Length>32 || index.Any(x=>x.Date>date || x.Date<=date.AddYears(-1)))
@@ -74,9 +98,11 @@ internal static class FilingSync
                     var hash="";
                     try
                     {
+                        FilingTrace.Log.Stage("Download");
                         var pdf=await ReadDocumentAsync(gateway,source.Ticket,token);
                         hash=Convert.ToHexString(SHA256.HashData(pdf));
                         var limit=source.Kind switch { "Annual"=>700,"Distribution"=>5,_=>50 };
+                        FilingTrace.Log.Stage("Parse");
                         var pages=PdfTextPages.Read(pdf,token).Take(limit).ToArray();
                         var doc=new FilingDocument(source,hash,pages);
                         if (!FinancialRisk.HasCode(doc,code)) throw new InvalidDataException();
@@ -90,6 +116,7 @@ internal static class FilingSync
                     }
                 }
                 if(documents.Count==0) { await State("原件全部不可用，待重试"); failed++; continue; }
+                FilingTrace.Log.Stage("Verify");
                 var risks=FinancialRisk.Scan(card,date,documents);
                 var financial=FilingVerifier.Verify(card,date,documents.Where(d=>d.Source.Kind is "Annual" or "Distribution" or "Results"));
                 FilingFact[] facts=[..risks,..gaps,..financial];
@@ -104,7 +131,7 @@ internal static class FilingSync
                 if (!documents.Any(f=>f.Source.Kind=="Distribution")) status+=" · 缺分派公告";
                 var review=new FilingReview(id,code,status,clock.GetUtcNow(),facts);
                 token.ThrowIfCancellationRequested();
-                await save(db=>db.FilingState(id,code,status,false,review));
+                await State(status,review:review);
                 done++;matched+=agree;different+=conflict;pending+=missing;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)

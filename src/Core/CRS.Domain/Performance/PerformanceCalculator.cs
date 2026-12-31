@@ -3,7 +3,7 @@ namespace CRS.Domain.Performance;
 /// <summary>只消费冻结绩效资料；编排估值、流量、收益率、成本与证据，不读取税务 FIFO。</summary>
 public static class PerformanceCalculator
 {
-    public const string Version="Performance.v1";
+    public const string Version="Performance.v2";
     public static PerformanceResult Calculate(PerformanceData data,PerformanceRequest request,CancellationToken cancellation=default)
     {
         try
@@ -92,21 +92,74 @@ public static class PerformanceCalculator
                 (amount,currency,date)=>valuation.Convert(amount,currency,date),cancellation);
             Add("Realized","区间已实现市场损益",cost.Realized,"金额",cost.Realized is null?PerformanceQuality.InsufficientData:PerformanceDiagnostics.Max(diagnostics.Quality,PerformanceQuality.Reconstructed),cost.Explanation);
             Add("Unrealized","区间未实现市场损益",cost.Unrealized,"金额",cost.Unrealized is null?PerformanceQuality.InsufficientData:PerformanceDiagnostics.Max(diagnostics.Quality,PerformanceQuality.Reconstructed),cost.Explanation);
-            var explained=accounts.Values.Select(a=>context.Coverage[a.Id].Where(c=>c.From==effectiveFrom && c.To==request.To && c.ExplainedProfit.HasValue).ToArray()).ToArray();
-            decimal? difference=null;
-            if(profit.HasValue && explained.All(x=>x.Length==1)) difference=profit-valuation.SumConverted(explained.Select(x=>(x[0].ExplainedProfit!.Value,x[0].Currency,request.To)));
+            var difference=profit.HasValue ? CheckBridges(profit.Value) : null;
             Add("ReconciliationDifference","独立损益桥接差额",difference,"金额",difference is null?PerformanceQuality.InsufficientData:diagnostics.Quality,difference is null?"尚无独立结单损益桥接证据；不会以公式恒等式冒充对账。":"NAV 桥接损益与独立结单解释损益的差额，不自动摊入收益。");
-            if(difference.HasValue && Math.Abs(difference.Value)>diagnostics.Tolerance(profit??0))
-            {
-                diagnostics.Issue("BRIDGE_DIFFERENCE","","独立损益与净值桥接不一致。","核对遗漏事件、净值和汇率；不自动调整收益。");
-                // 独立证据冲突发生在桥接阶段，不能保留此前算出的收益率冒充通过验收。
-                for(var i=0;i<metrics.Count;i++)if(metrics[i].Id is "Profit" or "CumulativeProfit" or "Twr" or "Xirr")
-                    metrics[i]=metrics[i] with{Value=null,Quality=PerformanceQuality.InsufficientData,Explanation=metrics[i].Explanation+" 独立损益桥接差异超限，待核对。"};
-            }
+            ApplyBridgeQuality(metrics,profit,difference);
             return metrics;
             void Add(string id,string name,decimal? value,string unit,PerformanceQuality q,string explanation,bool annualized=false)
                 =>metrics.Add(new(id,name,value,unit,value is null?PerformanceQuality.InsufficientData:q,explanation,annualized));
         }
+
+        private static bool IsReturn(string id)=>id is "Profit" or "CumulativeProfit" or "Twr" or "Xirr";
+
+        private void ApplyBridgeQuality(List<PerformanceMetric> metrics,decimal? profit,decimal? difference)
+        {
+            if(difference.HasValue && Math.Abs(difference.Value)>diagnostics.Tolerance(profit??0))
+            {
+                diagnostics.Issue("BRIDGE_DIFFERENCE","","独立损益与净值桥接不一致。","核对遗漏事件、净值和汇率；不自动调整收益。");
+            }
+            if(diagnostics.Issues.Any(i=>i.Code is "BRIDGE_DIFFERENCE" or "ACCOUNT_BRIDGE_DIFFERENCE" or "BRIDGE_CONFLICT" or "BRIDGE_FX"))
+            {
+                // 独立证据冲突发生在桥接阶段，不能保留此前算出的收益率冒充通过验收。
+                for(var i=0;i<metrics.Count;i++)if(IsReturn(metrics[i].Id))
+                    metrics[i]=metrics[i] with{Value=null,Quality=PerformanceQuality.InsufficientData,Explanation=metrics[i].Explanation+" 独立损益桥接差异超限，待核对。"};
+            }
+            else if(difference is null)
+            {
+                // 有净值但缺独立底稿时可供分析，不标作已核实。
+                for(var i=0;i<metrics.Count;i++)
+                    if(metrics[i].Quality==PerformanceQuality.Verified && IsReturn(metrics[i].Id))
+                        metrics[i]=metrics[i] with {Quality=PerformanceQuality.Reconstructed};
+            }
+        }
+        private decimal? CheckBridges(decimal profit)
+        {
+            decimal total=0;
+            var complete=true;
+            // 账户层保留内部转账两侧，组合层才消除。每个账户独立判断容差。
+            var byAccount=flows.ToLookup(f=>context.EffectiveEvents[f.EventId].AccountId);
+            foreach(var id in accounts.Keys.Order(StringComparer.Ordinal))
+            {
+                var rows=context.Coverage[id].Where(c=>c.From==effectiveFrom && c.To==request.To && c.ExplainedProfit.HasValue)
+                    .DistinctBy(c=>(c.Currency,c.ExplainedProfit)).ToArray();
+                if(rows.Length==0){complete=false;continue;}
+                var row=rows[0];
+                if(rows.Length>1)
+                {
+                    diagnostics.Issue("BRIDGE_CONFLICT",id,"同一区间存在多份不同的损益依据。","核对币种与金额，保留唯一有效依据。",row.Source);
+                    complete=false;
+                    continue;
+                }
+                var expected=valuation.Convert(row.ExplainedProfit!.Value,row.Currency,request.To);
+                if(expected is null)
+                {
+                    diagnostics.Issue("BRIDGE_FX",id,"损益依据无法折算为报告币种。","核对期末汇率及来源币种。",row.Source);
+                    complete=false;
+                    continue;
+                }
+                total+=expected.Value;
+                if(accounts.Count==1)continue;
+                var actual=valuation.AccountNav(id,request.To,ValuationMoment.EndOfDay)!.Value
+                    -valuation.AccountNav(id,effectiveFrom,ValuationMoment.EndOfDay)!.Value-byAccount[id].Sum(f=>f.Amount);
+                var delta=actual-expected.Value;
+                if(Math.Abs(delta)>diagnostics.Tolerance(actual))
+                    diagnostics.Issue("ACCOUNT_BRIDGE_DIFFERENCE",id,
+                        FormattableString.Invariant($"账户净值损益减独立损益为 {delta} {request.Currency}。"),
+                        "核对本账户的转账、费用、期末估值与汇率。",row.Source);
+            }
+            return complete?profit-total:null;
+        }
+
         private PerformanceAccountResult[] BuildAccountRows()
         {
             return accounts.Values.OrderBy(a=>a.Id,StringComparer.Ordinal).Select(a=>

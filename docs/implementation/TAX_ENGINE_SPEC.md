@@ -38,3 +38,7 @@ AnnualTaxAggregationService 汇总原币收入、净预扣税和已匹配收益�
 ## 验证
 
 税额基线、净退税、盈利亏损相抵、舍入、年度范围及不完整状态由当前控制台检查覆盖。真实全年成本、抵免证据与适用口径需独立验收，见 [当前问题](../KNOWN_ISSUES.md)。
+
+## 富途多年度导入的历史库存校验
+
+新导入包含目标年以前的富途活动年报时使用 `FUTU.Tax.v3`。进入 FIFO 前，[历史库存校验](../../src/Core/CRS.Application/Reconciliation/FutuHistoricalPositions.cs)按年、账户、标的、市场和币种，以期初数量加买入减卖出并计入已核实的账户升级转移，核对当年期末及可用的相邻年度期初。数量不能替代成本证明。差异产生 `POSITION_MISMATCH`，缺少历史期末持仓区段产生 `MISSING_END_POSITIONS`，均影响成本可信性。单年导入继续使用 v2，旧快照按原版本重放。税额公式与 FIFO 分摊规则不变。

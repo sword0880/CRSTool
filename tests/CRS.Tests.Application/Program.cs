@@ -1,6 +1,7 @@
 using CRS.Application;
 using CRS.Application.Abstractions;
 using CRS.Domain;
+if (args is ["--extended-conservation"]) { CoreAmountChecks.ExtendedConservation(); return; }
 CoreAmountChecks.Run();
 if (args is ["--core-amounts"]) return;
 await PerformancePolicyChecks.RunAsync();

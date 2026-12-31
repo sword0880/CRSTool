@@ -3,12 +3,18 @@ using CRS.Domain;
 
 internal static partial class CoreAmountChecks
 {
-    private const int Seed = 20261231;
+    // 每周使用额外固定种子，失败时可按相同序列复现。
+    internal static void ExtendedConservation()
+    {
+        foreach (int seed in new[] { 31337, 104729, 8675309, 15485863 })
+            CheckConservation(seed);
+    }
+
     private const int Trials = 2048;
 
-    private static void CheckConservation()
+    private static void CheckConservation(int seed = 20261231)
     {
-        var random = new Random(Seed);
+        var random = new Random(seed);
         var key = new SecurityKey("A", "DEMO", "USD");
         for (var index = 0; index < Trials; index++)
         {
@@ -47,12 +53,12 @@ internal static partial class CoreAmountChecks
                     catch (Exception other) when (other.Message == ex.Message) { reduced = trial; }
                     catch (Exception) { /* 不以其他错误替代原始失败。 */ }
                 }
-                var path = Path.Combine(Path.GetTempPath(), $"crs-amount-{Seed}-{index}-{Guid.NewGuid():N}.json");
-                File.WriteAllText(path, JsonSerializer.Serialize(new { Seed, index, ex.Message, reduced, history }));
-                throw new Exception($"金额守恒失败 seed={Seed} case={index}，合成复现文件 {path}", ex);
+                var path = Path.Combine(Path.GetTempPath(), $"crs-amount-{seed}-{index}-{Guid.NewGuid():N}.json");
+                File.WriteAllText(path, JsonSerializer.Serialize(new { Seed = seed, index, ex.Message, reduced, history }));
+                throw new Exception($"金额守恒失败 seed={seed} case={index}，合成复现文件 {path}", ex);
             }
         }
-        Console.WriteLine($"金额守恒通过 {Trials} 组三年交易，seed={Seed}，逐年对照连续历史与反序输入。");
+        Console.WriteLine($"金额守恒通过 {Trials} 组三年交易，seed={seed}，逐年对照连续历史与反序输入。");
     }
 
     private static bool Valid(List<Trade> trades)

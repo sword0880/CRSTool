@@ -25,10 +25,16 @@ internal static class PerformanceRegression
         for(var i=0;i<expected.Length;i++)
         {
             var actual=PerformanceCalculator.Calculate(expected[i].Input,expected[i].Request);
-            if(JsonSerializer.Serialize(actual)!=JsonSerializer.Serialize(expected[i].Result))
+            // 保留 v1 原始基准。v2 只允许版本号及缺桥接时的已核实等级变化。
+            var prior=expected[i].Result;
+            var missing=prior.Metrics.Single(m=>m.Id=="ReconciliationDifference").Value is null;
+            var baseline=prior with {EngineVersion="Performance.v2",Metrics=prior.Metrics.Select(m=>
+                missing && m.Quality==PerformanceQuality.Verified && m.Id is "Profit" or "CumulativeProfit" or "Twr" or "Xirr"
+                    ?m with {Quality=PerformanceQuality.Reconstructed}:m).ToArray()};
+            if(JsonSerializer.Serialize(actual)!=JsonSerializer.Serialize(baseline))
                 throw new Exception($"绩效冻结案例 {i+1} 发生逐字段差异（含质量、解释及来源）。");
         }
-        Console.WriteLine($"绩效冻结回归通过：{expected.Length} 个案例逐字段一致。");
+        Console.WriteLine($"绩效冻结回归通过：{expected.Length} 个案例除 v2 明示的版本和可信等级调整外逐字段一致。");
     }
     internal static void Benchmark()
     {

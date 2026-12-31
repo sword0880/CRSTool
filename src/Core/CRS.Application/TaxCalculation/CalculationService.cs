@@ -59,6 +59,7 @@ public sealed class CalculationService(IExchangeRateProvider rates, IBrokerImpor
         }
         var engine = new FifoEngine();
         var accountTransfers = FutuAccountTransfers.MatchUpgrades(data, year, scopeConfirmed, carry is not null, issues);
+        FutuHistoricalPositions.Check(data, year, accountTransfers, issues, cancellation);
         var matches = engine.Calculate(data.Trades, data.OpeningLots, data.OpeningRounding, issues, year, Rate, cancellation, accountTransfers);
         issues.AddRange(engine.Issues);
         positionReconciled = AnnualReconciliation.CheckPositions(data, end, accounts, engine, issues, positionReconciled, cancellation);

@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="../CRS.Worker.Storage.PostgreSql/CRS.Worker.Storage.PostgreSql.csproj" Condition="'$(EnablePostgreSql)' == 'true'" />
     <Compile Include="../../Update/CRS.Update.Contracts/PluginActivationRequest.cs" Link="Contracts/PluginActivationRequest.cs" />
+    <Compile Include="../../Update/CRS.Update.Contracts/RunnerRestartGuard.cs" Link="Contracts/RunnerRestartGuard.cs" />
     <EmbeddedResource Include="Resources/legacy-annual-exchange-rates.json" LogicalName="CRS.Worker.Service.Resources.legacy-annual-exchange-rates.json" />
     <ProjectReference Include="../../Shared/CRS.ExchangeRates/CRS.ExchangeRates.csproj" />
     <ProjectReference Include="../CRS.Worker.Storage.Contracts/CRS.Worker.Storage.Contracts.csproj" />

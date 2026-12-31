@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CRS.Application.Abstractions;
 using CRS.Infrastructure;
 
 // 只在本地验收使用，包含真实账号、金额及成交编号，不得写入公开日志。
@@ -35,9 +36,14 @@ internal sealed record RealAmountDetails(RealTrade[] Trades, RealMatch[] Matches
     private static void Compare<T>(T[] expected, T[] actual, string field) where T : notnull
     {
         var counts = actual.CountBy(row => row).ToDictionary();
-        if (expected.Length != actual.Length || expected.Any(row =>
-            !counts.TryGetValue(row, out var count) || (counts[row] = count - 1) < 0))
-            throw new InvalidDataException($"{field}与独立底稿不一致。");
+        if (expected.Length != actual.Length)
+            throw new InvalidDataException($"{field}行数与独立底稿不一致。");
+        foreach (var row in expected)
+        {
+            if (row is null || !counts.TryGetValue(row, out var count) || count == 0)
+                throw new InvalidDataException($"{field}与独立底稿不一致。");
+            counts[row] = count - 1;
+        }
     }
 
     // 只通过本机子进程管道传给独立核算脚本。始终按未确认的范围与期初导入。
@@ -50,14 +56,61 @@ internal sealed record RealAmountDetails(RealTrade[] Trades, RealMatch[] Matches
         foreach (var request in requests)
         {
             var calculator = CalculationServices.Create(rates[request.Year], request.Broker, request.Year);
-            var result = calculator.Calculate(request.Files, request.Year, false, false);
+            var result = calculator.Calculate(request.Files, request.Year, false, false, saveCanonicalSnapshot: true);
+            var replay = calculator.Replay(result);
+            From(result).Verify(From(replay));
+            var splitMatches = CheckAnnualSplit(request, result, rates);
             Console.WriteLine(JsonSerializer.Serialize(new
             {
-                request.Broker, request.Year, Details = From(result), result.Summary,
+                request.Broker, request.Year, splitMatches, Details = From(result), result.Summary,
                 Issues = result.Issues.Select(i => i.Code).Distinct().Order().ToArray(),
                 result.EstimatedTopUpCny, result.Complete
             }));
         }
+    }
+
+    // 只验证可追到原买入和唯一升级转仓依据的证券，绝不把局部批次导出为全账户结转。
+    private static int CheckAnnualSplit(Request request, CalculationResult result,
+        IReadOnlyDictionary<int, IExchangeRateProvider> rates)
+    {
+        if (request.Broker != "FUTU" || request.Files.Length <= 2) return 0;
+        var data = new FutuImporter(request.Year).Parse(request.Files);
+        var keys = result.Matches.Where(m => m.BuyDate.Year < request.Year).Select(m => m.Key).ToHashSet();
+        var transfers = new List<FifoAccountTransfer>();
+        foreach (var incoming in data.SecurityMovements.Where(m => m is { Type: "账户升级", Direction: "In" })
+                     .OrderByDescending(m => m.Date))
+        {
+            if (!keys.Contains(incoming.Key)) continue;
+            var outgoing = data.SecurityMovements.Single(m => m is { Type: "资产进出", Direction: "Out" } &&
+                m.Date == incoming.Date && m.File == incoming.File && m.Key.Account != incoming.Key.Account &&
+                m.Key with { Account = incoming.Key.Account } == incoming.Key &&
+                Math.Abs(m.Quantity) == Math.Abs(incoming.Quantity));
+            keys.Add(outgoing.Key);
+            transfers.Add(new(outgoing.Key, incoming.Key, incoming.Date, Math.Abs(incoming.Quantity), incoming.File));
+        }
+        if (keys.Count == 0) return 0;
+        var trades = data.Trades.Where(t => keys.Contains(t.Key)).ToArray();
+        var accounts = keys.Select(k => k.Account).Distinct().Order().ToArray();
+        CarryDocument? carry = null;
+        for (var year = trades.Min(t => t.Time.Year); year <= request.Year; year++)
+        {
+            var engine = new FifoEngine();
+            var matches = engine.Calculate(trades.Where(t => t.Time.Year == year), carry?.Lots ?? [],
+                carry?.Rounding ?? [], [], year, (y, currency) => rates[y].Get(y, currency).Value,
+                accountTransfers: transfers.Where(t => t.Date.Year == year).ToList());
+            if (engine.Uncertain.Count != 0) throw new InvalidDataException("分年库存依据不足。");
+            if (year == request.Year)
+            {
+                if (!matches.SequenceEqual(result.Matches.Where(m => keys.Contains(m.Key))))
+                    throw new InvalidDataException("结转与连续历史逐笔不一致。");
+                return matches.Count(m => m.BuyDate.Year < year);
+            }
+            var version = engine.EndingRounding.Any(r => r.PartialLot is not null) ? 2 : 1;
+            var sample = new CarryDocument(version, year, "private-test-only", accounts,
+                engine.EndingLots, engine.EndingRounding);
+            carry = CarryFiles.Decode(CarryFiles.Encode(sample));
+        }
+        throw new InvalidDataException("分年验证缺少成交。");
     }
 
     private sealed record Request(string Broker, int Year, string[] Files);

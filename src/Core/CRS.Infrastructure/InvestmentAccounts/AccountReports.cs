@@ -152,11 +152,14 @@ public static class AccountReports
         var accounts = table.Read("账户信息",true,"年份","账户号码","账户名称")!;
         if (accounts.Count==0) throw new CrsException("富途工作簿缺少账户记录。");
         var data = new ImportData { Broker="FUTU" };
-        new FutuTradeExcelImporter().Read(input,table,data,FutuFields.Year(accounts[0]["年份"]),token);
+        var reader=new FutuTradeExcelImporter(useTaxEvidence:true,allowUnlistedFundReview:true);
+        var end=new DateOnly(FutuFields.Year(accounts[0]["年份"]),12,31);
+        reader.Read(input,table,data,end.Year,token);
         // 只使用同账户、同市场、同币种和同数量的唯一期末原件市值，缺少列时不猜测价格。
-        var values=(table.Read("持仓总览",false)??[]).Where(r=>r["时期类型"]=="期末" && r["品类"]=="证券")
+        var values=(table.Read("持仓总览",false)??[]).Where(r=>r["时期类型"]=="期末" && r["品类"] is "证券" or "基金"
+            && reader.MatchesYearEnd(FutuFields.Date(r["日期"]),end) && FutuFields.OptionalMoney(r["数量/面值"],"份额").HasValue)
             .ToLookup(r=>(FutuFields.Key("FUTU:"+r["账户号码"],r["代码名称"],r["币种"],r["交易所/市场"]),
-                FutuFields.Date(r["日期"]),FutuFields.Money(r["数量/面值"],"数量/面值")));
+                end,FutuFields.Money(r["数量/面值"],"数量/面值")));
         var result = new List<AccountSnapshot>();
         var amounts=data.TradeAmountChecks.ToDictionary(x=>x.TradeId);
         var missingFees=data.Issues.Where(i=>i.Code=="MISSING_TRADE_FEES").Select(i=>i.RecordId).ToHashSet();

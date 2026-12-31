@@ -3,8 +3,9 @@ using CRS.Domain;
 namespace CRS.Infrastructure;
 
 /// <summary>迁移富途年度交易、持仓及资产现金事件，不从持仓市价生成成本。</summary>
-internal sealed class FutuTradeExcelImporter(bool useTaxEvidence = false)
+internal sealed class FutuTradeExcelImporter(bool useTaxEvidence = false, bool allowUnlistedFundReview = false)
 {
+    internal const string PortfolioReaderVersion="FutuAnnualActivity.v3";
     internal const string ReaderVersion="FutuAnnualActivity.v1";
     internal const string TaxReaderVersion="FutuAnnualActivity.v2";
     /// <summary>读取一个年度工作簿，返回可用于绑定收入账户的名称与号码关系。</summary>
@@ -91,6 +92,12 @@ internal sealed class FutuTradeExcelImporter(bool useTaxEvidence = false)
                 continue;
             }
             var key = FutuFields.Key(account, symbol, row["币种"], row["交易所/市场"]); var quantity = FutuFields.Money(row["数量/面值"], "数量/面值");
+            // 账户总览可单列未上市基金原件市值，但缺少身份的份额不能并入绩效库存。
+            if (isFund && allowUnlistedFundReview && (key.Instrument == "" || key.Market == ""))
+            {
+                data.Issues.Add(new("FUND_POSITION_EVIDENCE","基金缺少代码或市场，无法核对持仓。",account,symbol,Date:date,File:file));
+                continue;
+            }
             if (key.Instrument == "" || key.Market == "") throw new CrsException("富途持仓缺少证券代码或市场。");
             if (quantity < 0) data.Issues.Add(new("UNSUPPORTED_POSITION", "不支持空头持仓成本。", account, symbol, key.Currency, date, file, Instrument: key.Instrument, AffectsCost: true));
             if (row["时期类型"] == "期末" && MatchesYearEnd(date, currentEnd)) data.Positions.Add(new(key, symbol, currentEnd, quantity));
@@ -149,7 +156,7 @@ internal sealed class FutuTradeExcelImporter(bool useTaxEvidence = false)
             return id;
         }
     }
-    private bool MatchesYearEnd(DateOnly date, DateOnly boundary) => date == boundary || useTaxEvidence && (boundary.DayOfWeek switch
+    internal bool MatchesYearEnd(DateOnly date, DateOnly boundary) => date == boundary || useTaxEvidence && (boundary.DayOfWeek switch
     {
         DayOfWeek.Saturday => date == boundary.AddDays(-1),
         DayOfWeek.Sunday => date == boundary.AddDays(-2),

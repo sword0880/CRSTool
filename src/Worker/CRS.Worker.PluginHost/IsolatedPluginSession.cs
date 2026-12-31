@@ -56,6 +56,7 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
             while(restarts.TryPeek(out var at)&&now-at>clock.TimestampFrequency*600L)restarts.Dequeue();
             if(restarts.Count>=3){exhausted=true;FailureCode="RunnerRestartBudgetExhausted";throw new IOException("Runner restart budget exhausted.");}
             restarts.Enqueue(now);
+            var startFailure="RunnerStartFailed";
             try
             {
                 var launch=launchRunner?.Invoke();
@@ -68,7 +69,13 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
                 start.ArgumentList.Add("--trust-file");start.ArgumentList.Add(Path.GetFullPath(trustFile));
                 start.ArgumentList.Add("--plugin-id");start.ArgumentList.Add(package.Id);
                 var timer = Stopwatch.StartNew();
-                process=Process.Start(start)??throw new IOException("Runner could not start.");
+                try { process=Process.Start(start)??throw new IOException("Runner could not start."); }
+                catch (System.ComponentModel.Win32Exception ex) when (launch is null && ex.NativeErrorCode is 2 or 3)
+                {
+                    // 仅标记创建进程时的文件/路径缺失，不能误报插件内部读取资料失败。
+                    startFailure="RunnerExecutableMissing";
+                    throw;
+                }
                 if(launch is null)job=new RunnerProcessJob(process,BackgroundPluginCatalog.UsesChromeDriver(package.Id));
                 var createdMs = timer.ElapsedMilliseconds;
                 _=DrainErrorsAsync(process.StandardError); // 有界丢弃插件输出，不把敏感日志转发公开渠道。
@@ -115,7 +122,8 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
             {
                 diagnostic?.Invoke(package.Id,"RunnerStart",error is System.ComponentModel.Win32Exception native
                     ?"Win32="+native.NativeErrorCode:error.GetType().Name);
-                FailureCode="RunnerStartFailed";restartAfter=clock.GetTimestamp()+clock.TimestampFrequency*10L;
+                if (startFailure=="RunnerExecutableMissing") diagnostic?.Invoke(package.Id,"RunnerStart",startFailure);
+                FailureCode=startFailure;restartAfter=clock.GetTimestamp()+clock.TimestampFrequency*10L;
                 await TerminateAsync().ConfigureAwait(false);throw;
             }
         }

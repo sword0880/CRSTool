@@ -31,7 +31,7 @@ internal static partial class CoreAmountChecks
         Equal(100, cases.Count, "输入数量");
         Equal(100, answers.Count, "预期数量");
         Equal("V4-2026-12", TaxEngine.PolicyVersion, "税务规则版本，变更需复核基准");
-        Equal("Performance.v1", PerformanceCalculator.Version, "绩效版本");
+        Equal("Performance.v2", PerformanceCalculator.Version, "绩效版本");
         var counts = new Dictionary<string, int>
         {
             ["FIFO"]=20, ["FEE"]=10, ["CARRY"]=10, ["TAX"]=15, ["FX"]=10, ["MULTI"]=10,

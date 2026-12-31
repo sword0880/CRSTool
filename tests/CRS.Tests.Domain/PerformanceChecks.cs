@@ -29,6 +29,8 @@ internal static class PerformanceChecks
         var missingPoint=PerformanceRegression.Calculate(added with{Valuations=added.Valuations.Where(v=>v.Moment==ValuationMoment.EndOfDay).ToArray()},Request());
         if(Metric(missingPoint,"Twr") is not null || Metric(missingPoint,"Profit")!=0)throw new Exception("缺流量估值时没有按指标独立阻断。");
         var transfer=Base(100,50) with{Accounts=[new("A","FUTU","富途合成","USD",From),new("B","IBKR","IBKR 合成","USD",From)],Valuations=[Nav("A",From,100),Nav("A",To,50),Nav("B",From,0),Nav("B",To,50)],Coverage=[new("A",From,To,true,Source("A")),new("B",From,To,true,Source("B"))],Events=[Event("OUT","A",InvestmentEventKind.CashTransfer,-50),Event("IN","B",InvestmentEventKind.CashTransfer,50)],Transfers=[new("L","OUT","IN",true)]};
+        CheckIndependentWorksheet();
+        CheckAccountBridges(transfer);
         var together=PerformanceRegression.Calculate(transfer,Request("A","B"));Equal(Metric(together,"NetInvestment"),0,"PA-04 内部流量");Equal(Metric(together,"Profit"),0,"PA-04 损益");
         var separate=PerformanceRegression.Calculate(transfer,Request("A"));Equal(Metric(separate,"NetInvestment"),-50,"PA-16 单边外部流量");Equal(Metric(separate,"Profit"),0,"PA-16 单边损益");
         var fx=PerformanceRegression.Calculate(Base(100,100) with{Events=[Event("FX","A",InvestmentEventKind.FxExchange,100)]},Request());Equal(Metric(fx,"NetInvestment"),0,"PA-05 换汇");Equal(Metric(fx,"Profit"),0,"PA-05 损益");
@@ -74,6 +76,48 @@ internal static class PerformanceChecks
         _=PerformanceRegression.Calculate(converted with{Fx=converted.Fx.Select(f=>f with{From="CNY",To="USD",Rate=1/f.Rate}).ToArray()},Request() with{Currency="CNY"});
         Console.WriteLine("绩效领域通过：缺资料、NAV/TWR/XIRR、流量时点评估、现金/证券转账边界、换汇、股息预扣、融资、缺价格、历史汇率、多根、半年度可信起点、确定性、拆股及 Microsoft 官方 XIRR 示例。");
     }
+    private static void CheckIndependentWorksheet()
+    {
+        // 对应 PERFORMANCE_ACCEPTANCE.md 两年工作表。正根由二次方程独立求得。
+        var end=To.AddDays(365);
+        var data=Base() with
+        {
+            Valuations=[Nav("A",From,1000),Nav("A",To,1100,ValuationMoment.BeforeFlow,12),
+                Nav("A",To,1600,ValuationMoment.AfterFlow,12),Nav("A",end,1920)],
+            Events=[Event("deposit","A",InvestmentEventKind.Deposit,500,To)],
+            Coverage=[new("A",From,end,true,Source("worksheet"),ExplainedProfit:420,Currency:"USD")]
+        };
+        var result=PerformanceCalculator.Calculate(data,Request() with {To=end});
+        Equal(Metric(result,"Profit"),420,"两期损益");
+        Equal(Metric(result,"Twr"),.32m,"两期链接");
+        Near(Metric(result,"Xirr"),.15801278403287222m,.000000001m,"两期资金加权");
+        if(XirrSolver.Solve([(From,-100m),(To,100m),(end,-100m)]).Rate.HasValue)
+            throw new Exception("负判别式无实根仍输出收益率。");
+        var missing=PerformanceCalculator.Calculate(Base(),Request());
+        if(missing.Metrics.Any(m=>m.Id is "Twr" or "Xirr" && m.Quality==PerformanceQuality.Verified))
+            throw new Exception("缺少独立损益依据时不得标为已核实。");
+    }
+
+    private static void CheckAccountBridges(PerformanceData transfer)
+    {
+        var a=transfer.Coverage[0] with {ExplainedProfit=10,Currency="USD"};
+        var b=transfer.Coverage[1] with {ExplainedProfit=-10,Currency="USD"};
+        PerformanceResult Run(params PerformanceCoverage[] rows) =>
+            PerformanceCalculator.Calculate(transfer with {Coverage=rows}, Request("A","B"));
+        var offset=Run(a,b);
+        if(offset.Issues.Count(i=>i.Code=="ACCOUNT_BRIDGE_DIFFERENCE")!=2 ||
+           offset.Accounts.Any(x=>x.Profit!=null) || Metric(offset,"Profit")!=null ||
+           Metric(offset,"Twr")!=null || Metric(offset,"Xirr")!=null)
+            throw new Exception("相反的账户差异被组合抵消。");
+        if(Metric(Run(a),"Profit")!=null)throw new Exception("一个账户缺底稿时跳过了另一个账户的差异。");
+        a=a with {ExplainedProfit=0};
+        b=b with {ExplainedProfit=0};
+        Equal(Metric(Run(a,b),"Profit"),0,"内部转账按账户计入、组合消除");
+        if(Metric(Run(a,b,b with {ExplainedProfit=1}),"Profit")!=null ||
+            Metric(Run(a,b with {Currency="HKD",ExplainedProfit=1}),"Profit")!=null)
+            throw new Exception("冲突底稿或桥接汇率缺失仍发布损益。");
+    }
+
     private static void Equal(decimal? actual,decimal expected,string name) {if(actual!=expected)throw new Exception($"{name}：{actual} != {expected}");}
     private static void Near(decimal? actual,decimal expected,decimal tolerance,string name) {if(actual is null || Math.Abs(actual.Value-expected)>tolerance)throw new Exception($"{name}：{actual} != {expected}");}
 }

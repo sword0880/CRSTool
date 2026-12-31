@@ -83,6 +83,9 @@ public sealed class FutuImporter(int year) : IBrokerImporter
         if (data.Issues.Any(i => i.Code == "UNSUPPORTED_ASSET")) data.Warnings.Add("未支持的成交品类保留在资料缺项中。");
         data.Warnings.Add("富途年度汇总为收入主数据。系统按券商成交金额、费用、现金余额和持仓数量自动核对，并从有来源的买入批次计算成本。");
         RecordVersion(data,incomeInput,incomeIsPdf?FutuDividendPdfImporter.ReaderVersion:FutuDividendExcelImporter.ReaderVersion);
+        if (data.Sources.Any(s => s.Purpose == "AnnualActivity" && s.Start.Year < year))
+            data.ImportProvenance = data.ImportProvenance!.Select(p =>
+                p with { ProjectionVersion = TaxImportProvenance.FutuHistoryProjectionVersion }).ToList();
         ArchiveIncome?.Invoke(incomeInput, cancellation);
         return data;
     }

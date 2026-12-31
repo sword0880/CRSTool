@@ -213,6 +213,8 @@ foreach($file in Get-ChildItem (Join-Path $RepositoryRoot $sourceDir) -Filter '*
 # 先完成 Release 构建；以 SDK Roslyn 语法树检查绩效模块的新方法和已评审复杂度增量。
 & dotnet run --project (Join-Path $RepositoryRoot 'tests/CRS.Tests.Domain') -c Release --no-build -- --performance-architecture $RepositoryRoot
 Assert-Boundary ($LASTEXITCODE -eq 0) '绩效复杂度/方法规模门禁失败（请先构建当前源码）。'
+& dotnet run --project (Join-Path $RepositoryRoot 'tests/CRS.Tests.Domain') -c Release --no-build -- --core-architecture $RepositoryRoot
+Assert-Boundary ($LASTEXITCODE -eq 0) '核心业务复杂度、金额类型或依赖方向检查失败。'
 
 # 共享来源规则只能依赖存储端口；数据库装配与方言留在适配器/启动入口。
 $budgetPolicy=Get-Content -Raw (Join-Path $RepositoryRoot 'src/Worker/CRS.Worker.Service/Sources/SourceBudgetRegistry.cs')

@@ -1,0 +1,142 @@
+{
+  "src/Core/CRS.Application/Imports/AccountPeriodEvidence.cs::AccountPeriodPolicy.Validate(ImportData,int,string[])": {
+    "Branches": 37,
+    "Lines": 17
+  },
+  "src/Core/CRS.Application/Imports/AnnualInputPreparation.cs::AnnualInputPreparation.Prepare(ImportData,int,bool,bool,CarryDocument?,CancellationToken)": {
+    "Branches": 54,
+    "Lines": 54
+  },
+  "src/Core/CRS.Application/Imports/BrokerImportProvenance.cs::BrokerImportProvenance.Validate()": {
+    "Branches": 18,
+    "Lines": 6
+  },
+  "src/Core/CRS.Application/Imports/CanonicalInputReader.cs::CanonicalInputReader.CheckTree(JsonElement,int)": {
+    "Branches": 17,
+    "Lines": 15
+  },
+  "src/Core/CRS.Application/Imports/CanonicalInputReader.cs::CanonicalInputReader.Read(CalculationResult,bool,bool)": {
+    "Branches": 47,
+    "Lines": 46
+  },
+  "src/Core/CRS.Application/Imports/TaxImportProvenance.cs::TaxImportProvenance.Validate(IEnumerable\u003CSourceReport\u003E,IReadOnlyCollection\u003CTaxImportProvenance\u003E?,string)": {
+    "Branches": 17,
+    "Lines": 10
+  },
+  "src/Core/CRS.Application/InvestmentAccounts/AccountHistory.cs::AccountHistory.Merge(AccountSnapshot?,AccountSnapshot,CancellationToken)": {
+    "Branches": 71,
+    "Lines": 83
+  },
+  "src/Core/CRS.Application/InvestmentAccounts/AccountQuantityCheck.cs::AccountQuantityReview.Compare(AccountSnapshot,AccountSnapshot)": {
+    "Branches": 51,
+    "Lines": 67
+  },
+  "src/Core/CRS.Application/InvestmentAccounts/AccountReconciliation.cs::AccountReconciliation.MatchCash(AccountLine[],FillAmounts?[],List\u003CSettlementCheck\u003E)": {
+    "Branches": 44,
+    "Lines": 62
+  },
+  "src/Core/CRS.Application/InvestmentAccounts/AccountReconciliation.cs::AccountReconciliation.Price(AccountLine[],int[],string,OrderFee?,FillAmounts?[])": {
+    "Branches": 63,
+    "Lines": 64
+  },
+  "src/Core/CRS.Application/InvestmentAccounts/AccountValuation.cs::AccountPortfolio.Combine(AccountSnapshot[],AccountPreferences)": {
+    "Branches": 16,
+    "Lines": 28
+  },
+  "src/Core/CRS.Application/InvestmentAccounts/AccountValuation.cs::AccountPortfolio.Market(string?)": {
+    "Branches": 24,
+    "Lines": 5
+  },
+  "src/Core/CRS.Application/InvestmentAccounts/AccountValuation.cs::AccountValuation.Holdings(AccountSnapshot[],AccountTotal)": {
+    "Branches": 16,
+    "Lines": 24
+  },
+  "src/Core/CRS.Application/Reconciliation/FutuAccountTransfers.cs::FutuAccountTransfers.MatchUpgrades(ImportData,int,bool,bool,List\u003CIssue\u003E)": {
+    "Branches": 21,
+    "Lines": 25
+  },
+  "src/Core/CRS.Application/Reconciliation/FutuAnnualEvidence.cs::FutuAnnualEvidence.HasReconciliationEvidence(ImportData,DateOnly,DateOnly,string[],List\u003CMatch\u003E,List\u003CCashReconciliation\u003E,List\u003CIssue\u003E)": {
+    "Branches": 22,
+    "Lines": 23
+  },
+  "src/Core/CRS.Application/Reconciliation/FutuHistoricalPositions.cs::FutuHistoricalPositions.Check(ImportData,int,IReadOnlyList\u003CFifoAccountTransfer\u003E,List\u003CIssue\u003E,CancellationToken)": {
+    "Branches": 18,
+    "Lines": 40
+  },
+  "src/Core/CRS.Application/TaxCalculation/AnnualResultBuilder.cs::AnnualResultBuilder.Build(FifoEngine,List\u003CMatch\u003E,(TaxSummary Summary, TaxCalculationInputs Inputs),(List\u003CPnlReconciliation\u003E Pnl, List\u003CCashReconciliation\u003E Cash, bool HasEvidence),IEnumerable\u003CAppliedRate\u003E,bool,bool,(string Json, string Digest),bool)": {
+    "Branches": 10,
+    "Lines": 57
+  },
+  "src/Core/CRS.Application/TaxCalculation/ForeignCreditValidation.cs::ForeignCreditValidation.Validate(ForeignCreditEvidence,int,IReadOnlyList\u003CCalculationResult\u003E)": {
+    "Branches": 20,
+    "Lines": 23
+  },
+  "src/Core/CRS.Application/TaxCalculation/ForeignCreditValidation.cs::ForeignCreditValidation.ValidatePayments(ForeignCreditEvidence)": {
+    "Branches": 17,
+    "Lines": 14
+  },
+  "src/Core/CRS.Application/TaxCalculation/ResultTrust.cs::ResultTrust.For(CalculationResult)": {
+    "Branches": 25,
+    "Lines": 22
+  },
+  "src/Core/CRS.Application/Workflows/DesktopWorkflow.HistoricalRecalculation.cs::DesktopWorkflow.HistoricalOriginals(CalculationResult)": {
+    "Branches": 20,
+    "Lines": 14
+  },
+  "src/Core/CRS.Domain/FIFO/FifoEngine.cs::FifoEngine.Calculate(IEnumerable\u003CTrade\u003E,IEnumerable\u003CCostLot\u003E,IEnumerable\u003CRoundingState\u003E,IEnumerable\u003CIssue\u003E,int,Func\u003Cint, string, decimal\u003E,CancellationToken,IReadOnlyList\u003CFifoAccountTransfer\u003E?)": {
+    "Branches": 17,
+    "Lines": 37
+  },
+  "src/Core/CRS.Domain/TaxRules/ResultStatusPolicy.cs::ResultStatusPolicy.Evaluate(List\u003CIssue\u003E,bool,bool,List\u003CCashReconciliation\u003E,List\u003CPnlReconciliation\u003E,bool,IEnumerable\u003CAppliedRate\u003E,TaxSummary,bool)": {
+    "Branches": 17,
+    "Lines": 19
+  },
+  "src/Core/CRS.Infrastructure/Brokers/FUTU/FutuDividendExcelImporter.cs::FutuDividendExcelImporter.Parse(FutuRow,string,int,string,ImportData)": {
+    "Branches": 23,
+    "Lines": 22
+  },
+  "src/Core/CRS.Infrastructure/Brokers/FUTU/FutuImporter.cs::FutuImporter.Parse(IEnumerable\u003Cstring\u003E,string?,CancellationToken)": {
+    "Branches": 39,
+    "Lines": 60
+  },
+  "src/Core/CRS.Infrastructure/Brokers/FUTU/FutuTradeExcelImporter.cs::FutuTradeExcelImporter.Read(FrozenInput,FutuTable,ImportData,int,CancellationToken)": {
+    "Branches": 116,
+    "Lines": 115
+  },
+  "src/Core/CRS.Infrastructure/Brokers/FUTU/Pdf/FutuDividendPdfImporter.cs::FutuDividendPdfImporter.Read(FrozenInput,CancellationToken)": {
+    "Branches": 23,
+    "Lines": 37
+  },
+  "src/Core/CRS.Infrastructure/Brokers/IBKR/CashBalanceChecker.cs::CashBalanceChecker.Check(BrokerSourceRecord,string,DateOnly,DateOnly,string)": {
+    "Branches": 37,
+    "Lines": 44
+  },
+  "src/Core/CRS.Infrastructure/Brokers/IBKR/FlexClient.cs::FlexClient.Error(string?,string)": {
+    "Branches": 20,
+    "Lines": 20
+  },
+  "src/Core/CRS.Infrastructure/Brokers/IBKR/IbkrXmlParser.cs::IbkrXmlParser.Read(string,bool)": {
+    "Branches": 18,
+    "Lines": 35
+  },
+  "src/Core/CRS.Infrastructure/Brokers/IBKR/IbkrXmlParser.cs::IbkrXmlParser.ReadOpening(BrokerSourceRecord,string,DateOnly,string)": {
+    "Branches": 20,
+    "Lines": 25
+  },
+  "src/Core/CRS.Infrastructure/Brokers/IBKR/IbkrXmlParser.cs::IbkrXmlParser.ReadPositions(BrokerSourceRecord,string,DateOnly,string)": {
+    "Branches": 16,
+    "Lines": 18
+  },
+  "src/Core/CRS.Infrastructure/Brokers/IBKR/IbkrXmlParser.cs::IbkrXmlParser.ReadTrades(BrokerSourceRecord,string,DateOnly,DateOnly,string)": {
+    "Branches": 38,
+    "Lines": 49
+  },
+  "src/Core/CRS.Infrastructure/InvestmentAccounts/AccountReports.cs::AccountReports.Futu(FrozenInput,CancellationToken)": {
+    "Branches": 23,
+    "Lines": 39
+  },
+  "src/Core/CRS.Infrastructure/InvestmentAccounts/AccountReports.cs::AccountReports.Ibkr(FrozenInput,CancellationToken)": {
+    "Branches": 48,
+    "Lines": 81
+  }
+}

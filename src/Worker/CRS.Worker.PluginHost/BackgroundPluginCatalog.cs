@@ -217,7 +217,9 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
                     sessions.RemoveAll(x=>ReferenceEquals(x.Session,session));
                 }
                 if (context is not null) { contexts.Remove(context); context.Unload(); }
-                statuses.Add(new(package.Id, "Failed", error.GetType().Name));
+                var code = session is IsolatedPluginSession { FailureCode: "RunnerExecutableMissing" }
+                    ? "RunnerExecutableMissing" : error.GetType().Name;
+                statuses.Add(new(package.Id, "Failed", code));
             }
             finally
             {

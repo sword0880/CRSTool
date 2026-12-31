@@ -46,7 +46,9 @@ internal sealed partial class ResearchStore : IDisposable
                     run_id TEXT NOT NULL, code TEXT NOT NULL, state TEXT NOT NULL, queued INTEGER NOT NULL, review TEXT,
                     PRIMARY KEY(run_id,code), FOREIGN KEY(run_id,code) REFERENCES screening_row(run_id,code)
                 );
-                UPDATE filing_review SET state='上次任务中断，等待续跑' WHERE queued=1 AND state='核实中';
+                -- 仅隔离异常退出时未确认完成的证券。保留旧依据，正常暂停、限流和未领取项仍可续跑。
+                UPDATE filing_review SET queued=0,state='上次核实异常中断，需手动重新提交'
+                WHERE queued=1 AND state IN ('核实中','上次任务中断，等待续跑');
                 CREATE TABLE IF NOT EXISTS hk_status(
                     id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL
                 );

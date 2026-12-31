@@ -40,6 +40,7 @@ internal static class PerformanceManualInputChecks
         var entry=new ManualPerformanceEvent(account.Id,day,InvestmentEventKind.Deposit,20,"HKD","合成流水","","",0,0,0,true);
         await Reject(()=>cases.AddEventAsync(entry with{AccountId=null}));
         await cases.AddEventAsync(entry);
+        await Reject(()=>cases.AddEventAsync(entry with {Source=" 合成流水 "}));
         var storedEvent=(await cases.LoadAsync()).Data.Events.Single();
         if(storedEvent.Amount!=20 || storedEvent.Time.Offset!=CRS.Timing.BeijingClock.Offset || storedEvent.Time.Hour!=12)
             throw new Exception("应用层事件金额或北京时间中午假定错误。");

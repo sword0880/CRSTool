@@ -1,4 +1,6 @@
 using CRS.Domain;
+if(args is ["--core-architecture",var coreRoot]) {PerformanceArchitectureChecks.Run(coreRoot,core:true);return;}
+if(args is ["--capture-core-complexity",var captureRoot]) {PerformanceArchitectureChecks.Run(captureRoot,capture:true,core:true);return;}
 if(args is ["--performance-architecture",var architectureRoot]) {PerformanceArchitectureChecks.Run(architectureRoot);return;}
 if(args is ["--capture-performance-complexity",var complexityRoot]) {PerformanceArchitectureChecks.Run(complexityRoot,true);return;}
 if(args is ["--performance-benchmark"]) {PerformanceRegression.Benchmark();return;}
