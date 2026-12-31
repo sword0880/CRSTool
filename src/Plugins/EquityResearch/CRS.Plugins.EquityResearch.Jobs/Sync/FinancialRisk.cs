@@ -41,11 +41,17 @@ internal static class FinancialRisk
     internal static bool HasCode(FilingDocument doc,string code)
     {
         var head=string.Join("\n",doc.Pages.Take(doc.Source.Kind=="Annual"?30:4).Select(p=>p.Text));
-        var pattern=code.StartsWith("HK.",StringComparison.Ordinal)
-            ? $@"(?:股份代號|股票代號|證券代號|股份編號|股份代碼|股份代号)\s*[:：]?\s*0*{code[3..].TrimStart('0')}(?!\d)"
+        var hk=code.StartsWith("HK.",StringComparison.Ordinal);
+        var digits=hk ? "0*"+code[3..].TrimStart('0')+@"(?!\d)" : code[..6]+@"(?!\d)";
+        var pattern=hk
+            // 披露易原件的写法：冒号或“..”分隔；标签后可先注明交易所或柜台；两地上市先列 6 位 A 股代码再列港股代码。
+            // 同一公告可列多个代码，如“00019 及 00087”。英文版面写作 Stock code。
+            ? $@"(?:(?:股份代號|股票代號|證券代號|股份編號|股份代碼|股份代号|股票代碼|股票代码)(?:\s*[:：.]+)?\s*(?:[（(][^）)\n]{{1,12}}[）)]\s*)?(?:港幣櫃台為|港元櫃台為)?|(?i:stock\s*code)\s*[:：]?)\s*(?:\d{{4,6}}\s*(?:及|和|、|,|，|and)\s*)*(?:\d{{6}}\s+)?{digits}|(?:港幣|港元)櫃台為\s*{digits}"
             : $@"(?:公司|证券|股票|A股)代码\s*[:：为]?\s*{code[..6]}(?!\d)";
         var text=Compact(head);
         if(Match(head,pattern).Success || Match(text,pattern).Success) return true;
+        // 两地上市公司在资料页分列 A 股、H 股，H 股的代码在标注香港交易所的下一行。
+        if(hk && Match(head,@"H股\s*[:：]?\s*香港聯合交易所[^\n]{0,12}\n\s*(?:代碼|代码|股票代碼)\s*[:：]?\s*"+digits).Success) return true;
         if(doc.Source.Kind!="Annual") return false;
         // 双重上市年报有时在公司简介写明上市交易所和带市场后缀的代码。排除投资清单、子公司代码和错配交易所。
         var listing=code.StartsWith("HK.",StringComparison.Ordinal)

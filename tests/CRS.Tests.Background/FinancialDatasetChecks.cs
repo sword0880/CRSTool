@@ -9,12 +9,27 @@ using CRS.Worker.Service;
 /// <summary>研究数据集网关：白名单、参数校验、插件授权、全市场文件下载边界。全部使用模拟 HTTP，不联网。</summary>
 internal static class FinancialDatasetChecks
 {
+    // 标题摘自 2026 年披露易目录。半年度报告、说明会、演示材料、董事会日期、预告和快报不归入年报或全年业绩。
+    private static void CheckHongKongTitles()
+    {
+        foreach (var title in new[] { "海外監管公告2026年半年度報告", "2026半年度報告", "關於召開2025年度業績說明會的公告", "2025年年度業績演示材料",
+            "董事會召開日期（2025年全年業績）", "內幕消息2025年度業績預增公告", "公告2025年度業績快報",
+            "海外監管公告-東方電氣股份有限公司關於向特定對象發行股票所涉收購標的2025年度業績實現情況的審核報告" })
+            if (FinancialDataService.HongKongKind(title) is "Annual" or "Results") throw new InvalidOperationException("误归类：" + title);
+        foreach (var (title, kind) in new[] { ("截至2025年12月31日止年度之年度業績公告(更新)", "Results"), ("二零二五年年報", "Annual"),
+            ("2025年度報告", "Annual"), ("截至二零二五年十二月三十一日止年度業績公佈", "Results"), ("2025年全年業績-經審核", "Results"),
+            ("2025&#x2f;26年報", "Annual"), ("2025年末期股息-股息貨幣選擇表格", "Distribution"), ("關連交易-認購合營公司股份", "Related") })
+            if (FinancialDataService.HongKongKind(title) != kind) throw new InvalidOperationException("未识别：" + title);
+        Console.WriteLine("PASS 披露易标题分类排除半年度、说明会、预告和快报");
+    }
+
     private const string Secret = "synthetic-dataset-key";
     private const string DumpHost = "dumps.example.test";
 
     public static async Task RunAsync()
     {
         CheckPaths();
+        CheckHongKongTitles();
         var root = Path.Combine(Path.GetTempPath(), "CRS.FinancialDataset", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var key = RandomNumberGenerator.GetBytes(32);

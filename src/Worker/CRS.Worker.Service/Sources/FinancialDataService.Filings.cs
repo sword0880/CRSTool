@@ -147,12 +147,7 @@ public sealed partial class FinancialDataService
                 throw new DisclosureException("IndexTruncated");
             if (!Regex.Split(Field(r,"STOCK_CODE"),@"<br\s*/?>").Any(c=>c.Trim()==code) || Field(r,"FILE_TYPE")!="PDF") continue;
             var title=Title(Field(r,"TITLE"));
-            var kind=Regex.IsMatch(title,@"(?:年報|年度報告)(?:[（(].*?[）)])?$") ? "Annual"
-                : Regex.IsMatch(title,@"(?:全年|年度|末期)業績") ? "Results"
-                : Regex.IsMatch(title,@"股息|分派") ? "Distribution"
-                : Regex.IsMatch(title,@"(?:股東|股份|股權).{0,32}(?:質押|抵押|押記)") ? "Pledge"
-                : Regex.IsMatch(title,@"關連交易|關聯交易") ? "Related" : null;
-            if (kind is null) continue;
+            if (HongKongKind(title) is not { } kind) continue;
             var path=Field(r,"FILE_LINK");
             if (!Regex.IsMatch(path,@"\A/listedco/listconews/(?:sehk|gem)/20[0-9]{2}/[0-9]{4}/[0-9]{10,18}_c\.pdf\z",RegexOptions.IgnoreCase))
                 throw new InvalidDataException();
@@ -160,6 +155,19 @@ public sealed partial class FinancialDataService
             list.Add(new(kind,title,published,HkSite+path));
         }
         return list;
+    }
+    /// <summary>
+    /// 按披露易标题分类。半年度报告、业绩说明会、演示材料、董事会日期、业绩预告和快报不是年报或全年业绩，
+    /// 下载后只会得到“报告期间待核”，所以不归入这两类。
+    /// </summary>
+    internal static string? HongKongKind(string title)
+    {
+        var notice=Regex.IsMatch(title,@"半年度|中期|季度|說明會|推介會|發佈會|演示|簡報|董事會召開日期|董事會會議日期|召開|預告|預增|預減|快報|投資者關係|活動記錄|審核報告|鑒證報告|實現情況");
+        return !notice && Regex.IsMatch(title,@"(?:年報|年度報告)(?:[（(].*?[）)])?$") ? "Annual"
+            : !notice && Regex.IsMatch(title,@"(?:全年|年度|末期)業績") ? "Results"
+            : Regex.IsMatch(title,@"股息|分派") ? "Distribution"
+            : Regex.IsMatch(title,@"(?:股東|股份|股權).{0,32}(?:質押|抵押|押記)") ? "Pledge"
+            : Regex.IsMatch(title,@"關連交易|關聯交易") ? "Related" : null;
     }
     private static string Field(JsonElement row,string field) => row.GetProperty(field).GetString() ?? throw new InvalidDataException();
     private static string Title(string title) => title.Length <= 400 ? Regex.Replace(title,@"<[^>]+>|\s+","") : throw new InvalidDataException();
