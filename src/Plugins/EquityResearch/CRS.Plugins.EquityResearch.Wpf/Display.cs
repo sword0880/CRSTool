@@ -105,11 +105,25 @@ internal static class Display
     };
 }
 
-internal sealed record StockView(StockRow Row)
+internal sealed class StockView(StockRow row) : System.ComponentModel.INotifyPropertyChanged
 {
-    public VoiceStock? Voices { get; init; }
-    public string Voice => Voices?.Summary ?? "查看观点";
-    public string VoiceTip => Voices is { People: > 0 } s ? $"{Row.Name} · 提及作者 {s.Discussed}，点击查看依据" : $"查看{Row.Name}的雪球观点";
+    public StockRow Row { get; private set; } = row;
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    public string Voice { get; private set; } = "统计中…";
+    public string VoiceTip { get; private set; } = $"查看{row.Name}的雪球观点";
+    public void SetVoice(int? people, int days, bool failed = false)
+    {
+        Voice = people.HasValue ? $"{people} 人提及" : failed ? "暂不可用" : "统计中…";
+        VoiceTip = $"{Row.Name} · 截至筛选日近 {days} 天 · {Voice}，点击查看雪球观点";
+        PropertyChanged?.Invoke(this, new(nameof(Voice)));
+        PropertyChanged?.Invoke(this, new(nameof(VoiceTip)));
+    }
+
+    public void UpdateReview(int reviewed, int concerns)
+    {
+        Row = Row with { Reviewed = reviewed, Concerns = concerns };
+        PropertyChanged?.Invoke(this, new(nameof(Review)));
+    }
     public string Review => $"{Row.Reviewed}/{CheckGuide.For(Row).Count()}" + (Row.Concerns > 0 ? $" · {Row.Concerns} 项关注" : "");
     public string Cap => Display.Number(Row.MarketCap / 100000000m);
     public string Turnover => Display.Number(Row.Turnover / 10000m);

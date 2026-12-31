@@ -68,6 +68,13 @@ internal sealed partial class ScreeningClient
             }
         }
 
+        return await ReadVoiceStocksAsync(run, stocks, days, (_, count) => progress(count, stocks.Count), token);
+    }
+
+    // 同页共用一份作者目录。每只股票的立场和提及全部读取后再通知界面。
+    public async Task<VoiceReport> ReadVoiceStocksAsync(RunSummary run, IReadOnlyList<StockRow> stocks, int days,
+        Action<VoiceStock, int> completed, CancellationToken token)
+    {
         var authors = new Dictionary<string,Writer>(StringComparer.Ordinal);
         for (var offset = 0; ; )
         {
@@ -130,7 +137,7 @@ internal sealed partial class ScreeningClient
                 } while (offset < total);
             }
             rows.Add(new(stock, lines.OrderBy(x => x.Priority).ThenByDescending(x => x.Time).ToArray()));
-            progress(rows.Count, stocks.Count);
+            completed(rows[^1], rows.Count);
             if (rows.Count < stocks.Count) await Task.Delay(120, token);
         }
         return new(run.RunId, from, run.AsOf, authors.Count, rows.ToArray());

@@ -225,7 +225,7 @@ internal static class ScreeningQueries
         if (request.Offset < 0 || request.Limit is < 1 or > ScreeningProtocol.PageSize) return Error("InvalidRequest");
         var filter = request.Filter ?? new(RowScope.All);
         if (filter.Search is { Length: > 48 } || filter.Search?.Any(char.IsControl) == true) return Error("InvalidRequest");
-        if (filter.FailedRule is { } rule && !System.Text.RegularExpressions.Regex.IsMatch(rule, @"\AR(1[0-5]|[1-9])\z")) return Error("InvalidRequest");
+        if (filter.FailedRule is { } rule && !System.Text.RegularExpressions.Regex.IsMatch(rule, @"\A(R(1[0-5]|[1-9])|H(1[0-9]|[1-9]))\z")) return Error("InvalidRequest");
         // 按回复大小缩页，至少返回 1 行，保证 offset 能前进。
         for (var limit = request.Limit; ; limit = Math.Max(1, limit / 2))
         {

@@ -46,6 +46,7 @@ internal partial class ScreeningPage : UserControl
         Loaded += (_, _) => RefreshData();
         Unloaded += (_, _) =>
         {
+            StopVoiceCounts();
             active?.Cancel();
             active = null;
         };
@@ -257,6 +258,7 @@ internal partial class ScreeningPage : UserControl
 
     private void ResetRows()
     {
+        StopVoiceCounts();
         page = null;
         previousOffsets.Clear();
         Stocks.ItemsSource = null;
@@ -286,7 +288,8 @@ internal partial class ScreeningPage : UserControl
         page = data;
         Stocks.Columns.OfType<DataGridTextColumn>().Single(c => c.Binding is Binding { Path.Path: "Reason" }).Visibility =
             !HongKong && Filter.Scope == RowScope.Eligible ? Visibility.Collapsed : Visibility.Visible;
-        Stocks.ItemsSource = data.Rows.Select(r => new StockView(r) { Voices = voices.GetValueOrDefault(r.Code) }).ToArray();
+        Stocks.ItemsSource = data.Rows.Select(r => new StockView(r)).ToArray();
+        RefreshVoiceCounts();
         Stocks.SelectedIndex = data.Rows.Length == 0 ? -1 : 0;
         if (Stocks.SelectedItem is not null) Stocks.ScrollIntoView(Stocks.SelectedItem);
         var end = offset + data.Rows.Length;

@@ -26,6 +26,7 @@ internal partial class ScreeningPage
             Header = "雪球观点", CellTemplate = (DataTemplate)Resources["VoiceButton"], MinWidth = 95
         });
         Stocks.FrozenColumnCount = 3;
+        Holdings.Columns.Clear();
         SetColumns(Holdings, ("代码", "Row.Code"), ("名称", "Row.Name"),
             HongKong ? ("建仓股息率 TTM", "Yield") : ("行业", "Industry"), ("状态", "State"),
             ("初始权重", "Weight"), ("建仓排名", "Row.Rank"), ("剔除时间（北京）", "Time"), ("剔除依据", "Reason"));
@@ -147,12 +148,7 @@ internal partial class ScreeningPage
         var index = Array.FindIndex(items, item => item.Row.Code == code);
         if (index < 0) return;
         var saved = Checklist.Items.Cast<CheckView>().Where(item => item.Saved != null).ToArray();
-        items[index] = new StockView(items[index].Row with
-        {
-            Reviewed = saved.Length, Concerns = saved.Count(item => item.Saved!.Decision != Decision.Pass)
-        }) { Voices = items[index].Voices };
-        Stocks.ItemsSource = items.ToArray();
-        Stocks.SelectedIndex = index;
+        items[index].UpdateReview(saved.Length, saved.Count(item => item.Saved!.Decision != Decision.Pass));
     }
 
     private async void ExportChecksClick(object sender, RoutedEventArgs e)

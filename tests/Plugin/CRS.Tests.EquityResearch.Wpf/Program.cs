@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 using CRS.Plugins.EquityResearch;
 using CRS.Plugins.EquityResearch.Wpf;
 using CRS.Worker.Ipc;
@@ -112,7 +113,8 @@ internal static class Program
             view.Preview.Text.Contains("富途") && view.ExportChecks.IsEnabled, "港股失败保留旧清单并提示权限");
         Check(view.PortfolioTitle.Text == "港股影子组合" && view.Holdings.Items.Count == 1 &&
             view.ChangeTab.Visibility == Visibility.Visible && view.Changes.Items.Count == 1 &&
-            view.Holdings.Columns.Any(c => Equals(c.Header, "建仓股息率 TTM")), "港股独立持仓、变化和建仓股息率");
+            view.Holdings.Columns.Count == 8 && Equals(view.Holdings.Columns[2].Header, "建仓股息率 TTM"),
+            "港股独立持仓、变化和建仓股息率，切换不重复追加列");
         Click(view.OpenHolding);
         Check(view.SecurityTitle.Text.Contains("HK.00700"), "港股建仓证据");
         Click(view.Back);
@@ -129,7 +131,7 @@ internal static class Program
         Check(view.ChangeTab.IsSelected, "查看组合变化时切回 A 股仍停留在变化页");
         Check(view.PortfolioTab.Visibility == Visibility.Visible && view.Holdings.Items.Count == 2 &&
             view.PortfolioTitle.Text == "A 股影子组合" && view.Changes.Items.Count == 0 &&
-            view.Holdings.Columns.Any(c => Equals(c.Header, "行业")) &&
+            view.Holdings.Columns.Count == 8 && Equals(view.Holdings.Columns[2].Header, "行业") &&
             view.Scope.IsEnabled && view.Stocks.Items.Count == 1, "切回 A 股恢复影子组合和过滤");
         noData = true;
         Click(view.Refresh);
@@ -142,6 +144,8 @@ internal static class Program
         unavailable.Refresh.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, unavailable.Refresh));
         Check(unavailable.Status.Text.Contains("后台尚未提供") && !unavailable.Export.IsEnabled &&
             !unavailable.Open.IsEnabled, "后台未接入时不显示样例或允许导出");
+        noData = false;
+        CheckVoiceButtons(host);
         host.Close();
         app.Shutdown();
         ExportChecks(client).GetAwaiter().GetResult();
@@ -208,6 +212,69 @@ internal static class Program
                     query.Check.Note, new(2027, 5, 6, 16, 5, 0, TimeSpan.Zero))));
             default: throw new Exception();
         }
+    }
+
+    private static void CheckVoiceButtons(Window host)
+    {
+        var frame = new DispatcherFrame();
+        Exception? error = null;
+        async void Verify()
+        {
+            try
+            {
+                var blocked = new TaskCompletionSource<BackgroundResponse>();
+                CancellationToken firstToken = default;
+                var fail = false;
+                var client = new ScreeningClient((request, token) =>
+                {
+                    if (request.PluginId != "crs.xueqiu-watch") return Respond(request, token);
+                    if (!firstToken.CanBeCanceled)
+                    {
+                        firstToken = token;
+                        return blocked.Task;
+                    }
+                    if (fail) return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version, request.RequestId, "Forbidden"));
+                    var query = JsonDocument.Parse(request.Payload!).RootElement;
+                    var op = query.GetProperty("operation").GetString();
+                    object data = op == "author-directory"
+                        ? new { authorDirectory = new { authors = new[] { new { account = "a", name = "甲", archived = false } } } }
+                        : new { detail = new { total = 0, rows = Array.Empty<object>() },
+                            mentions = new { total = 2, rows = new[] { "1", "2" }.Select(url =>
+                                new { account = "a", url, publishedAt = "2027-03-20T12:00:00Z" }) } };
+                    return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version, request.RequestId, "Ok",
+                        Payload: JsonSerializer.Serialize(data)));
+                });
+                var page = new ScreeningPage(client, CancellationToken.None);
+                host.Content = page;
+                host.UpdateLayout();
+                async Task Until(Func<bool> condition)
+                {
+                    for (var i = 0; i < 200 && !condition(); i++) await Task.Delay(20);
+                    if (!condition()) throw new Exception("提及人数未按预期刷新");
+                }
+                StockView Row() => (StockView)page.Stocks.Items[0];
+                await Until(() => firstToken.CanBeCanceled);
+                Check(page.Workspace.IsEnabled && Row().Voice == "统计中…", "异步统计不锁定清单");
+                page.Market.SelectedIndex = 1;
+                blocked.SetResult(new BackgroundResponse(WorkerProtocol.Version, Guid.NewGuid(), "Forbidden"));
+                await Until(() => Row().Voice == "1 人提及");
+                Check(firstToken.IsCancellationRequested && Row().Row.Code == "HK.00700" && !page.VoiceTab.IsSelected,
+                    "切换市场取消旧请求，无需点击即可看到同一作者去重人数");
+                var row = Row();
+                page.VoiceDays.SelectedIndex = 0;
+                await Until(() => Row().Voice == "0 人提及");
+                Check(ReferenceEquals(row, page.Stocks.SelectedItem), "变更统计区间原位更新并保留选中行");
+                fail = true;
+                Click(page.Refresh);
+                await Until(() => Row().Voice == "暂不可用");
+                Check(page.Workspace.IsEnabled, "无权读取不误报为零人");
+            }
+            catch (Exception ex) { error = ex; }
+            finally { frame.Continue = false; }
+        }
+        host.Dispatcher.InvokeAsync(Verify);
+        Dispatcher.PushFrame(frame);
+        if (error != null) throw error;
     }
 
     private static async Task CheckVoices(string path)

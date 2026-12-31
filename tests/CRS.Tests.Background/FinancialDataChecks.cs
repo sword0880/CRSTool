@@ -92,9 +92,38 @@ internal static class FinancialDataChecks
             row.GetProperty("Pe").GetDecimal()==8 && row.GetProperty("Pb").GetDecimal()==0.8m && !row.TryGetProperty("secret", out _));
         using var unexpected = JsonDocument.Parse("""{"snapshot_list":[{"code":"HK.09999"}]}""");
         Check(FutuQuoteClient.ProjectSnapshots(unexpected.RootElement, batch.Codes) is null);
+
+        // 港股年报与分红：单代码、固定报表类型，非研究插件拒绝，参数越界不联网。
+        var statements = new FinancialDatasetRequest(1, "hk-fundamentals", ["HK.00005"], Tag: "income");
+        var before = handler.Calls;
+        Check((await service.FetchDatasetAsync("other", statements, default)).Status == "Forbidden");
+        foreach (var invalid in new[] { statements with { Codes = ["HK.00005","HK.00700"] }, statements with { Codes = ["US.AAPL"] },
+            statements with { Tag = "../x" }, statements with { Tag = null }, statements with { Limit = 5 }, statements with { Codes = ["HK.5"] } })
+            Check((await service.FetchDatasetAsync(research, invalid, default)).Status == "InvalidRequest");
+        Check(handler.Calls == before);
+        handler.Body = """{"ret_code":0,"data":{"report_list":[{"fiscal_year":2025,"financial_type":7,"currency_code":"HKD","accounting_standards":"HKFRS","auditor_report":"Unqualified Opinion","structure_name":"NORMAL_HK","date_time":1767139200000,"uid":"omit","item_list":[{"field_id":1,"display_name":"Total Revenue","value_type":"amount","data":1000,"yoy":3},{"field_id":2,"display_name":"Gross Margin","value_type":"percent","data":47.5},{"field_id":3,"display_name":"Empty","value_type":"amount","data":null}]},{"fiscal_year":2025,"financial_type":3,"item_list":[{"field_id":1,"display_name":"Total Revenue","data":9}]}]}}""";
+        var income = await service.FetchDatasetAsync(research, statements, default);
+        Check(income.Status == "Ok");
+        using (var doc2 = JsonDocument.Parse(income.Response!))
+        {
+            var report = doc2.RootElement.EnumerateArray().Single();
+            var items = report.GetProperty("Items").EnumerateArray().ToArray();
+            Check(report.GetProperty("Year").GetInt32()==2025 && report.GetProperty("Auditor").GetString()=="Unqualified Opinion" &&
+                items.Length==2 && items[0].GetProperty("Value").GetDecimal()==1000 && items[1].GetProperty("Percent").GetBoolean() &&
+                !System.Text.Encoding.UTF8.GetString(income.Response!).Contains("omit"));
+        }
+        Check((await service.FetchDatasetAsync(research, statements with { Tag = "indicators" }, default)).Status == "Ok");
+        handler.Body = """{"ret_code":0,"data":{"dividend_list":[{"fiscal_year":"2025","statement":"Cash Dividend: 0.6 HKD Per Share","dividend_per_share":0.6,"currency":"HKD","process":"Implementation","ex_date":"2026/05/15","dividend_payable_date":"2026/06/01","pub_date":"2026/03/18"}]}}""";
+        var dividends = await service.FetchDatasetAsync(research, statements with { Tag = "dividends" }, default);
+        using (var doc3 = JsonDocument.Parse(dividends.Response!))
+            Check(dividends.Status=="Ok" && doc3.RootElement[0].GetProperty("PerShare").GetDecimal()==0.6m && doc3.RootElement[0].GetProperty("ExDate").GetString()=="2026/05/15");
+        handler.Body = """{"ret_code":-10,"ret_msg":"no data"}""";
+        var none = await service.FetchDatasetAsync(research, statements, default);
+        Check(none.Status=="Ok" && System.Text.Encoding.UTF8.GetString(none.Response!)=="[]");
+        Check(handler.Paths.Count==4 && handler.Paths.Contains("/api/v1.0/quote/HK.00005/corporate-actions/dividends"));
         handler.Body = """{"ret_code":-11,"ret_msg":"secret"}""";
         Check((await service.QueryFutuAsync(null,default)).Status=="RateLimited");
-        Check((await service.QueryFutuAsync(null,default)).Status=="RateLimited" && handler.Calls==6);
+        Check((await service.QueryFutuAsync(null,default)).Status=="RateLimited" && handler.Calls==10);
         Check(service.ReadFutu().Configuration.LastSuccess!=null && sources.Snapshot().Single(x=>x.Source=="FUTU").State=="Cooldown");
         Console.WriteLine("PASS 富途公钥、签名验签、权限与额度、停牌、空行情、独立限频和配置保护");
     }
@@ -103,17 +132,27 @@ internal static class FinancialDataChecks
     {
         public string PublicKey = "", Body = "";
         public int Calls;
+        public readonly List<string> Paths = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
         {
             Calls++;
             var uri = request.RequestUri!;
-            Check(uri.Scheme=="https" && uri.Host=="webapi.futunn.com" && uri.Query=="");
+            Check(uri.Scheme=="https" && uri.Host=="webapi.futunn.com");
             Check(request.Headers.GetValues("X-Api-Key").Single()=="fixture-futu-id");
             Check(Guid.TryParseExact(request.Headers.GetValues("X-Nonce").Single(),"N",out _));
             var time = request.Headers.GetValues("X-Timestamp").Single();
             var sign = Convert.FromBase64String(request.Headers.GetValues("Authorization").Single());
             string content;
-            if (request.Method==HttpMethod.Get)
+            if (uri.AbsolutePath.StartsWith("/api/v1.0/quote/HK.", StringComparison.Ordinal))
+            {
+                // 港股年报和分红：查询串参与签名，正文为空。
+                Check(request.Method==HttpMethod.Get && request.Content==null);
+                Check(uri.AbsolutePath is "/api/v1.0/quote/HK.00005/financials/statements" or "/api/v1.0/quote/HK.00005/corporate-actions/dividends");
+                Check(uri.AbsolutePath.EndsWith("/dividends") ? uri.Query=="" : uri.Query is "?statement_type=1&financial_type=7&limit=6" or "?statement_type=4&financial_type=7&limit=6");
+                Paths.Add(uri.PathAndQuery);
+                content=time+"\nGET\n"+uri.AbsolutePath+"\n"+uri.Query.TrimStart('?')+"\n";
+            }
+            else if (request.Method==HttpMethod.Get)
             {
                 Check(uri.AbsolutePath=="/api/v1.0/quote/permissions" && request.Content==null);
                 content=time+"\nGET\n/api/v1.0/quote/permissions\n\n";

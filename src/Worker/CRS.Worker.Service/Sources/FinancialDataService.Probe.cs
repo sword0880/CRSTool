@@ -17,6 +17,7 @@ public sealed partial class FinancialDataService
     public async Task<FinancialDatasetProbeReport> ProbeDatasetAsync(FinancialDatasetRequest request, CancellationToken token)
     {
         if (request.Version != FinancialDatasetRequest.CurrentVersion) return new("UnsupportedVersion");
+        if (request.Dataset == "hk-fundamentals") return await HongKongProbeAsync(request, token);
         var dump = request.Dataset is "daily-k" or "daily-k-10d" or "adjustment-factors";
         if (dump && request.Tag == "stage") return await StageProbeAsync(request, token);
         var path = dump ? (request.Codes is { Count: 0 } && request.Tag is null ? DumpRoutes[request.Dataset] : null) : DatasetPath(request);
@@ -76,6 +77,38 @@ public sealed partial class FinancialDataService
         if (dataRoot is null) return new("Unavailable");
         var staged = await StageDumpAsync("settings", Path.Combine(dataRoot, "plugins", ResearchPluginId), new(FinancialDumpRequest.CurrentVersion, request.Dataset), token);
         return new(staged.Status, StagedFile: staged.FileName, StagedSha256: staged.Sha256, StagedBytes: staged.Length);
+    }
+
+    /// <summary>港股年报字段探测：字段为“编号:英文名”，样本为最近几期的值；分红按投影后的字段统计。</summary>
+    private async Task<FinancialDatasetProbeReport> HongKongProbeAsync(FinancialDatasetRequest request, CancellationToken token)
+    {
+        var reply = await HongKongFundamentalsAsync(request, token);
+        if (reply.Status != "Ok") return new(reply.Status);
+        using var json = JsonDocument.Parse(reply.Response!);
+        var rows = json.RootElement.EnumerateArray().ToArray();
+        if (request.Tag == "dividends")
+        {
+            var stats = new Dictionary<string, FieldStats>(StringComparer.Ordinal);
+            foreach (var row in rows)
+                foreach (var p in row.EnumerateObject())
+                {
+                    if (!stats.TryGetValue(p.Name, out var s)) stats[p.Name] = s = new();
+                    s.Add(p.Value);
+                }
+            return new("Ok", reply.Response!.Length, rows.Length, "Array", [], stats.Select(x => x.Value.Report(x.Key)).ToArray());
+        }
+        var fields = new Dictionary<string, FieldStats>(StringComparer.Ordinal);
+        foreach (var report in rows)
+            foreach (var item in report.GetProperty("Items").EnumerateArray())
+            {
+                var name = item.GetProperty("Id").GetInt32().ToString(CultureInfo.InvariantCulture) + ":" +
+                    (item.GetProperty("Name").GetString() ?? "") + (item.GetProperty("Percent").GetBoolean() ? " %" : "");
+                if (!fields.TryGetValue(name, out var s)) { if (fields.Count >= 200) continue; fields[name] = s = new(); }
+                s.Add(item.GetProperty("Value"));
+            }
+        var heads = rows.Select(r => string.Join("|", r.GetProperty("Year").ToString(), r.GetProperty("Currency").ToString(),
+            r.GetProperty("Structure").ToString(), r.GetProperty("Standards").ToString(), r.GetProperty("Auditor").ToString())).ToArray();
+        return new("Ok", reply.Response!.Length, rows.Length, "Array", heads, fields.Select(x => x.Value.Report(x.Key)).ToArray());
     }
 
     /// <summary>识别常见的 item[] 与批量返回的 item[].item[] 两层结构。</summary>

@@ -32,6 +32,8 @@ public sealed partial class FinancialDataService
         }
         if (request.Dataset == "hk-snapshots")
             return caller == ResearchPluginId ? await HongKongSnapshotsAsync(request, token) : new("Forbidden");
+        if (request.Dataset == "hk-fundamentals")
+            return caller == ResearchPluginId ? await HongKongFundamentalsAsync(request, token) : new("Forbidden");
         var path = DatasetPath(request);
         return path is null ? new("InvalidRequest") : await FetchPathAsync(caller, path, token);
     }

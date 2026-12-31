@@ -20,6 +20,7 @@ internal static class FinancialDatasetWorkerTool
           index-members <指数代码，如 881155.TI>
           daily-k | daily-k-10d | adjustment-factors   （只取下载链接主机名，不下载）
           daily-k-10d stage | adjustment-factors stage （下载到研究插件 datasets 目录，返回文件名）
+          hk-fundamentals <HK.xxxxx> income|balance|cashflow|indicators|dividends （富途港股年报字段）
         """;
 
     internal static async Task<int> RunAsync(string[] args)
@@ -39,6 +40,7 @@ internal static class FinancialDatasetWorkerTool
             ["index-members", var index] => new(1, "index-members", [index]),
             [var dump] when dump is "daily-k" or "daily-k-10d" or "adjustment-factors" => new(1, dump, []),
             [var dump, "stage"] when dump is "daily-k-10d" or "adjustment-factors" => new(1, dump, [], Tag: "stage"),
+            ["hk-fundamentals", var code, var kind] => new(1, "hk-fundamentals", [code], Tag: kind),
             _ => null
         };
         if (request is null) { Console.Error.WriteLine(Usage); return 2; }

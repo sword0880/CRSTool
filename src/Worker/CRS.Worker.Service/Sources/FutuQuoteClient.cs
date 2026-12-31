@@ -60,6 +60,104 @@ public sealed class FutuQuoteClient(HttpClient? http = null)
         return (code is null ? Permissions(data) : Snapshot(data, code), null);
     }
 
+    // 签名原文为 时间戳、方法、路径、查询串、正文摘要，查询串与实际发送的字节一致。
+    private static void Sign(HttpRequestMessage request, FutuCredential credential, string path, string query, string hash)
+    {
+        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
+        var message = Encoding.UTF8.GetBytes($"{timestamp}\n{request.Method.Method}\n{path}\n{query}\n{hash}");
+        using (var rsa = RSA.Create())
+        {
+            rsa.ImportPkcs8PrivateKey(credential.PrivateKey, out _);
+            var signature = rsa.SignData(message, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            request.Headers.TryAddWithoutValidation("Authorization", Convert.ToBase64String(signature));
+        }
+        request.Headers.Add("X-Timestamp", timestamp);
+        request.Headers.Add("X-Nonce", Guid.NewGuid().ToString("N"));
+        request.Headers.Add("X-Api-Key", credential.AppKey);
+    }
+
+    /// <summary>
+    /// 港股年报与分红。路径和查询串由固定表生成，代码已在调用方校验。
+    /// 返回投影后的公开字段；无数据和未知代码返回空数组，由插件记为缺失。
+    /// </summary>
+    internal async Task<(string Status, byte[]? Body, DateTimeOffset? Retry)> FundamentalsAsync(FutuCredential credential,
+        string code, string kind, CancellationToken token)
+    {
+        var (path, query) = kind switch
+        {
+            "income" or "balance" or "cashflow" or "indicators" => ($"/api/v1.0/quote/{code}/financials/statements",
+                $"statement_type={kind switch { "income" => 1, "balance" => 2, "cashflow" => 3, _ => 4 }}&financial_type=7&limit=6"),
+            "dividends" => ($"/api/v1.0/quote/{code}/corporate-actions/dividends", ""),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://{Host}{path}" + (query.Length == 0 ? "" : "?" + query));
+        Sign(request, credential, path, query, "");
+        using var response = await (http ?? Shared).SendAsync(request, token);
+        var retry = response.Headers.RetryAfter;
+        var until = retry?.Date ?? (DateTimeOffset.UtcNow + retry?.Delta);
+        if (!response.IsSuccessStatusCode)
+            return ((int)response.StatusCode switch { 401 or 403 => "AuthorizationFailed", 429 => "RateLimited", _ => "Unavailable" }, null, until);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
+        var root = doc.RootElement;
+        var ret = root.GetProperty("ret_code").GetInt32();
+        if (ret is -10 or -7) return ("Connected", "[]"u8.ToArray(), null);
+        if (ret != 0)
+            return (ret switch { -11 => "RateLimited", -9 => "PermissionDenied", -13 => "QuotaUnavailable", _ => "Unavailable" }, null, until);
+        var data = root.GetProperty("data");
+        return ("Connected", kind == "dividends" ? ProjectDividends(data) : ProjectStatements(data), null);
+    }
+
+    // 只保留年报期的财年、币种、准则、审计意见、报表结构和数值字段，字段名为供应商英文名。
+    internal static byte[] ProjectStatements(JsonElement data)
+    {
+        var reports = new List<object>();
+        foreach (var report in data.GetProperty("report_list").EnumerateArray())
+        {
+            if (Int(report, "financial_type") != 7) continue;
+            var items = new List<object>();
+            foreach (var item in report.GetProperty("item_list").EnumerateArray())
+            {
+                if (!item.TryGetProperty("data", out var value) || value.ValueKind != JsonValueKind.Number) continue;
+                items.Add(new
+                {
+                    Id = item.GetProperty("field_id").GetInt32(), Name = Text(item, "display_name", 80),
+                    Percent = Text(item, "value_type", 16) == "percent", Value = value.GetDecimal()
+                });
+            }
+            reports.Add(new
+            {
+                Year = Int(report, "fiscal_year"), Date = Long(report, "date_time"), Currency = Text(report, "currency_code", 8),
+                Standards = Text(report, "accounting_standards", 40), Auditor = Text(report, "auditor_report", 80),
+                Structure = Text(report, "structure_name", 40), Items = items
+            });
+        }
+        return JsonSerializer.SerializeToUtf8Bytes(reports);
+    }
+
+    internal static byte[] ProjectDividends(JsonElement data)
+    {
+        var rows = new List<object>();
+        foreach (var row in data.GetProperty("dividend_list").EnumerateArray())
+        {
+            rows.Add(new
+            {
+                Year = Text(row, "fiscal_year", 8), Process = Text(row, "process", 20), Statement = Text(row, "statement", 120),
+                PerShare = row.TryGetProperty("dividend_per_share", out var d) && d.ValueKind == JsonValueKind.Number ? d.GetDecimal() : (decimal?)null,
+                Currency = Text(row, "currency", 8), ExDate = Text(row, "ex_date", 12), PayDate = Text(row, "dividend_payable_date", 12),
+                Published = Text(row, "pub_date", 12)
+            });
+        }
+        return JsonSerializer.SerializeToUtf8Bytes(rows);
+    }
+
+    private static string? Text(JsonElement row, string key, int max) =>
+        row.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { } s
+            ? s.Length <= max ? s : s[..max] : null;
+    private static int? Int(JsonElement row, string key) =>
+        row.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : null;
+    private static long? Long(JsonElement row, string key) =>
+        row.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : null;
+
     // 只投影公开行情字段。单股停牌或缺失不能当作整批失败，不接受重复或未请求的代码。
     internal static byte[]? ProjectSnapshots(JsonElement data, IReadOnlyList<string> codes)
     {

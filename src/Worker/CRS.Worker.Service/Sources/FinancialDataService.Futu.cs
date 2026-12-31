@@ -31,6 +31,45 @@ public sealed partial class FinancialDataService
         return result.Status == "Connected" && body is not null ? new("Ok", body) : new(result.Status);
     }
 
+    /// <summary>
+    /// 单只港股的年报与分红：Tag 为 income、balance、cashflow、indicators 或 dividends，每次一个富途请求。
+    /// 与快照共用凭据版本保护和 FUTU 来源预算。
+    /// </summary>
+    private async Task<FinancialDataReply> HongKongFundamentalsAsync(FinancialDatasetRequest request, CancellationToken token)
+    {
+        if (request.Codes is not { Count: 1 } || !Regex.IsMatch(request.Codes[0] ?? "", @"\AHK\.[0-9]{5}\z") ||
+            request.Tag is not ("income" or "balance" or "cashflow" or "indicators" or "dividends") ||
+            request.Report is not null || request.Period is not null || request.Limit is not null || request.Offset is not null)
+            return new("InvalidRequest");
+        var initial = ReadFutu().Configuration;
+        if (!initial.Enabled || !initial.HasKey) return new("NotConfigured");
+        string status;
+        byte[]? body = null;
+        try
+        {
+            using var lease = await sources.AcquireAsync(ResearchPluginId, FutuQuoteClient.Host,
+                new(DateTimeOffset.MinValue, DateTimeOffset.MinValue, 0), token);
+            using var current = store.ReadFutu();
+            if (current.Settings.Configuration.Revision != initial.Revision) return new("ConfigurationChanged");
+            DateTimeOffset? retry = null;
+            try { (status, body, retry) = await (futu ?? new FutuQuoteClient()).FundamentalsAsync(current, request.Codes[0], request.Tag, token); }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { status = "Unavailable"; }
+            catch (HttpRequestException) { status = "Unavailable"; }
+            catch (CryptographicException) { status = "AuthorizationFailed"; }
+            catch (Exception ex) when (ex is JsonException or KeyNotFoundException or FormatException or InvalidOperationException or ArgumentOutOfRangeException)
+            { status = "InvalidResponse"; }
+            lease.Complete(status switch
+            {
+                "RateLimited" => 429, "Unavailable" or "InvalidResponse" or "QuotaUnavailable" => 503,
+                "AuthorizationFailed" or "PermissionDenied" => 401, _ => 200
+            }, retry);
+        }
+        catch (SourceBudgetUnavailableException) { status = "RateLimited"; }
+        if (ReadFutu().Configuration.Revision != initial.Revision) return new("ConfigurationChanged");
+        if (status == "Connected" && body is { Length: > 80000 }) return new("PayloadTooLarge");
+        return status == "Connected" && body is not null ? new("Ok", body) : new(status);
+    }
+
     private async Task<FutuResult> QueryQuotesAsync(string? code, CancellationToken token,
         IReadOnlyList<string>? batch = null, Action<byte[]>? receive = null)
     {
