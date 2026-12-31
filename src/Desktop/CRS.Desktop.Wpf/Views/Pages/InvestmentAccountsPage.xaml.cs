@@ -9,7 +9,10 @@ public partial class InvestmentAccountsPage : Page
     public InvestmentAccountsPage(ShellViewModel shell)
     {
         InitializeComponent();
+        // 账户模型跨页面复用，绑定前和离开时都收起金额，刷新与切换账户沿用本次选择。
+        shell.Accounts.Hidden = true;
         DataContext = shell.Accounts;
+        Unloaded += (_,_) => shell.Accounts.Hidden = true;
         Loaded += async (_,_) => await shell.Accounts.OpenAsync();
     }
     private void OpenManagement(object sender,RoutedEventArgs e)

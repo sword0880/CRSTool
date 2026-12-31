@@ -60,6 +60,15 @@ internal static partial class WorkspaceWindowChecks
                 await Task.Delay(100);
             var page = Find<InvestmentAccountsPage>(window) ?? throw new Exception("账户页面未加载，当前页 "+Find<Page>(window)?.GetType().Name);
             var vm=shell.Accounts;
+            if (!vm.Hidden) throw new Exception("投资账户首次打开未遮罩");
+            vm.Hidden=false;
+            if (!window.Navigate("rates")) throw new Exception("无法离开投资账户");
+            await Task.Delay(350);
+            if (page.IsLoaded || !vm.Hidden) throw new Exception("离开投资账户未收起金额");
+            if (!window.Navigate("accounts")) throw new Exception("无法重入投资账户");
+            await Task.Delay(450);
+            page=Find<InvestmentAccountsPage>(window) ?? throw new Exception("未返回投资账户");
+            if (!vm.Hidden) throw new Exception("重入账户沿用上次明文");
             var ibkr=(await AccountReports.FileAsync("tests/fixtures/ibkr_activity.xml",default)).Single();
             var flexChecks=AccountReconciliation.Calculate(ibkr).Checks;
             if (flexChecks.Length!=2 || flexChecks.Any(c=>c.Status!="报表相符" || !c.ReportOnly) ||
@@ -84,15 +93,14 @@ internal static partial class WorkspaceWindowChecks
                 throw new Exception("账户过滤错误");
             var eye=(ToggleButton)page.FindName("AmountVisibility");
             var toggle=(IToggleProvider)new ToggleButtonAutomationPeer(eye).GetPattern(PatternInterface.Toggle)!;
-            toggle.Toggle();
-            await Task.Delay(200);
-            if (!vm.Hidden || !Equals(eye.ToolTip,"显示金额和数量") ||
+            if (!eye.IsChecked.GetValueOrDefault() || !vm.Hidden || !Equals(eye.ToolTip,"显示金额和数量") ||
                 vm.Trades.Any(x=>x.Quantity!="••••" || x.Price!="••••") || grid.ClipboardCopyMode!=DataGridClipboardCopyMode.None)
                 throw new Exception("金额遮罩错误");
             Capture(window,Path.Combine(directory,"hidden.png"));
             toggle.Toggle();
             if (vm.Hidden || !Equals(eye.ToolTip,"隐藏金额和数量") || vm.Trades.Any(x=>x.Price=="••••"))
                 throw new Exception("小眼睛未恢复金额");
+            Console.WriteLine("PASS 投资账户首屏、离开重入、异步载入与账户切换默认遮罩，主动显示后可查看");
             var manage=(Button)page.FindName("ManageAccounts");
             manage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(150);

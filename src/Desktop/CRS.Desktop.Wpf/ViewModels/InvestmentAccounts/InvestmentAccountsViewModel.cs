@@ -23,7 +23,7 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
     private CancellationTokenSource? active;
     private bool closed, loaded;
     [ObservableProperty] private bool busy;
-    [ObservableProperty] private bool hidden;
+    [ObservableProperty] private bool hidden = true;
     [ObservableProperty] private string status = "选择富途或 IBKR 读取账户，也可打开本地报表。确认后保存到当前保险库。";
     [ObservableProperty] private AccountChoice[] scopes = [new("全部账户",-1)];
     [ObservableProperty] private AccountChoice? scope;
