@@ -2,7 +2,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CRS.Application.Abstractions;
 using CRS.DesktopClient.Services;
-using CRS.Infrastructure;
 using CRS.Worker.Ipc;
 using System.Globalization;
 using System.IO;
@@ -18,7 +17,7 @@ public sealed record AccountDetail(string Account,string Symbol,string Kind,stri
 public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultService? vault) : ObservableObject
 {
     internal Func<FutuAccountRead,CancellationToken,Task<FutuAccountPage>> ReadFutuPage {get;set;} = new WorkerFinancialDataGateway().AccountsAsync;
-    internal Func<IbkrFlexCredential,TransactionWindow,CancellationToken,Task<AccountSnapshot[]>> ReadFlex {get;set;} = AccountReports.DownloadAsync;
+    internal Func<IbkrFlexCredential,TransactionWindow,CancellationToken,Task<AccountSnapshot[]>> ReadFlex {get;set;} = InvestmentReportGateway.DownloadAsync;
     private AccountSnapshot[] saved = [], pending = [];
     private FutuAccountChoice[] authorized = [];
     private CancellationTokenSource? active;
@@ -122,7 +121,7 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
         {
             ResetPreview();
             Status="正在读取报表…";
-            var reports=await AccountReports.FileAsync(path,token);
+            var reports=await InvestmentReportGateway.FileAsync(path,token);
             token.ThrowIfCancellationRequested();
             PreviewReports(reports);
         });

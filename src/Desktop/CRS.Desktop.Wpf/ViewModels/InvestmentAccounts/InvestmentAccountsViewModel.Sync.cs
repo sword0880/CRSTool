@@ -1,7 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CRS.Application.Abstractions;
-using CRS.Infrastructure;
+using CRS.DesktopClient.Services;
 using CRS.Worker.Ipc;
 using System.IO;
 using System.Security.Cryptography;
@@ -54,7 +54,7 @@ public partial class InvestmentAccountsViewModel
                 if (Credential()!=credential) throw new CrsException("IBKR 配置已变更，请重新同步。");
                 return result;
             }
-            catch (FlexException e) when (e.Kind==FlexFailure.RateLimited && attempt==0)
+            catch (Exception e) when (attempt == 0 && InvestmentReportGateway.IsRateLimited(e))
             {
                 Status=$"IBKR 请求限频，等待一分钟后重试 · {window}";
                 await Task.Delay(TimeSpan.FromSeconds(61),token);
