@@ -17,6 +17,7 @@ internal static class Program
     private static readonly RunSummary Summary = new("sample-1", new(2027, 5, 6), "value-dividend-cn-v1", 3, 2,
         1, false, [new("R5", 0, 1), new("R7", 0, 0)], [], new() { ["MinYield"] = 0.04m }, "年报覆盖不足");
     private static bool deny, wrongRun, duplicate, noData, screenBusy, hkAutomated;
+    private static bool largeList = true;
     private static int saves;
     private static ScreeningRequest? lastRows;
     private static string? lastScreenJob;
@@ -32,7 +33,7 @@ internal static class Program
         host.Show();
         host.UpdateLayout();
         Check(view.Preview.Text == Summary.PreviewReason && view.Datasets.Items.Count == 1 &&
-            view.Stocks.Items.Count == 1 && view.Next.IsEnabled && !view.Previous.IsEnabled,
+            view.Stocks.Items.Count == 250 && view.Range.Text.Contains("1–250") && view.Next.IsEnabled && !view.Previous.IsEnabled,
             "预览、覆盖与缩页清单 " + view.Status.Text);
         Check(view.Holdings.Items.Count == 2 && view.Portfolio.Text == "持有 1 只", "复筛后展示原组合");
         Check(view.FindName("Open") == null && view.StatusBar.Visibility == Visibility.Collapsed &&
@@ -49,11 +50,15 @@ internal static class Program
         Click(view.RunScreen);
         Check(lastScreenJob == "run-screening" && Equals(view.RunScreen.ToolTip, "运行 A 股筛选"), "A 股运行按钮路由");
         Click(view.Next);
-        Check(lastRows?.Offset == 1 && !view.Next.IsEnabled && view.Previous.IsEnabled, "按实际返回行数翻页");
+        Check(lastRows?.Offset == 250 && view.Stocks.Items.Count == 1 && view.Range.Text.Contains("251–251")
+            && !view.Next.IsEnabled && view.Previous.IsEnabled, "第 251 只单独展示在末页");
         OpenEvidence(view);
         Check(view.Checklist.Items.Count == 2 && view.SecurityTitle.Text.Contains(Second.Code), "金融股检查范围");
         Click(view.Back);
         Click(view.Previous);
+        Check(view.Stocks.Items.Count == 250 && !view.Previous.IsEnabled, "缩页后返回完整首页");
+        largeList = false;
+        Click(view.Refresh);
         OpenEvidence(view);
         Check(view.Checklist.Items.Count == 7 && view.Rules.Items.Count == 2 && view.Events.Items.Count == 1 &&
             view.Reports.Items.Count == 1 && view.Valuation.Text.Contains("6.00%"), "证据卡和周期压力复核");
@@ -155,7 +160,7 @@ internal static class Program
         Check(view.PortfolioTab.Visibility == Visibility.Visible && view.Holdings.Items.Count == 2 &&
             view.PortfolioTitle.Text == "A 股影子组合" && view.Changes.Items.Count == 0 &&
             view.Holdings.Columns.Count == 8 && Equals(view.Holdings.Columns[2].Header, "行业") &&
-            view.Scope.IsEnabled && view.Stocks.Items.Count == 1, "切回 A 股恢复影子组合和过滤");
+            view.Scope.IsEnabled && view.Stocks.Items.Count == 2, "切回 A 股恢复影子组合和过滤");
         noData = true;
         Click(view.Refresh);
         Check(view.Datasets.Items.Count == 1 && view.Stocks.Items.Count == 0 && !view.Filters.IsEnabled, "无运行仍能查看覆盖");
@@ -222,6 +227,16 @@ internal static class Program
                 new(Second, new(ExitReason.RiskWarning, "风险警示", DateTimeOffset.UtcNow))]));
             case Operation.RemoveHolding: return Ok(new HoldingExit(query.Removal!.Reason, "依据", DateTimeOffset.UtcNow));
             case Operation.GetRun: return Ok(noData ? null : query.RunId == "initial" ? Summary with { RunId = "initial" } : Summary);
+            case Operation.GetRows when largeList:
+                lastRows = query;
+                var size = Math.Min(37, Math.Min(query.Limit, 251 - query.Offset));
+                return Ok(new RowPage(Summary.RunId, query.Offset, 251,
+                    Enumerable.Range(query.Offset, size).Select(i => i switch
+                    {
+                        0 => First,
+                        250 => Second,
+                        _ => First with { Code = $"61{i:0000}.SH" }
+                    }).ToArray()));
             case Operation.GetRows:
                 lastRows = query;
                 if (query.Filter?.Scope == RowScope.Excluded) return Ok(new RowPage(Summary.RunId, 0, 0, []));

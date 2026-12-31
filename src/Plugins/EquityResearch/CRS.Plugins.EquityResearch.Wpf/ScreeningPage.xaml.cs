@@ -277,7 +277,7 @@ internal partial class ScreeningPage : UserControl
 
     private async Task LoadAsync(int offset, CancellationToken token)
     {
-        var data = await client.RowsAsync(run!.RunId, Filter, offset, token);
+        var data = await client.StockPageAsync(run!.RunId, Filter, offset, token);
         if (page is not null && page.Total != data.Total) throw new InvalidDataException();
         if (page is not null && offset > page.Offset) previousOffsets.Push(page.Offset);
         else if (previousOffsets.Count > 0) previousOffsets.Pop();

@@ -1,5 +1,4 @@
 using CRS.Application.Abstractions;
-using System.Text;
 using System.Text.Json;
 
 namespace CRS.Application;
@@ -78,88 +77,74 @@ public sealed class CalculationService(IExchangeRateProvider rates, IBrokerImpor
         var (calculationStatus, completeness, reconciliation, usage, estimated) = ResultStatusPolicy.Evaluate(
             finalIssues, scopeConfirmed, positionReconciled, cashChecks, pnlChecks, provisional, used.Values, summary, hasReconciliationEvidence);
         summary = summary with { EstimatedTopUpCny = estimated };
-        // 规范化快照同时保存排序后的领域记录，使历史结果在原文件暂时不可用时仍可重放审计。
-        // 指纹采用解析器返回的冻结来源，不在计算结束后重新打开可能已被替换的原件。
-        string SourceHash(string path,bool opening)
+        var writer = new CalculationSnapshotWriter(evidence);
+        var (canonical, canonicalDigest) = writer.WriteInput(data, files, openingXml, openingZero, scopeConfirmed,
+            carry, rawOpeningLots, rawOpeningRounding, saveCanonicalSnapshot, canonicalInputOverride);
+        var replayable = canonicalInputOverride is not null || saveCanonicalSnapshot;
+        var result = new CalculationResult
         {
-            var hashes=data.Sources.Where(s=>s.File==Path.GetFileName(path) && s.Opening==opening)
-                .Select(s=>s.Sha256.ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray();
-            if(hashes.Length!=1 || string.IsNullOrWhiteSpace(hashes[0]))
-                throw new CrsException("解析来源缺少唯一内容摘要，不能生成可信输入快照。");
-            return hashes[0];
-        }
-        var fileRefs = files.Select(path => new { name = Path.GetFileName(path), sha256 = SourceHash(path,false) })
-            .OrderBy(x => x.name, StringComparer.Ordinal).ThenBy(x => x.sha256, StringComparer.Ordinal).ToArray();
-        var openingRef = openingXml is null ? null : new { name = Path.GetFileName(openingXml), sha256 = SourceHash(openingXml,true) };
-        object canonicalValue = saveCanonicalSnapshot ? new
-        {
-            schema = "CRS.CanonicalInput.v2", files = fileRefs, opening = openingRef, carry,
-            broker = data.Broker, annualIncome = StableRows(data.AnnualIncome), fundMovements = StableRows(data.FundMovements),
-            tradeAmountChecks = StableRows(data.TradeAmountChecks), securityMovements = StableRows(data.SecurityMovements), beginningPositions = StableRows(data.BeginningPositions),
-            trades = FifoOrdering.Trades(data.Trades),
-            reportedSales = FifoOrdering.Trades(data.ReportedSales),
-            cash = StableRows(data.Cash),
-            openingLots = rawOpeningLots,
-            positions = StableRows(data.Positions), sources = StableRows(data.Sources),
-            openingRounding = StableRows(rawOpeningRounding), cashChecks = StableRows(data.CashChecks),
-            warnings = data.Warnings.Order(StringComparer.Ordinal), issues = StableRows(data.Issues),
-            confirmations = new { openingZero, scopeConfirmed, taxpayerScopeId = "LOCAL_USER" }
-        } : new
-        {
-            schema = "CRS.InputReferences.v1", files = fileRefs, opening = openingRef,
-            confirmations = new { openingZero, scopeConfirmed, taxpayerScopeId = "LOCAL_USER" }
-        };
-        var canonical = canonicalInputOverride ?? JsonSerializer.Serialize(canonicalValue);
-        if(canonicalInputOverride is null && data.AccountPeriods.Count>0)
-        {
-            // 新契约显式保存期间依据；不能向旧 v2／引用 v1 快照偷偷添加字段。
-            var node=System.Text.Json.Nodes.JsonNode.Parse(canonical)!.AsObject();
-            node["schema"]=saveCanonicalSnapshot?"CRS.CanonicalInput.v3":"CRS.InputReferences.v2";
-            node["accountPeriods"]=JsonSerializer.SerializeToNode(data.AccountPeriods.OrderBy(p=>p.Account,StringComparer.Ordinal));
-            canonical=node.ToJsonString();
-        }
-        var canonicalDigest = evidence.Hash(Encoding.UTF8.GetBytes(canonical));
-        var result = new CalculationResult { Broker = data.Broker, RecalculatedFromSnapshotId=recalculatedFromSnapshotId,
-            ImportProvenance=TaxImportProvenance.Merge(data.ImportProvenance??[]), ImportedTradeCount = data.Trades.Count(t => t.Time.Year == year),
-            AccountPeriods=data.AccountPeriods.Count==0?null:(SnapshotList<AccountPeriodEvidence>)data.AccountPeriods.OrderBy(p=>p.Account,StringComparer.Ordinal).ToList(),
-            AccountCoverage=data.AccountPeriods.Count==0?null:(SnapshotList<AccountCoverage>)accounts.Select(account=>
-            {
-                var window=AccountPeriodPolicy.Window(data,account,begin,end);
-                return new AccountCoverage(account,window.Start,window.End,provisional?"Provisional":window.Start==begin && window.End==end?"CalendarYear":"AccountActivity",
-                    !finalIssues.Any(i=>i.Code=="INCOMPLETE_PERIOD" && i.Account==account));
-            }).ToList(),
-            SessionTrades = FifoOrdering.Trades(data.Trades.Where(t => t.Time.Year == year)).ToList(), AnnualIncome = data.AnnualIncome, FundMovements = data.FundMovements.Where(f => f.Date.Year == year).ToList(),
-            TradeAmountChecks = data.TradeAmountChecks.Where(c => data.Trades.Any(t => t.Id == c.TradeId && t.Time.Year == year)).ToList(),
-            SecurityMovements = data.SecurityMovements, Year = year, Summary = summary, TaxInputs = taxInputs, Matches = matches, Issues = finalIssues, Warnings = data.Warnings,
-            CashChecks = cashChecks, PnlChecks = pnlChecks, Rates = used.Values.OrderBy(r => r.Currency).ToList(), Sources = data.Sources,
-            EndingLots = engine.EndingLots, EndingRounding = engine.EndingRounding, OpeningZero = openingZero, ScopeConfirmed = scopeConfirmed,
-            Provisional = provisional, Reconciled = reconciliation == ReconciliationStatus.Matched,
-            CarryEligible = positionReconciled && engine.Uncertain.Count == 0 && !provisional && !data.AccountPeriods.Any(p=>p.Closed is {} close && close<=end)
+            Year = year,
+            Broker = data.Broker,
+            RecalculatedFromSnapshotId = recalculatedFromSnapshotId,
+            ImportProvenance = TaxImportProvenance.Merge(data.ImportProvenance ?? []),
+            ImportedTradeCount = data.Trades.Count(t => t.Time.Year == year),
+            AccountPeriods = data.AccountPeriods.Count == 0 ? null :
+                (SnapshotList<AccountPeriodEvidence>)data.AccountPeriods.OrderBy(p => p.Account, StringComparer.Ordinal).ToList(),
+            AccountCoverage = Coverage(data, prepared, provisional, finalIssues),
+            SessionTrades = FifoOrdering.Trades(data.Trades.Where(t => t.Time.Year == year)).ToList(),
+            AnnualIncome = data.AnnualIncome,
+            FundMovements = data.FundMovements.Where(f => f.Date.Year == year).ToList(),
+            TradeAmountChecks = data.TradeAmountChecks.Where(c =>
+                data.Trades.Any(t => t.Id == c.TradeId && t.Time.Year == year)).ToList(),
+            SecurityMovements = data.SecurityMovements,
+            Summary = summary,
+            TaxInputs = taxInputs,
+            Matches = matches,
+            Issues = finalIssues,
+            Warnings = data.Warnings,
+            CashChecks = cashChecks,
+            PnlChecks = pnlChecks,
+            Rates = used.Values.OrderBy(r => r.Currency).ToList(),
+            Sources = data.Sources,
+            EndingLots = engine.EndingLots,
+            EndingRounding = engine.EndingRounding,
+            OpeningZero = openingZero,
+            ScopeConfirmed = scopeConfirmed,
+            Provisional = provisional,
+            Reconciled = reconciliation == ReconciliationStatus.Matched,
+            CarryEligible = positionReconciled && engine.Uncertain.Count == 0 && !provisional
+                && !data.AccountPeriods.Any(p => p.Closed is { } close && close <= end)
                 && !finalIssues.Any(ResultStatusPolicy.BlocksCarry),
-            CalculationStatus = calculationStatus, DataCompleteness = completeness, ReconciliationStatus = reconciliation, UsageLabel = usage,
-            CoveredAccounts = accounts.ToList(), UnknownGainCount = finalIssues.Count(i => i.Code == "MISSING_COST"), EstimatedTopUpCny = estimated,
-            // 原始导入要求重新提供文件；从完整规范化快照进入时才标记为可重放。
-            InputRecoveryMode = canonicalInputOverride is not null || saveCanonicalSnapshot ? InputRecoveryMode.CanonicalLocalSnapshot : InputRecoveryMode.ReimportOriginalFiles,
-            CanonicalInputDigest = canonicalDigest, CanonicalInputJson = canonical, IsReplayable = canonicalInputOverride is not null || saveCanonicalSnapshot };
-        result.SnapshotId = Guid.NewGuid().ToString("N");
-        // 快照保留实际输入指纹和口径，服务令牌从不进入计算模型。
-        result.SnapshotJson = JsonSerializer.Serialize(new { result.SnapshotId, year, createdUtc = CRS.Timing.BeijingClock.Read(clock),
-            policy = TaxEngine.PolicyVersion, algorithm = ReplayExecutionContext.SupportedAlgorithm, version = typeof(CalculationService).Assembly.GetName().Version?.ToString(),
-            configuration = replayContext?.Configuration ?? rates.Fingerprint, sources = data.Sources, rates = result.Rates, openingZero, scopeConfirmed,
-            calculationStatus = result.CalculationStatus, dataCompleteness = result.DataCompleteness, reconciliationStatus = result.ReconciliationStatus,
-            usageLabel = result.UsageLabel, taxpayerScopeId = result.TaxpayerScopeId, coveredAccounts = result.CoveredAccounts,
-            inputRecoveryMode = result.InputRecoveryMode, canonicalInputDigest = result.CanonicalInputDigest, isReplayable = result.IsReplayable,
-            carry = carry?.SourceSnapshotId, carryFingerprint = carry is null ? null : evidence.HashJson(carry),
-            coreAssembly = evidence.FileHash(typeof(FifoEngine).Assembly.Location),
-            infrastructureAssembly = evidence.InfrastructureAssemblyHash, result.Complete, summary });
-        // 新生成的快照也遵守相同契约，超限或结构错误不得先保存为不可读取的历史任务。
-        using var validatedInput=CanonicalInputReader.Read(result,saveCanonicalSnapshot);
+            CalculationStatus = calculationStatus,
+            DataCompleteness = completeness,
+            ReconciliationStatus = reconciliation,
+            UsageLabel = usage,
+            CoveredAccounts = accounts.ToList(),
+            UnknownGainCount = finalIssues.Count(i => i.Code == "MISSING_COST"),
+            EstimatedTopUpCny = estimated,
+            InputRecoveryMode = replayable ? InputRecoveryMode.CanonicalLocalSnapshot : InputRecoveryMode.ReimportOriginalFiles,
+            CanonicalInputDigest = canonicalDigest,
+            CanonicalInputJson = canonical,
+            IsReplayable = replayable
+        };
+        writer.AttachAudit(result, clock, replayContext, rates, carry, saveCanonicalSnapshot);
         operationLog?.Invoke($"计算结束；匹配批次数={matches.Count}，待复核数={result.Issues.Count}");
         return result;
     }
 
-    /// <summary>快照其他集合以完整记录的序列化键稳定排序，避免相同局部键仍依赖文件选择顺序。</summary>
-    private static IEnumerable<T> StableRows<T>(IEnumerable<T> rows) => rows.OrderBy(row => JsonSerializer.Serialize(row), StringComparer.Ordinal);
+    private static SnapshotList<AccountCoverage>? Coverage(ImportData data, PreparedAnnualInput prepared,
+        bool provisional, List<Issue> issues)
+    {
+        if (data.AccountPeriods.Count == 0) return null;
+        return prepared.Accounts.Select(account =>
+        {
+            var window = AccountPeriodPolicy.Window(data, account, prepared.Begin, prepared.End);
+            var fullYear = window.Start == prepared.Begin && window.End == prepared.End;
+            var kind = provisional ? "Provisional" : fullYear ? "CalendarYear" : "AccountActivity";
+            var complete = !issues.Any(i => i.Code == "INCOMPLETE_PERIOD" && i.Account == account);
+            return new AccountCoverage(account, window.Start, window.End, kind, complete);
+        }).ToList();
+    }
 
     /// <summary>从完整规范化快照重放计算，使用历史汇率快照而不是当前配置。</summary>
     public CalculationResult Replay(CalculationResult snapshot, CancellationToken cancellation = default)

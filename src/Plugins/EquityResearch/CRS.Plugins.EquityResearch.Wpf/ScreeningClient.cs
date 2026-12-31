@@ -81,11 +81,35 @@ internal sealed partial class ScreeningClient(Func<BackgroundRequest, Cancellati
     public Task<HoldingExit> RemoveAsync(string runId, string code, RemovalRequest removal, CancellationToken token) =>
         ReadAsync<HoldingExit>(new(Operation.RemoveHolding, runId, code, Removal: removal), token);
 
-    public async Task<RowPage> RowsAsync(string runId, RowFilter filter, int offset, CancellationToken token)
+    // 界面每页 250 只。Worker 单次最多返回 50 行，回复较大时还会缩页。
+    private const int StocksPerPage = 250;
+
+    public async Task<RowPage> StockPageAsync(string runId, RowFilter filter, int offset, CancellationToken token)
     {
-        var page = await ReadAsync<RowPage>(new(Operation.GetRows, runId, Filter: filter, Offset: offset), token);
+        var rows = new List<StockRow>(StocksPerPage);
+        var codes = new HashSet<string>(StringComparer.Ordinal);
+        int? total = null;
+        do
+        {
+            token.ThrowIfCancellationRequested();
+            var limit = Math.Min(ScreeningProtocol.PageSize, StocksPerPage - rows.Count);
+            var batch = await ReadRowsAsync(runId, filter, offset + rows.Count, limit, token);
+            total ??= batch.Total;
+            if (total != batch.Total || batch.Rows.Any(row => !codes.Add(row.Code)))
+                throw new InvalidDataException();
+            rows.AddRange(batch.Rows);
+        } while (rows.Count < StocksPerPage && offset + rows.Count < total);
+        return new RowPage(runId, offset, total.Value, rows.ToArray());
+    }
+
+    public Task<RowPage> RowsAsync(string runId, RowFilter filter, int offset, CancellationToken token) =>
+        ReadRowsAsync(runId, filter, offset, ScreeningProtocol.PageSize, token);
+
+    private async Task<RowPage> ReadRowsAsync(string runId, RowFilter filter, int offset, int limit, CancellationToken token)
+    {
+        var page = await ReadAsync<RowPage>(new(Operation.GetRows, runId, Filter: filter, Offset: offset, Limit: limit), token);
         if (page.RunId != runId || page.Offset != offset || page.Total < offset ||
-            page.Rows.Length > ScreeningProtocol.PageSize || page.Rows.Length > page.Total - offset ||
+            page.Rows.Length > limit || page.Rows.Length > page.Total - offset ||
             (page.Rows.Length == 0 && offset < page.Total) ||
             page.Rows.Any(row => row is null || string.IsNullOrWhiteSpace(row.Code)))
             throw new InvalidDataException();
