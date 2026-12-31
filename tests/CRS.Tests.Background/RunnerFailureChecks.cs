@@ -93,9 +93,13 @@ internal static class RunnerFailureChecks
     {
         var package=WorkerRemediationChecks.Package(directory,("crs.admission","AdmissionFailureEntry"));
         var rows=JsonSerializer.Deserialize<TrustedPackage[]>(File.ReadAllText(package.Trust))!;var row=rows.Single();
-        var path=Path.Combine(package.Root,row.Directory,"CRS.Common.dll");File.Copy(typeof(WorkAdmissionException).Assembly.Location,path);
+        // 与加载器按程序集名匹配的规则一致，契约拆分后仍校验实际依赖。
+        var assembly=typeof(WorkAdmissionException).Assembly;
+        var file=assembly.GetName().Name+".dll";
+        var path=Path.Combine(package.Root,row.Directory,file);
+        File.Copy(assembly.Location,path);
         if(mismatch)File.AppendAllText(path,"synthetic-different-contract-bytes");
-        row.Files["CRS.Common.dll"]=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+        row.Files[file]=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
         File.WriteAllText(package.Trust,JsonSerializer.Serialize(rows));return package;
     }
 }
