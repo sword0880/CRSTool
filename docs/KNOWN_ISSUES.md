@@ -11,12 +11,14 @@
 | 0 / DEV-CRS-01 | P1（当前中断项） | 价值红利选股的雪球观点批量汇总与按需原文。只展示有提及的股票，保留作者去重、截止日及异常/零提及区别；验证港股 205 只规模的请求数、筛选和完整导出，不重复已完成代码。 |
 | 1 / DEV-CRS-02 | P1（用户新增） | 任务中心 → 服务计划，每页显示 50 个任务。当前初次及续页 `GetJobs` 未指定页大小，协议默认 10，命令上限 10；同步调整 GetJobs 专属上限、桌面请求、分页/游标和兼容旧 Worker 的明确降级（不要放宽所有命令的上限）。区分虚拟维护行与 Worker 计划，使用 50 个实际显示任务的清晰口径；验证 0/49/50/51/100+、首末页、刷新、选择、暂停/恢复/运行按钮以及无重复漏项、旧版响应与帧大小。 |
 | 2 / DEV-CRS-03 | P1（用户新增，先诊断） | 排查 `crs.equity-research` 大量暂停项。源码 `EquityResearchBackgroundEntry.DescribeJobs` 将 7 个可排程任务默认关停且 RequiresPlanCreation=true，10 年全量仅手工。区分初始默认禁用、用户暂停、临时退避/权限错误、尚未创建、手动专用和任务不可用；通过正式 Worker 的只读 GetJobs/GetPluginPlanOptions、任务历史与计划修订核实本机实际状态。列出应该自动、依赖/前置条件与继续手工的计划，说明频率、预算和失败恢复；显示暂停原因或提示，保留已有用户选择，不批量启用、不给缺失权限任务自动重试、不擅自运行曾触发安全告警的核验。 |
-| 3 / ARCH-104、P1-03、P1-08 | P0 | 核心业务第 5–7 阶段：复用已通过的独立金额基准及核心 CI，对真实账单、期初成本、公司行动、费用、币种、税款、现金及证券转仓进行逐账户核对；缺独立依据或签认时明确阻断，不将合成测试当实账验收。参见 [核心整改](implementation/CORE_BUSINESS_REMEDIATION_PLAN.md)、[实账核验](validation/REAL_SAMPLE_PROGRESS.md)、[绩效验收](validation/PERFORMANCE_ACCEPTANCE.md)。 |
-| 4 / ARCH-101、102、206、207、301、302 | P0 | 收闭发布/修复/灾备：正式 Desktop、Worker、独立插件的精确基线与最终候选验收；旧预装宿主升级保留用户选择、数据和回退；ServiceKey、联合备份、跨机恢复和实际运行诊断。参见[独立打包](architecture/DESKTOP_PLUGIN_PACKAGING_PLAN.md)、[发布验收](validation/RELEASE_ACCEPTANCE.md)、[Runner 复盘](validation/WORKER_RUNNER_RESTART_20261231.md)。 |
-| 5 / IAC-01～07 | P1 | 完善投资账户中心：Futu 与 IBKR Flex 只读报告、同区间持仓/现金/成交及费用、独立真实对账、账户身份/转仓去重、净值与来源覆盖；行情授权与账户权限分离。不自动交易。参见[账户中心设计](modules/INVESTMENT_ACCOUNT_CENTER_DESIGN.md)。 |
-| 6 / W7～W8 | P1 | 价值红利选股：港股 H8–H15 真实字段及规则核对、年报公告原件证据与人工复核、时点正确与样本外验证。缺数据不能冒充通过。参见[选股架构与工作分解](modules/VALUE_DIVIDEND_SCREENING_ARCHITECTURE.md)。 |
-| 7 / ARCH-103、209 | P1 | 雪球观点、组合、国家队与市场研究：大规模采集/增量回补、共享预算、来源覆盖、可追溯的原件、失败状态及日常负载验收。 |
-| 8 / 后置路线 | P2 | SQLite/SQLCipher 默认保持，PostgreSQL 真实数据切换和联合备份在隔离验收后决策；Linux/远程 Worker、AI、大规模界面重构不抢占核心验收资源。参见[存储抽象](architecture/DATABASE_PORTABILITY.md)。 |
+| 3 / DEV-CRS-04 | P1（用户新增） | 清理不必要的 Markdown 文件及重复、过时内容。先盘点现有文档、链接、构建/发布/测试脚本引用，明确唯一有效入口，合并冗余并删除已确认无用途的文档。保留 README、安装与恢复指南、现行规范、当前待办、重要验收证据、许可证及不可替代的决策记录；必要历史可由 Git 历史追溯，勿删除仍依赖的内容。同步修正索引与内部链接，检查断链和 CI 引用。README 保持版本无关，避免每次发版手工更新。 |
+| 4 / DEV-CRS-05 | P1（用户新增） | 插件管理 → GitHub 插件：列表参照同页「已安装」表格的视觉与交互设计。复用现有表格控件、主题资源、列对齐、行高、留白、分隔线、状态标签和操作按钮；合理展示名称、版本、状态及安装/更新动作，保留现有功能、查询和兼容性判断。验证不同 DPI/窗口宽度、滚动、长名称、空/加载/错误、悬停/选中/禁用态，运行 WPF 并以实机截图对比「已安装」，不要仅以编译通过代替视觉验收。 |
+| 5 / ARCH-104、P1-03、P1-08 | P0 | 核心业务第 5–7 阶段：复用已通过的独立金额基准及核心 CI，对真实账单、期初成本、公司行动、费用、币种、税款、现金及证券转仓进行逐账户核对；缺独立依据或签认时明确阻断，不将合成测试当实账验收。参见 [核心整改](implementation/CORE_BUSINESS_REMEDIATION_PLAN.md)、[实账核验](validation/REAL_SAMPLE_PROGRESS.md)、[绩效验收](validation/PERFORMANCE_ACCEPTANCE.md)。 |
+| 6 / ARCH-101、102、206、207、301、302 | P0 | 收闭发布/修复/灾备：正式 Desktop、Worker、独立插件的精确基线与最终候选验收；旧预装宿主升级保留用户选择、数据和回退；ServiceKey、联合备份、跨机恢复和实际运行诊断。参见[独立打包](architecture/DESKTOP_PLUGIN_PACKAGING_PLAN.md)、[发布验收](validation/RELEASE_ACCEPTANCE.md)、[Runner 复盘](validation/WORKER_RUNNER_RESTART_20261231.md)。 |
+| 7 / IAC-01～07 | P1 | 完善投资账户中心：Futu 与 IBKR Flex 只读报告、同区间持仓/现金/成交及费用、独立真实对账、账户身份/转仓去重、净值与来源覆盖；行情授权与账户权限分离。不自动交易。参见[账户中心设计](modules/INVESTMENT_ACCOUNT_CENTER_DESIGN.md)。 |
+| 8 / W7～W8 | P1 | 价值红利选股：港股 H8–H15 真实字段及规则核对、年报公告原件证据与人工复核、时点正确与样本外验证。缺数据不能冒充通过。参见[选股架构与工作分解](modules/VALUE_DIVIDEND_SCREENING_ARCHITECTURE.md)。 |
+| 9 / ARCH-103、209 | P1 | 雪球观点、组合、国家队与市场研究：大规模采集/增量回补、共享预算、来源覆盖、可追溯的原件、失败状态及日常负载验收。 |
+| 10 / 后置路线 | P2 | SQLite/SQLCipher 默认保持，PostgreSQL 真实数据切换和联合备份在隔离验收后决策；Linux/远程 Worker、AI、大规模界面重构不抢占核心验收资源。参见[存储抽象](architecture/DATABASE_PORTABILITY.md)。 |
 
 **更新规则：** 每个完成项补日期、实际代码/测试证据、部署或验收边界；未决数据、权限、实机或人工依据标记为待核，不以重复开发替代证据。不得将同一未完工作在多个任务中重复派发。新增需求在本队列追加，完成后迁到本文件「最近关闭问题」，不另建滚动主计划。
 
