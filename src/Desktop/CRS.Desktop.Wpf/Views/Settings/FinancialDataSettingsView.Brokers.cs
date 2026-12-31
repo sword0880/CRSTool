@@ -2,7 +2,8 @@ using System.Windows;
 using System.Windows.Controls;
 using CRS.DesktopClient.ViewModels;
 using CRS.Application.Abstractions;
-using CRS.Infrastructure;
+using CRS.DesktopClient.Services;
+using CRS.Domain;
 
 namespace CRS.DesktopClient.Views.Settings;
 
@@ -78,9 +79,8 @@ public partial class FinancialDataSettingsView
         if (test)
         {
             var secret = edit.Token ?? vault.IbkrFlexCredential?.Token ?? throw new CrsException("请填写服务令牌。");
-            var reports = await AccountReports.DownloadAsync(new(edit.QueryId,secret,edit.DeclaredExpiry,DateTimeOffset.Now),token);
-            return $"已读取 {reports.Length} 份账户报表 · 截至 {reports.Max(x=>x.To):yyyy-MM-dd}。"+
-                string.Join(" / ",reports.Select(x=>x.Coverage).Distinct().Take(3));
+            return await IbkrConnectionTestService.TestAsync(
+                new(edit.QueryId,secret,edit.DeclaredExpiry,DateTimeOffset.Now),token);
         }
         await vault.SaveIbkrFlexAsync(edit);
         token.ThrowIfCancellationRequested();
