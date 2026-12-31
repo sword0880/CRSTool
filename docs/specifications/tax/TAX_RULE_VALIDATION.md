@@ -54,7 +54,7 @@
 | `TAX-01` | 税收居民与年度：当前用户选年度 | `LAW-PIT`、`LAW-OVERSEAS-2020-03` | 居民/非居民、境外非公历税年、跨年收入确认 | `REVIEW_PENDING`；年度和适用身份显式确认，未确认禁止申报用途声明 |
 | `TAX-02` | 所得来源国家：已可人工分配股息/利息 | 公告第 1 条 | 发行主体所在地、支付主体、券商与上市地不同；特别来源规则 | `REVIEW_PENDING`；不得通过账户/市场/交易币种自动认定来源国 |
 | `TAX-03` | 所得分类：股息、利息、证券财产转让 | 公告第 2 条、个税法第 3/6 条 | 其他收入、基金分配、REIT、期权/衍生品、返还资本 | 支持已确认分类；不能识别时 `OUT_OF_SCOPE` 并显示问题 |
-| `TAX-04` | 买入成本：`FIFO_TOTAL_COST_V3`、`CostBasisMode`、费用守恒 | 个税法第 6 条、实施条例第 16/17 条 | **税法是否认可项目的 FIFO 配对口径**；股票拆并、换股、转仓、赠股等原值 | **算法正确 ≠ 法规认可；不得自动把 FIFO 标为法定成本**；待书面适用性复核 |
+| `TAX-04` | 买入成本：`FIFO_TOTAL_COST_V4`、`CostBasisMode`、费用守恒 | 个税法第 6 条、实施条例第 16/17 条 | **税法是否认可项目的 FIFO 配对口径**；股票拆并、换股、转仓、赠股等原值 | **算法正确 ≠ 法规认可；不得自动把 FIFO 标为法定成本**；待书面适用性复核 |
 | `TAX-05` | 出售手续费：`Match.Gain = Revenue − SellFee − Cost`，买入费用不重复扣 | 实施条例第 16/17 条 | 费用性质、交易税、异币种费用、退佣、费用字段缺失 | 先验证费用可扣项目及跨币种折算；缺失时不能填 0 |
 | `TAX-06` | 财产转让损益：当前合计 `Match.GainCny`，正值 ×20% | 个税法第 3/6 条及公告第 2 条 | **不同卖出交易的盈亏如何认定及能否相互抵减**；年度/同类/跨类冲抵 | `REVIEW_PENDING`；不能把年度净收益算法视为当然适法 |
 | `TAX-07` | 股息/利息：原币金额以项目汇率转 RMB，合计 ×20% | 个税法第 3/6 条、公告第 2 条 | 毛额与净额、退税、股息再投、混合分配与特殊豁免 | 审定金额定义和所得分类后再确认适用性 |
@@ -112,8 +112,8 @@
 # 模板；所有值均为示意，不能表示任何规则已获签认
 rule_id: TAX-04
 rule_revision: pending
-implementation_policy_version: V2-2026-10
-fifo_algorithm_version: FIFO_TOTAL_COST_V3
+implementation_policy_version: V3-2026-12
+fifo_algorithm_version: FIFO_TOTAL_COST_V4
 legal_sources:
   - source_id: LAW-REG
     clause: Article 16 / Article 17

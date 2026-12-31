@@ -12,6 +12,7 @@
 | 未关闭工作 | [问题清单](KNOWN_ISSUES.md) | 当前缺口、优先级、验收条件和证据入口 |
 | 是否允许发布 | [发布验收](validation/RELEASE_ACCEPTANCE.md) | ReleaseApproved 与 No-Go/Go 判断 |
 | 架构整改 | [唯一整改主计划](architecture/ARCHITECTURE_REMEDIATION_PLAN.md) | ARCH 编号、整改顺序和关闭条件 |
+| 核心业务整改 | [七阶段实施与验收](implementation/CORE_BUSINESS_REMEDIATION_PLAN.md) | FIFO、税款复核、独立金额基准、真实账单和绩效核对 |
 | 版本升级设计 | [版本升级目标架构](architecture/UPDATE_ARCHITECTURE.md) | Desktop、Worker、插件的升级职责、兼容性与故障恢复 |
 | 独立发行 | [Desktop 插件独立打包方案](architecture/DESKTOP_PLUGIN_PACKAGING_PLAN.md) · [自动准备版本](deployment/RELEASE_VERSION_MANAGEMENT.md) | 宿主与插件拆包、基线、发行与回退 |
 | 数据存储 | [设置指南](guides/SETTINGS.md#工作区数据) · [提供方边界](architecture/DATABASE_PORTABILITY.md) | SQLCipher、本机 PostgreSQL 试用、Worker 与插件的数据归属 |

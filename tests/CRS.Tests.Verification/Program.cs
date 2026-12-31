@@ -58,14 +58,15 @@ string Xml(decimal pnl = 496, decimal ending = 496, bool cashReport = true, stri
 }
 var service = CalculationServices.Create(rates);
 /// <summary>构造独立账户事实及可信运行，用于验证聚合算法而非相加已算税额。</summary>
-CalculationResult AccountRun(string account, decimal gain, decimal dividend = 0, decimal paid = 0)
+CalculationResult AccountRun(string account, decimal gain, decimal dividend = 0, decimal paid = 0,
+    string ruleVersion = TaxEngine.PolicyVersion)
 {
     var matches = Run([Trade("B", "BUY", 1, 1000), Trade("S", "SELL", 1, 1000 + gain, day: 3)])
         .Select(m => m with { Key = m.Key with { Account = account } }).ToList();
     var income = new List<Income> { new(account, 2025, "USD", dividend, 0) };
     var summary = TaxEngine.Calculate(income, matches, new Dictionary<string, decimal> { ["USD"] = paid }, 2025, (_, _) => 1);
     return new CalculationResult { Year = 2025, Summary = summary with { EstimatedTopUpCny = summary.SupplementTax },
-        Matches = matches, TaxInputs = new(1, TaxEngine.PolicyVersion, income, [new(account, 2025, "USD", paid)]),
+        Matches = matches, TaxInputs = new(1, ruleVersion, income, [new(account, 2025, "USD", paid)]),
         Rates = [rates.Get(2025, "USD")], CoveredAccounts = [account], SnapshotId = Guid.NewGuid().ToString("N"),
         CalculationStatus = CalculationStatus.Completed, DataCompleteness = DataCompleteness.Confirmed,
         ReconciliationStatus = ReconciliationStatus.Matched, UsageLabel = UsageLabel.ReviewReady, Reconciled = true,
@@ -74,6 +75,20 @@ CalculationResult AccountRun(string account, decimal gain, decimal dividend = 0,
 Check("AR-01-01 年度盈利亏损先汇总再计算税额", () => {
     var r = new AnnualTaxAggregationService().Aggregate("LOCAL_USER", 2025, [AccountRun("A", 100), AccountRun("B", -100)]);
     Assert(r.Summary.GainCny == 0 && r.Summary.GainTax == 0 && r.EstimatedTopUpCny == 0 && r.Complete);
+});
+Check("冻结规则版本随历史底稿导出，旧事实不能混合汇总", () => {
+    var old = AccountRun("OLD", 10, ruleVersion: "V2-2026-10");
+    Reject(() => new AnnualTaxAggregationService().Aggregate("LOCAL_USER", 2025, [old, AccountRun("NEW", 10)]));
+    var file = Path.Combine(workspace, "old-policy.xlsx");
+    ExcelReports.Export(file, old);
+    var rows = CRS.Documents.Excel.ExcelReader.ReadSheet(file, "计算说明");
+    Assert(rows.Single(row => row[0] == "规则版本")[1] == "V2-2026-10");
+});
+Check("年度汇总从原币事实重新识别退税，不依赖来源提示", () => {
+    var annual = new AnnualTaxAggregationService().Aggregate("LOCAL_USER", 2025,
+        [AccountRun("A", 0, 100, 10), AccountRun("B", 0, 100, -10)]);
+    Assert(annual.EstimatedTopUpCny is null && annual.Summary.SupplementTax == 40 &&
+        annual.Issues.Any(i => i.Code == "NET_TAX_REFUND" && i.Account == "B"));
 });
 Check("AR-01-02 保留未限额税款统一计算抵免", () => {
     var r = new AnnualTaxAggregationService().Aggregate("LOCAL_USER", 2025, [AccountRun("A", 0, 100, 100), AccountRun("B", 0, 100)]);
@@ -148,6 +163,37 @@ Check("跨年结转保留小数成本余差", () => {
     var firstCost = 1.01m; var firstFee = 0m;
     var next = new FifoEngine().Calculate([Trade("S2", "SELL", 2, 4, year: 2026)], before, remainder, [], 2026, (_, _) => 1);
     Assert(firstCost + next.Sum(m => m.Cost) == 3.02m && firstFee + next.Sum(m => m.BuyFee) == .01m);
+});
+Check("部分卖出结转文件往返后继续累计，拒绝错误依据及版本", () => {
+    var first = new FifoEngine();
+    Run([Trade("B", "BUY", 12, 120, .01m), Trade("S1", "SELL", 2, 22, day: 3)], first);
+    var result = new CalculationResult
+    {
+        Year = 2025, SnapshotId = "partial", Summary = new(0, 0, 0, 0, 0, 0, 0), CarryEligible = true,
+        Sources = [new("synthetic.xml", new string('a', 64), "TEST", new(2025, 1, 1), new(2025, 12, 31), true, true, true)],
+        EndingLots = first.EndingLots, EndingRounding = first.EndingRounding
+    };
+    var path = Path.Combine(workspace, "partial-carry.json");
+    File.WriteAllBytes(path, CarryFiles.Encode(CarryFiles.Create(result)));
+    var carry = CarryFiles.Read(path);
+    Assert(carry.Version == 2 && carry.Rounding.Single().PartialLot?.Quantity == 12);
+    Reject(() => CarryFiles.Validate(carry with { Version = 1 }, 2026, ["TEST"]));
+    var sale = Trade("S2", "SELL", 4, 44, year: 2026);
+    var next = new FifoEngine().Calculate([sale], carry.Lots, carry.Rounding, [], 2026, (_, _) => 1);
+    Assert(next.Single().Cost == 40.01m && next.Single().BuyFee == .01m);
+    carry.Lots.Single().Cost += 1;
+    Reject(() => new FifoEngine().Calculate([sale], carry.Lots, carry.Rounding, [], 2026, (_, _) => 1));
+});
+Check("旧版结转没有分摊依据时保留余额与原序列化结构", () => {
+    var legacy = new CarryDocument(1, 2025, "prior", ["TEST"], [], [new(key, .003m, .001m)]);
+    var bytes = CarryFiles.Encode(legacy);
+    Assert(!System.Text.Encoding.UTF8.GetString(bytes).Contains("PartialLot"));
+    var path = Path.Combine(workspace, "legacy-carry.json");
+    File.WriteAllBytes(path, bytes);
+    var saved = CarryFiles.Read(path);
+    var next = new FifoEngine();
+    next.Calculate([], saved.Lots, saved.Rounding, [], 2026, (_, _) => 1);
+    Assert(next.EndingRounding.Single() == legacy.Rounding.Single());
 });
 Check("公司行动阻断成本", () => { var e = new FifoEngine(); var m = e.Calculate([Trade("B", "BUY", 1, 1), Trade("S", "SELL", 1, 2, day: 3)], [], [], [new("ACTION", "未支持公司行动", "TEST", Instrument: "111", AffectsCost: true)], 2025, (_, _) => 1); Assert(m.Count == 0 && e.Uncertain.Contains(key)); });
 Check("时区混用被拒绝", () => { Reject(() => Run([Trade("B", "BUY", 1, 1), Trade("S", "SELL", 1, 2, day: 3) with { HasOffset = true }])); });

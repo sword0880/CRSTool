@@ -1,16 +1,17 @@
 # 税额引擎当前实现与边界
 
-更新日期：2026-10-10。本文描述代码中的辅助算法，抵免部分已核对官方公告，也不把软件公式声明为所有账户适用的申报结论。未完成的证据与适用边界见 [问题清单](../KNOWN_ISSUES.md)。
+更新日期为 2026-12-31。本文描述代码中的辅助算法，未完成的证据与适用边界见 [问题清单](../KNOWN_ISSUES.md)。
 
 > **文档职责：** 本文只描述当前 TaxEngine 实际公式、PolicyVersion 和已知实现限制；不决定这些公式在某个纳税年度/证券市场是否具有法律适用性（见 [税务规则验证规范](../specifications/tax/TAX_RULE_VALIDATION.md)），也不定义一次计算的完整输入/输出证据封套（见 [计算证据规范](../specifications/calculation/CALCULATION_EVIDENCE_SPEC.md)）。FIFO 成本匹配细节见 [FIFO 计算实现约定](CAPITAL_GAIN_FIFO_SPEC.md)。法律适用性和计算证据均不能仅凭本文的代码事实认定通过。
 
 ## 规则与金额
 
-[TaxEngine](../../src/Core/CRS.Domain/TaxRules/TaxEngine.cs) 的 PolicyVersion 为 V2-2026-10，继续沿用项目辅助口径：
+[TaxEngine](../../src/Core/CRS.Domain/TaxRules/TaxEngine.cs) 的 PolicyVersion 为 `V3-2026-12`，继续沿用项目辅助口径。
 
 - 股息、利息按原币事实及年度汇率转换为人民币。
 - 股息利息税额按其合计的 20% 计算。
-- 净境外税款抵免值在零与该收入税额之间限额；年度净退税另外提示复核。
+- 按券商、账户、年度和币种保留净预扣税。任一净负值提示该账户和币种的退税复核，任一非零值提示抵免凭证复核。同一账户同币种年度净零保留原处理方式。
+- [预扣税复核](../../src/Core/CRS.Application/TaxCalculation/WithholdingReview.cs)供单次和年度汇总共用。辅助公式仍按币种汇总后折算，抵免值在零与该收入税额之间限额。跨账户净额相抵不解除复核。
 - 目标年度 Match.GainCny 合计为资本收益；其正值按 20% 计算资本收益税。
 - 公式补税为股息利息限额抵免后非负余额与资本收益税之和。
 
@@ -23,6 +24,8 @@ Summary.SupplementTax 是辅助公式值；CalculationResult.EstimatedTopUpCny �
 抵免已支持结构化国家／地区、股息／利息和税款凭证关系，按国家测算辅助限额并另存冻结任务；缺证据或法定折算未核实均关闭预计补税。普通人工依据不会自动改写税额。证券转让抵免、跨年超限结转、协定与法定折算仍未闭环，见 [抵免复核](../guides/FOREIGN_CREDIT_REVIEW.md)。
 
 ## 多账户与历史
+
+旧规则 `V2-2026-10` 的年度事实不能混入当前汇总或抵免复核。历史底稿从冻结事实读取规则版本，未保留版本的记录请查原始任务。涉及跨账户退税或分批卖出时，应重新导入受影响年度原件并重建后续结转。详见[第一阶段整改](CORE_BUSINESS_REMEDIATION_PLAN.md)。
 
 AnnualTaxAggregationService 汇总原币收入、净预扣税和已匹配收益后只执行一次年度税额算法。WPF 历史页支持跨页选择同年度任务并确认账户归属，后台拒绝同券商重复账户、混合年度、纳税人范围或不兼容汇率。缺少原币事实的旧任务保留不完整状态，预计补税保持未知。汇总任务另存全部来源及券商账户关系，不能再次作为汇总来源；原任务保持不变。
 

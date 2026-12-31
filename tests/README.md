@@ -316,11 +316,13 @@ Worker升级专项：先构建当前Release并发布新的HeartbeatOnly测试包
 
 | 项目 | 验证内容 |
 | --- | --- |
-| CRS.Tests.Domain | FIFO 含费成本守恒、稳定排序与同秒歧义隔离、税额基线、领域程序集独立性 |
+| CRS.Tests.Domain | FIFO 含费成本守恒、1,225 种跨年半分拆分、稳定排序与同秒歧义隔离、税额基线、领域程序集独立性 |
 | CRS.Tests.Application | 取消不保存、冻结历史导出、结转门槛、复核、依赖；年度覆盖、账户对账；历史汇率与指纹隔离、无效重放输入、执行口径、跨年状态与元数据门槛 |
 | CRS.Tests.Infrastructure | 旧结果 JSON、会话交易隐私、年度汇率、设置保存与日志开关、超过百份历史分页与父运行、年度汇总持久化与来源导出 |
 | CRS.Tests.Wpf | 概览、忙碌门槛、输入失效、历史分页／复算／取消、跨页年度汇总选择及归属确认、富途文件独立替换与清除 |
-| CRS.Tests.Verification | 原有 68 项金额、导入、状态、SQLite、NPOI、Flex 模拟和富途综合回归 |
+| CRS.Tests.Verification | 金额、导入、状态、旧规则导出、跨年结转版本与余额、SQLite、NPOI、Flex 模拟和富途综合回归 |
+
+运行 `dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --withholding-review` 可单独核对 IBKR 跨账户扣退税、汇总、逆序和重放。默认 Infrastructure 套件也运行此检查。完整命令和预期金额见[核心业务整改计划](../docs/implementation/CORE_BUSINESS_REMEDIATION_PLAN.md)。
 
 在仓库根目录运行：
 

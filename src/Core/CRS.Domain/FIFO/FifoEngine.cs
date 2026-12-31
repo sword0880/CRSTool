@@ -32,12 +32,12 @@ public sealed class FifoEngine
             if (group.Count() > 1) Ambiguous(group.Key.Key, group.Key.BuyTime, group.First().Symbol);
         var stocks = new Dictionary<SecurityKey, Queue<CostLot>>();
         // 成本账只维护一个可扣减的含费总成本；Fee 仅作为审计披露，不重复参与收益公式。
-        var ledgers = new Dictionary<SecurityKey, (decimal TotalCost, decimal TotalCostAllocated, decimal Fee, decimal FeeAllocated)>();
+        var ledgers = new Dictionary<SecurityKey, FifoCostLedger>();
         foreach (var r in rounding)
         {
             if (Math.Abs(r.CostDelta) > .005m || Math.Abs(r.FeeDelta) > .005m || ledgers.ContainsKey(r.Key))
                 throw new CrsException("结转舍入余额重复或超出半分。");
-            ledgers[r.Key] = (r.CostDelta, 0, r.FeeDelta, 0);
+            ledgers[r.Key] = new(r);
         }
         foreach (var lot in openingLots)
         {
@@ -54,6 +54,8 @@ public sealed class FifoEngine
             if (trades.Any(t => t.Key == lot.Key && t.Time.Year < year)) throw new CrsException("期初批次与历史成交重叠。");
             Get(lot.Key).Enqueue(lot.Copy());
         }
+        foreach (var (key, ledger) in ledgers)
+            ledger.Restore(stocks.GetValueOrDefault(key)?.FirstOrDefault());
         foreach (var group in trades.GroupBy(t => t.Key))
             if (group.Select(t => t.HasOffset).Concat(openingLots.Where(l => l.Key == group.Key).Select(l => l.HasOffset)).Distinct().Count() > 1)
                 throw new CrsException("同账户证券混用带时区和无时区时间。");
@@ -88,20 +90,16 @@ public sealed class FifoEngine
                     t.Symbol, t.Key.Currency, DateOnly.FromDateTime(t.Time.Date), t.File, t.Id, t.Key.Instrument, true));
                 continue;
             }
+            if (!ledgers.TryGetValue(t.Key, out var ledger))
+                ledgers[t.Key] = ledger = new FifoCostLedger();
             decimal remaining = t.Quantity, revenueExact = 0, revenueAllocated = 0, sellFeeExact = 0, sellFeeAllocated = 0;
             decimal cnyExact = 0, cnyAllocated = 0;
             while (remaining > 0)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var lot = queue.Peek(); var qty = Math.Min(remaining, lot.Quantity);
-                var principal = qty == lot.Quantity ? lot.Cost : lot.Cost * qty / lot.Quantity;
-                var fee = qty == lot.Quantity ? lot.Fee : decimal.Round(lot.Fee * qty / lot.Quantity, 8, MidpointRounding.AwayFromZero);
-                var cost = qty == lot.Quantity ? lot.TotalCost : lot.TotalCost * qty / lot.Quantity;
-                var ledger = ledgers.GetValueOrDefault(t.Key);
-                ledger.TotalCost += cost; ledger.Fee += fee;
-                var costAllocated = Money(ledger.TotalCost) - ledger.TotalCostAllocated;
-                var feeAllocated = Money(ledger.Fee) - ledger.FeeAllocated;
-                ledger.TotalCostAllocated += costAllocated; ledger.FeeAllocated += feeAllocated; ledgers[t.Key] = ledger;
+                var lot = queue.Peek();
+                var qty = Math.Min(remaining, lot.Quantity);
+                var (costAllocated, feeAllocated) = ledger.Consume(lot, qty);
                 // 按整笔原始收入和费用累计分配，确保最后一批吸收余差。
                 revenueExact += t.Gross * qty / t.Quantity; sellFeeExact += t.Fee * qty / t.Quantity;
                 var revenue = Money(revenueExact) - revenueAllocated;
@@ -117,7 +115,7 @@ public sealed class FifoEngine
                         qty, costAllocated, revenue, feeAllocated, sellFee, gain, gainCny, lot.RecordId, t.Id, lot.SourceFile, t.File,
                         lot.CostBasisMode));
                 }
-                lot.Quantity -= qty; lot.Cost -= principal; lot.Fee -= fee; remaining -= qty;
+                remaining -= qty;
                 if (lot.Quantity == 0) queue.Dequeue();
             }
         }
@@ -127,8 +125,7 @@ public sealed class FifoEngine
             EndingQuantities[key] = queue.Sum(l => l.Quantity);
             if (!Uncertain.Contains(key)) EndingLots.AddRange(queue.Select(l => l.Copy()));
         }
-        EndingRounding.AddRange(ledgers.Where(p => !Uncertain.Contains(p.Key)).Select(p =>
-            new RoundingState(p.Key, p.Value.TotalCost - p.Value.TotalCostAllocated, p.Value.Fee - p.Value.FeeAllocated)));
+        EndingRounding.AddRange(ledgers.Where(p => !Uncertain.Contains(p.Key)).Select(p => p.Value.Balance(p.Key)));
         return matches;
 
         void MoveAccountLots(FifoAccountTransfer transfer)

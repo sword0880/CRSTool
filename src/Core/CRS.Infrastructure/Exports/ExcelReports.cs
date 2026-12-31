@@ -33,7 +33,7 @@ public static class ExcelReports
             ["年度", r.Year], ["券商", r.Broker], ["计算状态", ResultLabels.Calculation(r.CalculationStatus)], ["数据完整性", ResultLabels.Completeness(r.DataCompleteness)],
             ["对账状态", ResultLabels.Reconciliation(r.ReconciliationStatus)], ["使用标签", ResultLabels.Usage(r)], ["可作为完整结果", r.Complete],
             ["纳税人范围", r.TaxpayerScopeId], ["纳入账户", string.Join("、", r.CoveredAccounts)], ["临时测算", r.Provisional],
-            ["规则版本", TaxEngine.PolicyVersion], ["计算编号", r.SnapshotId], ["复算父任务", r.ParentSnapshotId], ["期末结转可用", r.CarryEligible],
+            ["规则版本", r.TaxInputs?.RuleVersion ?? "见计算快照及来源任务"], ["计算编号", r.SnapshotId], ["复算父任务", r.ParentSnapshotId], ["期末结转可用", r.CarryEligible],
             ["年度汇总", r.IsAnnualAggregate], ["来源任务数", r.AggregationSources.Count],
             ["输入恢复模式", r.InputRecoveryMode], ["规范化输入摘要", r.CanonicalInputDigest], ["可重放", r.IsReplayable],
             ["适用边界", "迁移现有税务辅助测算口径；抵免归属和实际申报规则仍需独立核实。"] });

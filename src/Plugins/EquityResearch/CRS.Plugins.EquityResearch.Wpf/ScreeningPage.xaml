@@ -207,14 +207,14 @@
         </WrapPanel>
        </DockPanel>
        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-        <Button x:Name="Open" Content="查看证据卡" Click="OpenClick" Style="{DynamicResource UiPrimaryButton}"/>
         <Button DockPanel.Dock="Right" x:Name="Next" Click="NextClick" Content="下一页" Margin="8,0,0,0"/>
         <Button DockPanel.Dock="Right" x:Name="Previous" Click="PreviousClick" Content="上一页" Margin="8,0,0,0"/>
         <TextBlock x:Name="Range" VerticalAlignment="Center" HorizontalAlignment="Right" Style="{DynamicResource UiHintText}"/>
        </DockPanel>
        <Grid>
         <DataGrid x:Name="Stocks" Style="{DynamicResource UiDenseDataGrid}" MouseDoubleClick="StockDoubleClick"
-                  PreviewKeyDown="StockKeyDown" SelectionMode="Single" RowHeight="35" AutomationProperties.Name="筛选结果"/>
+                  LoadingRow="StockLoadingRow" PreviewKeyDown="StockKeyDown" SelectionMode="Single" RowHeight="35"
+                  AutomationProperties.Name="筛选结果" AutomationProperties.HelpText="双击证券行或按 Enter 查看证据卡"/>
         <TextBlock x:Name="Empty" Style="{DynamicResource UiHintText}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
        </Grid>
       </DockPanel>
@@ -376,7 +376,7 @@
     </TabControl>
    </DockPanel>
   </Grid>
-  <DockPanel Grid.Row="1" Margin="0,8,0,0">
+  <DockPanel x:Name="StatusBar" Grid.Row="1" Margin="0,8,0,0">
    <Button x:Name="Cancel" Content="取消导出" Visibility="Collapsed" DockPanel.Dock="Right" Click="CancelClick"/>
    <TextBlock x:Name="Status" Style="{DynamicResource UiStatusText}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
   </DockPanel>

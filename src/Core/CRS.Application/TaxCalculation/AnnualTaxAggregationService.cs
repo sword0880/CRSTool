@@ -45,13 +45,10 @@ public sealed class AnnualTaxAggregationService
         var income = inputs.SelectMany(i => i.Income).ToList();
         var foreignTax = inputs.SelectMany(i => i.ForeignTax).ToList();
         var matches = results.SelectMany(r => r.Matches).ToList();
-        var withholding = foreignTax.GroupBy(t => t.Currency).ToDictionary(g => g.Key, g => g.Sum(t => t.Amount));
+        var issues = results.SelectMany(r => r.Issues).ToList();
+        var withholding = WithholdingReview.ReviewAndTotal(foreignTax, issues);
         // 汇总原币收入、净税款与已匹配收益后，只执行一次年度算法；不相加账户税额。
         var summary = TaxEngine.Calculate(income, matches, withholding, year, Rate);
-        var issues = results.SelectMany(r => r.Issues).Distinct().ToList();
-        // 国家分配必须覆盖合并后的整个年度，不能简单相加各账户已限额的抵免金额。
-        if (foreignTax.Any(t => t.Amount != 0)) issues.Add(new("TAX_CREDIT_UNVERIFIED",
-            "年度汇总需重新分配全年度所得来源国家并关联税款凭证，请导入覆盖全部来源账户的抵免明细。"));
         var factsMissing = inputs.Count != results.Count;
         if (factsMissing)
             issues.Add(new("TAX_FACTS_MISSING", "历史运行缺少可聚合收入或未限额税款事实，仅显示已有事实，年度预计补税保持为空。"));
@@ -105,7 +102,7 @@ public sealed class AnnualTaxAggregationService
         result.SnapshotJson = JsonSerializer.Serialize(new
         {
             result.SnapshotId, result.TaxpayerScopeId, result.Year, parentSnapshotIds = sourceIds,
-            aggregationSources = result.AggregationSources,
+            aggregationSources = result.AggregationSources, policy = TaxEngine.PolicyVersion,
             result.CalculationStatus, result.DataCompleteness, result.ReconciliationStatus, result.UsageLabel,
             createdUtc = CRS.Timing.BeijingClock.Now
         });

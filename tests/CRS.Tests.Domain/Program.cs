@@ -16,6 +16,7 @@ if (summary.SupplementTax!=117.2m) throw new Exception("拆层后收入、抵免
 if (typeof(FifoEngine).Assembly.GetReferencedAssemblies().Any(a=>a.Name?.StartsWith("CRS.")==true)) throw new Exception("Domain 反向依赖外层。");
 Console.WriteLine("Domain 验证通过：FIFO、税额及程序集独立性（3 项）。");
 FifoOrderingChecks.Run();
+FifoAllocationChecks.Run();
 PerformanceChecks.Run();
 PerformanceRegression.Verify(args is ["--capture-performance-baseline",var path]?path:null);
 PerformanceComponentChecks.Run();

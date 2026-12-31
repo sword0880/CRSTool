@@ -63,8 +63,8 @@ Windows 软件分发需验证代码签名证书、签名密钥保管、安装包
 | 版本类型 | 示例/来源 | 兼容性政策 |
 | --- | --- | --- |
 | 应用版本 | `AppVersion`，例如待分配的 `1.0.0` | SemVer 或明确版本规则；发行与实际构建绑定 |
-| 税务规则版本 | 当前 `TaxEngine.PolicyVersion = V2-2026-10` | 必须冻结历史口径；规则变更新增版本，不静默改写旧结果 |
-| 算法/证据格式 | `FIFO_TOTAL_COST_V3`、`CRS.CanonicalInput.v2`；拟增加 Evidence schema | 使用显式版本验证、固定测试向量；不因名称相近认定兼容 |
+| 税务规则版本 | 当前 `TaxEngine.PolicyVersion = V3-2026-12` | 必须冻结历史口径；规则变更新增版本，不静默改写旧结果 |
+| 算法/证据格式 | `FIFO_TOTAL_COST_V4`、`CRS.CanonicalInput.v2`；拟增加 Evidence schema | 使用显式版本验证、固定测试向量；不因名称相近认定兼容 |
 | 数据/保险库格式 | SQLite `user_version`、SQLCipher/Key Envelope/Vault Format | 只升级**已受支持的加密保险库**，加密格式与业务 schema 分开管理 |
 
 ### 4.1 明文数据库政策：固定决策、无例外

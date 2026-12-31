@@ -42,7 +42,6 @@ internal partial class ScreeningPage : UserControl
         Scope.SelectionChanged += FilterChanged;
         FailedRule.SelectionChanged += FilterChanged;
         CycleOnly.Click += FilterChanged;
-        Stocks.SelectionChanged += (_, _) => Open.IsEnabled = Stocks.SelectedItem is StockView;
         Loaded += (_, _) => RefreshData();
         Unloaded += (_, _) =>
         {
@@ -122,6 +121,7 @@ internal partial class ScreeningPage : UserControl
     {
         Status.SetResourceReference(ForegroundProperty, warning ? "BrandStatusWarningBrush" : "BrandStatusInfoBrush");
         Status.Text = text;
+        StatusBar.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private async Task ExecuteAsync(string text, Func<CancellationToken, Task> action, bool export = false, bool reading = false)
@@ -262,7 +262,7 @@ internal partial class ScreeningPage : UserControl
         page = null;
         previousOffsets.Clear();
         Stocks.ItemsSource = null;
-        Open.IsEnabled = Previous.IsEnabled = Next.IsEnabled = Export.IsEnabled = false;
+        Previous.IsEnabled = Next.IsEnabled = Export.IsEnabled = false;
         Range.Text = Empty.Text = "";
         Filters.IsEnabled = run is not null;
     }
@@ -298,7 +298,7 @@ internal partial class ScreeningPage : UserControl
         Previous.IsEnabled = previousOffsets.Count > 0;
         Next.IsEnabled = end < data.Total;
         Export.IsEnabled = data.Total > 0;
-        Message(data.Total == 0 ? "请尝试其他筛选条件。" : "双击证券或按 Enter 查看证据卡。导出包含当前筛选条件下的所有页。");
+        Message(data.Total == 0 ? "请尝试其他筛选条件。" : "");
     }
 
     private async void NextClick(object sender, RoutedEventArgs e) =>
@@ -324,6 +324,12 @@ internal partial class ScreeningPage : UserControl
 
     private void CancelClick(object sender, RoutedEventArgs e) => active?.Cancel();
 
+    private void StockLoadingRow(object sender, DataGridRowEventArgs e)
+    {
+        // 复用虚拟化行时，提示始终跟随当前证券。
+        e.Row.SetBinding(ToolTipProperty, new Binding(nameof(StockView.EvidenceHint)));
+    }
+
     private void StockDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement((DataGrid)sender, source) is DataGridRow)
@@ -332,7 +338,7 @@ internal partial class ScreeningPage : UserControl
 
     private void StockKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter) return;
+        if (e.Key != Key.Enter || e.OriginalSource is Button) return;
         e.Handled = true;
         OpenClick(sender, e);
     }

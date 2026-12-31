@@ -179,6 +179,6 @@ internal partial class ScreeningPage
         Detail.Visibility = Visibility.Collapsed;
         Overview.Visibility = Visibility.Visible;
         (openedFromHolding ? Holdings : Stocks).Focus();
-        Message("双击证券或按 Enter 查看证据卡。");
+        Message("");
     }
 }

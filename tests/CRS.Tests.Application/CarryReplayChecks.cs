@@ -15,6 +15,7 @@ internal static class CarryReplayChecks
             RecordId = "OPEN", SourceFile = "prior.xml", Quantity = 3, Cost = 8.0003m, Fee = .0001m };
         var carry = new CarryDocument(1, 2024, "prior-run", ["A"], [lot], [new(key, .0048m, .0041m)]);
         var service = new CalculationService(new Rates(), new Importer(key), new Validator(), new Evidence(), timeProvider: new Clock());
+        CheckPartialLotReplay(service, key);
         var original = service.Calculate(["report.xml"], 2025, false, true, carry: carry, saveCanonicalSnapshot: true);
         using (var canonical = JsonDocument.Parse(original.CanonicalInputJson))
             if (canonical.RootElement.GetProperty("openingLots").GetArrayLength() != 0
@@ -48,7 +49,26 @@ internal static class CarryReplayChecks
             .Calculate(["a.xml","b.xml"],2025,true,true,saveCanonicalSnapshot:true);
         if (forward.CanonicalInputDigest != reverse.CanonicalInputDigest || !forward.Matches.SequenceEqual(reverse.Matches)
             || forward.Summary != reverse.Summary) throw new Exception("重排输入导致 FIFO 或规范化快照变化。");
-        Console.WriteLine("结转复算验证通过：完整余额与确认、重复复算及父任务、输出差异拒绝、旧快照拒绝、输入重排摘要一致（5 项）。");
+        Console.WriteLine("结转复算验证通过：部分批次分摊依据、完整余额与确认、重复复算及父任务、输出差异拒绝、旧快照拒绝、输入重排摘要一致（6 项）。");
+    }
+
+    private static void CheckPartialLotReplay(CalculationService service, SecurityKey key)
+    {
+        var first = new FifoEngine();
+        Trade[] trades =
+        [
+            new(key, "STOCK", new(2024, 1, 1, 12, 0, 0, TimeSpan.Zero), true, "BUY",
+                4, 10, 40, .01m, -40.01m, "BUY", "prior.xml", 1, "STK", null),
+            new(key, "STOCK", new(2024, 2, 1, 12, 0, 0, TimeSpan.Zero), true, "SELL",
+                1, 10, 10, 0, 10, "FIRST", "prior.xml", 2, "STK", null)
+        ];
+        first.Calculate(trades, [], [], [], 2024, (_, _) => 1m);
+        var carry = new CarryDocument(2, 2024, "partial", ["A"], first.EndingLots, first.EndingRounding);
+        var result = service.Calculate(["report.xml"], 2025, false, true, carry: carry, saveCanonicalSnapshot: true);
+        var replay = service.Replay(result);
+        if (replay.Matches.Single().Cost != 10.01m || replay.EndingRounding.Single().PartialLot?.Quantity != 4 ||
+            replay.EndingLots.Single().TotalCost != 20.005m)
+            throw new Exception("跨年部分批次的分摊依据在规范化快照复算时丢失。");
     }
     private static void Reject(Action action, string text)
     {

@@ -28,18 +28,20 @@ internal static class ReplayChecks
         Reject(() => service.Replay(Clone(original, node => node["Rates"]![0]!["Value"] = 0m)), "无效");
         Reject(() => service.Replay(Clone(original, node => node["Rates"]![0]!["Year"] = 2024)), "错年度");
 
-        var policy = Clone(original, node =>
+        foreach (var (field, value) in new[]
         {
-            var audit = JsonNode.Parse(node["SnapshotJson"]!.GetValue<string>())!.AsObject();
-            audit["policy"] = "UNKNOWN-POLICY"; node["SnapshotJson"] = audit.ToJsonString();
-        });
-        Reject(() => service.Replay(policy), "不兼容");
-        var algorithm = Clone(original, node =>
+            ("policy", "V2-2026-10"), ("algorithm", "FIFO_TOTAL_COST_V3"),
+            ("policy", "UNKNOWN-POLICY"), ("algorithm", "UNKNOWN-ALGORITHM")
+        })
         {
-            var audit = JsonNode.Parse(node["SnapshotJson"]!.GetValue<string>())!.AsObject();
-            audit["algorithm"] = "UNKNOWN-ALGORITHM"; node["SnapshotJson"] = audit.ToJsonString();
-        });
-        Reject(() => service.Replay(algorithm), "不兼容");
+            var incompatible = Clone(original, node =>
+            {
+                var audit = JsonNode.Parse(node["SnapshotJson"]!.GetValue<string>())!.AsObject();
+                audit[field] = value;
+                node["SnapshotJson"] = audit.ToJsonString();
+            });
+            Reject(() => service.Replay(incompatible), "不兼容");
+        }
 
         Assert(original.Provisional && replay.Provisional && replay.UsageLabel == original.UsageLabel
             && replay.CarryEligible == original.CarryEligible,

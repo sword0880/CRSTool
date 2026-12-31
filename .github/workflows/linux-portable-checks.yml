@@ -58,6 +58,6 @@ jobs:
         shell: bash
         run: |
           dotnet build "$TEST_PROJECT" -c Release --no-restore
-          for check in --broker-source-facts --tax-provenance --excel-documents --encrypted-export-only --password-documents-only; do
+          for check in --broker-source-facts --tax-provenance --withholding-review --excel-documents --encrypted-export-only --password-documents-only; do
             dotnet run --project "$TEST_PROJECT" -c Release --no-build -- "$check"
           done

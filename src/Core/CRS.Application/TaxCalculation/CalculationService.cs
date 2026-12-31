@@ -65,19 +65,12 @@ public sealed class CalculationService(IExchangeRateProvider rates, IBrokerImpor
             : data.Cash.Where(c => c.Date.Year == year).GroupBy(c => (c.Account, c.Currency)).Select(g =>
             new Income(g.Key.Account, year, g.Key.Currency, g.Where(c => c.Type == "Dividends").Sum(c => c.Amount),
                 g.Where(c => c.Type is "Broker Interest Received" or "Bond Interest Received").Sum(c => c.Amount))).ToList();
-        var withholding = data.Cash.Where(c => c.Date.Year == year && c.Type == "Withholding Tax").GroupBy(c => c.Currency).ToDictionary(g => g.Key, g => -g.Sum(c => c.Amount));
-        if (withholding.Values.Any(v => v < 0)) issues.Add(new("NET_TAX_REFUND", "存在年度净退税，需核对原扣税年度；抵免不会为负数。"));
+        var foreignTax = WithholdingReview.FromCash(data.Cash, year);
+        var withholding = WithholdingReview.ReviewAndTotal(foreignTax, issues);
         // 没有应税现金的币种不触发无意义的汇率配置要求。
         income = income.Where(i => i.Dividend != 0 || i.Interest != 0).ToList();
         var summary = TaxEngine.Calculate(income, matches, withholding, year, Rate);
-        // 券商预扣税不是自动取得抵免资格；缺少国家分配和凭证时关闭年度预计补税。
-        if (withholding.Values.Any(v => v != 0)) issues.Add(new("TAX_CREDIT_UNVERIFIED",
-            "境外预扣税尚未关联国家／地区、所得项目和缴税凭证；现有抵免金额仅供辅助核对，请在历史任务导入抵免明细。"));
-        // 保留未施加抵免上限的原币净税款，年度聚合只能汇总事实后统一计算。
-        var taxInputs = new TaxCalculationInputs(1, TaxEngine.PolicyVersion, income,
-            data.Cash.Where(c => c.Date.Year == year && c.Type == "Withholding Tax")
-                .GroupBy(c => (c.Account, c.Currency))
-                .Select(g => new ForeignTaxPayment(g.Key.Account, year, g.Key.Currency, -g.Sum(c => c.Amount))).ToList(), data.Broker);
+        var taxInputs = new TaxCalculationInputs(1, TaxEngine.PolicyVersion, income, foreignTax, data.Broker);
         var (pnlChecks, cashChecks) = AnnualReconciliation.CheckSalesAndCash(data, year, begin, end, matches, issues, cancellation);
         var hasReconciliationEvidence = data.Broker != "FUTU" ||
             AnnualReconciliation.HasFutuReconciliationEvidence(data, begin, end, accounts, matches, cashChecks, issues);

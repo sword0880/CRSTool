@@ -38,7 +38,7 @@ AR-09 结构部分见 [CANONICAL_VALIDATION.md](../../implementation/CANONICAL_V
 | 能力 | 已有文档确认的实现 | 缺口 / 本规范新增要求 |
 | --- | --- | --- |
 | 带来源的结果 | 记录文件/行来源、原币事实和汇率来源；有四维状态 | 建立统一的运行证据封套和摘要 |
-| FIFO 和排序 | `FIFO_TOTAL_COST_V3`，稳定 `FifoOrdering`，歧义进入 `AMBIGUOUS_FIFO_ORDER` | 固定规范化交易、LOT、匹配边及舍入余差的契约和摘要 |
+| FIFO 和排序 | `FIFO_TOTAL_COST_V4`，稳定 `FifoOrdering`，歧义进入 `AMBIGUOUS_FIFO_ORDER` | 固定规范化交易、LOT、匹配边及舍入余差的契约和摘要 |
 | 历史结果 | 冻结显示；用户可选完整规范化快照 | 明确“仅可查看” vs “可复算”的可验证条件 |
 | 历史复算 | 使用冻结汇率、配置指纹、临时状态；v2 快照比对后另存 | 封存实际执行程序集身份及持久输出摘要；严格前后校验 |
 | 输入摘要 | 2026-10-11 已接入冻结原件与同源摘要，见 INPUT_CONSISTENCY.md | 特殊文件系统共享行为待实机；不代替统一运行封套（`AR-08`） |
@@ -46,7 +46,7 @@ AR-09 结构部分见 [CANONICAL_VALIDATION.md](../../implementation/CANONICAL_V
 | 年度归并 | 同年度、同纳税人确认；拒绝重复、汇率冲突；保留来源关系 | 以有序不可变父任务引用、归并上下文与输出摘要冻结 |
 | 导出 | `ExportAsync`、结转资格、Excel 底稿 | 取消/异常使用原子提交，杜绝半成品（`AR-11`） |
 
-> `../../implementation/TAX_ENGINE_SPEC.md` 当前记录 `PolicyVersion = V2-2026-10`；`../../KNOWN_ISSUES.md` 记录 `FIFO_TOTAL_COST_V3` 和 `CRS.CanonicalInput.v2`。**这些是既有文档所载的当前值，并非新建议值，也不能代替实际程序集的版本核实。**
+> `../../implementation/TAX_ENGINE_SPEC.md` 当前记录 `PolicyVersion = V3-2026-12`；`../../implementation/CAPITAL_GAIN_FIFO_SPEC.md` 记录 `FIFO_TOTAL_COST_V4`。**这些是既有文档所载的当前值，并非新建议值，也不能代替实际程序集的版本核实。**
 
 ## 3. 分层与数据模型（拟增加，不声明已有源码）
 
@@ -134,8 +134,8 @@ AR-09 结构部分见 [CANONICAL_VALIDATION.md](../../implementation/CANONICAL_V
   }],
   "canonicalInputVersion": "CRS.CanonicalInput.v2",
   "canonicalInputDigest": "<calculated>",
-  "taxPolicyVersion": "V2-2026-10",
-  "fifoAlgorithmVersion": "FIFO_TOTAL_COST_V3",
+  "taxPolicyVersion": "V3-2026-12",
+  "fifoAlgorithmVersion": "FIFO_TOTAL_COST_V4",
   "ratesFingerprint": "<frozen-fingerprint>",
   "buildDigest": "<hash-of-real-build-artifact>",
   "statuses": {

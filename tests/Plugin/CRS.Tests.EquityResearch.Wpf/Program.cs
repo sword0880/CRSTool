@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Threading;
 using CRS.Plugins.EquityResearch;
 using CRS.Plugins.EquityResearch.Wpf;
@@ -34,6 +35,9 @@ internal static class Program
             view.Stocks.Items.Count == 1 && view.Next.IsEnabled && !view.Previous.IsEnabled,
             "预览、覆盖与缩页清单 " + view.Status.Text);
         Check(view.Holdings.Items.Count == 2 && view.Portfolio.Text == "持有 1 只", "复筛后展示原组合");
+        Check(view.FindName("Open") == null && view.StatusBar.Visibility == Visibility.Collapsed &&
+            view.Stocks.ItemContainerGenerator.ContainerFromIndex(0) is DataGridRow { ToolTip: string hint } &&
+            hint.Contains(First.Code) && hint.Contains("双击或按 Enter 查看证据卡"), "证券行悬停提示，底部不保留证据卡按钮或常驻提示");
         Check(view.SummaryBar.ActualHeight is > 0 and <= 40 && view.Total.FontSize <= 16 &&
             view.FailedRule.Visibility == Visibility.Collapsed && view.Parameters.Text.Contains(Summary.RuleVersion),
             "统计栏单行显示，入选清单隐藏淘汰规则，规则页保留版本");
@@ -46,11 +50,11 @@ internal static class Program
         Check(lastScreenJob == "run-screening" && Equals(view.RunScreen.ToolTip, "运行 A 股筛选"), "A 股运行按钮路由");
         Click(view.Next);
         Check(lastRows?.Offset == 1 && !view.Next.IsEnabled && view.Previous.IsEnabled, "按实际返回行数翻页");
-        Click(view.Open);
+        OpenEvidence(view);
         Check(view.Checklist.Items.Count == 2 && view.SecurityTitle.Text.Contains(Second.Code), "金融股检查范围");
         Click(view.Back);
         Click(view.Previous);
-        Click(view.Open);
+        OpenEvidence(view);
         Check(view.Checklist.Items.Count == 7 && view.Rules.Items.Count == 2 && view.Events.Items.Count == 1 &&
             view.Reports.Items.Count == 1 && view.Valuation.Text.Contains("6.00%"), "证据卡和周期压力复核");
         Check(Display.Basis(new("R7", Outcome.Pass), false, new Dictionary<string, decimal> { ["minYield"] = 0.057m }).Contains("5.70%") &&
@@ -98,7 +102,7 @@ internal static class Program
         Check(view.FailedRule.Visibility == Visibility.Visible, "淘汰股显示规则筛选");
         view.FailedRule.SelectedIndex = 5;
         Check(lastRows?.Filter is { Scope: RowScope.Excluded, FailedRule: "R5" } && view.Stocks.Items.Count == 0 &&
-            !view.Export.IsEnabled && !view.Open.IsEnabled, "服务端规则过滤与空结果");
+            !view.Export.IsEnabled && view.Stocks.SelectedItem == null, "服务端规则过滤与空结果");
         view.Scope.SelectedIndex = 0;
         Check(lastRows?.Filter is { Scope: RowScope.Eligible, FailedRule: null }, "切回入选清单清除淘汰规则");
         view.PortfolioTab.IsSelected = true;
@@ -118,7 +122,7 @@ internal static class Program
         Click(view.OpenHolding);
         Check(view.SecurityTitle.Text.Contains("HK.00700"), "港股建仓证据");
         Click(view.Back);
-        Click(view.Open);
+        OpenEvidence(view);
         Check(view.SecurityTitle.Text.Contains("HK.00700") && view.Checklist.Items.Count == 13 &&
             view.EventTab.Visibility == Visibility.Collapsed, "港股检查表和报价证据");
         view.FilingTab.IsSelected=true;
@@ -143,12 +147,20 @@ internal static class Program
         host.UpdateLayout();
         unavailable.Refresh.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, unavailable.Refresh));
         Check(unavailable.Status.Text.Contains("后台尚未提供") && !unavailable.Export.IsEnabled &&
-            !unavailable.Open.IsEnabled, "后台未接入时不显示样例或允许导出");
+            unavailable.Stocks.SelectedItem == null, "后台未接入时不显示样例或允许导出");
         noData = false;
         CheckVoiceButtons(host);
         host.Close();
         app.Shutdown();
         ExportChecks(client).GetAwaiter().GetResult();
+    }
+
+    private static void OpenEvidence(ScreeningPage view)
+    {
+        view.Sections.SelectedIndex = 0;
+        view.UpdateLayout();
+        view.Stocks.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(view.Stocks)!,
+            Environment.TickCount, Key.Enter) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
     }
 
     private static void Click(Button button)

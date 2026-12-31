@@ -20,6 +20,7 @@ if(args is ["--compare-ibkr-before",var baselineAssembly]){BrokerSourceFactsChec
 if(args is ["--settings-only"]) {await SettingsChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS-Settings-"+Guid.NewGuid().ToString("N")));return;}
 if(args is ["--capture-performance-imports"]) {PerformanceImportRegression.Run(true);return;}
 var root=Path.Combine(Path.GetTempPath(),"CRS-Layers-"+Guid.NewGuid().ToString("N"));
+if (args is ["--withholding-review"]) { WithholdingReviewChecks.Run(root); return; }
 // 聊天历史只访问本次创建的隔离保险库。
 if(args is ["--ai-chat-history"]) {await AiChatHistoryChecks.RunAsync(root);return;}
 // 绩效资料和税务相互独立，专项验收使用新的合成加密库。
@@ -58,6 +59,7 @@ if (rates.ForYear(2025).Count!=2 || rates.ForYear(2024).Count!=0 ||
     throw new Exception("合成汇率 Provider 的年度、来源或本币规则无效。");
 Console.WriteLine("Infrastructure 验证通过：数据库汇率 Provider 契约、交易隐私（3 项）。");
 ImportConsistencyChecks.Run(root);
+WithholdingReviewChecks.Run(root);
 ExcelDocumentChecks.Run(Path.Combine(root,"excel-documents"));
 AccountPeriodFileChecks.Run(root);
 await SettingsChecks.RunAsync(root);

@@ -2,8 +2,8 @@ namespace CRS.Domain;
 
 public static class TaxEngine
 {
-    // 新增抵免证据门槛后旧快照不再声称与当前结果等价重放。
-    public const string PolicyVersion = "V2-2026-10";
+    // 账户级退税复核及成本分摊已变更，旧年度事实不可与当前口径混合汇总。
+    public const string PolicyVersion = "V3-2026-12";
     // 此处迁移既有测算口径；规则是否适用于实际申报仍由独立复核确认。
     /// <summary>迁移年度收入、资本收益与净预扣税的现有测算规则；亏损不产生资本收益税。</summary>
     public static TaxSummary Calculate(IEnumerable<Income> income, IEnumerable<Match> matches,

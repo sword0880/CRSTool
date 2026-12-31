@@ -108,6 +108,7 @@ internal static class Display
 internal sealed class StockView(StockRow row) : System.ComponentModel.INotifyPropertyChanged
 {
     public StockRow Row { get; private set; } = row;
+    public string EvidenceHint => $"{Row.Name}（{Row.Code}）· 双击或按 Enter 查看证据卡";
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     public string Voice { get; private set; } = "统计中…";
     public string VoiceTip { get; private set; } = $"查看{row.Name}的雪球观点";

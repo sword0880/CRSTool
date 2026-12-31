@@ -13,7 +13,8 @@ public static class CarryFiles
         // 结转文件只能取自封存校验通过的运行。
         RunEvidenceSeal.Verify(r);
         if (!r.CarryEligible) throw new CrsException("成本或持仓链未完成核对，不能生成可信结转。");
-        return new(1, r.Year, r.SnapshotId, r.Sources.Where(s => !s.Opening && s.Start.Year <= r.Year && s.End.Year >= r.Year).Select(s => s.Account).Distinct().Order().ToArray(), r.EndingLots.Select(l=>l.Copy()).ToList(), r.EndingRounding.ToList());
+        var version = r.EndingRounding.Any(state => state.PartialLot is not null) ? 2 : 1;
+        return new(version, r.Year, r.SnapshotId, r.Sources.Where(s => !s.Opening && s.Start.Year <= r.Year && s.End.Year >= r.Year).Select(s => s.Account).Distinct().Order().ToArray(), r.EndingLots.Select(l=>l.Copy()).ToList(), r.EndingRounding.ToList());
     }
     /// <summary>序列化带版本及 SHA256 的 C# 版结转格式。</summary>
     public static byte[] Encode(CarryDocument document) => JsonSerializer.SerializeToUtf8Bytes(new Envelope("CRS_DOTNET_LOT_CARRY", XmlFields.HashJson(document), document));
@@ -44,7 +45,7 @@ public static class CarryFiles
     /// <summary>验证结转对应上一年度及相同账户，批次唯一且成本与舍入余额有效。</summary>
     public static void Validate(CarryDocument d, int year, string[] accounts)
     {
-        if (d.Version != 1 || d.Year != year - 1 || d.Year is < 2000 or > 2100 || string.IsNullOrWhiteSpace(d.SourceSnapshotId)
+        if (d.Version is not (1 or 2) || d.Year != year - 1 || d.Year is < 2000 or > 2100 || string.IsNullOrWhiteSpace(d.SourceSnapshotId)
             || d.Accounts is null || d.Lots is null || d.Rounding is null || d.Accounts.Length == 0
             || !d.Accounts.Order().SequenceEqual(accounts.Order()) || d.Accounts.Distinct().Count() != d.Accounts.Length)
             throw new CrsException("结转年度、账户或版本不匹配。");
@@ -54,6 +55,8 @@ public static class CarryFiles
                 || string.IsNullOrWhiteSpace(l.Key.Instrument) || string.IsNullOrWhiteSpace(l.Key.Currency) || string.IsNullOrWhiteSpace(l.RecordId)
                 || !ids.Add((l.Key, l.RecordId))) throw new CrsException("结转批次重复、成本无效或日期越界。");
         var keys = new HashSet<SecurityKey>();
+        if ((d.Version == 2) != d.Rounding.Any(r => r.PartialLot is not null))
+            throw new CrsException("结转版本与部分卖出批次的分摊依据不一致。");
         foreach (var r in d.Rounding)
             if (!d.Accounts.Contains(r.Key.Account) || !keys.Add(r.Key) || Math.Abs(r.CostDelta) > .005m || Math.Abs(r.FeeDelta) > .005m)
                 throw new CrsException("结转舍入余额重复或无效。");

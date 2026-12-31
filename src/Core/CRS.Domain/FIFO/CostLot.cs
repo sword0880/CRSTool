@@ -24,10 +24,12 @@ public sealed class CostLot
     public decimal FeeDisclosure => Fee;
     /// <summary>按成本口径取得唯一可从 FIFO 扣减的剩余总成本。</summary>
     [JsonIgnore]
-    public decimal TotalCost => CostBasisMode switch
+    public decimal TotalCost => ResolveTotalCost(Cost, Fee, CostBasisMode);
+
+    internal static decimal ResolveTotalCost(decimal cost, decimal fee, CostBasisMode mode) => mode switch
     {
-        CostBasisMode.PrincipalPlusFees => Cost + Fee,
-        CostBasisMode.TotalCostIncludesFees => Cost,
+        CostBasisMode.PrincipalPlusFees => cost + fee,
+        CostBasisMode.TotalCostIncludesFees => cost,
         _ => throw new CrsException("成本口径未知，不能计算总成本。")
     };
     /// <summary>复制批次余额，避免计算时修改调用方提供的期初记录。</summary>
@@ -36,4 +38,13 @@ public sealed class CostLot
     public void Freeze()=>frozen=true;
     private void CheckMutable() {if(frozen) throw new CrsException("年末成本已冻结，请通过新的计算任务修改。");}
 }
-public sealed record RoundingState(SecurityKey Key, decimal CostDelta, decimal FeeDelta);
+public sealed record RoundingState(SecurityKey Key, decimal CostDelta, decimal FeeDelta)
+{
+    // 旧结转没有此字段，保持其原始 JSON 和摘要不变。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PartialLotBasis? PartialLot { get; init; }
+}
+
+/// <summary>部分卖出的队首批次。跨年继续使用相同分母和本批开始前的累计金额。</summary>
+public sealed record PartialLotBasis(string RecordId, decimal Quantity, decimal Cost, decimal Fee,
+    decimal CostBefore, decimal FeeBefore);
