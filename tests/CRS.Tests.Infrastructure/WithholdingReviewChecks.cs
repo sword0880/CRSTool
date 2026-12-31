@@ -17,9 +17,13 @@ internal static class WithholdingReviewChecks
         {
             var credit = Report(directory, $"B{refund}", refund);
             var joint = Calculate(debit, credit);
+            var repeated = Calculate(debit, credit, debit, credit);
+            if (repeated.Sources.Count != joint.Sources.Count || repeated.Summary != joint.Summary ||
+                repeated.CanonicalInputDigest != joint.CanonicalInputDigest)
+                throw new Exception("重复选择 IBKR 年报改变来源、规范输入或年度金额。");
             var annual = new AnnualTaxAggregationService().Aggregate("LOCAL_USER", 2025,
                 [Calculate(debit), Calculate(credit)]);
-            foreach (var result in new[] { joint, Calculate(credit, debit), annual, service.Replay(joint) })
+            foreach (var result in new[] { joint, repeated, Calculate(credit, debit), annual, service.Replay(joint) })
             {
                 if (result.CalculationStatus != CalculationStatus.Partial ||
                     result.ReconciliationStatus != ReconciliationStatus.Matched ||

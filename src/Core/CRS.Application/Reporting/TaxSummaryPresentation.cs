@@ -5,9 +5,7 @@ public sealed record TaxAmountLine(string 项目,decimal? 人民币金额,string
 public static class TaxSummaryPresentation
 {
     /// <summary>只显示已保存且状态允许的预计值，绝不从原始公式或旧 Summary 字段补算。</summary>
-    public static decimal? EstimatedAmount(CalculationResult result)=>result.Complete
-        && result.DataCompleteness==DataCompleteness.Confirmed && result.ReconciliationStatus==ReconciliationStatus.Matched
-        && result.UsageLabel==UsageLabel.ReviewReady && result.Rates.All(r=>r.SourceConfirmed) ? result.EstimatedTopUpCny : null;
+    public static decimal? EstimatedAmount(CalculationResult result) => result.Trust.EstimatedTopUpCny;
     public static IReadOnlyList<TaxAmountLine> Rows(CalculationResult result)
     {
         var summary=result.Summary; var estimated=EstimatedAmount(result);

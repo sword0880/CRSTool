@@ -74,6 +74,11 @@ public sealed class CalculationService(IExchangeRateProvider rates, IBrokerImpor
         var (pnlChecks, cashChecks) = AnnualReconciliation.CheckSalesAndCash(data, year, begin, end, matches, issues, cancellation);
         var hasReconciliationEvidence = data.Broker != "FUTU" ||
             AnnualReconciliation.HasFutuReconciliationEvidence(data, begin, end, accounts, matches, cashChecks, issues);
+        hasReconciliationEvidence &= accounts.All(account =>
+        {
+            var window = AccountPeriodPolicy.Window(data, account, begin, end);
+            return ResultTrust.CashCovered(cashChecks, account, window.Start, window.End);
+        });
         foreach (var r in used.Values.Where(r => !r.SourceConfirmed)) issues.Add(new("RATE_SOURCE", "实际使用的汇率尚未登记来源。", Currency: r.Currency));
         var clock = timeProvider ?? TimeProvider.System;
         // 业务年度固定使用北京时间；宿主时区不能改变同一时刻的临时结果状态。
@@ -139,7 +144,7 @@ public sealed class CalculationService(IExchangeRateProvider rates, IBrokerImpor
             EndingLots = engine.EndingLots, EndingRounding = engine.EndingRounding, OpeningZero = openingZero, ScopeConfirmed = scopeConfirmed,
             Provisional = provisional, Reconciled = reconciliation == ReconciliationStatus.Matched,
             CarryEligible = positionReconciled && engine.Uncertain.Count == 0 && !provisional && !data.AccountPeriods.Any(p=>p.Closed is {} close && close<=end)
-                && !finalIssues.Any(i => i.AffectsCost || i.Code is "INCOMPLETE_PERIOD" or "OPENING_UNCONFIRMED" or "SCOPE_UNCONFIRMED" or "UNSUPPORTED_POSITION"),
+                && !finalIssues.Any(ResultStatusPolicy.BlocksCarry),
             CalculationStatus = calculationStatus, DataCompleteness = completeness, ReconciliationStatus = reconciliation, UsageLabel = usage,
             CoveredAccounts = accounts.ToList(), UnknownGainCount = finalIssues.Count(i => i.Code == "MISSING_COST"), EstimatedTopUpCny = estimated,
             // 原始导入要求重新提供文件；从完整规范化快照进入时才标记为可重放。

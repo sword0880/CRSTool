@@ -64,7 +64,7 @@ public sealed partial class LocalStore : ICalculationRepository
                 throw new CrsException("年度汇总来源不存在或年度不一致，不能保存。");
         c.Execute("INSERT INTO calculations(id,year,created_utc,complete,issues,result_json,carry,execution_archived) VALUES(@Id,@Year,@Utc,@Complete,@Issues,@Json,@Carry,1)",
             new { Id = r.SnapshotId, r.Year, Utc = CRS.Timing.BeijingClock.Now.ToString("O"), Complete = r.Complete ? 1 : 0,
-                Issues = r.Issues.Count, Json = System.Text.Encoding.UTF8.GetString(payload), Carry = r.CarryEligible ? CarryFiles.Encode(CarryFiles.Create(r)) : null }, tx);
+                Issues = r.Issues.Count, Json = System.Text.Encoding.UTF8.GetString(payload), Carry = r.Trust.CanCarry ? CarryFiles.Encode(CarryFiles.Create(r)) : null }, tx);
         ImportHistoryIndex.Add(c,tx,r.SnapshotId,allowDuplicate);
         // 文件归档和计算事实同时提交，缺失或不匹配时不留下孤立任务。
         ExecutionArchive.Save(c,tx,r);
@@ -96,7 +96,7 @@ public sealed partial class LocalStore : ICalculationRepository
         var build = ExecutionBuild.Value;
         // SQLite INTEGER 返回 Int64，先映射可写行模型再构造领域记录，避免 record 构造类型不匹配。
         // 先限制本页，再处理 JSON；超大或损坏单条记录仍占据原历史位置，但不拖垮整页。
-        var rows = c.Query<HistoryRow>("""
+        var rows = c.Query<HistoryRow>($"""
             WITH page AS MATERIALIZED (
               SELECT c.id,h.archive_group FROM calculations AS c LEFT JOIN calculation_import_history AS h ON h.snapshot_id=c.id
               WHERE COALESCE(h.archived,0)=@Archived ORDER BY julianday(created_utc) DESC,c.id DESC LIMIT @Limit OFFSET @Offset
@@ -106,6 +106,7 @@ public sealed partial class LocalStore : ICalculationRepository
               page.archive_group
               FROM calculations INNER JOIN page ON calculations.id=page.id)
             SELECT id AS Id,year AS Year,created_utc AS CreatedUtc,complete AS Complete,issues AS Issues,
+              CASE WHEN complete=1 AND safe_json IS NOT NULL THEN {HistoryTrust.Projection(c)} END AS TrustJson,
               COALESCE(substr(json_extract(safe_json,'$.Broker'),1,32),CASE WHEN safe_json IS NULL THEN '记录异常' ELSE '未登记' END) AS Broker,
               substr(json_extract(safe_json,'$.ParentSnapshotId'),1,128) AS ParentSnapshotId,
               substr(json_extract(safe_json,'$.RecalculatedFromSnapshotId'),1,128) AS RecalculatedFromSnapshotId,
@@ -127,8 +128,8 @@ public sealed partial class LocalStore : ICalculationRepository
             FROM bounded ORDER BY julianday(created_utc) DESC,id DESC
             """,
             new { Limit = pageSize, Offset = (page - 1) * pageSize, MaxBytes=PersistedResultLimits.MaxBytes,
-                Archived=archived, ReplayMode=(int)InputRecoveryMode.CanonicalLocalSnapshot, build.App, build.Domain, build.Infrastructure }, tx)
-            .Select(r => new HistoryItem(r.Id, r.Year, CRS.Timing.BeijingClock.NormalizeText(r.CreatedUtc), r.Complete == 1, r.Issues, r.Broker, r.ParentSnapshotId, r.AggregationSourceCount > 0 || r.Broker == "MULTI",
+                Archived=archived, ReplayMode=(int)InputRecoveryMode.CanonicalLocalSnapshot, build.App, build.Domain, build.Infrastructure }, tx, buffered:false)
+            .Select(r => new HistoryItem(r.Id, r.Year, CRS.Timing.BeijingClock.NormalizeText(r.CreatedUtc), r.Complete == 1 && HistoryTrust.Read(r.TrustJson).Complete, r.Issues, r.Broker, r.ParentSnapshotId, r.AggregationSourceCount > 0 || r.Broker == "MULTI",
                 string.Join("、",ReadAccounts(r.AccountsJson)))
                 { DuplicateGroup=r.TotalCopies>1?r.DuplicateGroup:"", ActiveCopies=r.ActiveCopies,
                     IsArchived=archived, RecalculatedFromSnapshotId=r.RecalculatedFromSnapshotId,
@@ -141,7 +142,10 @@ public sealed partial class LocalStore : ICalculationRepository
     {
         using var lease=session.Enter(); using var c=Open(); using var tx=c.BeginTransaction(deferred:true);
         cancellation.ThrowIfCancellationRequested();
-        return ImportHistoryIndex.Find(c,tx,result,cancellation);
+        var match = ImportHistoryIndex.Find(c,tx,result,cancellation);
+        if (match is null || !match.Existing.Complete) return match;
+        var trust = HistoryTrust.Find(c, tx, match.Existing.Id);
+        return match with { Existing = match.Existing with { Complete = trust.Complete } };
     }
 
     public IReadOnlyList<ImportHistoryComparison> CompareImportHistory(string id, CancellationToken token)
@@ -154,8 +158,10 @@ public sealed partial class LocalStore : ICalculationRepository
     {
         using var lease=session.Enter(); using var c=Open();
         token.ThrowIfCancellationRequested();
+        using var tx = c.BeginTransaction(deferred:true);
+        if (!HistoryTrust.Find(c, tx, id).CanCarry) return null;
         var bytes = c.ExecuteScalar<byte[]>("SELECT carry FROM calculations WHERE id=@id AND length(carry) BETWEEN 1 AND @MaxBytes",
-            new { id, CarryFiles.MaxBytes });
+            new { id, CarryFiles.MaxBytes }, tx);
         token.ThrowIfCancellationRequested();
         try { return bytes is null ? null : CarryFiles.Decode(bytes); }
         catch (CrsException) { return null; }
@@ -220,6 +226,7 @@ public sealed partial class LocalStore : ICalculationRepository
     /// <summary>持久化行映射只存在基础设施层，数据库类型不进入领域契约。</summary>
     private sealed class HistoryRow
     {
+        public string? TrustJson { get; set; }
         public string Broker { get; set; } = "未登记";
         public string Id { get; set; } = "";
         public string? ParentSnapshotId { get; set; }

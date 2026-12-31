@@ -70,6 +70,8 @@ public partial class MainWindow : FluentWindow
         foreach(var item in Navigation.FooterMenuItems.OfType<NavigationViewItem>().Where(x=>x.TargetPageType is not null)) item.Click+=(_,_)=>HidePlugin();
         InitializeCompactNavigation();
         RestoreNavigationPreference();
+        // 首次测量前尚无选中页面，折叠侧栏不能为内联子菜单预留高度。
+        RecordsGroup.IsExpanded = Navigation.IsPaneOpen;
         if(startWorkspace)Loaded+=(_,_)=>{shell.StatusBar.Start(taskPageLifetime.Token);shell.Settings?.Cleanup.StartTaskMonitoring(taskPageLifetime.Token);pluginStartup=StartPluginsAsync();};
         Closed+=(_,_)=>closeCleanup=CleanupClosedWorkspaceAsync(shell);
     }
@@ -342,7 +344,15 @@ public partial class MainWindow : FluentWindow
         if(navigated&&target is not null)SetActiveNavigationItem(target);
         return navigated;
     }
-    public bool IsNavigationExpanded { get => Navigation.IsPaneOpen; set => Navigation.IsPaneOpen = value; }
+    public bool IsNavigationExpanded
+    {
+        get => Navigation.IsPaneOpen;
+        set
+        {
+            Navigation.IsPaneOpen = value;
+            if (!value) OpenNavigationGroup(null);
+        }
+    }
     /// <summary>动态入口与静态菜单使用相同图标和悬停标题。</summary>
     private static NavigationViewItem CreateMenuItem(string title,SymbolRegular symbol)=>new()
     {Content=title,Icon=new SymbolIcon {Symbol=symbol},ToolTip=title};
@@ -366,7 +376,7 @@ public partial class MainWindow : FluentWindow
     private void OnNavigationToggleClick(object sender,System.Windows.RoutedEventArgs e)
     {
         CloseCompactNavigation();
-        Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
+        IsNavigationExpanded = !IsNavigationExpanded;
         // 只记录用户主动切换，窗口缩放和锁屏不覆盖偏好。
         try
         {
@@ -390,7 +400,7 @@ public partial class MainWindow : FluentWindow
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(NavigationPreferenceKey);
             if (key?.GetValue("PaneOpen") is int value && value is 0 or 1)
-                Navigation.IsPaneOpen = value == 1;
+                IsNavigationExpanded = value == 1;
         }
         catch (Exception ex) when (IsPreferenceAccessError(ex))
         {

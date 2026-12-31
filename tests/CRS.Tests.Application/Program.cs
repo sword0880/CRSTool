@@ -1,6 +1,8 @@
 using CRS.Application;
 using CRS.Application.Abstractions;
 using CRS.Domain;
+CoreAmountChecks.Run();
+if (args is ["--core-amounts"]) return;
 await PerformancePolicyChecks.RunAsync();
 var operations = new StubOperations();
 var workflow = new DesktopWorkflow(operations);

@@ -8,6 +8,7 @@ internal static class AnnualCalculationChecks
 {
     public static void Run()
     {
+        CheckAccountCoverage();
         var gap = new ImportData();
         gap.Sources.Add(Report("A", new(2025, 1, 2)));
         gap.Issues.Add(new("FUTURE_ONLY", "下一年度问题", Date: new(2026, 1, 1)));
@@ -56,6 +57,40 @@ internal static class AnnualCalculationChecks
             throw new Exception("导入后取消仍继续计算。"); }
         catch (OperationCanceledException) { }
         Console.WriteLine("年度计算验证通过：覆盖缺口、结转隔离、同编号账户对账和导入后取消（4 项）。");
+    }
+
+    private static void CheckAccountCoverage()
+    {
+        var first = new DateOnly(2025, 1, 1);
+        var last = new DateOnly(2025, 12, 31);
+        CashReconciliation Cash(string account, DateOnly start, DateOnly end) =>
+            new(account, "USD", start, end, 0, 0, 0, 0, 0, "一致", "", "synthetic");
+        foreach (var mode in new[] { "absent", "gap", "missing-end", "complete" })
+        {
+            var data = Data("A", "B");
+            data.CashChecks.Add(Cash("A", first, last));
+            if (mode != "absent")
+            {
+                data.CashChecks.Add(Cash("B", first, new(2025, 6, 30)));
+                var second = Cash("B", new(2025, 7, mode == "gap" ? 2 : 1), last);
+                data.CashChecks.Add(mode == "missing-end" ? second with { ReportedEnding = null } : second);
+            }
+            var service = new CalculationService(new Rates(), new SyntheticImporter(data),
+                new SyntheticCarryValidator(), new SyntheticEvidence());
+            var run = service.Calculate(["synthetic"], 2025, true, true, saveCanonicalSnapshot: true);
+            var ready = mode == "complete";
+            foreach (var result in new[] { run, service.Replay(run),
+                new AnnualTaxAggregationService().Aggregate("LOCAL_USER", 2025, [run]) })
+            {
+                Assert(result.Complete == ready && result.Trust.Complete == ready &&
+                    result.ReconciliationStatus == (ready ? ReconciliationStatus.Matched : ReconciliationStatus.NotVerifiable) &&
+                    result.UsageLabel == (ready ? UsageLabel.ReviewReady : UsageLabel.ReviewOnly) &&
+                    result.EstimatedTopUpCny == (ready ? 0m : null) &&
+                    TaxSummaryPresentation.EstimatedAmount(result) == result.EstimatedTopUpCny,
+                    $"账户现金覆盖 {mode} 在原任务、重放或汇总中不一致。");
+            }
+        }
+        Console.WriteLine("账户现金覆盖通过：缺账户、缺一天、缺余额、分段完整及重放与年度汇总。");
     }
 
     private static CalculationResult Calculate(ImportData data, CarryDocument? carry = null) =>

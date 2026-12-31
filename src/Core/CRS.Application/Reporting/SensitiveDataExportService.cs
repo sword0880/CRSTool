@@ -22,7 +22,7 @@ public sealed class SensitiveDataExportService(IDesktopOperations operations,Can
         {CheckRates(result.Year, fingerprint); operations.Reports.Export(path,result,operations.Repository.Reviews(result.SnapshotId),token); return true;});
     public Task ExportCarryAsync(string path,CalculationResult result,CancellationToken cancellation,SensitiveExportConsent? consent)
         =>Run(SensitiveExportOperation.Carry,path,consent,cancellation,token=>
-        {if(!result.CarryEligible) throw new CrsException("年末成本尚未核实，不能导出结转。"); operations.SaveCarry(path,result,token); return true;});
+        {if(!result.Trust.CanCarry) throw new CrsException("年末成本尚未核实，不能导出结转。"); operations.SaveCarry(path,result,token); return true;});
     public Task ExportEncryptedAsync(string path,CalculationResult result,string fingerprint,string password,CancellationToken cancellation)
         =>Run(SensitiveExportOperation.EncryptedArchive,path,null,cancellation,token=>
         {CheckRates(result.Year, fingerprint); operations.Reports.ExportEncrypted(path,result,password,operations.Repository.Reviews(result.SnapshotId),token); return true;});

@@ -46,7 +46,7 @@ AR-09 结构部分见 [CANONICAL_VALIDATION.md](../../implementation/CANONICAL_V
 | 年度归并 | 同年度、同纳税人确认；拒绝重复、汇率冲突；保留来源关系 | 以有序不可变父任务引用、归并上下文与输出摘要冻结 |
 | 导出 | `ExportAsync`、结转资格、Excel 底稿 | 取消/异常使用原子提交，杜绝半成品（`AR-11`） |
 
-> `../../implementation/TAX_ENGINE_SPEC.md` 当前记录 `PolicyVersion = V3-2026-12`；`../../implementation/CAPITAL_GAIN_FIFO_SPEC.md` 记录 `FIFO_TOTAL_COST_V4`。**这些是既有文档所载的当前值，并非新建议值，也不能代替实际程序集的版本核实。**
+> `../../implementation/TAX_ENGINE_SPEC.md` 当前记录 `PolicyVersion = V4-2026-12`；`../../implementation/CAPITAL_GAIN_FIFO_SPEC.md` 记录 `FIFO_TOTAL_COST_V4`。**这些是既有文档所载的当前值，并非新建议值，也不能代替实际程序集的版本核实。**
 
 ## 3. 分层与数据模型（拟增加，不声明已有源码）
 
@@ -134,7 +134,7 @@ AR-09 结构部分见 [CANONICAL_VALIDATION.md](../../implementation/CANONICAL_V
   }],
   "canonicalInputVersion": "CRS.CanonicalInput.v2",
   "canonicalInputDigest": "<calculated>",
-  "taxPolicyVersion": "V3-2026-12",
+  "taxPolicyVersion": "V4-2026-12",
   "fifoAlgorithmVersion": "FIFO_TOTAL_COST_V4",
   "ratesFingerprint": "<frozen-fingerprint>",
   "buildDigest": "<hash-of-real-build-artifact>",

@@ -3,6 +3,23 @@ namespace CRS.Domain;
 /// <summary>集中判定运行的四维状态，目录重整阶段沿用现有准入规则。</summary>
 public static class ResultStatusPolicy
 {
+    public static UsageLabel Usage(CalculationStatus status, DataCompleteness completeness,
+        ReconciliationStatus reconciliation, bool provisional, bool evidenceConfirmed)
+    {
+        if (provisional) return UsageLabel.Provisional;
+        return status == CalculationStatus.Completed && completeness == DataCompleteness.Confirmed
+            && reconciliation == ReconciliationStatus.Matched && evidenceConfirmed
+            ? UsageLabel.ReviewReady : UsageLabel.ReviewOnly;
+    }
+
+    public static bool BlocksCarry(Issue issue) => issue.AffectsCost || issue.Code is
+        "INCOMPLETE_PERIOD" or "OPENING_UNCONFIRMED" or "SCOPE_UNCONFIRMED" or "UNSUPPORTED_POSITION"
+        or "MISSING_END_POSITIONS" or "MISSING_COST" or "POSITION_MISMATCH" or "UNSUPPORTED_TRANSFER"
+        or "OPENING_CONFLICT" or "FUTU_UPGRADE_COST_GAP" or "AMBIGUOUS_FIFO_ORDER"
+        or "DUPLICATE_CONFLICT" or "LOT_OVERLAP" or "XML_INVALID";
+
+    public static bool Confirmed(AppliedRate rate) => rate.SourceConfirmed && !rate.Provisional && rate.Value > 0;
+
     /// <summary>根据已有问题、对账和汇率信息计算状态；税务证据规则另按整改工单完善。</summary>
     public static (CalculationStatus calculationStatus, DataCompleteness completeness,
         ReconciliationStatus reconciliation, UsageLabel usage, decimal? estimated) Evaluate(
@@ -21,10 +38,8 @@ public static class ResultStatusPolicy
                 ? ReconciliationStatus.Differences : cashChecks.Count == 0 || !hasReconciliationEvidence ? ReconciliationStatus.NotVerifiable : ReconciliationStatus.Matched;
         var calculationStatus = hardBlocked ? CalculationStatus.Blocked : finalIssues.Count == 0 ? CalculationStatus.Completed : CalculationStatus.Partial;
         var completeness = incomplete ? DataCompleteness.Incomplete : finalIssues.Count == 0 ? DataCompleteness.Confirmed : DataCompleteness.Unconfirmed;
-        var usage = provisional ? UsageLabel.Provisional : calculationStatus == CalculationStatus.Completed && reconciliation == ReconciliationStatus.Matched
-            ? UsageLabel.ReviewReady : UsageLabel.ReviewOnly;
-        var estimated = calculationStatus == CalculationStatus.Completed && completeness == DataCompleteness.Confirmed
-            && reconciliation == ReconciliationStatus.Matched && !provisional && appliedRates.All(r => r.SourceConfirmed) ? (decimal?)summary.SupplementTax : null;
+        var usage = Usage(calculationStatus, completeness, reconciliation, provisional, appliedRates.All(Confirmed));
+        var estimated = usage == UsageLabel.ReviewReady ? (decimal?)summary.SupplementTax : null;
         return (calculationStatus, completeness, reconciliation, usage, estimated);
     }
 }

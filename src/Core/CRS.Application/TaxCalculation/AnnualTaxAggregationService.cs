@@ -59,14 +59,13 @@ public sealed class AnnualTaxAggregationService
             : issues.Count == 0 && results.All(r => r.CalculationStatus == CalculationStatus.Completed) ? CalculationStatus.Completed : CalculationStatus.Partial;
         var completeness = factsMissing || results.Any(r => r.DataCompleteness == DataCompleteness.Incomplete) ? DataCompleteness.Incomplete
             : results.All(r => r.DataCompleteness == DataCompleteness.Confirmed) ? DataCompleteness.Confirmed : DataCompleteness.Unconfirmed;
-        var reconciliation = results.Any(r => r.ReconciliationStatus == ReconciliationStatus.Differences) ? ReconciliationStatus.Differences
-            : results.All(r => r.ReconciliationStatus == ReconciliationStatus.Matched) ? ReconciliationStatus.Matched : ReconciliationStatus.NotVerifiable;
-        var provisional = results.Any(r => r.Provisional || r.UsageLabel == UsageLabel.Provisional);
-        var usage = provisional ? UsageLabel.Provisional : status == CalculationStatus.Completed && reconciliation == ReconciliationStatus.Matched
-            ? UsageLabel.ReviewReady : UsageLabel.ReviewOnly;
-        var estimated = !factsMissing && status == CalculationStatus.Completed && completeness == DataCompleteness.Confirmed
-            && reconciliation == ReconciliationStatus.Matched && !provisional
-            && results.All(r => r.EstimatedTopUpCny is not null && r.Complete) ? (decimal?)summary.SupplementTax : null;
+        var decisions = results.Select(r => r.Trust).ToArray();
+        var reconciliation = decisions.Any(r => r.Reconciliation == ReconciliationStatus.Differences) ? ReconciliationStatus.Differences
+            : decisions.All(r => r.Reconciliation == ReconciliationStatus.Matched) ? ReconciliationStatus.Matched : ReconciliationStatus.NotVerifiable;
+        var provisional = decisions.Any(r => r.Usage == UsageLabel.Provisional);
+        var usage = ResultStatusPolicy.Usage(status, completeness, reconciliation, provisional,
+            !factsMissing && decisions.All(r => r.Complete));
+        var estimated = usage == UsageLabel.ReviewReady ? (decimal?)summary.SupplementTax : null;
         summary = summary with { EstimatedTopUpCny = estimated };
         var snapshotId = Guid.NewGuid().ToString("N");
         var sourceIds = results.Select(r => r.SnapshotId).Where(id => id != "").Order(StringComparer.Ordinal).ToArray();

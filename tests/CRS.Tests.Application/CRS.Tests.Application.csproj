@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
  <ItemGroup><ProjectReference Include="../../src/Core/CRS.Application/CRS.Application.csproj"/></ItemGroup>
+ <ItemGroup>
+  <Content Include="../fixtures/core-amounts-v1/*.json" Link="core-amounts-v1/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+ </ItemGroup>
 </Project>

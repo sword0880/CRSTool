@@ -3,6 +3,7 @@ using CRS.Application.Abstractions;
 using CRS.Domain;
 using CRS.DesktopClient.Services;
 using CRS.DesktopClient.ViewModels;
+if (args is ["--tax-trust"]) { await TaxAmountViewChecks.RunAsync(); return; }
 if (DesktopStartupConfirmation.ParseAttempt(args) is { } attempt)
 {
     Environment.ExitCode = DesktopStartupConfirmationChecks.ExitBeforeRender(attempt)

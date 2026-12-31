@@ -15,7 +15,7 @@ public partial class ReportsViewModel : ObservableObject
     }
     private void Refresh() { ExportCommand.NotifyCanExecuteChanged(); ExportCarryCommand.NotifyCanExecuteChanged(); ExportEncryptedCommand.NotifyCanExecuteChanged(); RestoreEncryptedCommand.NotifyCanExecuteChanged(); ExportProtectedExcelCommand.NotifyCanExecuteChanged(); ExportProtectedPdfCommand.NotifyCanExecuteChanged(); }
     private bool CanExport() => State.IsIdle && State.HasResult;
-    private bool CanCarry() => CanExport() && State.Result!.CarryEligible;
+    private bool CanCarry() => CanExport() && State.Result!.Trust.CanCarry;
     private bool CanRestore()=>State.IsIdle;
     public event Action? SensitiveCleared;
     public void ClearSensitiveInputs()=>SensitiveCleared?.Invoke();

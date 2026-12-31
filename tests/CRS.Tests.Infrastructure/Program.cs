@@ -21,6 +21,13 @@ if(args is ["--settings-only"]) {await SettingsChecks.RunAsync(Path.Combine(Path
 if(args is ["--capture-performance-imports"]) {PerformanceImportRegression.Run(true);return;}
 var root=Path.Combine(Path.GetTempPath(),"CRS-Layers-"+Guid.NewGuid().ToString("N"));
 if (args is ["--withholding-review"]) { WithholdingReviewChecks.Run(root); return; }
+if (args is ["--tax-trust"])
+{
+    ResultTrustChecks.Run(root);
+    await AnnualAggregationChecks.RunAsync(root);
+    await ForeignCreditChecks.RunAsync(root);
+    return;
+}
 // 聊天历史只访问本次创建的隔离保险库。
 if(args is ["--ai-chat-history"]) {await AiChatHistoryChecks.RunAsync(root);return;}
 // 绩效资料和税务相互独立，专项验收使用新的合成加密库。
@@ -64,6 +71,7 @@ ExcelDocumentChecks.Run(Path.Combine(root,"excel-documents"));
 AccountPeriodFileChecks.Run(root);
 await SettingsChecks.RunAsync(root);
 HistoryPagingChecks.Run(root);
+ResultTrustChecks.Run(root);
 await AnnualAggregationChecks.RunAsync(root);
 await ForeignCreditChecks.RunAsync(root);
 await VaultChecks.RunAsync(root);

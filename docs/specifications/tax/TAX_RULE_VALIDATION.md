@@ -112,7 +112,7 @@
 # 模板；所有值均为示意，不能表示任何规则已获签认
 rule_id: TAX-04
 rule_revision: pending
-implementation_policy_version: V3-2026-12
+implementation_policy_version: V4-2026-12
 fifo_algorithm_version: FIFO_TOTAL_COST_V4
 legal_sources:
   - source_id: LAW-REG

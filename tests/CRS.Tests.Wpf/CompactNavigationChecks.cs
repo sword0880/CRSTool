@@ -17,7 +17,7 @@ using MenuItem = System.Windows.Controls.MenuItem;
 using ContextMenu = System.Windows.Controls.ContextMenu;
 using TextBlock = System.Windows.Controls.TextBlock;
 
-/// <summary>真实 WPF 控件交互；分离主窗口 Loaded，避免启动插件、正式服务或个人保险库。</summary>
+/// <summary>使用真实窗口及合成工作区，关闭插件和正式服务启动。</summary>
 internal static class CompactNavigationChecks
 {
     internal static void Run(string directory)
@@ -31,13 +31,16 @@ internal static class CompactNavigationChecks
             foreach(var name in new[]{"BrandPalette","SharedStyles"})
                 app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri($"pack://application:,,,/CRS.Desktop.Wpf;component/Styles/{name}.xaml")});
             Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(((SolidColorBrush)app.FindResource("BrandAccentBrush")).Color,Wpf.Ui.Appearance.ApplicationTheme.Light);
-            var shell=new MainWindow(new ShellViewModel(new FakeUseCases(),new SilentInteraction()));
+            var shell=new MainWindow(new ShellViewModel(new FakeUseCases(),new SilentInteraction()), startWorkspace:false);
             shell.IsNavigationExpanded=false;
-            var layout=(FrameworkElement)shell.Content;shell.Content=null;layout.DataContext=shell.DataContext;
-            var canvas=new Border{Background=(Brush)app.FindResource("BrandCanvasBrush"),Child=layout};
-            var host=new Window{Content=canvas,Width=1040,Height=700,WindowStartupLocation=WindowStartupLocation.CenterScreen};
+            var layout=(FrameworkElement)shell.Content;
+            var host=shell;
+            host.Width=1040;
+            host.Height=700;
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            host.Closed+=(_,_)=>frame.Continue=false;
             Directory.CreateDirectory(directory);
-            host.Loaded+=async(_,_)=>
+            host.ContentRendered+=async(_,_)=>
             {
                 try
                 {
@@ -49,10 +52,18 @@ internal static class CompactNavigationChecks
                     var pluginSurface=(FrameworkElement)shell.FindName("PluginSurface");
                     var navigation=(NavigationView)shell.FindName("Navigation");
                     var menuItems=navigation.MenuItems.OfType<NavigationViewItem>().ToArray();
-                    Check(menuItems.Select(x=>x.Content).SequenceEqual(new[]{"概览","投资绩效","导入与记录","税务与报表","我的助手","扩展工具","系统管理"}),
+                    Check(menuItems.Select(x=>x.Content).SequenceEqual(new[]{"概览","投资账户","投资绩效","导入与记录","税务与报表","我的助手","投资研究","扩展工具","系统管理"}),
                         "我的助手固定在扩展工具上方");
                     Check(menuItems.Where(x=>x.Visibility==Visibility.Visible).Select(x=>x.Content)
-                        .SequenceEqual(new[]{"概览","投资绩效","导入与记录","税务与报表","我的助手","系统管理"}),"常用一级入口与分类顺序");
+                        .SequenceEqual(new[]{"概览","投资账户","投资绩效","导入与记录","税务与报表","我的助手","系统管理"}),"常用一级入口与分类顺序");
+                    Check(shell.Navigate("dashboard"), "首次加载概览");
+                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    host.UpdateLayout();
+                    Capture(layout, Path.Combine(directory, "first-compact.png"));
+                    double Top(NavigationViewItem item) => item.TranslatePoint(new Point(), navigation).Y;
+                    var step = Top(menuItems[2]) - Top(menuItems[1]);
+                    Check(step > 0 && !records.IsExpanded && Math.Abs(Top(tax) - Top(records) - step) <= 2,
+                        $"首次折叠无隐藏子菜单占位，标准间距 {step}，记录至税务间距 {Top(tax) - Top(records)}");
                     var assistantPanel=(FrameworkElement)typeof(MainWindow).GetField("aiPanel",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(shell)!;
                     var prompt=(System.Windows.Controls.TextBox)assistantPanel.FindName("PromptInput")!;
                     Check(prompt.MinLines==1&&prompt.MaxLines==6&&prompt.AcceptsReturn&&prompt.BorderThickness==new Thickness(0),
@@ -132,7 +143,7 @@ internal static class CompactNavigationChecks
                             $"{width}DIP菜单保持在40DIP顶栏且避开窗口按钮");
                         Invoke((System.Windows.Controls.Button)fixture.HeaderContent);
                         await Task.Delay(80);
-                        Capture(canvas,Path.Combine(directory,$"plugin-header-{width}.png"));
+                        Capture(layout,Path.Combine(directory,$"plugin-header-{width}.png"));
                     }
                     Check(fixture.Clicks==2,"顶栏菜单保留可点击交互");
                     Method("ShowHostedPage").Invoke(shell,[new Border(),"test.other"]);
@@ -145,14 +156,21 @@ internal static class CompactNavigationChecks
                     Check(!menu.Items.OfType<MenuItem>().First().IsEnabled,"浮层保留原菜单的禁用状态");
                     disabled.IsEnabled=true;
                     Capture(menu,Path.Combine(directory,"records-flyout.png"));
-                    Capture(canvas,Path.Combine(directory,"collapsed-shell.png"));
+                    Capture(layout,Path.Combine(directory,"collapsed-shell.png"));
                     shell.PrepareLock();
                     Check(Menu(shell) is null,"锁定时关闭浮层并清除菜单引用");
                 }
                 catch(Exception error){failure=error;}
-                finally{shell.PrepareLock();host.Close();shell.Close();app.Shutdown();}
+                finally
+                {
+                    if (shell.DataContext is not null) shell.PrepareLock();
+                    shell.Close();
+                }
             };
-            app.Run(host);
+            host.Show();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+            app.Shutdown();
+            Console.WriteLine("PASS 折叠菜单：测试窗口关闭");
         });
         thread.SetApartmentState(ApartmentState.STA);thread.Start();thread.Join();
         if(failure is not null)throw new InvalidOperationException("折叠导航验证失败。",failure);

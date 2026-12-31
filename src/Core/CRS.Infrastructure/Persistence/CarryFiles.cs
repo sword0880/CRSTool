@@ -12,7 +12,7 @@ public static class CarryFiles
     {
         // 结转文件只能取自封存校验通过的运行。
         RunEvidenceSeal.Verify(r);
-        if (!r.CarryEligible) throw new CrsException("成本或持仓链未完成核对，不能生成可信结转。");
+        if (!r.Trust.CanCarry) throw new CrsException("成本或持仓链未完成核对，不能生成可信结转。");
         var version = r.EndingRounding.Any(state => state.PartialLot is not null) ? 2 : 1;
         return new(version, r.Year, r.SnapshotId, r.Sources.Where(s => !s.Opening && s.Start.Year <= r.Year && s.End.Year >= r.Year).Select(s => s.Account).Distinct().Order().ToArray(), r.EndingLots.Select(l=>l.Copy()).ToList(), r.EndingRounding.ToList());
     }

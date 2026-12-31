@@ -18,11 +18,11 @@ public static class ResultLabels
 
     public static string Usage(CalculationResult result)
         => result.Broker == "FUTU" && TaxImportProvenance.UsesFutuAutomaticProjection(result.ImportProvenance)
-            ? result.UsageLabel switch
+            ? result.Trust.Usage switch
             {
                 UsageLabel.ReviewReady => "自动核对通过",
                 UsageLabel.ReviewOnly => "待补资料或处理差异",
-                _ => Usage(result.UsageLabel)
+                _ => Usage(result.Trust.Usage)
             }
-            : Usage(result.UsageLabel);
+            : Usage(result.Trust.Usage);
 }

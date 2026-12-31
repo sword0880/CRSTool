@@ -90,6 +90,12 @@ jobs:
       - name: Verify atomic tax and performance import commits
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.Infrastructure -c Release --no-build -- --calculation-commit
+      - name: Verify independent amounts and IBKR import invariants
+        shell: pwsh
+        run: |
+          python tests/fixtures/core-amounts-v1/reference.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project tests/CRS.Tests.Infrastructure -c Release --no-build -- --withholding-review
       - name: Verify Xueqiu Excel import and author directory beyond 2000 authors
         shell: pwsh
         run: |

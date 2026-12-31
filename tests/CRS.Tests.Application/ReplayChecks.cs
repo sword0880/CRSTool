@@ -31,6 +31,7 @@ internal static class ReplayChecks
         foreach (var (field, value) in new[]
         {
             ("policy", "V2-2026-10"), ("algorithm", "FIFO_TOTAL_COST_V3"),
+            ("policy", "V3-2026-12"),
             ("policy", "UNKNOWN-POLICY"), ("algorithm", "UNKNOWN-ALGORITHM")
         })
         {

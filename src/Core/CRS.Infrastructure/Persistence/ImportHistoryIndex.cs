@@ -146,22 +146,32 @@ internal static class ImportHistoryIndex
     internal static IReadOnlyList<ImportHistoryComparison> Compare(DbConnection c, DbTransaction tx, string id, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var rows = c.Query<ComparisonRow>("""
+        var rows = c.Query<ComparisonRow>($"""
             WITH group_rows AS MATERIALIZED (
               SELECT h.snapshot_id,c.created_utc,c.complete,c.issues,h.archived
               FROM calculation_import_history AS h JOIN calculations AS c ON c.id=h.snapshot_id
               WHERE h.archive_group=(SELECT archive_group FROM calculation_import_history WHERE snapshot_id=@id)
               ORDER BY (h.snapshot_id=@id) DESC,h.archived,julianday(c.created_utc) DESC,h.snapshot_id DESC LIMIT 100
+            ), bounded AS (
+              SELECT r.*, CASE WHEN length(CAST(c.result_json AS BLOB))<=@MaxBytes
+                THEN CASE WHEN json_valid(c.result_json) THEN c.result_json END END AS safe_json
+              FROM group_rows r JOIN calculations c ON c.id=r.snapshot_id
             )
             SELECT r.snapshot_id AS Id,r.created_utc AS CreatedUtc,r.complete AS Complete,r.issues AS Issues,r.archived AS IsArchived,
               CASE WHEN json_valid(h.details) THEN json_extract(h.details,'$.Conditions') END AS Conditions,
               CASE WHEN json_valid(h.details) THEN json_extract(h.details,'$.Files') END AS FileRoles,
-              CASE WHEN length(CAST(c.result_json AS BLOB))<=@MaxBytes
-                THEN CASE WHEN json_valid(c.result_json) THEN json_extract(c.result_json,'$.Summary') END END AS Summary
-            FROM group_rows AS r JOIN calculations AS c ON c.id=r.snapshot_id
+              json_extract(safe_json,'$.Summary') AS Summary,
+              CASE WHEN r.complete=1 AND safe_json IS NOT NULL THEN {HistoryTrust.Projection(c)} END AS TrustJson
+            FROM bounded AS r
               JOIN calculation_import_history AS h ON h.snapshot_id=r.snapshot_id
             ORDER BY (r.snapshot_id=@id) DESC,r.archived,julianday(r.created_utc) DESC,r.snapshot_id DESC
-            """,new { id, PersistedResultLimits.MaxBytes },tx).ToArray();
+            """,new { id, PersistedResultLimits.MaxBytes },tx,buffered:false).Select(row =>
+            {
+                token.ThrowIfCancellationRequested();
+                row.Trust = HistoryTrust.Read(row.TrustJson);
+                row.TrustJson = null;
+                return row;
+            }).ToArray();
         if (rows.Length < 2) throw new CrsException("当前任务暂无可比较的同批记录。");
         var baseline = ReadJson<Condition[]>(rows[0].Conditions);
         return rows.Select(row =>
@@ -174,8 +184,8 @@ internal static class ImportHistoryIndex
                 : baseline.Except(conditions).Concat(conditions.Except(baseline)).Select(condition => condition.Label).Distinct().ToArray();
             if (!selected && row.FileRoles != rows[0].FileRoles) differences = ["报表用途", ..differences];
             var summary = ReadJson<TaxSummary>(row.Summary);
-            return new ImportHistoryComparison(row.Id,CRS.Timing.BeijingClock.NormalizeText(row.CreatedUtc),row.Complete,row.Issues,row.IsArchived,
-                summary?.GainCny,summary?.EstimatedTopUpCny,differences,selected);
+            return new ImportHistoryComparison(row.Id,CRS.Timing.BeijingClock.NormalizeText(row.CreatedUtc),row.Trust.Complete,row.Issues,row.IsArchived,
+                summary?.GainCny,row.Trust.EstimatedTopUpCny,differences,selected);
         }).ToArray();
     }
 
@@ -248,6 +258,8 @@ internal static class ImportHistoryIndex
 
     private sealed class ComparisonRow
     {
+        public string? TrustJson { get; set; }
+        public ResultTrust Trust { get; set; }
         public string Id { get; set; } = "";
         public string CreatedUtc { get; set; } = "";
         public bool Complete { get; set; }

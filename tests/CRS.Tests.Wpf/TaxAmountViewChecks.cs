@@ -16,6 +16,14 @@ internal static class TaxAmountViewChecks
             CalculationStatus=CalculationStatus.Completed,DataCompleteness=DataCompleteness.Confirmed,
             ReconciliationStatus=ReconciliationStatus.Matched,UsageLabel=UsageLabel.ReviewReady});
         if(!shell.Results.Estimate.Contains("0.00") || shell.Results.Estimate.Contains("不可确定")) throw new Exception("页面丢失真实零值。");
+        await shell.State.DisplayAsync(new() { Year=2025, Summary=new(10,0,0,2,0,0,2,2), EstimatedTopUpCny=2,
+            Reconciled=true, CarryEligible=true, CalculationStatus=CalculationStatus.Completed,
+            DataCompleteness=DataCompleteness.Confirmed, ReconciliationStatus=ReconciliationStatus.Matched,
+            UsageLabel=UsageLabel.ReviewReady, Issues=[new("MISSING_COST","历史成本待补")] });
+        if (!shell.Results.Estimate.Contains("不可确定") || shell.Reports.ExportCarryCommand.CanExecute(null) ||
+            shell.Results.TaxTables.Single(t=>t.Title=="税务汇总").Rows.Cast<TaxAmountLine>().Last().人民币金额 != null ||
+            ResultLabels.Usage(shell.State.Result!) != "仅供人工复核")
+            throw new Exception("历史状态与复核问题冲突时，页面、表格或导出命令仍放行。");
         Console.WriteLine("金额界面通过：顶部和表格共用门槛，部分值不冒充预计补税、公式保留、未知收益说明与真实零值。");
     }
 }

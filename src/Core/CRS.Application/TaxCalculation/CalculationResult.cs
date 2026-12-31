@@ -69,7 +69,12 @@ public sealed class CalculationResult
     public SnapshotList<AggregationSource> AggregationSources { get; init; } = [];
     [JsonIgnore] public bool IsAnnualAggregate => AggregationSources.Count > 0;
     public string SnapshotJson { get=>snapshotJson; set {CheckMutable(); snapshotJson=value;} }
-    public bool Complete => CalculationStatus == CalculationStatus.Completed && Issues.Count == 0 && Reconciled && !Provisional;
+    // 保留旧封存载荷中的派生字段，当前展示、汇总和导出统一使用 Trust。
+    [JsonPropertyName("Complete")]
+    public bool SerializedComplete => CalculationStatus == CalculationStatus.Completed && Issues.Count == 0 && Reconciled && !Provisional;
+    private ResultTrust? frozenTrust;
+    [JsonIgnore] public ResultTrust Trust => frozenTrust ?? ResultTrust.For(this);
+    [JsonIgnore] public bool Complete => Trust.Complete;
     /// <summary>发布时冻结全部业务集合和可变成本副本；新任务需复制，不能复活旧结果。</summary>
     public CalculationResult Freeze()
     {
@@ -89,7 +94,9 @@ public sealed class CalculationResult
             credit.Evidence.Payments.Freeze();
         }
         foreach(var source in AggregationSources) source.Accounts.Freeze();
-        AggregationSources.Freeze(); frozen=true; return this;
+        AggregationSources.Freeze();
+        frozenTrust = ResultTrust.For(this);
+        frozen=true; return this;
     }
     /// <summary>持久化时补齐旧构建结果的封存，不允许重封一个已经有证据的结果。</summary>
     public void SealForPersistence(string infrastructureSha256)

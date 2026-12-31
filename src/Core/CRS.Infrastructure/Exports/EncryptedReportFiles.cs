@@ -26,7 +26,7 @@ public static class EncryptedReportFiles
             PasswordEncryption.ValidatePassword(password);
             using(var workbook=new BoundedMemory(32*1024*1024,cancellation))
             {ExcelReports.Write(workbook,result,reviews,cancellation); entries.Add(new("report.xlsx",workbook.ToArray()));}
-            if(result.CarryEligible)
+            if(result.Trust.CanCarry)
             {
                 entries.Add(new("carry.json",CarryFiles.Encode(CarryFiles.Create(result))));
                 if(entries[^1].Content.Length>2*1024*1024) throw new CrsException("结转内容超过 2 MiB，不能生成可恢复的加密底稿。");

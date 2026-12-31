@@ -9,7 +9,7 @@
      <ui:NavigationViewItem Content="投资账户" TargetPageType="{x:Type pages:InvestmentAccountsPage}" Icon="{ui:SymbolIcon Wallet24}"/>
      <ui:NavigationViewItem Content="投资绩效" TargetPageType="{x:Type pages:PerformancePage}" Icon="{ui:SymbolIcon Money24}"/>
      <!-- 分类只组织导航；折叠态使用分类浮层，展开态使用内联菜单树。 -->
-     <ui:NavigationViewItem x:Name="RecordsGroup" IsExpanded="True" Content="导入与记录" Icon="{ui:SymbolIcon Folder24}" Click="OnNavigationGroupClick" ToolTip="导入与记录">
+     <ui:NavigationViewItem x:Name="RecordsGroup" Content="导入与记录" Icon="{ui:SymbolIcon Folder24}" Click="OnNavigationGroupClick" ToolTip="导入与记录">
       <ui:NavigationViewItem.MenuItems>
        <ui:NavigationViewItem Content="数据导入" TargetPageType="{x:Type pages:ImportPage}" Icon="{ui:SymbolIcon ArrowUpload24}"/>
        <ui:NavigationViewItem Content="导入历史" TargetPageType="{x:Type pages:HistoryPage}" Icon="{ui:SymbolIcon History24}"/>
