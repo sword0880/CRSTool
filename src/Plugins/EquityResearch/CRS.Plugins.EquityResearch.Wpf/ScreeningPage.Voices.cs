@@ -141,7 +141,7 @@ internal partial class ScreeningPage
             if (current != run) return;
             singleVoice = single != null;
             foreach (var row in result.Rows) voiceCounts[row.Stock.Code] = row.People;
-            var visible = result.Rows.Where(x => singleVoice || x.People > 0).OrderByDescending(x => x.Latest).ToArray();
+            var visible = result.VisibleRows(singleVoice);
             voiceReport = result with { Rows = visible };
             VoiceStocks.ItemsSource = visible;
             VoiceStocks.SelectedItem = visible.FirstOrDefault();
@@ -215,15 +215,8 @@ internal partial class ScreeningPage
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         await ExecuteAsync("正在导出雪球观点…", async token =>
         {
-            var missing = report.Rows.Where(x => x.Index != null && !voiceDetails.ContainsKey(x.Stock.Code))
-                .Select(x => x.Stock).ToArray();
-            if (missing.Length > 0)
-                await client.ReadVoiceStocksAsync(run!, missing, SelectedVoiceDays, (row,n) =>
-                {
-                    voiceDetails[row.Stock.Code] = row;
-                    Message($"正在读取导出明细 {n} / {missing.Length}…");
-                }, token);
-            var full = report with { Rows = report.Rows.Select(x => x.Index == null ? x : voiceDetails[x.Stock.Code]).ToArray() };
+            var full = await client.CompleteVoiceReportAsync(run!, report, voiceDetails,
+                (n,total) => Message($"正在读取导出明细 {n} / {total}…"), token);
             await ScreeningCsv.WriteVoicesAsync(full, dialog.FileName, token);
             Message($"已导出 {report.Rows.Length} 只证券的雪球记录。");
         },export:true);

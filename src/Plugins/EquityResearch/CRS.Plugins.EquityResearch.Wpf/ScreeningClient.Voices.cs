@@ -179,10 +179,32 @@ internal sealed partial class ScreeningClient
         return new(run.RunId, from, run.AsOf, authors.Count, rows.ToArray());
     }
 
+    // 导出以本次汇总的批次和日期为准，补齐未点开过的原文。
+    internal async Task<VoiceReport> CompleteVoiceReportAsync(RunSummary run, VoiceReport report,
+        Dictionary<string,VoiceStock> details, Action<int,int> progress, CancellationToken token)
+    {
+        if (report.RunId != run.RunId || report.AsOf != run.AsOf) throw Changed();
+        var missing = report.Rows.Where(x => x.Index != null && !details.ContainsKey(x.Stock.Code))
+            .Select(x => x.Stock).ToArray();
+        if (missing.Length > 0)
+            await ReadVoiceStocksAsync(run, missing, report.AsOf.DayNumber - report.From.DayNumber + 1, (row,n) =>
+            {
+                details[row.Stock.Code] = row;
+                progress(n, missing.Length);
+            }, token);
+        var rows = report.Rows.Select(x => x.Index == null ? x : details[x.Stock.Code]).ToArray();
+        if (rows.Where((x,i) => x.Index != null || x.Lines.Length == 0 && report.Rows[i].People > 0).Any()) throw Changed();
+        return report with { Rows = rows };
+    }
+
     private static ScreeningException Changed() => new("雪球记录在读取时发生变化或返回不完整，请重新读取。");
 }
 
-internal sealed record VoiceReport(string RunId, DateOnly From, DateOnly AsOf, int Authors, VoiceStock[] Rows);
+internal sealed record VoiceReport(string RunId, DateOnly From, DateOnly AsOf, int Authors, VoiceStock[] Rows)
+{
+    internal VoiceStock[] VisibleRows(bool single) =>
+        Rows.Where(x => single || x.People > 0).OrderByDescending(x => x.Latest).ToArray();
+}
 
 internal sealed record VoiceIndex(string Key, int People, string[] Names, DateTimeOffset Latest);
 

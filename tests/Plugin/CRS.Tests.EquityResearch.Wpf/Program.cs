@@ -270,6 +270,7 @@ internal static class Program
         {
             try
             {
+                var supportsIndex = false;
                 var blocked = new TaskCompletionSource<BackgroundResponse>();
                 CancellationToken firstToken = default;
                 var fail = false;
@@ -285,7 +286,10 @@ internal static class Program
                     var query = JsonDocument.Parse(request.Payload!).RootElement;
                     var op = query.GetProperty("operation").GetString();
                     object data = op == "mention-index"
-                        ? new { error = "未知的观点追踪操作。" }
+                        ? supportsIndex
+                            ? new { mentionIndex = query.GetProperty("filter").GetProperty("days").GetInt32() == 30
+                                ? Array.Empty<object>() : new object[] { new { key="港股:00700", people=1, names=new[]{"甲"}, latest="2027-03-20T12:00:00Z" } } }
+                            : new { error = "未知的观点追踪操作。" }
                         : op == "author-directory"
                         ? new { authorDirectory = new { authors = new[] { new { account = "a", name = "甲", archived = false } } } }
                         : new { detail = new { total = 0, rows = Array.Empty<object>() },
@@ -317,6 +321,17 @@ internal static class Program
                 page.VoiceDays.SelectedIndex = 0;
                 await Until(() => Row().Voice == "0 人提及");
                 Check(ReferenceEquals(row, page.Stocks.SelectedItem), "变更统计区间原位更新并保留选中行");
+                supportsIndex = true;
+                page.VoiceDays.SelectedIndex = 1;
+                await Until(() => Row().Voice == "1 人提及");
+                page.VoiceTab.IsSelected = true;
+                await Until(() => page.VoicePosts.Items.Count == 2 && page.Workspace.IsEnabled);
+                Check(page.VoiceStocks.Items.Count == 1 && page.VoicePosts.SelectedIndex == 0,
+                    "实际 WPF 选择首只有提及股票后加载并选中最新原帖");
+                page.VoiceDays.SelectedIndex = 0;
+                await Until(() => page.Workspace.IsEnabled && page.VoiceNames.Text.Contains("未见追踪作者提及"));
+                Check(page.VoiceStocks.Items.Count == 0 && page.VoicePosts.Items.Count == 0 && !page.VoiceExport.IsEnabled,
+                    "零提及不展示空股票，不残留上一时段明细");
                 fail = true;
                 Click(page.Refresh);
                 await Until(() => Row().Voice == "暂不可用");
@@ -330,8 +345,58 @@ internal static class Program
         if (error != null) throw error;
     }
 
+    private static async Task CheckVoiceIndexAsync(string path)
+    {
+        var stocks = Enumerable.Range(1,205).Select(i => First with { Code = $"HK.{i:00000}" }).ToArray();
+        var run = Summary with { Total=205, Eligible=205 };
+        int pages=0, batches=0, details=0;
+        var client = new ScreeningClient((request,token) =>
+        {
+            Task<BackgroundResponse> Ok(object data) => Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,
+                request.RequestId,"Ok",Payload:JsonSerializer.Serialize(data,ScreeningProtocol.Json)));
+            if (request.PluginId != "crs.xueqiu-watch")
+            {
+                var q=JsonSerializer.Deserialize<ScreeningRequest>(request.Payload!,ScreeningProtocol.Json)!;
+                pages++;
+                return Ok(new Reply<RowPage>(1,new(run.RunId,q.Offset,205,stocks.Skip(q.Offset).Take(q.Limit).ToArray())));
+            }
+            var query=JsonDocument.Parse(request.Payload!).RootElement;
+            var filter=query.GetProperty("filter");
+            switch(query.GetProperty("operation").GetString())
+            {
+                case "mention-index":
+                    batches++;
+                    var keys=filter.GetProperty("stockKeys").EnumerateArray().Select(x=>x.GetString()).ToArray();
+                    return Ok(new { mentionIndex=keys.Where(k=>k is "港股:00001" or "港股:00205")
+                        .Select(key=>new {key,people=1,names=new[]{"甲"},latest="2027-05-05T01:00:00Z"}) });
+                case "author-directory":
+                    return Ok(new {authorDirectory=new {authors=new[]{new {account="123",name="甲",archived=false}}}});
+                case "detail":
+                    details++;
+                    return Ok(new {detail=new {total=0,rows=Array.Empty<object>()}});
+                case "mentions":
+                    var code=filter.GetProperty("security").GetProperty("code").GetString();
+                    return Ok(new {mentions=new {total=1,rows=new[]{new {account="123",url="https://xueqiu.com/123/1",
+                        publishedAt="2027-05-05T01:00:00Z",excerpt="原文"+code}}}});
+                default: throw new InvalidDataException();
+            }
+        });
+        var report=await client.VoicesAsync(run,null,90,(_,_)=>{},default,indexOnly:true);
+        var visible=report.VisibleRows(false);
+        Check(pages==5 && batches==5 && details==0 && report.Rows.Length==205 && visible.Length==2 &&
+            visible.All(x=>x.People==1 && x.Discussed=="甲"),"205 只港股只读 5 页清单和 5 批汇总，仅显示有提及的两只");
+        var first=(await client.VoicesAsync(run,visible[0].Stock,90,(_,_)=>{},default)).Rows.Single();
+        var full=await client.CompleteVoiceReportAsync(run,report with {Rows=visible},
+            new() { [first.Stock.Code]=first },(_,_)=>{},default);
+        await ScreeningCsv.WriteVoicesAsync(full,path,default);
+        var text=File.ReadAllText(path);
+        Check(details==2 && text.Contains("原文00001") && text.Contains("原文00205"),
+            "导出复用已读详情，补齐未打开股票的原文");
+    }
+
     private static async Task CheckVoices(string path)
     {
+        await CheckVoiceIndexAsync(path);
         var hk = false;
         Task<BackgroundResponse> Source(BackgroundRequest request,CancellationToken token)
         {
