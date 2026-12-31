@@ -15,15 +15,19 @@ internal partial class ScreeningPage
     private int SelectedVoiceDays => VoiceDays.SelectedIndex switch { 0 => 30, 2 => 365, _ => 90 };
     private VoiceReport? voiceReport;
     private bool selectingVoice;
+    private bool singleVoice;
+    private CancellationTokenSource? detailRequest;
+    private readonly Dictionary<string,VoiceStock> voiceDetails = new();
 
     private void SetVoiceColumns()
     {
         SetColumns(VoiceStocks, ("代码","Stock.Code"), ("名称","Stock.Name"), ("作者数","People"),
-            ("已标看多","Bullish"), ("已标看空","Bearish"), ("已标中性","Neutral"), ("推荐措辞待核","Leads"), ("全部提及","Discussed"));
-        SetColumns(VoicePosts, ("作者","Author"), ("记录类型","Kind"), ("发表时间（北京）","Date"), ("分组","Group"), ("依据","Text"));
+            ("提及作者","Discussed"), ("最近提及（北京）","LatestTime"));
+        SetColumns(VoicePosts, ("作者","Author"), ("发表时间（北京）","Date"), ("原文摘录","Text"),
+            ("记录类型","Kind"), ("分组","Group"));
         VoiceDays.SelectionChanged += async (_,_) =>
         {
-            var single = voiceReport?.Rows is [var one] ? one.Stock : null;
+            var single = singleVoice && voiceReport?.Rows is [var one] ? one.Stock : null;
             ClearVoices();
             if (VoiceTab.IsSelected && active == null) await ReadVoicesAsync(single);
             else RefreshVoiceCounts();
@@ -34,6 +38,8 @@ internal partial class ScreeningPage
     {
         StopVoiceCounts();
         if (resetCounts) voiceCounts.Clear();
+        detailRequest?.Cancel();
+        voiceDetails.Clear();
         voiceReport = null;
         VoiceStocks.ItemsSource = VoicePosts.ItemsSource = null;
         VoiceNames.Text = "";
@@ -71,13 +77,15 @@ internal partial class ScreeningPage
         {
             // 连续翻页或切换市场时，跳过短暂停留的页面。
             await Task.Delay(200, token);
-            await client.ReadVoiceStocksAsync(current, pending.Values.Select(v => v.Row).ToArray(), days, (stock, _) =>
+            var rows = await client.ReadVoiceIndexAsync(current, pending.Values.Select(v => v.Row).ToArray(),
+                days, (_,_) => {}, token);
+            token.ThrowIfCancellationRequested();
+            foreach (var stock in rows)
             {
-                token.ThrowIfCancellationRequested();
                 var code = stock.Stock.Code;
                 if (countRequest == request && pending.Remove(code, out var item))
                     item.SetVoice(voiceCounts[code] = stock.People, days);
-            }, token);
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -128,31 +136,60 @@ internal partial class ScreeningPage
             ClearVoices(resetCounts: false);
             VoiceHint.Text = "本次读取尚未完成。";
             var result = await client.VoicesAsync(current, single, days,
-                (n,total) => Message($"已读取 {n} / {total} 只证券的雪球记录…"), token);
+                (n,total) => Message($"已读取 {n} / {total} 只证券的雪球记录…"), token, indexOnly: true);
             token.ThrowIfCancellationRequested();
             if (current != run) return;
-            voiceReport = result;
+            singleVoice = single != null;
             foreach (var row in result.Rows) voiceCounts[row.Stock.Code] = row.People;
-            VoiceStocks.ItemsSource = result.Rows;
-            VoiceStocks.SelectedItem = result.Rows.FirstOrDefault(s => s.Lines.Length > 0) ?? result.Rows.FirstOrDefault();
-            var annotated = result.Rows.Count(s => s.Lines.Any(l => l.Priority == 0));
-            var mentioned = result.Rows.Count(s => s.People > 0);
-            VoiceHint.Text = $"{result.From:yyyy-MM-dd} 至 {result.AsOf:yyyy-MM-dd} · 追踪 {result.Authors} 位作者 · 共 {result.Rows.Length} 只股票 · 有提及 {mentioned} 只 · 有立场标注 {annotated} 只";
-            VoiceExport.IsEnabled = result.Rows.Length != 0;
+            var visible = result.Rows.Where(x => singleVoice || x.People > 0).OrderByDescending(x => x.Latest).ToArray();
+            voiceReport = result with { Rows = visible };
+            VoiceStocks.ItemsSource = visible;
+            VoiceStocks.SelectedItem = visible.FirstOrDefault();
+            VoiceHint.Text = $"{result.From:yyyy-MM-dd} 至 {result.AsOf:yyyy-MM-dd} · 查询 {result.Rows.Length} 只 · 有提及 {visible.Count(x => x.People > 0)} 只";
+            if (visible.Length == 0) VoiceNames.Text = "所选时段内未见追踪作者提及。";
+            VoiceExport.IsEnabled = visible.Length != 0;
             Message("只读取本机已收录的内容。未见记录可能源于采集缺口，不能据此判断作者态度。");
         }, reading:true);
         RefreshVoiceCounts();
     }
 
-    private void VoiceStockSelected(object sender,SelectionChangedEventArgs e)
+    private async void VoiceStockSelected(object sender,SelectionChangedEventArgs e)
     {
         var stock = VoiceStocks.SelectedItem as VoiceStock;
         VoiceSingle.IsEnabled = stock != null;
-        VoicePosts.ItemsSource = stock?.Lines;
-        VoicePosts.SelectedIndex = stock?.People > 0 ? 0 : -1;
-        VoiceNames.Text = stock == null ? "" : stock.People == 0 ? $"{stock.Stock.Name} · 未见记录" :
-            $"{stock.Stock.Name} · 已标看多 {Show(stock.Bullish)} · 已标看空 {Show(stock.Bearish)} · 推荐措辞待核 {Show(stock.Leads)}\n提及作者  {stock.Discussed}";
-        static string Show(string value) => value.Length > 0 ? value : "—";
+        detailRequest?.Cancel();
+        VoicePosts.ItemsSource = null;
+        VoiceNames.Text = "";
+        if (stock is null || run is not { } current) return;
+        if (stock.Index != null)
+        {
+            var code = stock.Stock.Code;
+            if (!voiceDetails.TryGetValue(code, out var detail))
+            {
+                using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+                detailRequest = request;
+                VoiceNames.Text = $"{stock.Stock.Name} · 正在读取原文…";
+                try
+                {
+                    await Task.Delay(100, request.Token);
+                    var full = await client.VoicesAsync(current, stock.Stock, SelectedVoiceDays, (_,_) => {}, request.Token);
+                    request.Token.ThrowIfCancellationRequested();
+                    detail = full.Rows.Single();
+                    voiceDetails[code] = detail;
+                }
+                catch (OperationCanceledException) when (request.IsCancellationRequested) { return; }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    if (!request.IsCancellationRequested) VoiceNames.Text = "原文暂不可用，请刷新所选股。";
+                    return;
+                }
+                finally { if (detailRequest == request) detailRequest = null; }
+            }
+            stock = detail;
+        }
+        VoicePosts.ItemsSource = stock.Lines;
+        VoicePosts.SelectedIndex = stock.People > 0 ? 0 : -1;
+        VoiceNames.Text = stock.DetailHeading;
     }
 
     internal static bool IsVoiceSource(VoiceLine line) =>
@@ -178,7 +215,16 @@ internal partial class ScreeningPage
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         await ExecuteAsync("正在导出雪球观点…", async token =>
         {
-            await ScreeningCsv.WriteVoicesAsync(report, dialog.FileName, token);
+            var missing = report.Rows.Where(x => x.Index != null && !voiceDetails.ContainsKey(x.Stock.Code))
+                .Select(x => x.Stock).ToArray();
+            if (missing.Length > 0)
+                await client.ReadVoiceStocksAsync(run!, missing, SelectedVoiceDays, (row,n) =>
+                {
+                    voiceDetails[row.Stock.Code] = row;
+                    Message($"正在读取导出明细 {n} / {missing.Length}…");
+                }, token);
+            var full = report with { Rows = report.Rows.Select(x => x.Index == null ? x : voiceDetails[x.Stock.Code]).ToArray() };
+            await ScreeningCsv.WriteVoicesAsync(full, dialog.FileName, token);
             Message($"已导出 {report.Rows.Length} 只证券的雪球记录。");
         },export:true);
     }

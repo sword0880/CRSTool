@@ -37,11 +37,17 @@ public sealed record Opinion(Guid Id, string Account, Security? Security, DateTi
     string Question = "", string Finding = "", long Revision = 0, DateTimeOffset RecordedAt = default,
     long PostBodyRevision = 0);
 
+public sealed record MentionIndexRow(string Key, int People, string[] Names, DateTimeOffset Latest);
+
 public sealed record ReviewFilter(int Days = 30, string? Account = null, string? Market = null,
     string? Industry = null, string? Search = null, Security? Security = null, string Mode = "latest", int Offset = 0)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SortByActivity { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? StockKeys { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? AsOf { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public StockListSort StockSort { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -146,6 +152,8 @@ public sealed record WatchReply(WatchOverview? Overview = null, OpinionDetail? D
     public AuthorDirectoryPage? AuthorDirectory { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StockMentionPage? Mentions { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MentionIndexRow[]? MentionIndex { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HiddenStockPage? HiddenStocks { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

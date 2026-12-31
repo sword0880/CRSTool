@@ -89,6 +89,13 @@ internal static class XueqiuStockDirectoryChecks
             Check(Mentions(stored, Huayu).Total == 2 && Mentions(stored, Shipping).Total == 2 &&
                 Mentions(stored, HongKongPingAn).Total == 1 && Mentions(stored, MainlandPingAn).Total == 0,
                 "新帖复用持久目录，链接里的港股代码优先且每帖去重");
+            var index = new ReviewFilter(30) { StockKeys = [Huayu.Key, MainlandPingAn.Key, HongKongPingAn.Key],
+                AsOf = DateOnly.FromDateTime(now.DateTime) };
+            var hits = stored.Access(new("mention-index", index), "", token).MentionIndex!;
+            Check(hits.Length == 2 && hits.All(h => h.People == 1 && h.Names.Length == 1) &&
+                hits.Any(h => h.Key == Huayu.Key) && hits.Any(h => h.Key == HongKongPingAn.Key) &&
+                stored.Access(new("mention-index", index with { AsOf = index.AsOf.Value.AddDays(-2) }), "", token)
+                    .MentionIndex!.Length == 0, "跨市场批量提及按作者去重、排除无记录和截止日后帖子");
             var overview = stored.Access(new("overview", new(Search: HongKongPingAn.Name)), "", token).Overview!;
             var visibility = stored.Access(new("stock-visibility", new(Market: "港股")), "", token).StockVisibility!;
             Check(overview.Stocks is [{ Security: var listed }] && listed == HongKongPingAn &&

@@ -5,7 +5,7 @@ using CRS.Worker.Ipc;
 
 namespace CRS.Plugins.EquityResearch.Wpf;
 
-// 只消费雪球插件现有的三个只读操作，不装载另一个插件的程序集或读取其私有库。
+// 只消费雪球插件的只读操作，不装载另一个插件的程序集或读取其私有库。
 internal sealed partial class ScreeningClient
 {
     private const string WatchId = "crs.xueqiu-watch";
@@ -16,7 +16,7 @@ internal sealed partial class ScreeningClient
     private sealed record Post(string Account, string Url, DateTimeOffset? PublishedAt, string? Excerpt,
         int? Stance, int? Attribution, string? Evidence, WatchStock? Security);
     private sealed record Posts(Post[] Rows, int Total);
-    private sealed record Response(DirectoryPage? AuthorDirectory, Posts? Detail, Posts? Mentions, string? Error);
+    private sealed record Response(DirectoryPage? AuthorDirectory, Posts? Detail, Posts? Mentions, string? Error, VoiceIndex[]? MentionIndex);
 
     private async Task<Response> WatchAsync(string operation, object filter, CancellationToken token)
     {
@@ -34,7 +34,8 @@ internal sealed partial class ScreeningClient
             if (response.Code is "Forbidden" or "AccessDenied")
                 throw new ScreeningException("没有读取雪球观点的权限，请使用有权限的账户。");
             if (response.Code != "Ok" || response.Payload is null ||
-                JsonSerializer.Deserialize<Response>(response.Payload, Web) is not { Error: null } result)
+                JsonSerializer.Deserialize<Response>(response.Payload, Web) is not { } result ||
+                result.Error != null && !(operation == "mention-index" && result.Error == "未知的观点追踪操作。"))
                 throw new ScreeningException("雪球观点暂不可用，请检查观点追踪插件和后台状态后重试。");
             return result;
         }
@@ -51,7 +52,7 @@ internal sealed partial class ScreeningClient
     }
 
     public async Task<VoiceReport> VoicesAsync(RunSummary run, StockRow? single, int days,
-        Action<int,int> progress, CancellationToken token)
+        Action<int,int> progress, CancellationToken token, bool indexOnly = false)
     {
         if (days is not (30 or 90 or 365)) throw new ArgumentOutOfRangeException(nameof(days));
         var stocks = new List<StockRow>();
@@ -68,7 +69,42 @@ internal sealed partial class ScreeningClient
             }
         }
 
+        if (indexOnly && single == null)
+        {
+            var rows = await ReadVoiceIndexAsync(run, stocks, days, progress, token);
+            return new(run.RunId, run.AsOf.AddDays(1 - days), run.AsOf, 0, rows);
+        }
         return await ReadVoiceStocksAsync(run, stocks, days, (_, count) => progress(count, stocks.Count), token);
+    }
+
+    // 每批只查询提及作者和时间。旧 Worker 明确不支持时沿用原有明细查询。
+    internal async Task<VoiceStock[]> ReadVoiceIndexAsync(RunSummary run, IReadOnlyList<StockRow> stocks,
+        int days, Action<int,int> progress, CancellationToken token)
+    {
+        var rows = new List<VoiceStock>();
+        foreach (var batch in stocks.Chunk(50))
+        {
+            var byKey = batch.ToDictionary(stock =>
+            {
+                var security = ToWatchStock(stock);
+                return $"{security.Market}:{security.Code}";
+            });
+            var result = await WatchAsync("mention-index", new { days, asOf = run.AsOf, stockKeys = byKey.Keys }, token);
+            if (result.Error != null)
+                return (await ReadVoiceStocksAsync(run, stocks, days, (_, n) => progress(n, stocks.Count), token)).Rows;
+            var found = new Dictionary<string,VoiceIndex>();
+            foreach (var item in result.MentionIndex ?? throw Changed())
+            {
+                var date = DateOnly.FromDateTime(item.Latest.ToOffset(TimeSpan.FromHours(8)).DateTime);
+                if (!byKey.ContainsKey(item.Key) || !found.TryAdd(item.Key,item) ||
+                    item.People < 1 || item.Names.Length != Math.Min(3,item.People) ||
+                    date > run.AsOf || date < run.AsOf.AddDays(1-days)) throw Changed();
+            }
+            foreach (var (key,stock) in byKey)
+                rows.Add(new(stock, [], found.GetValueOrDefault(key)));
+            progress(rows.Count, stocks.Count);
+        }
+        return rows.ToArray();
     }
 
     // 同页共用一份作者目录。每只股票的立场和提及全部读取后再通知界面。
@@ -136,7 +172,7 @@ internal sealed partial class ScreeningClient
                     if (pastWindow) break;
                 } while (offset < total);
             }
-            rows.Add(new(stock, lines.OrderBy(x => x.Priority).ThenByDescending(x => x.Time).ToArray()));
+            rows.Add(new(stock, lines.OrderByDescending(x => x.Time).ToArray()));
             completed(rows[^1], rows.Count);
             if (rows.Count < stocks.Count) await Task.Delay(120, token);
         }
@@ -148,24 +184,35 @@ internal sealed partial class ScreeningClient
 
 internal sealed record VoiceReport(string RunId, DateOnly From, DateOnly AsOf, int Authors, VoiceStock[] Rows);
 
-internal sealed record VoiceStock(StockRow Stock, VoiceLine[] Lines)
+internal sealed record VoiceIndex(string Key, int People, string[] Names, DateTimeOffset Latest);
+
+internal sealed record VoiceStock(StockRow Stock, VoiceLine[] Lines, VoiceIndex? Index = null)
 {
     private string Names(string kind) => string.Join("、", Lines.Where(x => x.Kind == kind).Select(x => x.Author));
     public string Bullish => Names("已标看多");
     public string Bearish => Names("已标看空");
     public string Neutral => Names("已标中性");
-    public string Leads => string.Join("、", Lines.Where(x => x.Kind == "推荐措辞待核").DistinctBy(x => x.Account).Select(x => x.Author));
-    public string Discussed => string.Join("、", Lines.DistinctBy(x => x.Account).Select(x => x.Author));
-    public int People => Lines.DistinctBy(x => x.Account).Count();
-    public string Summary => Bullish.Length > 0 && Bearish.Length > 0 ? "多空分歧" :
-        Bullish.Length > 0 ? "看多 · " + Bullish : Bearish.Length > 0 ? "看空 · " + Bearish :
-        Leads.Length > 0 ? "待核 · " + Leads : People > 0 ? $"{People} 人提及" : "未见记录";
+    public string Discussed => Index is { } info
+        ? string.Join("、", info.Names) + (info.People > info.Names.Length ? "等" : "")
+        : string.Join("、", Lines.DistinctBy(x => x.Account).Select(x => x.Author));
+    public int People => Index?.People ?? Lines.DistinctBy(x => x.Account).Count();
+    public DateTimeOffset? Latest => Index?.Latest ?? Lines.FirstOrDefault()?.Time;
+    public string LatestTime => Latest?.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm") ?? "—";
+    public string DetailHeading
+    {
+        get
+        {
+            if (People == 0) return $"{Stock.Name} · 未见记录";
+            var parts = new List<string> { $"{Stock.Name} · {People} 人提及" };
+            foreach (var kind in new[] { "已标看多", "已标看空", "已标中性" })
+                if (Names(kind) is { Length: > 0 } names) parts.Add($"{kind} {names}");
+            return string.Join(" · ", parts);
+        }
+    }
 }
 
 internal sealed record VoiceLine(string Account, string Author, string? Group, DateTimeOffset Time, string Kind, string Text, string Url)
 {
-    public int Priority => Kind.StartsWith("已标", StringComparison.Ordinal) ? 0 : Kind == "推荐措辞待核" ? 1 :
-        Kind is "持仓措辞" or "条件措辞" or "减持措辞" ? 2 : 3;
     public string Date => Time.ToString("yyyy-MM-dd HH:mm");
     public string Source => $"{Text}\n{Url}";
 

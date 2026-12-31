@@ -42,6 +42,7 @@ internal partial class ScreeningPage : UserControl
         Unloaded += (_, _) =>
         {
             StopVoiceCounts();
+            detailRequest?.Cancel();
             active?.Cancel();
             active = null;
         };
@@ -84,9 +85,11 @@ internal partial class ScreeningPage : UserControl
             var numeric = field is "Discount" or "Yield" or "Pe" or "Pb" or "Payout" or "Trough" or
                 "Rows" or "Missing" or "Failed" or "NotCollected" or "Cash" or "Bonus" or "Value" ||
                 grid == Reports && field != "FiscalYear";
-            var flexible = field is "Rule" or "Guide.Name" or "Reason" or "Industry" or "Row.Name" or "Dataset";
+            var flexible = grid == VoiceStocks && field == "Discussed" || grid == VoicePosts && field == "Text" ||
+                field is "Rule" or "Guide.Name" or "Reason" or "Industry" or "Row.Name" or "Dataset";
             var min = field switch
             {
+                "Discussed" => 108, "Text" when grid == VoicePosts => 145,
                 "Row.Rank" => 48, "Row.Code" => 90, "Row.Name" => 96, "Rule" => 190, "Reason" => 174,
                 "Industry" => 90, "Value" => 168, "Trough" => 94, "Guide.Name" => 118,
                 _ => numeric ? 80 : 70

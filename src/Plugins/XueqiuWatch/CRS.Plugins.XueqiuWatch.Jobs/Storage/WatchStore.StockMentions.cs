@@ -107,6 +107,56 @@ internal sealed partial class WatchStore
         }
     }
 
+    // 按真实发表日合并已标本人观点与提及。只传汇总，选中单股时再读原文。
+    private MentionIndexRow[] ReadMentionIndex(ReviewFilter? filter, CancellationToken token)
+    {
+        if (filter is not { Days: 30 or 90 or 365, AsOf: { } day, StockKeys: { Length: > 0 and <= 50 } keys }
+            || day.Year is < 1971 or > 9998 || keys.Distinct().Count() != keys.Length)
+            throw new ArgumentException("提及汇总范围无效。");
+        var until = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(8)).AddDays(1);
+        var parameters = new List<(string Name, object Value)>
+        {
+            ("$fromDay", until.AddDays(-filter.Days).ToUnixTimeSeconds()), ("$untilDay", until.ToUnixTimeSeconds())
+        };
+        var values = new List<string>();
+        for (int i = 0; i < keys.Length; i++)
+        {
+            if (keys[i]?.Split(':') is not [var market, var code] || market is not ("沪市" or "深市" or "港股")
+                || code.Length != (market == "港股" ? 5 : 6) || !code.All(char.IsAsciiDigit))
+                throw new ArgumentException("提及汇总证券无效。");
+            parameters.Add(($"$m{i}", market));
+            parameters.Add(($"$c{i}", code));
+            values.Add($"($m{i},$c{i})");
+        }
+
+        var authors = Authors().Where(a => !a.Archived).ToDictionary(a => a.Account, a => a.Name);
+        using var command = Command($"""
+            WITH chosen(market,code) AS (VALUES {string.Join(",", values)}),
+            hits AS (
+                SELECT m.market,m.code,m.account,{MentionPublished} AS stamp
+                {MentionQuery}
+                JOIN chosen k ON k.market=m.market AND k.code=m.code
+                UNION ALL
+                SELECT o.market,o.code,o.account,o.posted AS stamp
+                FROM opinions o JOIN chosen k ON k.market=o.market AND k.code=o.code
+                WHERE json_extract(o.body,'$.attribution')=0 AND json_extract(o.body,'$.stance') IN (1,2,3)
+            )
+            SELECT market,code,account,MAX(stamp) AS latest FROM hits
+            WHERE stamp >= $fromDay AND stamp < $untilDay
+            GROUP BY market,code,account ORDER BY latest DESC,account
+            """, null, parameters.ToArray());
+        using var rows = command.ExecuteReader();
+        var matches = new List<(string Key, string Name, DateTimeOffset Time)>();
+        while (rows.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            if (authors.TryGetValue(rows.GetString(2), out var name))
+                matches.Add(($"{rows.GetString(0)}:{rows.GetString(1)}", name, BeijingTime(rows.GetInt64(3))));
+        }
+        return matches.GroupBy(x => x.Key).Select(g => new MentionIndexRow(g.Key, g.Count(),
+            g.Take(3).Select(x => x.Name).ToArray(), g.First().Time)).ToArray();
+    }
+
     private StockMentionPage StockMentions(ReviewFilter filter, bool countsOnly = false)
     {
         if (filter.Security is null) return new([], 0) { AuthorCounts = [] };

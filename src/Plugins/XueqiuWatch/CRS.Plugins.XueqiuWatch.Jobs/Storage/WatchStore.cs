@@ -136,6 +136,7 @@ internal sealed partial class WatchStore : IDisposable
         {
             "authors" => new(Authors: Authors()),
             "author-directory" => new() { AuthorDirectory = ReadAuthorDirectory(ValidateFilter(request.Filter)) },
+            "mention-index" => new() { MentionIndex = ReadMentionIndex(request.Filter, token) },
             "mention-authors" => new() { Mentions = StockMentions(ValidateFilter(request.Filter), countsOnly: true) },
             "catalog" => new(Securities: Catalog(request.Filter?.Search)),
             "overview" => new(Overview: Overview(ValidateFilter(request.Filter), token)),

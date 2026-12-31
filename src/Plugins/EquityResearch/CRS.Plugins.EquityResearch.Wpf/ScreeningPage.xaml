@@ -225,14 +225,14 @@
         <ComboBox x:Name="VoiceDays" Width="122" SelectedIndex="1" AutomationProperties.Name="观点发表时间范围">
          <ComboBoxItem Content="近 30 天"/><ComboBoxItem Content="近 90 天"/><ComboBoxItem Content="近 365 天"/>
         </ComboBox>
-        <Button x:Name="VoiceBatch" Content="读取全部入选股" Click="VoiceReadClick" Margin="8,0,0,0" IsEnabled="{Binding IsEnabled,ElementName=ExportChecks}"/>
+        <Button x:Name="VoiceBatch" Content="刷新有提及的入选股" Click="VoiceReadClick" Margin="8,0,0,0" IsEnabled="{Binding IsEnabled,ElementName=ExportChecks}"/>
         <Button x:Name="VoiceSingle" Content="刷新所选股" Click="VoiceReadClick" Margin="8,0,0,0"/>
         <Button x:Name="VoiceExport" Content="导出观点明细" Click="VoiceExportClick" Margin="8,0,0,0" IsEnabled="False"/>
         <Button x:Name="VoiceOpen" Content="打开雪球原帖" Click="VoiceOriginalClick" Margin="8,0,0,0"/>
        </WrapPanel>
        <TextBlock x:Name="VoiceHint" DockPanel.Dock="Top" TextWrapping="Wrap" Style="{DynamicResource UiBodyText}" Margin="0,0,0,6"/>
        <TextBlock DockPanel.Dock="Bottom" Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,5,0,0"
-          Text="按发表日回看。仅统计已标为作者本人观点的最新方向，中性覆盖旧方向。看多不等同于推荐，措辞线索需核对原帖。"/>
+          Text="按发表时间从新到旧显示原文摘录。提及不代表推荐，已有立场标注见个股明细。"/>
        <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="46*"/><ColumnDefinition Width="54*"/></Grid.ColumnDefinitions>
         <DataGrid x:Name="VoiceStocks" Style="{DynamicResource UiDenseDataGrid}" SelectionMode="Single" Margin="0,0,8,0"

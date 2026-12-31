@@ -284,7 +284,9 @@ internal static class Program
                     if (fail) return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version, request.RequestId, "Forbidden"));
                     var query = JsonDocument.Parse(request.Payload!).RootElement;
                     var op = query.GetProperty("operation").GetString();
-                    object data = op == "author-directory"
+                    object data = op == "mention-index"
+                        ? new { error = "未知的观点追踪操作。" }
+                        : op == "author-directory"
                         ? new { authorDirectory = new { authors = new[] { new { account = "a", name = "甲", archived = false } } } }
                         : new { detail = new { total = 0, rows = Array.Empty<object>() },
                             mentions = new { total = 2, rows = new[] { "1", "2" }.Select(url =>
@@ -295,6 +297,9 @@ internal static class Program
                 var page = new ScreeningPage(client, CancellationToken.None);
                 host.Content = page;
                 host.UpdateLayout();
+                Check(page.VoiceStocks.Columns.Select(x=>x.Header.ToString()).SequenceEqual(
+                    ["代码","名称","作者数","提及作者","最近提及（北京）"]) &&
+                    page.VoicePosts.Columns[2].Header.ToString()=="原文摘录","提及优先，立场留在明细");
                 async Task Until(Func<bool> condition)
                 {
                     for (var i = 0; i < 200 && !condition(); i++) await Task.Delay(20);
@@ -351,7 +356,7 @@ internal static class Program
                     Post("123",1,"2027-05-06T16:01:00Z"), Post("123",2,"2027-05-06T15:59:00Z",3)}}});
                 return Ok(new {detail=new{total=4,rows=new[]{Post("456",3,"2027-05-05T12:00:00Z",1,2),Post("123",4,"2027-04-02T12:00:00Z")}}});
             }
-            return Ok(new {mentions=new{total=3,rows=new[]{Post("123",2,"2027-05-06T15:59:00Z"),Post("456",3,"2027-05-05T12:00:00Z"),
+            return Ok(new {mentions=new{total=3,rows=new[]{Post("123",2,"2027-05-06T15:59:00Z"),Post("456",3,"2027-05-06T15:59:30Z"),
                 Post("456",5,"2026-10-01T12:00:00Z")}}});
         }
         var client=new ScreeningClient(Source);
@@ -360,6 +365,10 @@ internal static class Program
         Check(report.Rows.Length==2 && stock.People==2 && stock.Lines.Length==3 && stock.Neutral=="作者甲" &&
             stock.Bullish=="" && stock.Lines.Any(x=>x.Kind=="历史看多") && stock.Lines.Any(x=>x.Kind=="转引提及"),
             "雪球批量翻页、北京截止日、中性覆盖旧看多、引文和同帖去重");
+        Check(stock.Discussed=="作者乙、作者甲" && stock.LatestTime=="2027-05-06 23:59" &&
+            stock.Lines[0].Kind=="转引提及" && stock.Lines[0].Source.Contains("回复//@读者") &&
+            stock.DetailHeading.Contains("已标中性 作者甲") && !stock.DetailHeading.Contains("已标看多") &&
+            new VoiceStock(stock.Stock,[]).LatestTime=="—","最新提及优先于旧标注，空方向不占位");
         Check(VoiceLine.Clue("我推荐$招行(SH600036)$","600036","招商银行")=="推荐措辞待核"
             && VoiceLine.Clue("我不推荐招商银行","600036","招商银行")=="提及"
             && VoiceLine.Clue("如果便宜我推荐招商银行","600036","招商银行")=="条件措辞"
