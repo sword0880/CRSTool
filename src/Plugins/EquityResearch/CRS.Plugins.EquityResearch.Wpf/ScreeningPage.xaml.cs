@@ -29,8 +29,6 @@ internal partial class ScreeningPage : UserControl
         SetColumns(Datasets, ("数据集", "Dataset"), ("最近成功（北京时间）", "LastSuccess"),
             ("行数", "Rows"), ("缺失", "Missing"), ("进度", "Progress"));
         SetColumns(Changes, ("代码", "Code"), ("变动", "Action"), ("原因", "Reason"));
-        SetColumns(Holdings, ("代码", "Row.Code"), ("名称", "Row.Name"), ("行业", "Industry"), ("状态", "State"),
-            ("初始权重", "Weight"), ("建仓排名", "Row.Rank"), ("剔除时间（北京）", "Time"), ("剔除依据", "Reason"));
         Holdings.SelectionChanged += (_, _) => OpenHolding.IsEnabled = Holdings.SelectedItem is HoldingView;
         Verdict.SelectionChanged += (_, _) => UpdateExitControls();
         Note.TextChanged += (_, _) => UpdateExitControls();
@@ -177,7 +175,8 @@ internal partial class ScreeningPage : UserControl
         RiskHint.Text="请选择有入选股的批次，刷新排雷清单查看五项检查。";
         portfolio = null;
         Holdings.ItemsSource = null;
-        PortfolioHint.Text = "暂无影子组合。";
+        PortfolioTitle.Text = PortfolioName;
+        PortfolioHint.Text = $"暂无{PortfolioName}。";
         ExportChecks.IsEnabled = false;
         AsOf.Text = HongKong ? "港股 · 港元柜台    ·    仅供研究" : "沪深 A 股    ·    仅供研究";
         Total.Text = Eligible.Text = Missing.Text = "—";
@@ -219,14 +218,7 @@ internal partial class ScreeningPage : UserControl
         {
             CoverageHint.Text = "暂时无法读取数据覆盖情况，请稍后刷新。";
         }
-        if (summary is not null)
-        {
-            try { ShowPortfolio(await client.PortfolioAsync(token)); }
-            catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
-            {
-                PortfolioHint.Text = "无法读取影子组合，请刷新或检查后台插件版本。";
-            }
-        }
+        if (summary is not null) await RefreshPortfolioAsync(token);
     });
 
     private void ShowSummary(RunSummary summary)
@@ -250,7 +242,7 @@ internal partial class ScreeningPage : UserControl
         {
             Rule = Display.Rule(c.RuleId), c.Failed, c.Missing, c.NotCollected
         }).ToArray();
-        ChangeHint.Text = summary.PortfolioBuilt ? "本次影子组合调整记录" : "本次未建立影子组合。";
+        ChangeHint.Text = summary.PortfolioBuilt ? $"{PortfolioName} · {summary.AsOf:yyyy-MM-dd} 调整记录" : $"本次未建立{PortfolioName}。";
         Changes.ItemsSource = summary.Changes.Select(c => new
         {
             c.Code, Action = c.Action switch

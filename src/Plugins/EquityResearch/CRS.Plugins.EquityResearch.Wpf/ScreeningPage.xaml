@@ -105,7 +105,6 @@
        </ListBox.ItemsPanel>
        <ListBoxItem Content="A股" ToolTip="沪深 A 股"/>
        <ListBoxItem Content="港股" ToolTip="港股 · 港元柜台"/>
-       <ListBoxItem Content="美股" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="美股筛选暂未接入"/>
       </ListBox>
       <Button x:Name="RunScreen" Click="RunScreenClick" Style="{DynamicResource UiPrimaryButton}"
               Width="32" Height="32" Padding="0" Margin="12,0,6,0" ToolTip="运行 A 股筛选"

@@ -36,9 +36,11 @@ internal static class Program
         Check(view.SummaryBar.ActualHeight is > 0 and <= 40 && view.Total.FontSize <= 16 &&
             view.FailedRule.Visibility == Visibility.Collapsed && view.Parameters.Text.Contains(Summary.RuleVersion),
             "统计栏单行显示，入选清单隐藏淘汰规则，规则页保留版本");
-        Check(view.Market.Items.Count == 3 && view.Market.Items[2] is ListBoxItem { Content: "美股", IsEnabled: false }
+        Check(view.Market.Items.Count == 2
+            && view.Market.Items[0] is ListBoxItem { Content: "A股", IsEnabled: true }
+            && view.Market.Items[1] is ListBoxItem { Content: "港股", IsEnabled: true }
             && view.Refresh.Content is System.Windows.Shapes.Path && view.RunScreen.Content is System.Windows.Shapes.Path,
-            "市场分段显示、美股禁用、运行和刷新使用图标");
+            "仅显示 A 股和港股，运行和刷新使用图标");
         Click(view.RunScreen);
         Check(lastScreenJob == "run-screening" && Equals(view.RunScreen.ToolTip, "运行 A 股筛选"), "A 股运行按钮路由");
         Click(view.Next);
@@ -98,14 +100,22 @@ internal static class Program
             !view.Export.IsEnabled && !view.Open.IsEnabled, "服务端规则过滤与空结果");
         view.Scope.SelectedIndex = 0;
         Check(lastRows?.Filter is { Scope: RowScope.Eligible, FailedRule: null }, "切回入选清单清除淘汰规则");
+        view.PortfolioTab.IsSelected = true;
         view.Market.SelectedIndex = 1;
+        Check(view.PortfolioTab.IsSelected, "查看影子组合时切到港股仍停留在持仓页");
         Click(view.RunScreen);
         Check(lastScreenJob == "screen-hk" && Equals(view.RunScreen.ToolTip, "同步并筛选港股")
             && view.RunScreen.Content is System.Windows.Shapes.Path, "切换港股保留图标并更新提示和任务");
         view.Market.SelectedIndex = -1;
         Check(view.Market.SelectedIndex == 1 && view.Stocks.Items.Count == 1, "取消单选仍保留当前港股清单");
-        Check(view.PortfolioTab.Visibility == Visibility.Collapsed && view.Stocks.Items.Count == 1 &&
+        Check(view.PortfolioTab.Visibility == Visibility.Visible && view.Stocks.Items.Count == 1 &&
             view.Preview.Text.Contains("富途") && view.ExportChecks.IsEnabled, "港股失败保留旧清单并提示权限");
+        Check(view.PortfolioTitle.Text == "港股影子组合" && view.Holdings.Items.Count == 1 &&
+            view.ChangeTab.Visibility == Visibility.Visible && view.Changes.Items.Count == 1 &&
+            view.Holdings.Columns.Any(c => Equals(c.Header, "建仓股息率 TTM")), "港股独立持仓、变化和建仓股息率");
+        Click(view.OpenHolding);
+        Check(view.SecurityTitle.Text.Contains("HK.00700"), "港股建仓证据");
+        Click(view.Back);
         Click(view.Open);
         Check(view.SecurityTitle.Text.Contains("HK.00700") && view.Checklist.Items.Count == 13 &&
             view.EventTab.Visibility == Visibility.Collapsed, "港股检查表和报价证据");
@@ -114,8 +124,12 @@ internal static class Program
         Click(view.VerifyStock);
         Check(view.FilingHint.Text.Contains("已提交"),"港股私有通道发起原文核实，已有排队任务可合并");
         Click(view.Back);
+        view.ChangeTab.IsSelected = true;
         view.Market.SelectedIndex = 0;
+        Check(view.ChangeTab.IsSelected, "查看组合变化时切回 A 股仍停留在变化页");
         Check(view.PortfolioTab.Visibility == Visibility.Visible && view.Holdings.Items.Count == 2 &&
+            view.PortfolioTitle.Text == "A 股影子组合" && view.Changes.Items.Count == 0 &&
+            view.Holdings.Columns.Any(c => Equals(c.Header, "行业")) &&
             view.Scope.IsEnabled && view.Stocks.Items.Count == 1, "切回 A 股恢复影子组合和过滤");
         noData = true;
         Click(view.Refresh);
@@ -153,14 +167,17 @@ internal static class Program
         var write = query.Operation is Operation.SaveManualCheck or Operation.RemoveHolding or Operation.QueueFilings;
         if (request.PluginId != ScreeningProtocol.PluginId || query.Version != 1 ||
             request.Command != (write ? WorkerProtocol.PrivatePluginData : "QueryPlugin") ||
-            (query.Operation is not (Operation.GetRun or Operation.GetCoverage or Operation.GetPortfolio or Operation.GetHongKong) && query.RunId != Summary.RunId && query.RunId != "initial" && query.RunId != "HK-sample"))
+            (query.Operation is not (Operation.GetRun or Operation.GetCoverage or Operation.GetPortfolio or Operation.GetHongKongPortfolio or Operation.GetHongKong) && query.RunId != Summary.RunId && query.RunId != "initial" && query.RunId != "HK-sample"))
             throw new Exception("错误的查询路由");
         Task<BackgroundResponse> Ok<T>(T data) => Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,
             request.RequestId, "Ok", Payload: JsonSerializer.Serialize(new Reply<T>(1, data), ScreeningProtocol.Json)));
         switch (query.Operation)
         {
             case Operation.GetHongKong: return Ok(new HongKongStatus("AuthorizationFailed", 1, 0, DateTimeOffset.UtcNow,
-                Summary with { RunId = "HK-sample", Total = 1, Eligible = 1, Missing = 0, PreviewReason = null }));
+                Summary with { RunId = "HK-sample", Total = 1, Eligible = 1, Missing = 0, PreviewReason = null,
+                    PortfolioBuilt = true, Changes = [new("HK.00700", "Add", "初筛")] }));
+            case Operation.GetHongKongPortfolio:
+                return Ok(new ShadowPortfolio("HK-sample", Summary.AsOf, [new(new("HK.00700", "样本", false, true, false, Rank: 1))]));
             case Operation.GetRows when query.RunId == "HK-sample":
                 return Ok(new RowPage(query.RunId, 0, 1, [new("HK.00700", "样本", false, true, false, Rank: 1)]));
             case Operation.GetCoverage: return Ok(new[] { new Coverage("年报", 34, 1) });

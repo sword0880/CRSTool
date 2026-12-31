@@ -29,17 +29,7 @@ public sealed class FutuQuoteClient(HttpClient? http = null)
             request.Content = new ByteArrayContent(body);
             request.Content.Headers.ContentType = new("application/json");
         }
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
-        var message = Encoding.UTF8.GetBytes($"{timestamp}\n{request.Method.Method}\n{path}\n\n{hash}");
-        using (var rsa = RSA.Create())
-        {
-            rsa.ImportPkcs8PrivateKey(credential.PrivateKey, out _);
-            var signature = rsa.SignData(message, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-            request.Headers.TryAddWithoutValidation("Authorization", Convert.ToBase64String(signature));
-        }
-        request.Headers.Add("X-Timestamp", timestamp);
-        request.Headers.Add("X-Nonce", Guid.NewGuid().ToString("N"));
-        request.Headers.Add("X-Api-Key", credential.AppKey);
+        Sign(request, credential, path, "", hash);
         using var response = await (http ?? Shared).SendAsync(request, token);
         var retry = response.Headers.RetryAfter;
         var until = retry?.Date ?? (DateTimeOffset.UtcNow + retry?.Delta);

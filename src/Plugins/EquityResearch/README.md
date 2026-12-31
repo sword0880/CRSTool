@@ -19,7 +19,8 @@
 | QueryPlugin | GetCoverage | 无 | Coverage[]，当前同步情况与冻结运行分开 |
 | QueryPlugin | GetRows | runId、filter、offset、limit | RowPage，total 为过滤后的总数 |
 | QueryPlugin | GetSecurity | runId、code | Evidence，包括该次运行的年报、分红、逐条证据和已保存检查 |
-| QueryPlugin | GetPortfolio | runId 可选，省略则取最近一次建仓 | ShadowPortfolio，包含建仓成分和已剔除记录 |
+| QueryPlugin | GetPortfolio | runId 可选，省略则取最近一次 A 股建仓 | ShadowPortfolio，包含建仓成分和已剔除记录 |
+| QueryPlugin | GetHongKongPortfolio | runId 可选，省略则取最近一次港股建仓 | ShadowPortfolio，跨市场批次返回 RunNotFound |
 | PrivatePluginData | RemoveHolding | runId、code、removal（原因、检查项、保存时间） | HoldingExit，过期或重复操作返回 ExitConflict |
 | PrivatePluginData | SaveManualCheck | runId、code、check | SavedCheck，按运行、股票、项目更新单项并返回核对时间 |
 
@@ -33,6 +34,12 @@
 - 货币单位为元。比例用小数传递，R9 和年报 deductedRoePercent 用百分数。null 表示缺失。R15 的 Missing 不代表自动淘汰，Flag 只显示周期复核。金融股跳过 R13 对应的四项检查，周期压力情景只在有标记时出现。
 - 人工结论为 Pass、Fail 或 Uncertain。备注须提供依据。写入无自动重试。当前按架构使用普通查询读证据卡，若备注需要仅限管理员查看，联调时应拆出私有读取。
 - `previewReason` 非空时表示覆盖不足或持有期复筛，不能同时返回 `portfolioBuilt=true`。当前组合独立查询。持有期内在影子组合打开建仓证据卡，保存“不通过”后才可确认剔除。仅分红项可确认取消或大幅削减分红。
+
+## 分市场影子组合
+
+右上角切换 A 股或港股后，持仓、组合变化和建仓证据均随市场切换。每个市场按自己的建仓批次记录剔除依据。两地均在首次满足条件时建仓，每年 5 月进入新调仓周期，持有期复筛不换仓，剔除后不补仓。
+
+A 股沿用原折价、行业上限和换股规则。港股按现有初筛的 TTM 股息率降序排列，同值按代码排序，至少 20 只通过初筛才等权选取前 30 只。港股不设行业上限，股息可持续性及财务风险仍需复核。只有目录、同步失败或入选不足时保留原组合。首次升级时可用最近一次完整港股初筛补建，保留当时的批次编号、行情和检查记录。两地均为模拟持仓，不下单。
 
 ## 验证
 

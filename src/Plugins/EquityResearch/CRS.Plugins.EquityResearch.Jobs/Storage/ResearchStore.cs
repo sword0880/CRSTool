@@ -56,6 +56,7 @@ internal sealed partial class ResearchStore : IDisposable
                     PRIMARY KEY(run_id,code), FOREIGN KEY(run_id,code) REFERENCES screening_row(run_id,code)
                 ) WITHOUT ROWID;
                 """);
+            InitializeHongKongPortfolio();
         }
         catch { db.Dispose(); throw; }
     }

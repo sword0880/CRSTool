@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- 后台入口：同花顺数据同步、Parquet 导入、私有库、筛选运行与查询。不引用桌面程序集。 -->
   <PropertyGroup>
-    <Version>1.0.8</Version>
+    <Version>1.0.9</Version>
     <Version Condition="'$(WorkerPluginVersion)' != ''">$(WorkerPluginVersion)</Version>
     <OutputPath Condition="'$(WorkerPluginOutput)' != ''">$(WorkerPluginOutput)</OutputPath>
   </PropertyGroup>

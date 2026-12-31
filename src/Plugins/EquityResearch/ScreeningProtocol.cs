@@ -18,7 +18,7 @@ internal static class ScreeningProtocol
     };
 }
 
-internal enum Operation { GetCoverage, GetRun, GetRows, GetSecurity, SaveManualCheck, GetPortfolio, RemoveHolding, GetHongKong, QueueFilings, GetFilings }
+internal enum Operation { GetCoverage, GetRun, GetRows, GetSecurity, SaveManualCheck, GetPortfolio, RemoveHolding, GetHongKong, QueueFilings, GetFilings, GetHongKongPortfolio }
 internal sealed record FilingQueue(int Count);
 internal sealed record FilingReview(string RunId, string Code, string State,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] DateTimeOffset? CheckedAt, FilingFact[] Facts);

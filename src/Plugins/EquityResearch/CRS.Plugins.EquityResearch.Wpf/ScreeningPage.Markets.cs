@@ -26,6 +26,9 @@ internal partial class ScreeningPage
             Header = "雪球观点", CellTemplate = (DataTemplate)Resources["VoiceButton"], MinWidth = 95
         });
         Stocks.FrozenColumnCount = 3;
+        SetColumns(Holdings, ("代码", "Row.Code"), ("名称", "Row.Name"),
+            HongKong ? ("建仓股息率 TTM", "Yield") : ("行业", "Industry"), ("状态", "State"),
+            ("初始权重", "Weight"), ("建仓排名", "Row.Rank"), ("剔除时间（北京）", "Time"), ("剔除依据", "Reason"));
     }
 
     private void SwitchMarket()
@@ -39,7 +42,8 @@ internal partial class ScreeningPage
         if (HongKong == (Market.SelectedIndex == 1)) return;
         HongKong = Market.SelectedIndex == 1;
         run = null;
-        Sections.SelectedIndex = 0;
+        // 在两个市场间对照持仓或调仓记录时，保留当前页签。
+        if (!PortfolioTab.IsSelected && !ChangeTab.IsSelected) Sections.SelectedIndex = 0;
         Scope.IsEnabled = true;
         Scope.SelectedIndex = 0;
         FailedRule.SelectedIndex = 0;
@@ -48,9 +52,7 @@ internal partial class ScreeningPage
         RunScreen.ToolTip = HongKong ? "同步并筛选港股" : "运行 A 股筛选";
         SearchText.Text = "";
         search = null;
-        PortfolioTab.Visibility = ChangeTab.Visibility = CycleOnly.Visibility =
-            HongKong ? Visibility.Collapsed : Visibility.Visible;
-        PortfolioTitle.Text = HongKong ? "财务排雷" : "影子组合";
+        CycleOnly.Visibility = HongKong ? Visibility.Collapsed : Visibility.Visible;
         MarketTitle.Text = HongKong ? "港元股票共" : "共";
         EligibleTitle.Text = HongKong ? "行情初筛" : "入选";
         SetStockColumns();
@@ -121,7 +123,6 @@ internal partial class ScreeningPage
         Scope.IsEnabled = !catalog;
         run = summary;
         Filters.IsEnabled = true;
-        Portfolio.Text = "逐项人工检查";
         if (catalog)
         {
             Eligible.Text = Missing.Text = "—";
@@ -136,6 +137,7 @@ internal partial class ScreeningPage
             Preview.Text = (catalog ? "仅展示目录。 " : "保留上次清单。 ") + message;
         }
         await LoadAsync(0, token);
+        await RefreshPortfolioAsync(token);
         Message(message, state.Status is not ("Succeeded" or "Running"));
     }
 

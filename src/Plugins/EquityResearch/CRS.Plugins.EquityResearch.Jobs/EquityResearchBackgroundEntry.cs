@@ -167,7 +167,8 @@ internal static class ScreeningQueries
             Operation.GetFilings => request.RunId is { } key && request.Code is { } symbol && store.FilingResults(key,symbol) is { } review
                 ? FilingPage(review,request.Offset) : Error("RunNotFound"),
             Operation.GetHongKong => Encode(store.ReadHongKong()),
-            Operation.GetPortfolio => Portfolio(store, request.RunId),
+            Operation.GetPortfolio => Portfolio(store, request.RunId, false),
+            Operation.GetHongKongPortfolio => Portfolio(store, request.RunId, true),
             Operation.RemoveHolding => Remove(store, request, clock),
             Operation.GetCoverage => Encode(Coverage(store)),
             // 未指定运行且尚无记录时 data 为 null，这是正常状态；指定的运行不存在才报错。
@@ -198,9 +199,9 @@ internal static class ScreeningQueries
         new("financial", store.FinancialCount(), LastSuccess: store.LastSuccess("financial"))
     ];
 
-    private static string Portfolio(ResearchStore store, string? runId)
+    private static string Portfolio(ResearchStore store, string? runId, bool hongKong)
     {
-        var portfolio = store.ReadPortfolio(runId);
+        var portfolio = store.ReadPortfolio(runId, hongKong);
         if (portfolio is null && runId is not null) return Error("RunNotFound");
         var reply = Encode(portfolio);
         if (portfolio is null || Fits(reply)) return reply;

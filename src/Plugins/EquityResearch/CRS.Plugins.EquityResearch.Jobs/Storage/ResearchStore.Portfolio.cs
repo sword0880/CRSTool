@@ -7,15 +7,17 @@ namespace CRS.Plugins.EquityResearch.Jobs.Storage;
 
 internal sealed partial class ResearchStore
 {
-    private const string LatestPortfolio = """
-        SELECT run_id FROM screening_run WHERE portfolio_built=1
-        ORDER BY as_of DESC,created_utc DESC,run_id DESC LIMIT 1
-        """;
+    private string? LatestPortfolio(bool hongKong, SqliteTransaction? transaction = null) =>
+        Scalar("""
+            SELECT run_id FROM screening_run WHERE portfolio_built=1 AND (run_id LIKE 'HK-%')=$hk
+            ORDER BY as_of DESC,created_utc DESC,run_id DESC LIMIT 1
+            """, transaction, ("$hk", hongKong ? 1 : 0)) as string;
 
-    public ShadowPortfolio? ReadPortfolio(string? runId = null)
+    public ShadowPortfolio? ReadPortfolio(string? runId = null, bool hongKong = false)
     {
-        runId ??= Scalar(LatestPortfolio) as string;
-        if (runId is null || Scalar("SELECT as_of FROM screening_run WHERE portfolio_built=1 AND run_id=$id",
+        runId ??= LatestPortfolio(hongKong);
+        if (runId is null || runId.StartsWith("HK-", StringComparison.Ordinal) != hongKong ||
+            Scalar("SELECT as_of FROM screening_run WHERE portfolio_built=1 AND run_id=$id",
             null, ("$id",runId)) is not string date) return null;
         using var command = Command("""
             SELECT s.row,e.reason,e.evidence,e.recorded_utc FROM screening_row s
@@ -38,7 +40,7 @@ internal sealed partial class ResearchStore
     private void RecordRiskWarnings(IReadOnlyList<(string Code, string Name, DateOnly? ListDate)> rows,
         DateTimeOffset seen, SqliteTransaction transaction)
     {
-        if (Scalar(LatestPortfolio, transaction) is not string runId) return;
+        if (LatestPortfolio(false, transaction) is not { } runId) return;
         foreach (var row in rows)
         {
             if (!ValueDividendScreen.HasRiskWarning(row.Name)) continue;
@@ -66,7 +68,7 @@ internal sealed partial class ResearchStore
             !(request.Item == CheckItem.Dividend && request.Reason is ExitReason.DividendCut or ExitReason.DividendCancelled))
             return null;
         using var transaction = Begin();
-        if (Scalar(LatestPortfolio, transaction) as string != runId) return null;
+        if (LatestPortfolio(code.StartsWith("HK.", StringComparison.Ordinal), transaction) != runId) return null;
         var note = Scalar("""
             SELECT note FROM manual_check WHERE run_id=$id AND code=$code AND item=$item
               AND decision='Fail' AND checked_utc=$time

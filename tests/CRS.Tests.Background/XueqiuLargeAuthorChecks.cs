@@ -38,9 +38,13 @@ internal static class XueqiuLargeAuthorChecks
         store.SaveTimelineBatch(new Queue<string>(["9000000001","9000000001"]), now.AddMinutes(30));
         var queued = Ask(new("collection-monitor") { MonitorFilter = new(Search: "9000000001") }).Monitor!;
         if (queued.Total != 1 || queued.Rows.Single().EligibleAt < now.AddMinutes(29)) throw new Exception("监控未考虑批次等待或重复队列。");
-        // 5 位启用的重点作者按 15 分钟各 4 页/小时，加新库默认作者 HIS1963 按普通 60 分钟 1 页/小时；已暂停作者不计。额度取默认 900 页。
-        if (queued.SupplyPagesPerHour != CollectionFrequency.DefaultPagesPerHour || queued.DemandPagesPerHour is not { } demand || Math.Abs(demand - 21) > 0.01)
-            throw new Exception($"需求与额度估算不正确：demand={queued.DemandPagesPerHour}, supply={queued.SupplyPagesPerHour}");
+        // 5 位手动重点作者不随时段调频，暂停作者不计。默认作者 HIS1963 按监控快照时刻的自动间隔计入。
+        var frequency = CollectionFrequency.Default;
+        var automaticMinutes = LargeAuthorSchedule.AutomaticMinutes(frequency.NormalMinutes, queued.SnapshotAt, frequency);
+        var expectedDemand = 5 * 60.0 / frequency.HighMinutes + 60.0 / automaticMinutes;
+        if (queued.SupplyPagesPerHour != CollectionFrequency.DefaultPagesPerHour || queued.DemandPagesPerHour is not { } demand ||
+            Math.Abs(demand - expectedDemand) > 0.01)
+            throw new Exception($"需求与额度估算不正确：snapshot={queued.SnapshotAt:O}, expected={expectedDemand}, demand={queued.DemandPagesPerHour}, supply={queued.SupplyPagesPerHour}");
         CheckPagesPerHour(Ask);
         Console.WriteLine("PASS collection monitor states, search, order, resume time and demand versus supply");
     }

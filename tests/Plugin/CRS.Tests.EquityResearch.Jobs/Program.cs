@@ -35,6 +35,7 @@ try
     try { await FilingSync.ReadDocumentAsync(new ResearchGateway(transfer),"ticket",default); throw new Exception("错误原文未被拒绝"); }
     catch(InvalidDataException) { Console.WriteLine("PASS 原文分块边界、整份摘要与损坏拒绝"); }
     await Checks.StoreAsync(root);
+    Checks.HongKongPortfolio(root);
     await Checks.SyncAsync(root);
     await Checks.SessionAsync(root);
     Console.WriteLine("价值红利选股后台检查全部通过。");
@@ -183,6 +184,55 @@ internal static class Checks
         using (var again = new ResearchStore(directory, key)) Check(again.SecurityCodes().SequenceEqual(["600000.SH"]), "重开保留数据");
         CryptographicOperations.ZeroMemory(key);
         Console.WriteLine("PASS 私有库");
+    }
+
+    public static void HongKongPortfolio(string root)
+    {
+        var path = Path.Combine(root, "hk-portfolio");
+        var key = RandomNumberGenerator.GetBytes(32);
+        var now = new DateTimeOffset(2026, 12, 30, 8, 0, 0, TimeSpan.Zero);
+        static RunSummary Screen(ResearchStore db, DateTimeOffset time, int start, int count)
+        {
+            var stocks = Enumerable.Range(start, count).ToDictionary(n => $"HK.{n:D5}", n => $"港股{n}");
+            var quotes = stocks.Keys.ToDictionary(c => c, c =>
+                new HongKongQuote(c, "NORMAL", 10, time, time.AddYears(-5), 9, 1, .06m, 6e9m, 1e7m));
+            return db.SaveHongKong(stocks, quotes, HongKongScreen.LocalDate(time), time, false);
+        }
+        string initial;
+        using (var db = new ResearchStore(path, key))
+        {
+            db.SetHongKongState(new("Succeeded", 33, 33, now));
+            var first = Screen(db, now, 1, 33);
+            initial = first.RunId;
+            Check(first.PortfolioBuilt && first.Changes.Length == 30 && first.Changes.All(c => c.Action == "Add"),
+                "港股首次取初筛前 30 名");
+            // 模拟升级前只存清单的库，保留原建仓证据与人工检查。
+            db.Execute("UPDATE screening_run SET portfolio_built=0,summary=$s", null,
+                ("$s", JsonSerializer.Serialize(first with { PortfolioBuilt = false, Changes = [] }, ScreeningProtocol.Json)));
+            db.Execute("UPDATE screening_row SET in_portfolio=0");
+            db.SaveCheck(initial, "HK.00001", new(CheckItem.Dividend, Decision.Fail, "港股分红公告"), now);
+        }
+        using (var db = new ResearchStore(path, key))
+        {
+            var hk = db.ReadPortfolio(hongKong: true)!;
+            Check(hk.RunId == initial && hk.Holdings.Length == 30 && hk.Holdings.Last().Stock.Code == "HK.00030" &&
+                db.ReadPortfolio() is null && db.CurrentHoldings().Count == 0, "旧港股清单独立补建，不生成 A 股持仓");
+            var request = new RemovalRequest(ExitReason.DividendCut, CheckItem.Dividend, now);
+            Check(db.RemoveHolding(initial, "HK.00001", request, now)?.Evidence == "港股分红公告", "港股剔除使用原批次依据");
+            Check(!Screen(db, now.AddDays(1), 2, 35).PortfolioBuilt &&
+                db.ReadPortfolio(hongKong: true)!.Holdings.Count(h => h.Exit is null) == 29, "港股持有期不补仓");
+            Check(!Screen(db, now.AddMonths(6), 10, 19).PortfolioBuilt &&
+                db.ReadPortfolio(hongKong: true)!.RunId == initial, "港股新年度不足 20 只保留原组合");
+            var next = Screen(db, now.AddMonths(6).AddDays(1), 12, 20);
+            Check(next.PortfolioBuilt && next.Changes.Count(c => c.Action == "Add") == 1 &&
+                next.Changes.Count(c => c.Action == "Keep") == 19 && next.Changes.Count(c => c.Action == "Remove") == 10 &&
+                db.ReadPortfolio(hongKong: true)!.Holdings.Length == 20, "按上期实际持有的港股记录年度变化");
+        }
+        using (var db = new ResearchStore(path, key))
+            Check(db.ReadPortfolio(hongKong: true)!.Holdings.Length == 20 &&
+                db.ReadPortfolio(initial, true)!.Holdings.First().Exit is not null, "重启保留港股调仓和原批次剔除记录");
+        CryptographicOperations.ZeroMemory(key);
+        Console.WriteLine("PASS 港股补建、独立持仓、复筛、剔除、跨年和重启");
     }
 
     public static async Task SyncAsync(string root)
@@ -343,10 +393,16 @@ internal static class Checks
         context.HongKongError = null;
         Check((await session.ExecuteAsync("screen-hk", default)).Status == "Succeeded", "港股批量任务");
         var hk = (await Hk()).Run!;
-        Check(hk.Total == 1501 && hk.Eligible == 1497 && hk.Missing == 2 && !hk.PortfolioBuilt &&
+        Check(hk.Total == 1501 && hk.Eligible == 1497 && hk.Missing == 2 && hk.PortfolioBuilt &&
             context.Calls.Where(c => c.Dataset == "hk-snapshots").All(c => c.Codes.Count <= 80), "港股不混入缺报、停牌、异日报价或低股息");
         var first = Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, hk.RunId)), default)).Data!.Rows[0];
         Check(first.Code == "HK.00005" && first.DividendYield == .05m && first.MarketCap == 6e9m, "港股代码、金额和收益率");
+        var hkPortfolio = Reply<ShadowPortfolio>(await query.QueryAsync(Request(new(Operation.GetHongKongPortfolio)), default)).Data!;
+        Check(hkPortfolio.RunId == hk.RunId && hkPortfolio.Holdings.Length == 30 &&
+            hkPortfolio.Holdings.All(h => h.Stock.Code.StartsWith("HK.", StringComparison.Ordinal)) &&
+            Reply<object>(await query.QueryAsync(Request(new(Operation.GetPortfolio, hk.RunId)), default)).Error == "RunNotFound" &&
+            Reply<object>(await query.QueryAsync(Request(new(Operation.GetHongKongPortfolio, portfolio.RunId)), default)).Error == "RunNotFound",
+            "两地组合查询隔离，拒绝跨市场批次");
         var manual = new ScreeningRequest(Operation.SaveManualCheck, hk.RunId, first.Code, Check: new(CheckItem.Liquidity, Decision.Uncertain, "待核对"));
         Check(Reply<SavedCheck>(await write.AccessPrivateDataAsync(Request(manual), default)).Data?.Check.Item == CheckItem.Liquidity,
             "港股独立人工检查");

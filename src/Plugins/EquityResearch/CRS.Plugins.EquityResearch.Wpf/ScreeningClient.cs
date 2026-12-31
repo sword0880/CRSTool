@@ -66,8 +66,14 @@ internal sealed partial class ScreeningClient(Func<BackgroundRequest, Cancellati
     public Task<RunSummary> RunAsync(string runId, CancellationToken token) =>
         ReadAsync<RunSummary>(new(Operation.GetRun, runId), token);
 
-    public Task<ShadowPortfolio?> PortfolioAsync(CancellationToken token) =>
-        AskAsync<ShadowPortfolio>(new(Operation.GetPortfolio), token);
+    public async Task<ShadowPortfolio?> PortfolioAsync(bool hongKong, CancellationToken token)
+    {
+        var data = await AskAsync<ShadowPortfolio>(new(hongKong ? Operation.GetHongKongPortfolio : Operation.GetPortfolio), token);
+        if (data is not null && (data.RunId.StartsWith("HK-", StringComparison.Ordinal) != hongKong ||
+            data.Holdings.Any(h => h.Stock.Code.StartsWith("HK.", StringComparison.Ordinal) != hongKong)))
+            throw new InvalidDataException();
+        return data;
+    }
 
     public Task<HoldingExit> RemoveAsync(string runId, string code, RemovalRequest removal, CancellationToken token) =>
         ReadAsync<HoldingExit>(new(Operation.RemoveHolding, runId, code, Removal: removal), token);

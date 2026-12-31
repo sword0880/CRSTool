@@ -7,10 +7,22 @@ internal partial class ScreeningPage
     private ShadowPortfolio? portfolio;
     private Evidence? evidenceCard;
     private bool openedFromHolding;
+    private string PortfolioName => HongKong ? "港股影子组合" : "A 股影子组合";
+
+    private async Task RefreshPortfolioAsync(CancellationToken token)
+    {
+        try { ShowPortfolio(await client.PortfolioAsync(HongKong, token)); }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+        {
+            Portfolio.Text = "读取失败";
+            PortfolioHint.Text = $"无法读取{PortfolioName}，请刷新或检查后台插件版本。";
+        }
+    }
 
     private sealed record HoldingView(StockRow Row, HoldingExit? Exit, string Weight)
     {
         public string Industry => Row.Industry ?? "—";
+        public string Yield => Display.Percent(Row.DividendYield);
         public string State => Exit?.Reason switch
         {
             null => "持有", ExitReason.RiskWarning => "剔除 · 风险警示",
@@ -24,12 +36,18 @@ internal partial class ScreeningPage
     private void ShowPortfolio(ShadowPortfolio? data)
     {
         portfolio = data;
-        if (data is null || data.Holdings.Length == 0) return;
+        if (data is null || data.Holdings.Length == 0)
+        {
+            Portfolio.Text = "暂未建立";
+            if (HongKong) PortfolioHint.Text = "港股初筛通过至少 20 只时，按 TTM 股息率排名选取前 30 只等权建仓。";
+            return;
+        }
         var count = data.Holdings.Count(h => h.Exit is null);
         var initial = data.Holdings.Length;
         Portfolio.Text = $"持有 {count} 只";
-        PortfolioHint.Text = $"{data.AsOf:yyyy-MM-dd} 建仓 {initial} 只，持有 {count} 只，已剔除 {initial - count} 只。持有期内不补仓。";
-        if (run?.RunId != data.RunId) ChangeHint.Text = $"本次未调仓。当前持仓见 {data.AsOf:yyyy-MM-dd} 建立的影子组合。";
+        PortfolioHint.Text = $"{PortfolioName} · {data.AsOf:yyyy-MM-dd} 等权建仓 {initial} 只，持有 {count} 只，已剔除 {initial - count} 只。持有期内不补仓。"
+            + (HongKong ? "按初筛股息率排名，分红及财务风险待复核。" : "");
+        if (run?.RunId != data.RunId) ChangeHint.Text = $"本次未调仓。当前持仓见 {data.AsOf:yyyy-MM-dd} 建立的{PortfolioName}。";
         Holdings.ItemsSource = data.Holdings.Select(h => new HoldingView(h.Stock, h.Exit, Display.Percent(1m / initial))).ToArray();
         Holdings.SelectedIndex = 0;
     }
@@ -53,7 +71,7 @@ internal partial class ScreeningPage
             _ => ExitReason.MajorFinding
         };
         if (MessageBox.Show(Window.GetWindow(this),
-            $"确认因“{label}”从影子组合剔除 {SecurityTitle.Text}？\n依据：{check.Note}\n本期不再补仓，不会执行真实交易。",
+            $"确认因“{label}”从{PortfolioName}剔除 {SecurityTitle.Text}？\n依据：{check.Note}\n本期不再补仓，不会执行真实交易。",
             "确认剔除", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         await ExecuteAsync("正在记录剔除依据…", async token =>
         {
