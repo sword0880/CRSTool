@@ -21,6 +21,9 @@ jobs:
       - name: Build release
         id: release_build
         run: dotnet build CRS.sln -c Release --no-restore -m:1
+      - name: Verify architecture dependency constraints
+        shell: pwsh
+        run: ./tests/Verify-Architecture.ps1
       - name: Verify automatic lock lifecycle remains open across repeated Windows events
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --automatic-lock-checks
@@ -120,9 +123,6 @@ jobs:
       - name: Verify MCP attachment file parameters and in-memory session lifecycle
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.AiQuery -c Release --no-build -- --mcp-attachment-integration
-      - name: Verify architecture dependency constraints
-        shell: pwsh
-        run: ./tests/Verify-Architecture.ps1
       - name: Verify NationalTeamWatch source files are grouped by business function
         shell: pwsh
         run: ./tests/Verify-NationalTeamFeatureLayout.ps1

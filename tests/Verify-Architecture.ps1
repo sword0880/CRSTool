@@ -38,6 +38,7 @@ foreach ($entry in @(@($wpf,'Views'),@($wpf,'ViewModels'),@($wpf,'Controls'))) {
     foreach ($file in Get-ChildItem (Join-Path $entry[0] $entry[1]) -Filter '*.cs' -Recurse) {
         $source = Get-Content -Raw -LiteralPath $file.FullName
         Assert-Boundary (-not ($source -match '(?m)^\s*using\s+(?:CRS\.Infrastructure|NPOI|Dapper|Serilog|Microsoft\.Data\.Sqlite|System\.Net\.Http)\b')) "前台越过用例边界：$($file.Name)"
+        Assert-Boundary ($source -notmatch '\bAccountReports\s*\.|\b(FlexException|FlexFailure)\b') "前台直接依赖券商报表实现：$($file.Name)"
         Assert-Boundary (-not ($source -match '\bIDesktopOperations\b|\bICalculationRepository\b|\bFifoEngine\b|\bTaxEngine\b|File\.(Read|Write)')) "前台出现后台职责：$($file.Name)"
         Assert-Boundary (-not ($source -match '\b(PerformanceCalculator|PerformanceCostCalculator|PerformanceCurveCalculator|XirrSolver)\s*\.')) "前台直接运行绩效算法：$($file.Name)"
     }
@@ -92,7 +93,9 @@ foreach ($projectFile in Get-ChildItem (Join-Path $RepositoryRoot 'src') -Filter
         } else {
             $storage = $projectFile.Name -in @('CRS.Plugins.NationalTeam.Jobs.csproj','CRS.Plugins.XueqiuWatch.Jobs.csproj') -and
                 $reference.Include -eq '../../../Shared/CRS.Storage.Native/CRS.Storage.Native.csproj'
-            Assert-Boundary ($storage -or $reference.Include -match 'CRS\.Plugin\.(Wpf|Abstractions)/|CRS\.(Common|Documents)/|CRS\.Feed/|CRS\.Worker\.(Abstractions|Ipc)/|CRS\.Plugins\.(NationalTeam|XueqiuWatch)\.Core/') "业务插件反向依赖宿主或税务：$($projectFile.Name)"
+            $equityCore = $projectFile.Name -ceq 'CRS.Plugins.EquityResearch.Jobs.csproj' -and
+                $reference.Include -ceq '../CRS.Plugins.EquityResearch.Core/CRS.Plugins.EquityResearch.Core.csproj'
+            Assert-Boundary ($storage -or $equityCore -or $reference.Include -match 'CRS\.Plugin\.(Wpf|Abstractions)/|CRS\.(Common|Documents)/|CRS\.Feed/|CRS\.Worker\.(Abstractions|Ipc)/|CRS\.Plugins\.(NationalTeam|XueqiuWatch)\.Core/') "业务插件反向依赖宿主或税务：$($projectFile.Name)"
         }
     }
 }
