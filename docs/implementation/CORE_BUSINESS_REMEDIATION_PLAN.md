@@ -9,7 +9,7 @@
 | 1. 修复两项已复现缺陷 | P0 | 固定失败样例、最小业务修复、版本隔离 | 已实现，本机自动化通过 |
 | 2. 建立独立金额基准 | P0 | 依赖第一阶段，覆盖规则变更前后差异 | 本机自动化通过，独立人工签认待办 |
 | 3. 统一结果资格 | P0 | 依赖前两阶段，覆盖单次、汇总、复核和展示 | 已实施，本地合成验证 |
-| 4. 拆分计算职责 | P1 | 核心预期固定后逐项重构 | 待实施 |
+| 4. 拆分计算职责 | P1 | 核心预期固定后逐项重构 | 已实施，本地合成验证 |
 | 5. 真实全年对账 | P1 | 第二阶段后即可收集依据，使用第四阶段候选构建验收 | 待独立依据 |
 | 6. 投资账户与绩效交叉验证 | P1 | 复用已核对的来源、账户范围和期间 | 待实施 |
 | 7. 持续集成与可维护性 | P2 | 每阶段随代码接入回归，最后收紧变更门槛 | 待实施 |
@@ -85,6 +85,39 @@ dotnet run --project tests/CRS.Tests.Verification -c Release
 
 - 先提取收入与税款、金额精度及费用分配，再分离库存、匹配、证据封装。沿用 AnnualInputPreparation、AnnualReconciliation 和已有领域类型。CalculationService 保留流程编排，Domain 不依赖持久化或界面。
 - 每次只迁移一个规则，记录金额单位、舍入时机和不变量。纯重构逐字段对比冻结输入输出。业务变更单独评审、升级版本并说明新旧差异。通过项目依赖检查、第二阶段基准和历史重放测试方可合并。
+
+### 第四阶段实施记录
+
+保留 `CalculationService` 的导入、重放和原件核验入口。导入和重放走同一条年度流程，继续调用 `AnnualInputPreparation` 与 `AnnualReconciliation`。税务规则仍为 `V4-2026-12`，匹配算法仍为 `FIFO_TOTAL_COST_V4`。
+
+| 职责 | 实现 | 保持的约束 |
+|---|---|---|
+| 收入和税款 | Application 的 AnnualTaxCalculation、WithholdingReview | 富途使用年度收入，其他输入沿用现金分类。按账户和币种保留原币净税款，按原顺序折算 |
+| 金额精度 | Domain 的 AmountPrecision | decimal 保留中间精度，在原分配点舍入至两位，中点远离零 |
+| 期初、转仓和期末库存 | FifoInventory、FifoCostLedger | 复制期初批次，整仓迁移同步转移账本，保留部分批次依据与跨年余差 |
+| 卖出匹配 | FifoSaleMatcher、SaleAllocation | 原币收入、卖费及人民币收益逐笔分别累计分配。买费已在含费成本中，不能再次扣减 |
+| 结果和证据 | AnnualResultBuilder、CalculationSnapshotWriter | 前者组装资格和年度明细，后者保留结转合入前的期初、来源指纹、快照字段顺序和读取契约 |
+
+拆分前以固定时钟采集 62 份 FIFO 年度输出及 63 组引用与完整快照，共 188 份。逐步拆分后对比序列化内容，最终按[冻结摘要](../../tests/fixtures/core-amounts-v1/frozen-v4.json)逐项回归。所有 188 份一致。构建指纹和运行身份不属于金额等价范围，仍按原封印规则校验。跨构建不能冒充旧程序严格重放。
+
+本地通过 100 个独立金额案例、2,048 组守恒、1,225 种跨年拆分、历史重放与快照契约测试。依赖检查执行 `pwsh -File tests/Verify-Architecture.ps1`。本阶段等价性以已测合成输入为限。
+
+### 第四阶段第二轮 · 多账户年度汇总
+
+- [来源校验](../../src/Core/CRS.Application/TaxCalculation/AnnualAggregationInputs.cs)依次核对任务封印、年度和纳税人范围、券商账户唯一性、冻结汇率与事实归属。缺少历史事实时允许展示已知部分，发现越界事实则拒绝汇总。
+- [年度汇总](../../src/Core/CRS.Application/TaxCalculation/AnnualTaxAggregationService.cs)保留原币收入及税款的输入顺序，合并已匹配人民币收益后调用一次税额公式。结果组装与审计快照分开，父任务编号取自已经排序的来源清单。
+- [状态合并](../../src/Core/CRS.Application/TaxCalculation/AnnualAggregationStatus.cs)分别处理计算状态、数据完整性、对账状态与用途。已阻断、资料不完整、对账有差异和临时标签可以同时保留。
+- 在拆分年度汇总代码前，冻结 10 组多账户输入各自正序、逆序的 20 份汇总结果。原 188 份基准未改值，现有 208 份全部通过。另测 5 项异常拒绝和同一复合状态的两种输入顺序。执行入口为 `dotnet run --project tests/CRS.Tests.Application -c Release -- --core-amounts`。
+
+### 第四阶段第三轮 · 年度对账、境外抵免和历史重放
+
+| 入口 | 职责边界 | 保持的行为 |
+|---|---|---|
+| [AnnualReconciliation](../../src/Core/CRS.Application/Reconciliation/AnnualReconciliation.cs) | 分开检查持仓、卖出收益、现金及账户期间。FutuAnnualEvidence 检查富途年度资料，FutuAccountTransfers 匹配升级转仓 | 按账户活动期末核对数量，以证券键和卖出编号匹配。原币差额绝对值不超过 0.02 视为一致，成本不全与券商收益缺失分别提示 |
+| [ForeignCreditReview](../../src/Core/CRS.Application/TaxCalculation/ForeignCreditReview.cs) | ForeignCreditValidation 先核对来源、原币分配和凭证。按国家计算后交给 ForeignCreditResultBuilder 另存 | 分国、分币种合并收入再折算，税款逐笔折算。排除项与超限额分列，不开放预计补税，不沿用父任务重放输入 |
+| [SnapshotReplay](../../src/Core/CRS.Application/TaxCalculation/SnapshotReplay.cs) | 准备时验证封印、构建与快照，计算仍走 CalculateParsed。完成时校验摘要和业务输出，再绑定父任务与封存。OriginalFileVerifier 单独核对重选原件 | 完整快照使用历史汇率和临时状态。引用快照仅支持核对原件，不支持直接重放 |
+
+本轮拆分前在原 208 份基础上增加 74 份冻结输出。63 份既有完整快照逐份重放，5 组对账场景各核对原算和重放，另有 1 份分国抵免派生结果。重构后 282 份全部一致。测试还覆盖重选原件内容变化、取消重放及父子关联。沿用 V4 税务和 FIFO 算法，未变更持久化格式。详见[回归说明](../../tests/fixtures/core-amounts-v1/README.md)。
 
 ## 第五阶段 · 真实账单验收
 

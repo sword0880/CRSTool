@@ -22,6 +22,7 @@ internal static partial class CoreAmountChecks
             CaptureResult(key, result);
             var full = service.Calculate(files, 2025, missing != "opening", true, saveCanonicalSnapshot: true);
             CaptureResult(key + "/full", full);
+            CaptureReplay(key, service, full);
             using var snapshot = JsonDocument.Parse(result.SnapshotJson);
             Equal("FIFO_TOTAL_COST_V4", snapshot.RootElement.GetProperty("algorithm").GetString(), "FIFO 版本");
             return result;
@@ -32,8 +33,13 @@ internal static partial class CoreAmountChecks
         {
             var sources = rows.Select(a => Calculate([a])).ToArray();
             var service = new AnnualTaxAggregationService();
-            Verify(service.Aggregate("LOCAL_USER", 2025, sources));
-            Verify(service.Aggregate("LOCAL_USER", 2025, sources.Reverse().ToArray()));
+            var id = input.GetProperty("id").GetString();
+            var forward = service.Aggregate("LOCAL_USER", 2025, sources);
+            var reverse = service.Aggregate("LOCAL_USER", 2025, sources.Reverse().ToArray());
+            Verify(forward);
+            Verify(reverse);
+            CaptureAggregate($"{id}/forward", forward, sources);
+            CaptureAggregate($"{id}/reverse", reverse, sources);
             if (rows.All(a => a.Broker == "IBKR"))
             {
                 Verify(Calculate(rows), true);
@@ -137,7 +143,7 @@ internal static partial class CoreAmountChecks
     {
         public string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
         public string HashJson(object value) => Hash(JsonSerializer.SerializeToUtf8Bytes(value));
-        public string FileHash(string path) => Hash(File.ReadAllBytes(path));
+        public string FileHash(string path) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
         public string InfrastructureAssemblyHash => "synthetic";
     }
 }

@@ -60,7 +60,11 @@ internal static partial class CoreAmountChecks
         }
         if (errors.Count != 0) throw new Exception(string.Join(Environment.NewLine, errors));
         Console.WriteLine("独立金额基准通过 100/100，FIFO 20、费用 10、跨年 10、税款 15、汇率 10、多账户 10、事件 10、绩效 10、缺资料 5。");
+        CheckOriginalFiles();
+        CheckReconciliationEdges();
+        CheckCreditRounding();
         CheckFrozenOutputs();
+        CheckAggregationBoundaries();
         CheckConservation();
     }
 

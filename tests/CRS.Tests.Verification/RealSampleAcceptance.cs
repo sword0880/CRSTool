@@ -10,10 +10,10 @@ internal static class RealSampleAcceptance
     {
         // 人工基准必须完整填写，不能让遗漏字段自动成为零值期望。
         var options=new JsonSerializerOptions { PropertyNameCaseInsensitive=true,RespectRequiredConstructorParameters=true,
-            UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow };
+            RespectNullableAnnotations=true, UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow };
         var manifest=JsonSerializer.Deserialize<Manifest>(File.ReadAllBytes(manifestPath),options) ?? throw new Exception("真实验收清单为空。");
         if (manifest.SourceKind is not ("real-anonymized" or "real-private") || string.IsNullOrWhiteSpace(manifest.OwnerAttestation)
-            || manifest.Broker is not ("IBKR" or "FUTU") || manifest.Files is null || manifest.Files.Length==0 || manifest.Expected is null
+            || manifest.Broker is not ("IBKR" or "FUTU") || manifest.Files is null || manifest.Files.Length==0 || manifest.Expected is null || manifest.Details is null
             || !manifest.ScopeConfirmed || (!manifest.OpeningZero && string.IsNullOrWhiteSpace(manifest.OpeningPath)))
             throw new Exception("真实验收需声明真实来源及隐私类别、样本授权、完整账户范围、期初依据及人工期望值。");
         var directory=Path.GetDirectoryName(Path.GetFullPath(manifestPath))!;
@@ -23,6 +23,7 @@ internal static class RealSampleAcceptance
             .Calculate(files,manifest.Year,manifest.OpeningZero,manifest.ScopeConfirmed,
                 string.IsNullOrWhiteSpace(manifest.OpeningPath)?null:Resolve(manifest.OpeningPath));
         if (result.Issues.Any(i=>i.Code=="INCOMPLETE_PERIOD")) throw new Exception("真实样本未覆盖全年。");
+        manifest.Details.Verify(RealAmountDetails.From(result));
         var actual=new Expected(result.ImportedTradeCount??-1,result.Matches.Count,result.CoveredAccounts.Count,
             result.Summary.DividendCny,result.Summary.InterestCny,result.Summary.GainCny,result.Summary.SupplementTax,
             result.CashChecks.Count,result.PnlChecks.Count,result.ReconciliationStatus.ToString(),result.Issues.Select(i=>i.Code).Distinct().Order().ToArray());
@@ -41,7 +42,7 @@ internal static class RealSampleAcceptance
         static string Hash(string path) { using var stream=File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(stream)); }
     }
     private sealed record Manifest(string SourceKind,string OwnerAttestation,int Year,string Broker,string[] Files,
-        bool OpeningZero,bool ScopeConfirmed,string? OpeningPath,Expected Expected)
+        bool OpeningZero,bool ScopeConfirmed,string? OpeningPath,Expected Expected, RealAmountDetails Details)
     {
         // 兼容旧验收清单字段，但不再读取其 JSON 汇率目录。
         public string? ConfigDirectory { get; init; }

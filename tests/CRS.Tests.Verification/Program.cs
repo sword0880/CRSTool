@@ -10,6 +10,7 @@ var rates = new SyntheticExchangeRateProvider();
 // 性能入口与普通回归分开，避免把合成大样本耗时混入测试正确性结论。
 if (args.Length == 2 && args[0] == "--benchmark") { ReleaseBenchmark.Run(args[1],workspace,rates); return; }
 // 真实样本只能来自用户提供的脱敏原件和独立人工基准，不能从合成 fixture 自动升级。
+if (args is ["--private-real-pipe"]) { RealAmountDetails.ReadPrivateSamples(); return; }
 if (args.Length == 3 && args[0] == "--accept-real") { RealSampleAcceptance.Run(args[1],args[2]); return; }
 // 真实私有样本的技术验收不代替独立人工金额签认，且不输出原件身份信息。
 if (args.Length == 3 && args[0] == "--verify-local-real") { LocalRealSampleChecks.Run(args[1],args[2],workspace); return; }
