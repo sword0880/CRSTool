@@ -20,7 +20,8 @@ public partial class ImportReviewWindow : Window
         var history = review.Existing;
         var saved = BeijingTime.Display(history.CreatedUtc, "yyyy-MM-dd HH:mm");
         Existing.Text = $"已有记录　{history.Broker} · {history.Year} 年 · {saved}（北京时间）\n"
-            + (history.Complete ? "结果完整" : $"结果待核对 · {history.Issues} 项待复核")
+            + (history.Complete ? "结果完整" : history.Issues > 0 ? $"结果待核对 · {history.Issues} 项待复核"
+                : "结果待核对 · 请检查资料和对账依据")
             + (history.IsArchived ? " · 已归档" : "");
         Files.Text = "本次相关报表　" + string.Join("、", review.Files.Take(4))
             + (review.Files.Count > 4 ? $" 等 {review.Files.Count} 份" : "");

@@ -60,9 +60,11 @@ internal static class ResultTrustChecks
         using (var connection = TestStores.Open(store))
         using (var command = connection.CreateCommand())
         {
-            command.CommandText = "UPDATE calculations SET complete=1";
+            command.CommandText = "UPDATE calculations SET complete=1, carry=(SELECT carry FROM calculations WHERE id='zero')";
             command.ExecuteNonQuery();
         }
+        if (store.ReadHistoricalCarry("zero", default) is null || store.ReadHistoricalCarry("cost", default) is not null)
+            throw new Exception("历史重算复用了缺成本任务的旧结转，或拒绝了有效结转。");
         var page = store.QueryHistory(1, 50).Rows;
         var comparisons = store.CompareImportHistory("zero", default);
         if (page.Count != cases.Length || comparisons.Count != cases.Length ||

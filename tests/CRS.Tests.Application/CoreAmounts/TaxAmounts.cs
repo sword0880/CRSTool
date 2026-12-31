@@ -11,12 +11,17 @@ internal static partial class CoreAmountChecks
         var rows = input.GetProperty("accounts").Deserialize<Account[]>(Options)!;
         var missing = input.TryGetProperty("missing", out var gap) ? gap.GetString() : null;
         var rates = new FixtureRates(rows, missing != "rate");
+        var run = 0;
         CalculationResult Calculate(Account[] accounts)
         {
             var files = accounts.Select(a => a.AccountId).Distinct().ToArray();
             var service = new CalculationService(rates, new FixtureImporter(accounts, missing),
                 new NoCarry(), new FixtureEvidence(), timeProvider: new Clock());
             var result = service.Calculate(files, 2025, missing != "opening", true);
+            var key = $"{input.GetProperty("id").GetString()}/{++run}";
+            CaptureResult(key, result);
+            var full = service.Calculate(files, 2025, missing != "opening", true, saveCanonicalSnapshot: true);
+            CaptureResult(key + "/full", full);
             using var snapshot = JsonDocument.Parse(result.SnapshotJson);
             Equal("FIFO_TOTAL_COST_V4", snapshot.RootElement.GetProperty("algorithm").GetString(), "FIFO 版本");
             return result;

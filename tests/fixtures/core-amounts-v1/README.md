@@ -1,5 +1,7 @@
 # 核心金额基准 v1
 
+第三阶段从 V3 升级到 V4。GAP-02 缺少活动期首日的现金依据，对账由 `Matched` 改为 `NotVerifiable`，独立参考脚本同步检查期间覆盖。100 例金额预期均未改动。
+
 [项目计划](../../../docs/implementation/CORE_BUSINESS_REMEDIATION_PLAN.md)第二阶段。2026-12-31 建立。每个编号由 [inputs.json](inputs.json) 的合成事实、[expected.json](expected.json) 的冻结答案和下表同前缀的公共口径组成。逐例按 id 连接，同一文件内重复、缺号或超额均失败。所有账户与汇率均为合成数据，复核人为待指派，100 例均未获外部人工签认。规则版本为 `V4-2026-12`、`FIFO_TOTAL_COST_V4`、`Performance.v1`。不证明任何真实客户税额或法律适用性。
 
 ## 运行与维护

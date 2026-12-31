@@ -24,9 +24,7 @@ internal static class XueqiuPrivateDataChecks
             WatchProtocol.PluginId, Payload: WatchProtocol.Encode(new WatchRequest("authors"))), token);
         Require(publicReply.Code != "Ok" && publicReply.Payload is null, "private records cannot be read through public query");
 
-        var options = await client.QueryAsync(WorkerProtocol.GetPluginPlanOptions, token);
-        Require(options.Jobs?.Any(plan => plan.PluginId == WatchProtocol.PluginId &&
-            plan.JobId == WatchProtocol.LeadJobId && plan.Revision == 0 && !plan.Enabled) == true, "雪球 API 采集计划可用且默认未排程");
+        await CheckLeadPlanAsync(client, token);
         Require((await Send(new("leads"))).Leads is { Total: 0 } initialLeads &&
             initialLeads.Authors.Length == WatchProtocol.InitialAuthors.Count,
             "作者动态线索通过私有管道读取");
@@ -93,6 +91,30 @@ internal static class XueqiuPrivateDataChecks
         stream.ReadExactly(header);
         Require(!header.AsSpan().SequenceEqual("SQLite format 3\0"u8), "private database uses encrypted pages");
         Console.WriteLine("PASS 雪球观点追踪：私有管道、独立加密库、作者配置、API 动态、识别、幂等、统计、历史、待确认及纠正。");
+    }
+
+    private static async Task CheckLeadPlanAsync(BackgroundPipeClient client, CancellationToken token)
+    {
+        // 计划按插件和任务编号分页。新增插件后，雪球任务可能落在下一页。
+        string? cursor = null;
+        for (var page = 1; ; page++)
+        {
+            var options = await client.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(),
+                WorkerProtocol.GetPluginPlanOptions, Cursor: cursor), token);
+            Require(options.Code == "Ok" && options.Jobs is not null, $"查询计划第 {page} 页失败，返回 {options.Code}");
+            var plan = options.Jobs!.SingleOrDefault(job => job.PluginId == WatchProtocol.PluginId &&
+                job.JobId == WatchProtocol.LeadJobId);
+            if (plan is not null)
+            {
+                Require(plan.Revision == 0 && !plan.Enabled,
+                    $"雪球 API 采集计划应默认未排程，实际 Revision={plan.Revision}，Enabled={plan.Enabled}");
+                Console.WriteLine($"PASS 雪球 API 采集计划位于第 {page} 页，默认未排程。");
+                return;
+            }
+            Require(options.NextCursor is not null, $"已查完 {page} 页，未找到雪球 API 采集计划");
+            Require(string.CompareOrdinal(options.NextCursor, cursor) > 0, $"计划第 {page} 页游标未前进");
+            cursor = options.NextCursor;
+        }
     }
 
     private static void Require(bool success, string check)

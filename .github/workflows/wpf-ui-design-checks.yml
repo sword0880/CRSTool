@@ -90,6 +90,12 @@ jobs:
       - name: Verify atomic tax and performance import commits
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.Infrastructure -c Release --no-build -- --calculation-commit
+
+      - name: Check frozen results, annual aggregation and credit review
+        run: dotnet run --project tests/CRS.Tests.Infrastructure -c Release --no-build -- --tax-trust
+
+      - name: Check tax amount display and carry eligibility
+        run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --tax-trust
       - name: Verify independent amounts and IBKR import invariants
         shell: pwsh
         run: |

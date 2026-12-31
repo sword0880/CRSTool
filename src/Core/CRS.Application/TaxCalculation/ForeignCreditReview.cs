@@ -117,8 +117,10 @@ public static class ForeignCreditReview
         node[nameof(CalculationResult.Summary)] = JsonSerializer.SerializeToNode(summary);
         node[nameof(CalculationResult.ForeignCreditAssessment)] = JsonSerializer.SerializeToNode(assessment);
         node[nameof(CalculationResult.EstimatedTopUpCny)] = null;
-        node[nameof(CalculationResult.CalculationStatus)] = (int)CalculationStatus.Partial;
-        node[nameof(CalculationResult.UsageLabel)] = (int)(source.Provisional ? UsageLabel.Provisional : UsageLabel.ReviewOnly);
+        var status = source.CalculationStatus == CalculationStatus.Blocked ? CalculationStatus.Blocked : CalculationStatus.Partial;
+        node[nameof(CalculationResult.CalculationStatus)] = (int)status;
+        node[nameof(CalculationResult.UsageLabel)] = (int)ResultStatusPolicy.Usage(status, source.DataCompleteness,
+            source.Trust.Reconciliation, source.Trust.Usage == UsageLabel.Provisional, evidenceConfirmed: false);
         // 凭证复核属于新的输入类型，禁止沿用不含这些证据的旧重放快照。
         node[nameof(CalculationResult.IsReplayable)] = false;
         node[nameof(CalculationResult.InputRecoveryMode)] = (int)InputRecoveryMode.Unavailable;

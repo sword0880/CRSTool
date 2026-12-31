@@ -17,8 +17,8 @@ internal sealed class FifoCostLedger(RoundingState? opening = null)
             throw new CrsException("结转分摊依据与期初队首批次不匹配。");
 
         var balance = CalculateBalance(initial, head);
-        allocatedCost = FifoEngine.Money(balance.Cost);
-        allocatedFee = FifoEngine.Money(balance.Fee);
+        allocatedCost = AmountPrecision.Round(balance.Cost);
+        allocatedFee = AmountPrecision.Round(balance.Fee);
         if (head.Cost != balance.RemainingCost || head.Fee != balance.RemainingFee ||
             balance.Cost - allocatedCost != totalCost || balance.Fee - allocatedFee != totalFee)
             throw new CrsException("结转批次余额或舍入余差与分摊依据不一致。");
@@ -34,8 +34,8 @@ internal sealed class FifoCostLedger(RoundingState? opening = null)
         (totalCost, totalFee, lot.Cost, lot.Fee) = CalculateBalance(initial, lot);
         if (lot.Quantity == 0) initial = null;
 
-        var roundedCost = FifoEngine.Money(totalCost);
-        var roundedFee = FifoEngine.Money(totalFee);
+        var roundedCost = AmountPrecision.Round(totalCost);
+        var roundedFee = AmountPrecision.Round(totalFee);
         var allocation = (roundedCost - allocatedCost, roundedFee - allocatedFee);
         allocatedCost = roundedCost;
         allocatedFee = roundedFee;

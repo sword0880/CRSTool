@@ -61,16 +61,7 @@ public sealed class CalculationService(IExchangeRateProvider rates, IBrokerImpor
         var matches = engine.Calculate(data.Trades, data.OpeningLots, data.OpeningRounding, issues, year, Rate, cancellation, accountTransfers);
         issues.AddRange(engine.Issues);
         positionReconciled = AnnualReconciliation.CheckPositions(data, end, accounts, engine, issues, positionReconciled, cancellation);
-        var income = data.Broker == "FUTU" ? data.AnnualIncome.Where(i => i.Year == year).Select(i => new Income(i.Account, i.Year, i.Currency, i.Dividend, i.Interest)).ToList()
-            : data.Cash.Where(c => c.Date.Year == year).GroupBy(c => (c.Account, c.Currency)).Select(g =>
-            new Income(g.Key.Account, year, g.Key.Currency, g.Where(c => c.Type == "Dividends").Sum(c => c.Amount),
-                g.Where(c => c.Type is "Broker Interest Received" or "Bond Interest Received").Sum(c => c.Amount))).ToList();
-        var foreignTax = WithholdingReview.FromCash(data.Cash, year);
-        var withholding = WithholdingReview.ReviewAndTotal(foreignTax, issues);
-        // 没有应税现金的币种不触发无意义的汇率配置要求。
-        income = income.Where(i => i.Dividend != 0 || i.Interest != 0).ToList();
-        var summary = TaxEngine.Calculate(income, matches, withholding, year, Rate);
-        var taxInputs = new TaxCalculationInputs(1, TaxEngine.PolicyVersion, income, foreignTax, data.Broker);
+        var (summary, taxInputs) = AnnualTaxCalculation.Calculate(data, year, matches, issues, Rate);
         var (pnlChecks, cashChecks) = AnnualReconciliation.CheckSalesAndCash(data, year, begin, end, matches, issues, cancellation);
         var hasReconciliationEvidence = data.Broker != "FUTU" ||
             AnnualReconciliation.HasFutuReconciliationEvidence(data, begin, end, accounts, matches, cashChecks, issues);

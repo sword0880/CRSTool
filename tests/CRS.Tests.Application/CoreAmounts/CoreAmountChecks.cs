@@ -60,6 +60,7 @@ internal static partial class CoreAmountChecks
         }
         if (errors.Count != 0) throw new Exception(string.Join(Environment.NewLine, errors));
         Console.WriteLine("独立金额基准通过 100/100，FIFO 20、费用 10、跨年 10、税款 15、汇率 10、多账户 10、事件 10、绩效 10、缺资料 5。");
+        CheckFrozenOutputs();
         CheckConservation();
     }
 
@@ -112,6 +113,11 @@ internal static partial class CoreAmountChecks
             engine = new();
             var current = engine.Calculate(trades.Where(t => t.Time.Year == year), opening, rounding,
                 events, year, (_, _) => rate, accountTransfers: moves);
+            Capture($"{c.GetProperty("id").GetString()}/{year}", new
+            {
+                current, engine.EndingLots, engine.EndingRounding, engine.Issues, engine.Uncertain,
+                quantities = engine.EndingQuantities.ToArray()
+            });
             if (engine.Uncertain.Count == 0)
             {
                 var yearlyGain = expectedEdges.Where(e => e.Year == year).Sum(e => e.Gain);

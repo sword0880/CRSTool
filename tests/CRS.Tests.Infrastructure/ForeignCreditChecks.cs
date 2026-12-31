@@ -25,6 +25,11 @@ internal static class ForeignCreditChecks
             TaxInputs=new(1,TaxEngine.PolicyVersion,[new("DEMO",2025,"USD",200,0)],[new("DEMO",2025,"USD",30)]),
             Rates=[new(2025,"USD",1,"Synthetic","","",null,null,false,true)] };
         var assessed = ForeignCreditReview.Assess(document,2025,[source],source.Rates);
+        var blocked = ForeignCreditReview.Attach(new CalculationResult { Year = 2025, Summary = source.Summary,
+            CalculationStatus = CalculationStatus.Blocked, UsageLabel = UsageLabel.Provisional }, assessed);
+        if (blocked.CalculationStatus != CalculationStatus.Blocked || blocked.Trust.Usage != UsageLabel.Provisional ||
+            blocked.Complete || blocked.Trust.CanCarry)
+            throw new Exception("抵免复核不得解除来源的阻断或临时状态。");
         if (assessed.CreditCny != 20 || assessed.Countries.Single(c=>c.Country=="US").ExcessCny != 10
             || assessed.Countries.Single(c=>c.Country=="HK").CreditCny != 0) throw new Exception("国家限额被其他国家收入冲抵。");
         void Reject(ForeignCreditEvidence invalid)

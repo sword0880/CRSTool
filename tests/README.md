@@ -598,3 +598,13 @@ ETF超时性能专项：`CRS.Tests.WorkerEtf --adaptive-query-pages`验证V1新�
 --storage-cold-start <发行包> 在隔离目录预建加密双库和 8000 条股票目录，计时从新宿主进程启动开始。查看日志中的 ParallelOpen、SchedulerConnected、BudgetConnected 和 StorageReady，不能将驱动准备与实际连接混为一项。
 
 任务仓储共享契约 VerifyTasks 在 --storage-startup 和独立 PostgreSQL 测试中执行。完整测试包含命令去重、并发修订、事务回滚、通知、进度、筛选和中断恢复。时间组件执行 CRS.Tests.NationalTeamWatch --common-time 和 CRS.Tests.Background --beijing-time。二进制 API 检查还要加载 CRS.Timing 与 CRS.Serialization 并验证旧引用。
+
+## 第三阶段结果可信性回归
+
+在 Windows 仓库根目录执行以下命令。Application 检查逐账户期间覆盖、重放、汇总与金额守恒。Infrastructure 使用隔离库核对旧索引、重复导入比较、历史结转、Excel、年度汇总及抵免复核。WPF 检查金额表、标签与结转命令。
+
+```powershell
+dotnet run --project tests/CRS.Tests.Application -c Release
+dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --tax-trust
+dotnet run --project tests/CRS.Tests.Wpf -c Release -- --tax-trust
+```

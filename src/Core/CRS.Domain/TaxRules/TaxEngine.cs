@@ -12,14 +12,14 @@ public static class TaxEngine
         decimal dividend = 0, interest = 0, paid = 0;
         foreach (var i in income.Where(i => i.Year == year))
         {
-            dividend += FifoEngine.Money(i.Dividend * rate(year, i.Currency));
-            interest += FifoEngine.Money(i.Interest * rate(year, i.Currency));
+            dividend += AmountPrecision.Round(i.Dividend * rate(year, i.Currency));
+            interest += AmountPrecision.Round(i.Interest * rate(year, i.Currency));
         }
-        foreach (var (currency, value) in withholding) paid += FifoEngine.Money(value * rate(year, currency));
-        var incomeTax = FifoEngine.Money((dividend + interest) * .20m);
+        foreach (var (currency, value) in withholding) paid += AmountPrecision.Round(value * rate(year, currency));
+        var incomeTax = AmountPrecision.Round((dividend + interest) * .20m);
         var credit = Math.Max(Math.Min(paid, incomeTax), 0);
         var gain = matches.Where(m => m.SellDate.Year == year).Sum(m => m.GainCny);
-        var gainTax = FifoEngine.Money(Math.Max(gain, 0) * .20m);
+        var gainTax = AmountPrecision.Round(Math.Max(gain, 0) * .20m);
         return new(dividend, interest, gain, incomeTax, gainTax, credit, Math.Max(incomeTax - credit, 0) + gainTax);
     }
 }
