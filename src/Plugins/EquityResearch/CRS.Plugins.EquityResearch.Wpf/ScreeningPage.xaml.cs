@@ -35,12 +35,8 @@ internal partial class ScreeningPage : UserControl
         SetEvidenceColumns();
         SetVoiceColumns();
 
-        FailedRule.Items.Add(new ComboBoxItem { Content = "所有淘汰规则" });
-        foreach (var i in Enumerable.Range(1, 14).Except([11, 13]))
-            FailedRule.Items.Add(new ComboBoxItem { Content = Display.Rule($"R{i}"), Tag = $"R{i}" });
-        FailedRule.SelectedIndex = 0;
+        SetFailedRules();
         Scope.SelectionChanged += FilterChanged;
-        FailedRule.SelectionChanged += FilterChanged;
         CycleOnly.Click += FilterChanged;
         Loaded += (_, _) => RefreshData();
         Unloaded += (_, _) =>
@@ -272,7 +268,7 @@ internal partial class ScreeningPage : UserControl
         if (run is null || active is not null) return;
         await ExecuteAsync("正在更新清单…", async token =>
         {
-            FailedRule.Visibility = !HongKong && Scope.SelectedIndex != 0 ? Visibility.Visible : Visibility.Collapsed;
+            FailedRule.Visibility = Scope.SelectedIndex != 0 ? Visibility.Visible : Visibility.Collapsed;
             if (Scope.SelectedIndex == 0) FailedRule.SelectedIndex = 0;
             ResetRows();
             await LoadAsync(0, token);

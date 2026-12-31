@@ -64,6 +64,7 @@ internal partial class ScreeningPage
                 Badge = r.RuleId switch
                 {
                     "H6" or "H7" => "人工检查",
+                    "H11" when !view.Row.IsFinancial => "仅展示",
                     "R11" when !view.Row.IsFinancial => "仅展示",
                     "R13" when !view.Row.IsFinancial => "人工检查",
                     _ => Display.Result(r.Outcome)

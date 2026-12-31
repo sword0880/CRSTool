@@ -36,6 +36,7 @@ try
     catch(InvalidDataException) { Console.WriteLine("PASS 原文分块边界、整份摘要与损坏拒绝"); }
     await Checks.StoreAsync(root);
     Checks.HongKongPortfolio(root);
+    Checks.HongKongRulesCheck();
     await Checks.SyncAsync(root);
     await Checks.SessionAsync(root);
     Console.WriteLine("价值红利选股后台检查全部通过。");
@@ -235,6 +236,72 @@ internal static class Checks
         Console.WriteLine("PASS 港股补建、独立持仓、复筛、剔除、跨年和重启");
     }
 
+    internal static FutuReport Futu(int year, string currency, string structure, params (string Name, decimal Value)[] items) =>
+        new(year, new DateTimeOffset(year, 12, 31, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(), currency, "HKFRS",
+            "Unqualified Opinion", structure, items.Select((x, i) => new FutuItem(i + 1, x.Name, x.Name == "ROE", x.Value)).ToArray());
+
+    /// <summary>合成港股：2021–2026 财年，港币报表，每年 6 月除息。eps、dps 可按年覆盖。</summary>
+    internal static (Dictionary<string, FutuReport[]> Reports, FutuDividend[] Dividends) HongKongRaw(decimal eps = 1m, decimal dps = 0.6m,
+        string currency = "HKD", string structure = "NORMAL_HK", decimal receivableGap = 0m, decimal goodwill = 10m, decimal? low = null)
+    {
+        FutuReport[] Set(Func<int, (string, decimal)[]> items) => Enumerable.Range(2021, 6).Select(y => Futu(y, currency, structure, items(y))).ToArray();
+        decimal Eps(int y) => y == 2023 && low is { } l ? l : eps;
+        // 营收每年增长 10%；应收增速 = 营收增速 + receivableGap。
+        decimal Revenue(int y) => 1000m * (decimal)Math.Pow(1.1, y - 2021);
+        decimal Receivable(int y) => 100m * (decimal)Math.Pow((double)(1.1m + receivableGap), y - 2021);
+        var reports = new Dictionary<string, FutuReport[]>
+        {
+            ["income"] = Set(y => [("Total Revenue", Revenue(y)), ("Net Income Attributable to Shareholders", 100m), ("Basic EPS", Eps(y))]),
+            ["balance"] = Set(y => [("Cash and Cash Equivalents", 300m), ("Total Borrowings", 100m), ("Accounts Receivable", Receivable(y)),
+                ("Inventories", 50m * (decimal)Math.Pow(1.1, y - 2021)), ("Goodwill", goodwill), ("Equity Attributable to Shareholders", 500m)]),
+            ["cashflow"] = Set(y => [("Net Cash from Operating Activities", 150m), ("Purchase of Property Plant and Equipment", -40m), ("Dividends Paid", -60m)]),
+            ["indicators"] = Set(y => [("ROE", 20m)])
+        };
+        var dividends = Enumerable.Range(2021, 6).Select(y => new FutuDividend((y - 1).ToString(), "Implementation",
+            "Cash Dividend", dps, "HKD", $"{y}/06/10", $"{y}/06/30", $"{y}/03/20")).ToArray();
+        return (reports, dividends);
+    }
+
+    /// <summary>合成港股：2021–2026 财年年报，每年 6 月除息。</summary>
+    internal static HongKongFacts HongKongSample(decimal eps = 1m, decimal dps = 0.6m, string currency = "HKD",
+        string structure = "NORMAL_HK", decimal receivableGap = 0m, decimal goodwill = 10m, decimal? low = null)
+    {
+        var (r, dividends) = HongKongRaw(eps, dps, currency, structure, receivableGap, goodwill, low);
+        return new(HongKongFundamentals.Merge(r["income"], r["balance"], r["cashflow"], r["indicators"]), dividends, DateTimeOffset.UnixEpoch);
+    }
+
+    public static void HongKongRulesCheck()
+    {
+        var asOf = new DateOnly(2027, 5, 6);
+        RuleFact Rule(HongKongRules.Result r, string id) => r.Rules.Single(x => x.RuleId == id);
+        var good = HongKongRules.Evaluate(HongKongSample(), asOf, 0.06m);
+        Check(good.Collected && good.Rules.Length == 8 && good.Rules.All(r => r.Outcome is Outcome.Pass or Outcome.NotApplicable) &&
+            Rule(good, "H14").Value == 0.6m && Rule(good, "H11").Value == 200m && Rule(good, "H10").Value == 150m,
+            "港股样本全部财报规则通过：派息率 60%、净现金 200、三年自由现金流减股息 150");
+        Check(good.Automated.Contains(CheckItem.Payout) && good.Automated.Contains(CheckItem.CashFlow) &&
+            good.Automated.Contains(CheckItem.Goodwill) && !good.Automated.Contains(CheckItem.Pledge), "自动判定的项目从人工检查中移除，质押保留");
+        Check(Rule(HongKongRules.Evaluate(HongKongSample(dps: 0.4m), asOf, 0.06m), "H14").Outcome == Outcome.Fail, "派息率 40% 不通过");
+        Check(Rule(HongKongRules.Evaluate(HongKongSample(dps: 0.4m, structure: "BANK_HK"), asOf, 0.06m), "H14").Outcome == Outcome.Pass &&
+            Rule(HongKongRules.Evaluate(HongKongSample(structure: "BANK_HK"), asOf, 0.06m), "H12").Outcome == Outcome.NotApplicable,
+            "银行门槛 30%，应收规则不适用");
+        var rmb = HongKongRules.Evaluate(HongKongSample(currency: "CNY"), asOf, 0.06m);
+        Check(Rule(rmb, "H14").Outcome == Outcome.Missing && Rule(rmb, "H14").Reason!.Contains("币种"), "人民币报表、港币派息不换算，记为缺失");
+        Check(Rule(HongKongRules.Evaluate(HongKongSample(receivableGap: 0.30m), asOf, 0.06m), "H12").Outcome == Outcome.Fail &&
+            Rule(HongKongRules.Evaluate(HongKongSample(receivableGap: 0.15m), asOf, 0.06m), "H12").Outcome == Outcome.Pass, "应收增速差超过 20 个百分点才不通过");
+        Check(Rule(HongKongRules.Evaluate(HongKongSample(goodwill: 200m), asOf, 0.06m), "H13").Outcome == Outcome.Fail, "商誉占权益 40% 不通过");
+        var cyclic = HongKongRules.Evaluate(HongKongSample(low: 0.4m), asOf, 0.06m);
+        Check(Rule(cyclic, "H15").Outcome == Outcome.Flag && cyclic.Cycle && Rule(cyclic, "H15").Value == 0.024m, "最低 EPS 0.4 ÷ 1 × 6% = 2.4%，标记周期复核");
+        var gap = HongKongSample() with { Dividends = HongKongSample().Dividends.Where(d => d.ExDate != "2025/06/10").ToArray() };
+        Check(Rule(HongKongRules.Evaluate(gap, asOf, 0.06m), "H8").Outcome == Outcome.Fail, "中间一年未除息不通过连续分红");
+        var plan = HongKongSample() with { Dividends = [.. HongKongSample().Dividends, new("2026", "Plan", "", 9m, "HKD", "2027/06/10", "", "2027/03/20")] };
+        Check(Rule(HongKongRules.Evaluate(plan, asOf, 0.06m), "H14").Value == 0.6m, "预案和未来除息不计入派息");
+        var empty = HongKongRules.Evaluate(new([], [], DateTimeOffset.UnixEpoch), asOf, 0.06m);
+        Check(empty.Rules.Where(r => r.RuleId != "H11").All(r => r.Outcome is Outcome.Missing) && empty.Automated.Length == 0, "无年报时全部缺失，不自动判定");
+        var mixed = HongKongFundamentals.Merge([Futu(2026, "HKD", "NORMAL_HK", ("Total Revenue", 1))], [Futu(2026, "CNY", "NORMAL_HK", ("Goodwill", 1))], [], []);
+        Check(mixed.Single().Currency is null && mixed.Single().Revenue is null, "同一财年报表币种不一致时整年缺失");
+        Console.WriteLine("PASS 港股财报规则 H8–H15");
+    }
+
     public static async Task SyncAsync(string root)
     {
         var data = Path.Combine(root, "sync");
@@ -330,7 +397,7 @@ internal static class Checks
         var clock = new FixedClock(new DateTimeOffset(AsOf.ToDateTime(new TimeOnly(21, 0)), TimeSpan.FromHours(8)));
         await using var session = EquityResearchBackgroundEntry.CreateSession(context, clock);
         await session.StartAsync(default);
-        Check(session.DescribeJobs().Count == 7 && session.DescribeJobs().Where(j => !j.ManualOnly).All(j => j.RequiresPlanCreation && !j.EnabledByDefault),
+        Check(session.DescribeJobs().Count == 8 && session.DescribeJobs().Where(j => !j.ManualOnly).All(j => j.RequiresPlanCreation && !j.EnabledByDefault),
             "任务默认关闭，等待管理员创建计划");
         var query = (IBackgroundQuerySession)session;
         var write = (IBackgroundPrivateDataSession)session;
@@ -410,6 +477,32 @@ internal static class Checks
             is { Reviewed: 1, Concerns: 1 }, "检查进度随清单返回");
         Check(Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, hk.RunId,
             Filter: new(RowScope.All, Search: "样本1501"))), default)).Data is { Total: 1 }, "按港股名称跨页查询");
+        Check(hk.RuleVersion == "hk-value-v2" && first.Automated is null &&
+            Reply<Evidence>(await query.QueryAsync(Request(new(Operation.GetSecurity, hk.RunId, first.Code)), default)).Data!
+                .Rules.Where(r => r.RuleId.Length == 3 || r.RuleId[1] > '7').All(r => r.Outcome == Outcome.NotCollected),
+            "未同步财报时 H8–H15 标为未采集，不影响行情初筛");
+
+        // 财报同步：只对行情通过的 1497 只取数，每只 5 个请求；HK.00006 派息率不足被淘汰。
+        var before = context.Calls.Count;
+        var sync = await session.ExecuteAsync("sync-hk-fundamentals", default);
+        var fundamental = context.Calls.Skip(before).Where(c => c.Dataset == "hk-fundamentals").ToArray();
+        Check(sync.Status == "Succeeded" && fundamental.Length == 1497 * 5 && fundamental.All(c => c.Codes.Count == 1) &&
+            !fundamental.Any(c => c.Codes[0] is "HK.00001" or "HK.00002" or "HK.00003" or "HK.00004"), "财报只取行情通过的证券：" + sync.Checkpoint);
+        var screened = (await Hk()).Run!;
+        Check(screened.RunId != hk.RunId && screened.AsOf == hk.AsOf && screened.Eligible == 1496 &&
+            screened.Counts.Single(c => c.RuleId == "H14").Failed == 1, "按同一报价复筛，派息率不足被淘汰");
+        var hkExcluded = Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, screened.RunId,
+            Filter: new(RowScope.Excluded, FailedRule: "H14"))), default)).Data!;
+        Check(hkExcluded.Total == 1 && hkExcluded.Rows[0].Code == "HK.00006" && hkExcluded.Rows[0].Reason!.Contains("H14"), "按 H 规则过滤淘汰股");
+        var passed = Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, screened.RunId)), default)).Data!.Rows[0];
+        Check(passed.Automated is { Length: > 0 } auto && auto.Contains(CheckItem.Payout) && passed.Payout == 0.6m, "入选股带回自动判定项和派息率");
+        before = context.Calls.Count;
+        Check((await session.ExecuteAsync("sync-hk-fundamentals", default)).Status == "Succeeded" &&
+            !context.Calls.Skip(before).Any(c => c.Dataset == "hk-fundamentals"), "30 天内不重复请求财报");
+        Check((await session.ExecuteAsync("screen-hk", default)).Status == "Succeeded" && (await Hk()).Run!.Eligible == 1496,
+            "行情重新同步时沿用已缓存的财报");
+        hk = (await Hk()).Run!;
+
         context.HongKongError = "RateLimited";
         Check((await session.ExecuteAsync("screen-hk", default)).Status == "RetryDeferred" &&
             (await Hk()).Run!.RunId == hk.RunId, "限流不覆盖成功结果");
@@ -519,6 +612,13 @@ internal sealed class FakeGateway(string directory) : IBackgroundHostContext, IB
             using (var zip = new System.IO.Compression.GZipStream(stream, System.IO.Compression.CompressionLevel.Fastest, true))
                 JsonSerializer.Serialize(zip, Enumerable.Range(1,1501).ToDictionary(n => $"HK.{n:D5}", n => "样本" + n));
             return Task.FromResult(new FinancialDataReply("Ok", stream.ToArray()));
+        }
+        if (request.Dataset == "hk-fundamentals")
+        {
+            // HK.00006 每股派息 0.4，派息率 40%，其余 0.6。
+            var (reports, dividends) = Checks.HongKongRaw(dps: request.Codes[0] == "HK.00006" ? 0.4m : 0.6m);
+            object body = request.Tag == "dividends" ? dividends : reports[request.Tag!];
+            return Task.FromResult(new FinancialDataReply("Ok", JsonSerializer.SerializeToUtf8Bytes(body)));
         }
         if (request.Dataset == "hk-snapshots")
         {

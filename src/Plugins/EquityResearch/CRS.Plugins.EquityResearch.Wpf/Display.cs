@@ -13,7 +13,9 @@ internal static class Display
         {
             "H1" => "H1   报价与交易状态", "H2" => "H2   上市时长", "H3" => "H3   总市值",
             "H4" => "H4   市盈率 TTM", "H5" => "H5   股息率 TTM", "H6" => "H6   市净率",
-            "H7" => "H7   当日成交额",
+            "H7" => "H7   当日成交额", "H8" => "H8   连续分红", "H9" => "H9   盈利",
+            "H10" => "H10  自由现金流覆盖股息", "H11" => "H11  现金减有息借款", "H12" => "H12  应收与营收增速差",
+            "H13" => "H13  商誉与存货", "H14" => "H14  利润派息率", "H15" => "H15  低谷股息率",
             _ => id.StartsWith('R') && int.TryParse(id.AsSpan(1), out var n) && n >= 1 && n <= Names.Length
             ? $"{id}   {Names[n - 1]}" : id
         };
@@ -30,7 +32,10 @@ internal static class Display
     public static string Value(RuleFact fact) => fact.Value is null ? "—" : fact.RuleId switch
     {
         "H1" or "H3" or "H7" => Number(fact.Value) + " 港元",
-        "H5" => Percent(fact.Value),
+        "H5" or "H13" or "H14" or "H15" => Percent(fact.Value),
+        "H8" => Number(fact.Value, "0") + " 年",
+        "H9" => Number(fact.Value) + "%",
+        "H12" => Number(fact.Value * 100m) + " 个百分点",
         "R3" or "R4" or "R10" or "R11" => Number(fact.Value) + " 元",
         "R7" or "R14" or "R15" => Percent(fact.Value),
         "R9" => Number(fact.Value) + "%",
@@ -46,7 +51,7 @@ internal static class Display
         "maxpe" => $"PE ≤ {value}", "maxpb" => $"PB ≤ {value}",
         "minyield" => $"股息率 ≥ {Percent(value)}", "minpayout" => $"派息率 ≥ {Percent(value)}",
         "minpayoutfinancial" => $"金融股派息率 ≥ {Percent(value)}",
-        "maxreceivablegap" => $"应收增速差 ≤ {value * 100m} 个百分点",
+        "maxreceivablegap" => $"应收增速差 ≤ {Number(value * 100m, "0.##")} 个百分点",
         "troughyieldflag" => $"低谷股息率复核线 {Percent(value)}", "roecap" => $"ROE 上限 {Percent(value)}",
         "portfoliosize" => $"目标 {value} 只", "minportfoliosize" => $"至少 {value} 只",
         "maxperindustry" => $"单行业 ≤ {value} 只", "keeprank" => $"保留前 {value} 名",
@@ -143,7 +148,11 @@ internal sealed class StockView(StockRow row) : System.ComponentModel.INotifyPro
 
 internal sealed record CheckGuide(CheckItem Item, string Name, string Guide)
 {
-    public static IEnumerable<CheckGuide> For(StockRow row)
+    // 港股财报规则已给出结论的项目不再列入人工检查，结论见证据卡的 H8–H15。
+    public static IEnumerable<CheckGuide> For(StockRow row) =>
+        All(row).Where(g => row.Automated is not { } done || !done.Contains(g.Item));
+
+    private static IEnumerable<CheckGuide> All(StockRow row)
     {
         if (row.Code.StartsWith("HK.", StringComparison.Ordinal))
         {

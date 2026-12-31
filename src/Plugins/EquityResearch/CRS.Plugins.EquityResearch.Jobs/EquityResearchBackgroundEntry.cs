@@ -15,6 +15,7 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
     internal const string FullDumpJob = "sync-dumps-full";
     internal const string FinancialsJob = "sync-financials";
     internal const string HongKongJob = "screen-hk";
+    internal const string HongKongFundamentalsJob = "sync-hk-fundamentals";
     internal const string ScreeningJob = "run-screening";
     private const string Zone = "China Standard Time";
     /// <summary>与 Worker 管道 128 KiB 帧保持余量，同雪球插件。</summary>
@@ -44,6 +45,7 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
             new(FullDumpJob, "下载 10 年日线全量", "0 0 0 1 1 ? 2099", Zone, false, ManualOnly: true),
             new(FinancialsJob, "同步候选股年报与扣非 ROE", "0 0/30 21-23,0-7 * * ?", Zone, false) { RequiresPlanCreation = true },
             new(HongKongJob, "同步港交所目录与富途港股筛选", "0 30 17 ? * MON-FRI", Zone, false) { RequiresPlanCreation = true },
+            new(HongKongFundamentalsJob, "同步港股年报与分红并复筛", "0 0 18 ? * MON-FRI", Zone, false) { RequiresPlanCreation = true },
             new(ScreeningJob, "运行价值红利筛选", "0 0 22 1-7 5 ?", Zone, false) { RequiresPlanCreation = true },
             new("verify-filings", "核实 A 股与港股年报及公告", "0 15 19 ? * MON-FRI", Zone, false) { RequiresPlanCreation = true }
         ];
@@ -60,7 +62,7 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
         public async Task<BackgroundJobResult> ExecuteAsync(string jobId, CancellationToken cancellationToken)
         {
             if (context is not IBackgroundFinancialDatasetContext data) return new("Failed", "宿主不支持研究数据集，请升级 Worker。");
-            if (jobId is HongKongJob or "verify-filings")
+            if (jobId is HongKongJob or HongKongFundamentalsJob or "verify-filings")
             {
                 // 网络等待不占用库连接，港股采集期间允许读取 A 股和上次完成的批次。
                 async Task Save(Action<ResearchStore> write)
@@ -71,6 +73,8 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
                 }
                 if (jobId == "verify-filings")
                     return await FilingSync.RunAsync(new ResearchGateway(data),clock,Save,cancellationToken);
+                if (jobId == HongKongFundamentalsJob)
+                    return await HongKongFundamentalSync.RunAsync(new ResearchGateway(data), clock, Save, cancellationToken);
                 return await HongKongScreen.RunAsync(data, clock, Save, cancellationToken);
             }
             await gate.WaitAsync(cancellationToken);
@@ -225,7 +229,7 @@ internal static class ScreeningQueries
         if (request.Offset < 0 || request.Limit is < 1 or > ScreeningProtocol.PageSize) return Error("InvalidRequest");
         var filter = request.Filter ?? new(RowScope.All);
         if (filter.Search is { Length: > 48 } || filter.Search?.Any(char.IsControl) == true) return Error("InvalidRequest");
-        if (filter.FailedRule is { } rule && !System.Text.RegularExpressions.Regex.IsMatch(rule, @"\AR(1[0-5]|[1-9])\z")) return Error("InvalidRequest");
+        if (filter.FailedRule is { } rule && !System.Text.RegularExpressions.Regex.IsMatch(rule, @"\A[RH](1[0-5]|[1-9])\z")) return Error("InvalidRequest");
         // 按回复大小缩页，至少返回 1 行，保证 offset 能前进。
         for (var limit = request.Limit; ; limit = Math.Max(1, limit / 2))
         {

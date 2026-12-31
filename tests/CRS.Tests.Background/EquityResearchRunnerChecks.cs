@@ -32,8 +32,8 @@ internal static class EquityResearchRunnerChecks
             await using var session = new IsolatedPluginSession(runner, plugins, trust, equity, context);
             await session.StartAsync(default);
             var jobs = session.DescribeJobs();
-            Check(jobs.Select(j => j.JobId).SequenceEqual(["sync-universe", "sync-dumps", "sync-dumps-full", "sync-financials", "screen-hk", "run-screening", "verify-filings"]),
-                "Runner 加载插件并登记七个任务");
+            Check(jobs.Select(j => j.JobId).SequenceEqual(["sync-universe", "sync-dumps", "sync-dumps-full", "sync-financials", "screen-hk", "sync-hk-fundamentals", "run-screening", "verify-filings"]),
+                "Runner 加载插件并登记八个任务");
             Check((await session.ExecuteAsync("verify-filings",default)).Status=="Succeeded","空队列无下载");
             Check((await context.FetchDatasetAsync(new(1,"filings",["HK.00700/.."],Period:"2025-01-01"),default)).Status=="InvalidRequest" &&
                 (await context.FetchDatasetAsync(new(1,"filing-pages",[],Offset:0,Tag:"filing-"+new string('a',32)),default)).Status=="Expired","无效股票和伪造下载编号被拒绝");

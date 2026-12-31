@@ -13,12 +13,15 @@ internal sealed partial class ScreeningClient(Func<BackgroundRequest, Cancellati
     public Task<HongKongStatus?> HongKongAsync(CancellationToken token) =>
         AskAsync<HongKongStatus>(new(Operation.GetHongKong), token);
 
-    public async Task RunScreenAsync(bool hongKong, CancellationToken token)
+    /// <summary>返回 false 表示已有同一任务在执行或等待重试，本次没有新提交。</summary>
+    public async Task<bool> RunScreenAsync(bool hongKong, CancellationToken token)
     {
         var reply = await send(new(WorkerProtocol.Version, Guid.NewGuid(), "RunNow", ScreeningProtocol.PluginId, hongKong ? "screen-hk" : "run-screening"), token);
         if (reply.Code is "UnknownJob" or "PlanNotFound" or "NotFound" or "JobUnavailable")
             throw new ScreeningException(hongKong ? "请先在任务中心添加“同步港交所目录与富途港股筛选”计划，可保持暂停。" : "请在任务中心添加“运行价值红利筛选”计划，可保持暂停。");
-        if (reply.Code is not ("Accepted" or "AlreadyRunning" or "Ok")) throw Failure(reply.Code);
+        if (reply.Code == "AlreadyRunning") return false;
+        if (reply.Code is not ("Accepted" or "Ok")) throw Failure(reply.Code);
+        return true;
     }
 
     public async Task<string> QueueFilingsAsync(string id,string? code,CancellationToken token)

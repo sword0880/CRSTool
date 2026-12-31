@@ -16,7 +16,7 @@ internal static class Program
     private static readonly StockRow Second = new("000001.SZ", "=测试,\"银行\"", true, true, false, "银行", 2);
     private static readonly RunSummary Summary = new("sample-1", new(2027, 5, 6), "value-dividend-cn-v1", 3, 2,
         1, false, [new("R5", 0, 1), new("R7", 0, 0)], [], new() { ["MinYield"] = 0.04m }, "年报覆盖不足");
-    private static bool deny, wrongRun, duplicate, noData;
+    private static bool deny, wrongRun, duplicate, noData, screenBusy, hkAutomated;
     private static int saves;
     private static ScreeningRequest? lastRows;
     private static string? lastScreenJob;
@@ -111,6 +111,11 @@ internal static class Program
         Click(view.RunScreen);
         Check(lastScreenJob == "screen-hk" && Equals(view.RunScreen.ToolTip, "同步并筛选港股")
             && view.RunScreen.Content is System.Windows.Shapes.Path, "切换港股保留图标并更新提示和任务");
+        Check(view.Status.Text.Contains("已提交港股行情同步"), "港股提交成功提示");
+        screenBusy = true;
+        Click(view.RunScreen);
+        Check(view.Status.Text.Contains("等待重试") && !view.Status.Text.Contains("已提交"), "已有在等重试的任务时不提示已提交");
+        screenBusy = false;
         view.Market.SelectedIndex = -1;
         Check(view.Market.SelectedIndex == 1 && view.Stocks.Items.Count == 1, "取消单选仍保留当前港股清单");
         Check(view.PortfolioTab.Visibility == Visibility.Visible && view.Stocks.Items.Count == 1 &&
@@ -125,6 +130,20 @@ internal static class Program
         OpenEvidence(view);
         Check(view.SecurityTitle.Text.Contains("HK.00700") && view.Checklist.Items.Count == 13 &&
             view.EventTab.Visibility == Visibility.Collapsed, "港股检查表和报价证据");
+        Click(view.Back);
+        view.Scope.SelectedIndex = 1;
+        Check(view.FailedRule.Visibility == Visibility.Visible && view.FailedRule.Items.Cast<ComboBoxItem>()
+            .Any(i => (string?)i.Tag == "H14") && view.FailedRule.Items.Cast<ComboBoxItem>().All(i => i.Tag is null or string { Length: > 0 } and not ['R', ..]),
+            "港股淘汰规则只列 H 规则");
+        view.FailedRule.SelectedIndex = view.FailedRule.Items.Cast<ComboBoxItem>().ToList().FindIndex(i => (string?)i.Tag == "H14");
+        Check(lastRows?.Filter is { Scope: RowScope.Excluded, FailedRule: "H14" }, "按港股财报规则过滤淘汰股");
+        hkAutomated = true;
+        view.Scope.SelectedIndex = 0;
+        OpenEvidence(view);
+        Check(view.Checklist.Items.Count == 10 && view.Checklist.Items.Cast<object>().All(i =>
+            i.GetType().GetProperty("Guide")!.GetValue(i) is CheckGuide { Item: not (CheckItem.Profitability or CheckItem.CashFlow or CheckItem.Payout) }),
+            "财报规则已判定的项目不再列入人工检查");
+        hkAutomated = false;
         view.FilingTab.IsSelected=true;
         Check(view.FilingRows.Items.Count==1 && view.FilingHint.Text.Contains("一致"),"港股未依赖行情读取核实内容");
         Click(view.VerifyStock);
@@ -177,7 +196,7 @@ internal static class Program
         if (request.Command == "RunNow" && request.JobId is "run-screening" or "screen-hk")
         {
             lastScreenJob = request.JobId;
-            return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version, request.RequestId, "Accepted"));
+            return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version, request.RequestId, screenBusy ? "AlreadyRunning" : "Accepted"));
         }
         var query = JsonSerializer.Deserialize<ScreeningRequest>(request.Payload!, ScreeningProtocol.Json)!;
         var write = query.Operation is Operation.SaveManualCheck or Operation.RemoveHolding or Operation.QueueFilings;
@@ -195,7 +214,9 @@ internal static class Program
             case Operation.GetHongKongPortfolio:
                 return Ok(new ShadowPortfolio("HK-sample", Summary.AsOf, [new(new("HK.00700", "样本", false, true, false, Rank: 1))]));
             case Operation.GetRows when query.RunId == "HK-sample":
-                return Ok(new RowPage(query.RunId, 0, 1, [new("HK.00700", "样本", false, true, false, Rank: 1)]));
+                lastRows = query;
+                return Ok(new RowPage(query.RunId, 0, 1, [new("HK.00700", "样本", false, true, false, Rank: 1,
+                    Automated: hkAutomated ? [CheckItem.Profitability, CheckItem.CashFlow, CheckItem.Payout] : null)]));
             case Operation.GetCoverage: return Ok(new[] { new Coverage("年报", 34, 1) });
             case Operation.GetPortfolio: return Ok(new ShadowPortfolio("initial", Summary.AsOf, [new(First, null),
                 new(Second, new(ExitReason.RiskWarning, "风险警示", DateTimeOffset.UtcNow))]));

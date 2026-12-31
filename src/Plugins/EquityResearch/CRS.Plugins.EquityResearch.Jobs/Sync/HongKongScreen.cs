@@ -98,13 +98,15 @@ internal static class HongKongScreen
         catch (OperationCanceledException) { await save(db => db.SetHongKongState(State("Cancelled"))); throw; }
     }
 
+    internal static readonly string[] QuoteRules = ["H1", "H2", "H3", "H4", "H5"];
+
     internal static (StockRow Stock, Evidence Card) Evaluate(string id, DateOnly date, string code, string name,
-        HongKongQuote? q, DateTimeOffset now)
+        HongKongQuote? q, DateTimeOffset now, HongKongFacts? facts = null)
     {
         var listed = q?.Listed is { } l ? LocalDate(l) : (DateOnly?)null;
         var valid = q is { Status: "NORMAL", Price: > 0, Updated: { } u } && u <= now.AddMinutes(1) && LocalDate(u) == date;
         static Outcome Test(bool? value) => value switch { null => Outcome.Missing, true => Outcome.Pass, false => Outcome.Fail };
-        RuleFact[] rules =
+        RuleFact[] quoteRules =
         [
             new("H1", !valid && q?.Status is "SUSPENDED" or "DELISTED" ? Outcome.Fail : valid ? Outcome.Pass : Outcome.Missing,
                 q?.Price, q?.Status switch { "SUSPENDED" => "停牌", "DELISTED" => "已退市", _ => valid ? "同日报价（港元）" : "无同日有效报价" }),
@@ -115,10 +117,20 @@ internal static class HongKongScreen
             new("H6", Outcome.NotApplicable, q?.Pb, "市净率列示，人工核实行业与资产质量"),
             new("H7", Outcome.NotApplicable, q?.Turnover, "当日成交额（港元），20 日流动性另核")
         ];
-        var first = rules.FirstOrDefault(r => r.Outcome is Outcome.Fail or Outcome.Missing);
-        var reason = first is null ? "待人工排雷" : (first.Outcome == Outcome.Missing ? "缺数据 · " : "未通过 · ") + first.Reason;
-        var stock = new StockRow(code, name, false, first is null, false, DividendYield: q?.Yield, PeTtm: q?.Pe, PbMrq: q?.Pb,
-            Reason: reason, MarketCap: q?.MarketCap, Turnover: q?.Turnover, Updated: q?.Updated);
+        var quoteFail = quoteRules.FirstOrDefault(r => r.Outcome is Outcome.Fail or Outcome.Missing);
+        // 财报规则只对行情初筛通过的证券取数。未同步时标为未采集，不当作缺失或通过。
+        var report = quoteFail is null && facts is not null ? HongKongRules.Evaluate(facts, date, q?.Yield)
+            : HongKongRules.NotCollected(quoteFail is null ? "港股年报与分红尚未同步" : "行情初筛未通过，未请求财报");
+        RuleFact[] rules = [.. quoteRules, .. report.Rules];
+        // 财报规则的“不通过”自动淘汰；缺数据只保留在人工检查中，避免字段缺口误删证券。
+        var first = quoteFail ?? report.Rules.FirstOrDefault(r => r.Outcome == Outcome.Fail);
+        var gaps = report.Rules.Count(r => r.Outcome == Outcome.Missing);
+        var reason = first is not null
+            ? (first.Outcome == Outcome.Missing ? "缺数据 · " : "未通过 · ") + (first.RuleId.Length > 2 || first.RuleId[1] > '5' ? first.RuleId + " " : "") + first.Reason
+            : report.Collected ? gaps == 0 ? "财报规则通过，余项待人工" : $"财报缺 {gaps} 项，待人工排雷" : "待人工排雷";
+        var stock = new StockRow(code, name, report.Financial, first is null, report.Cycle, DividendYield: q?.Yield, PeTtm: q?.Pe, PbMrq: q?.Pb,
+            Payout: report.Payout, TroughYield: report.Trough, Reason: reason, MarketCap: q?.MarketCap, Turnover: q?.Turnover,
+            Updated: q?.Updated, Automated: report.Automated.Length == 0 ? null : report.Automated);
         return (stock, new(id, code, rules, [], [], [], q?.Price, listed));
     }
 }

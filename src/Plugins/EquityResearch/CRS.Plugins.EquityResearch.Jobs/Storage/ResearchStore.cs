@@ -50,6 +50,9 @@ internal sealed partial class ResearchStore : IDisposable
                 CREATE TABLE IF NOT EXISTS hk_status(
                     id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS hk_fundamental(
+                    code TEXT PRIMARY KEY, retrieved_utc TEXT NOT NULL, facts TEXT NOT NULL
+                ) WITHOUT ROWID;
                 CREATE TABLE IF NOT EXISTS holding_exit(
                     run_id TEXT NOT NULL, code TEXT NOT NULL, reason TEXT NOT NULL,
                     evidence TEXT NOT NULL, recorded_utc TEXT NOT NULL,

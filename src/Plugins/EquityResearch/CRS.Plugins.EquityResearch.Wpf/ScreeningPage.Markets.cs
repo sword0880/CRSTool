@@ -47,17 +47,29 @@ internal partial class ScreeningPage
         if (!PortfolioTab.IsSelected && !ChangeTab.IsSelected) Sections.SelectedIndex = 0;
         Scope.IsEnabled = true;
         Scope.SelectedIndex = 0;
-        FailedRule.SelectedIndex = 0;
+        SetFailedRules();
         FailedRule.Visibility = Visibility.Collapsed;
         CycleOnly.IsChecked = false;
         RunScreen.ToolTip = HongKong ? "同步并筛选港股" : "运行 A 股筛选";
         SearchText.Text = "";
         search = null;
-        CycleOnly.Visibility = HongKong ? Visibility.Collapsed : Visibility.Visible;
         MarketTitle.Text = HongKong ? "港元股票共" : "共";
         EligibleTitle.Text = HongKong ? "行情初筛" : "入选";
         SetStockColumns();
         RefreshData();
+    }
+
+    // 只列会淘汰证券的自动规则。港股 H6、H7、H11 仅列示，H15 只标记复核。
+    private void SetFailedRules()
+    {
+        FailedRule.SelectionChanged -= FilterChanged;
+        FailedRule.Items.Clear();
+        FailedRule.Items.Add(new ComboBoxItem { Content = "所有淘汰规则" });
+        var rules = HongKong ? new[] { 1, 2, 3, 4, 5, 8, 9, 10, 12, 13, 14 }.Select(i => $"H{i}")
+            : Enumerable.Range(1, 14).Except([11, 13]).Select(i => $"R{i}");
+        foreach (var id in rules) FailedRule.Items.Add(new ComboBoxItem { Content = Display.Rule(id), Tag = id });
+        FailedRule.SelectedIndex = 0;
+        FailedRule.SelectionChanged += FilterChanged;
     }
 
     private string? search;
@@ -82,8 +94,13 @@ internal partial class ScreeningPage
     private async void RunScreenClick(object sender, RoutedEventArgs e) =>
         await ExecuteAsync("正在提交筛选任务…", async token =>
         {
-            await client.RunScreenAsync(HongKong, token);
-            Message(HongKong ? "已提交港股同步，任务中心可查看进度。完成后点击刷新读取清单。" :
+            if (!await client.RunScreenAsync(HongKong, token))
+            {
+                // 上次失败后的重试也占用同一任务，未到重试时间不会立即执行。
+                Message("该任务已在执行或等待重试，本次未重新提交。可在任务中心查看；需要立即执行时，先取消该任务再运行。", true);
+                return;
+            }
+            Message(HongKong ? "已提交港股行情同步，任务中心可查看进度。完成后运行“同步港股年报与分红并复筛”，再点击刷新。" :
                 "已按已下载数据提交 A 股筛选，任务完成后请刷新。");
         });
 
@@ -96,7 +113,7 @@ internal partial class ScreeningPage
             "AuthorizationFailed" or "NotConfigured" or "PermissionDenied" =>
                 "富途行情未授权或未启用。请在设置核对 AppKey、公钥和 quote:read 权限后重新同步。",
             "Running" => $"港股同步中，已请求 {state.Processed} / {state.Securities} 只。",
-            "Succeeded" => "按富途 TTM 股息率降序排列。初筛通过后须核对财报、流动性与分红。",
+            "Succeeded" => "按富途 TTM 股息率降序排列。财报规则已判定的项目不再列入人工检查，其余项目和流动性仍需核对。",
             "RateLimited" => "来源限流，待冷却后再同步。",
             "InsufficientCoverage" or "MissingFields" => "同日报价覆盖不足或缺少估值字段，未生成新清单。",
             _ => $"本次同步未完成（{state.Status}），请检查任务中心。"
@@ -131,7 +148,8 @@ internal partial class ScreeningPage
             AsOf.Text = $"目录获取日 {summary.AsOf:yyyy-MM-dd}    ·    港股    ·    未筛选";
             Counts.ItemsSource = null;
         }
-        Parameters.Text = "港元主板与创业板 · 上市满 3 年 · " + Parameters.Text + " · PB 和当日成交额仅列示";
+        Parameters.Text = "港元主板与创业板 · 上市满 3 年 · " + Parameters.Text + " · PB 和当日成交额仅列示" +
+            (summary.RuleVersion == "hk-value-v1" ? " · 本批次未含财报规则" : " · 财报规则只淘汰“不通过”，缺数据转人工");
         if (state.Status != "Succeeded")
         {
             Notice.Visibility = Visibility.Visible;

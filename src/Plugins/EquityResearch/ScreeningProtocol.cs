@@ -46,7 +46,7 @@ internal sealed record StockRow(string Code, string Name, bool IsFinancial, bool
     string? Industry = null, int? Rank = null, decimal? Discount = null, decimal? DividendYield = null,
     decimal? PeTtm = null, decimal? PbMrq = null, decimal? Payout = null, decimal? TroughYield = null,
     string? Reason = null, decimal? MarketCap = null, decimal? Turnover = null,
-    DateTimeOffset? Updated = null, int Reviewed = 0, int Concerns = 0);
+    DateTimeOffset? Updated = null, int Reviewed = 0, int Concerns = 0, CheckItem[]? Automated = null);
 internal sealed record HongKongStatus(string Status, int Securities, int Processed, DateTimeOffset Attempted,
     RunSummary? Run = null);
 internal sealed record Evidence(string RunId, string Code, RuleFact[] Rules, CashEvent[] Events,
