@@ -2,6 +2,8 @@
 
 [已确认方案](../architecture/DESKTOP_REDESIGN_PLAN.md) · [真实窗口与插件截图](../validation/DESKTOP_UI_ACCEPTANCE.md)
 
+新财务页面的设计评审可参阅 [unslop-dashboard 对照稿与取舍](../architecture/DESKTOP_REDESIGN_PLAN.md#方案-02--财务看板概念稿)。优先核对改版前后的内容与操作，再评审金额层级、对齐和图表。提案配色仅供比较，正式窗口仍采用下列共享资源。
+
 ## 桌面工作区
 
 - 按内容优先级分配空间。首行交代范围和操作，第二层展示汇总或筛选，余下高度给主表或图表。详情、分页和确认按钮保留在滚动区外。只在需要独立交互边界时使用容器，连续数据优先用 UiDivider 分隔。

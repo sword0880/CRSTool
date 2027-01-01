@@ -101,6 +101,7 @@ function chart(){
   return `<polyline points="${data.map((v,i)=>x(i/144)+','+y(v)).join(' ')}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-dasharray="${dash}"/><circle cx="${x(1)}" cy="${end}" r="3.5" fill="${color}"/>`+text(w-62,end+4,label(last),dash?'#536477':color,'start');
  }
  el.innerHTML=`<svg width="${w}" height="${h}" font-family="Segoe UI, Microsoft YaHei UI" font-size="12">${lines+axis+(nav?'':line(benchmark,'#8491a1','6 4'))+line(portfolio,'#086b68','0')}<path id="marker" stroke="#8a969e" stroke-dasharray="3 3"/></svg><output hidden></output>`;
+ window.stylePreviewChart?.(el, h);
  const tip=el.querySelector('output');
  el.onpointermove=e=>{
   const pos=e.clientX-el.getBoundingClientRect().left;
@@ -149,6 +150,7 @@ function render(){
  main.innerHTML=heading();
  if(state.value==='normal'){
   main.insertAdjacentHTML('beforeend',({performance,trades,overview})[page.value]());
+  window.stylePreviewPage?.();
   if($('.plot')){observer=new ResizeObserver(chart);observer.observe($('.plot'));chart()}
   if($('.details'))selectTrade($('tr[data-index="3"]'));
  }else{

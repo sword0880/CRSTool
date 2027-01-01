@@ -1,0 +1,135 @@
+/* 提案 02：沿用原稿控件和结构，按 Fintrack 的对比度、间距与层级组织信息。 */
+:root{
+ --aside:208px;--ink:#15161a;--hint:#626772;--line:#e5e7eb;--soft:#f8f9fb;
+ --accent:#194afb;--active:#143fc9;--tint:#eff3ff;--chart:#3566f4;--teal:var(--chart);
+ --gain:#bb303b;--loss:#087456;--side:linear-gradient(105deg,#fbf9f7,#f6f6fb);
+ --digits:"Geist","Segoe UI Variable","Segoe UI","Microsoft YaHei UI",sans-serif;
+ font:14px/1.45 var(--digits);
+}
+body{min-width:0;min-height:0;grid-template-rows:52px minmax(0,1fr) 32px}
+header,footer{background:white}
+header{position:relative;border:none}
+header:after{content:"";position:absolute;inset:auto 0 0 var(--aside);height:1px;background:var(--line)}
+.brand,nav{background:var(--side);border:none}
+.brand{height:100%;padding-left:12px;gap:8px;font-size:17px}
+.brand img{width:28px}
+.demo{margin-left:24px;gap:12px}
+.demo i{font-style:normal}
+.demo select{height:30px;background:var(--soft);border:none;border-radius:8px;padding:0 8px;color:var(--ink)}
+.chrome{color:var(--hint)}
+nav{padding:4px 12px 12px}
+nav small{margin:20px 12px 8px;color:var(--hint)}
+nav button{height:36px;padding:0 12px;gap:12px;font-weight:500;color:#313238}
+nav button[aria-current]{background:linear-gradient(100deg,#efedea,#eaeaf0);color:var(--ink);font-weight:600}
+nav button[aria-current] svg.icon{color:var(--ink);background:none}
+nav button[data-page] svg.icon{width:22px;height:22px;padding:3px;color:white;border-radius:6px;background:#303239;stroke-width:1.8}
+nav button[data-page=performance] svg.icon{background:linear-gradient(#4974ff,#194afb)}
+nav button[data-page=trades] svg.icon{background:linear-gradient(#fa883c,#de5c10)}
+nav button:not([data-page]) svg.icon{margin:0 2px;color:var(--hint)}
+.tools{padding-top:8px}
+footer{color:var(--hint);padding:0 20px}
+footer strong{background:var(--soft);border-radius:4px;padding:0 6px;color:var(--ink)}
+main{min-width:0;padding:0 24px 24px;scrollbar-width:thin}
+button,select{border-radius:8px;gap:6px;height:36px;border-color:var(--line);font-weight:500;font-size:13px}
+button:disabled{opacity:.52;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+button.primary{background:linear-gradient(#3964ff,#194afb);border:1px solid var(--active);padding:0 16px;font-weight:500}
+button.link{color:var(--hint);padding:0 4px}
+button.link:hover{color:var(--active)}
+svg.icon{stroke-width:1.5}
+.bar{min-height:72px;height:auto;padding:16px 0;gap:12px;flex-wrap:wrap}
+h1{font-size:20px;letter-spacing:-.04em;font-weight:600}
+h2{font-size:16px;font-weight:600}
+.controls{gap:6px;flex-wrap:wrap}
+.controls button:not(.primary){border:0;padding:0 8px}
+.controls button:nth-child(-n+3){background:var(--soft)}
+.controls button:not(.primary):hover,.tabs button:hover{background:#eef0f4}
+.controls button[data-action=export]{order:1}
+.controls button.primary{order:2}
+.tabs{height:48px;gap:4px;overflow-x:auto;scrollbar-width:thin;border:0;padding-bottom:12px}
+.tabs button,.tabs button:hover{height:34px;padding:0 12px;border:0;border-radius:8px}
+.tabs .current,.tabs button:hover{background:#f1f2f5;color:var(--ink)}
+.kpis{height:auto;gap:12px;border:none;grid-template-columns:1.2fr 1.06fr .93fr 1fr;margin:8px 0 16px}
+.kpis>div,.kpis>button,.kpis>:first-child{border:1px solid var(--line);border-radius:16px;padding:16px 20px;min-width:0}
+.kpis label{font:500 14px/20px var(--digits);gap:8px}
+.kpis label .icon{width:18px;height:18px}
+.kpis strong,.kpis .words{font:600 clamp(24px,2.36vw,38px)/1.2 var(--digits);letter-spacing:-.045em;margin-top:8px;white-space:nowrap}
+.kpis .words{font-size:22px;color:var(--warn)}
+.kpis>button label .icon:last-child{margin-left:auto}
+.kpis>div:first-child strong{font-size:clamp(26px,2.65vw,38px)}
+.kpis>div{align-self:stretch;display:flex;flex-direction:column;justify-content:space-between}
+.trend{border:1px solid var(--line);border-radius:16px;padding:0 20px;display:flex;flex-direction:column;flex:1 0 auto;min-height:280px}
+.row{min-height:60px;height:auto;gap:12px;flex-wrap:wrap}
+.segment{border:0;border-radius:8px;background:#f1f3f7;padding:4px}
+.segment button{height:24px;border-radius:6px}
+.segment .current{box-shadow:0 1px 2px #1717170a;font-weight:500}
+.legend{font-size:12px}
+.legend:before{width:16px;border-width:2px}
+.plot{min-height:clamp(168px,21vh,312px)}
+.plot polyline:last-of-type{stroke:var(--chart)}
+.plot circle:last-of-type{fill:var(--chart);stroke:white;stroke-width:2;r:5}
+.plot text:last-of-type{fill:var(--active);font-weight:600}
+.plot output{border-radius:10px;z-index:2}
+.caption{border:0;padding:12px 0 16px}
+.grid{border:1px solid var(--line);border-radius:12px}
+.grid.short{max-height:none;flex:none}
+th,td{height:44px;padding:0 16px}
+th{height:36px;color:var(--hint);background:var(--soft)}
+tbody tr:last-child td{border-bottom:0}
+td{font-size:14px;font-variant-numeric:tabular-nums}
+td:first-child,td:nth-child(4){font-weight:600}
+.weight{width:48px;display:inline-block;height:6px;border-radius:4px;background:linear-gradient(90deg,var(--chart) var(--share),#e9eef9 var(--share));margin:0 12px 2px 0}
+.buy,.sell,.done,.pending{font-size:12px;border-radius:6px;padding:4px 8px;color:var(--active);background:#eef3ff}
+.sell{background:#f1f2f5;color:#454a58}
+.done{color:var(--loss);background:#e4f8ef}
+.pending{color:var(--warn);background:#fff3d4}
+tbody tr.selected{background:var(--tint)}
+.details{border:0;padding:16px 4px 0}
+@media(max-width:1220px){
+ :root{--aside:176px}
+ main{padding:0 16px 16px}.demo{margin-left:16px}
+ .controls,.tabs{gap:4px}.tabs button,.tabs button:hover{padding:0 8px}
+ .bar button,.controls button:not(.primary){padding:0 6px;font-size:12px}
+ .kpis>div,.kpis>button,.kpis>:first-child{padding:16px 12px}
+ .kpis{gap:8px}.weight{display:none}
+ th,td{padding:0 8px;font-size:12px}
+}
+@media(min-width:901px) and (max-height:940px){
+ .trend{min-height:0;padding:0 16px}
+ .row{min-height:48px}.bar{min-height:64px;padding:12px 0}
+ .plot{min-height:160px}.caption{padding:8px 0 12px}
+ .kpis>div,.kpis>button,.kpis>:first-child{padding:12px 16px}
+ td{height:36px}th{height:32px}
+ main{padding-bottom:12px}
+}
+@media(min-width:901px) and (max-width:1039px){
+ :root{--aside:152px}
+ .kpis strong,.kpis>div:first-child strong{font-size:21px}
+ .kpis label{font-size:12px}
+}
+@media(max-width:900px){
+ body{grid-template-rows:auto minmax(0,1fr) auto}
+ header{flex-wrap:wrap}.brand{background:white;width:auto;height:48px}.demo{margin:0 12px 0 auto;gap:6px}
+ .demo span{font-size:11px}.chrome{display:none}
+ .shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+ nav,.fold nav{display:flex;flex-direction:row;overflow-x:auto;padding:4px 12px;scrollbar-width:thin}
+ nav section:first-child,.tools{display:flex;flex:none;overflow:visible;gap:4px;border:0;padding:0}
+ nav small{display:none}nav button,.fold nav button{width:auto;padding:0 12px}
+ .bar{min-height:56px}.controls{margin:0}.row{gap:8px;padding:8px 0}
+ .trend{padding:0 12px}.kpis{grid-template-columns:1fr 1fr}
+ .details{gap:12px}.grid{min-height:184px}
+ footer{padding:8px 12px;font-size:11px}footer span+span{margin-left:8px;padding-left:8px}
+}
+@media(max-width:590px){
+ .demo span{max-width:48px;line-height:1.4}.demo i{display:none}.demo select{padding:0 2px;font-size:11px}
+ .brand,.fold .brand{padding:0;gap:4px;font-size:14px}.brand img{width:20px}
+ main{padding:0 12px 12px}
+ .trend .legend.push{margin-left:0}.trend .row .link{margin-left:auto}
+ .trend .segment{margin-left:auto}.trend .row h2{flex:1 0 42%}
+ .kpis>div,.kpis>button,.kpis>:first-child{padding:12px}
+ .kpis label{font-size:12px;gap:4px}
+ .kpis strong,.kpis>div:first-child strong,.kpis .words{font-size:clamp(18px,5.5vw,24px)}
+ .caption{font-size:11px}
+ .grid{overflow:auto}.bar{gap:8px}
+ .details{max-height:26vh;overflow:auto}
+}
