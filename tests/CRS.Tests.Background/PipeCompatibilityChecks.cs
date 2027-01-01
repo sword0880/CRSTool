@@ -8,9 +8,22 @@ using CRS.Plugins.XueqiuWatch.Jobs;
 internal static class PipeCompatibilityChecks
 {
     public static async Task RunAsync(string package,bool includePlugins=false,bool checkXueqiu=false,bool checkOriginalPage=false,
-        string? pluginPackage = null, bool seedDirectory = false, bool seedStorage = false)
+        string? pluginPackage = null, bool seedDirectory = false, bool seedStorage = false) =>
+        await RunIsolatedAsync(package, Path.Combine(Path.GetTempPath(),"CRS.PipeCompatibility",Guid.NewGuid().ToString("N")),
+            includePlugins, checkXueqiu, checkOriginalPage, pluginPackage, seedDirectory, seedStorage);
+
+    internal static async Task RunUpgradeAsync(string published, string host, string merged)
     {
-        var root=Path.Combine(Path.GetTempPath(),"CRS.PipeCompatibility",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
+        var root = Directory.CreateTempSubdirectory("CRS-Xueqiu-Upgrade-").FullName;
+        var probe = new XueqiuRestartChecks();
+        foreach (var package in new[] { published, host, merged, merged })
+            await RunIsolatedAsync(package, root, true, false, false, null, false, false, probe);
+    }
+
+    private static async Task RunIsolatedAsync(string package, string root, bool includePlugins, bool checkXueqiu,
+        bool checkOriginalPage, string? pluginPackage, bool seedDirectory, bool seedStorage, XueqiuRestartChecks? probe = null)
+    {
+        Directory.CreateDirectory(root);
         var plugins=Path.Combine(root,"empty-plugins");Directory.CreateDirectory(plugins);
         var trust=Path.Combine(root,"empty-trust.json");File.WriteAllText(trust,"[]");
         if (includePlugins)
@@ -69,7 +82,7 @@ internal static class PipeCompatibilityChecks
         var stdout=process.StandardOutput.ReadToEndAsync();var stderr=process.StandardError.ReadToEndAsync();
         try
         {
-            using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(checkOriginalPage ? 150 : checkXueqiu ? 45 : 20));var client=new BackgroundPipeClient(pipe);
+            using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(checkOriginalPage ? 150 : checkXueqiu || probe != null ? 45 : 20));var client=new BackgroundPipeClient(pipe);
             while(true)
             {
                 if(process.HasExited)throw new Exception("隔离宿主退出："+(await stderr));
@@ -91,6 +104,8 @@ internal static class PipeCompatibilityChecks
                         Console.WriteLine($"Overview {elapsed.ElapsedMilliseconds - healthyAt} ms");
                         Console.WriteLine($"PASS 宿主 {response.Health.WorkerVersion} 与{(pluginPackage is null ? "同包" : "独立发行包")}插件，国家队已启动并通过隔离数据库概览查询。");
                         phase="Xueqiu";
+                        if (probe != null)
+                            await probe.VerifyAsync(client, response, package, Path.Combine(root, "data"), deadline.Token);
                         if (checkXueqiu)
                         {
                             if (response.Plugins?.Any(x => x.PluginId == "crs.xueqiu-watch" && x.State == "Started") != true)

@@ -2,6 +2,25 @@
 
 Visual Studio 的 `tests → Plugin` 对应 `tests/Plugin`，包含插件宿主和业务插件专项测试。`Plugin/Fixtures` 存放可编译的 Worker 测试插件，共享样本仍从 `tests/fixtures` 读取。
 
+## 雪球后台跨版本验收
+
+仅使用受信构建目录。先按[发行验收记录](../docs/validation/RELEASE_ACCEPTANCE.md#雪球后台升级与恢复候选)核对三个包，分别为已发布 Worker、包含查名路由的新 Worker 和基于该新宿主合并雪球增量后的完整目录。三个摘要均为各自 release.json 的独立可信 SHA-256，不能用现场文件自算值替代。测试从仓库根目录执行。
+
+```powershell
+dotnet run --project tests/CRS.Tests.Installer -c Release -- --xueqiu-upgrade $old $oldHash $hostPackage $hostHash $merged $mergedHash
+if ($LASTEXITCODE) { throw '安装器事务失败，停止进程验收。' }
+dotnet run --project tests/CRS.Tests.Background -c Release -- --xueqiu-restart-upgrade $old $hostPackage $merged
+if ($LASTEXITCODE) { throw '跨版本重启验收失败。' }
+foreach ($package in $hostPackage, $merged) {
+    dotnet run --project tests/CRS.Tests.Background -c Release --no-build -- --xueqiu-private-data $package
+    if ($LASTEXITCODE) { throw '雪球私有管道验收失败。' }
+}
+dotnet run --project tests/CRS.Tests.Background -c Release --no-build -- --cold-recovery-package $merged
+if ($LASTEXITCODE) { throw '冷备验收失败。' }
+```
+
+安装器测试用模拟服务平台、真实目录切换和事务日志。重启测试用同一个新建的临时数据目录和不同的私有管道，依次启动旧宿主、新宿主、增量合并包，再重启一次合并包。每次结束只终止本试验启动的控制台进程树。仅写合成作者与暂停计划，不传入已安装服务目录、真实密钥、Cookie 或账户。独立的私有管道测试每次都使用全新目录，以便检查未配置线路时的拒绝行为。
+
 ## 文档与数据库回归
 
 - 原生仓储使用 `dotnet run --project tests/CRS.Tests.PostgreSql -c Release -- native`。只在本机专用 PostgreSQL 17 测试实例运行，地址为 `127.0.0.1:56339`，角色为 `crstest`，需允许建库并使用 SCRAM。临时口令由当前进程环境变量 `CRS_TEST_PG_PASSWORD` 提供，不写入脚本或参数。测试新建随机数据库和临时目录，使用合成 IBKR 样本，并对照 SQLite 结果。整库副本只验证同实例复制，未验证跨实例灾备。

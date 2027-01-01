@@ -29,7 +29,8 @@ internal static class XueqiuPrivateDataChecks
         var denied = await client.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(),
             WorkerProtocol.PrivatePluginData, WatchProtocol.PluginId, WatchProtocol.LeadJobId,
             Payload:WatchProtocol.Encode(nickname)), token);
-        Require(denied.Code=="JobUnavailable" && denied.Payload==null, "未保存路线不能静默直连");
+        Require(denied.Code=="JobUnavailable" && denied.Payload==null,
+            $"未保存路线须拒绝查名，期望 JobUnavailable 且无正文，实际 {denied.Code}，有正文={denied.Payload != null}");
         // 只在隔离的临时服务中创建暂停计划，不排程、不触发采集。
         var added = await client.SendAsync(new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(),
             WorkerProtocol.AddPluginPlan, WatchProtocol.PluginId, WatchProtocol.LeadJobId,

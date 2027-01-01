@@ -216,6 +216,10 @@ jobs:
             $archive = (Get-ChildItem -LiteralPath $output -Filter '*.zip' -File).FullName
             Expand-VerifiedArchive $archive $delta (Get-FileHash -LiteralPath $archive).Hash
             $merged = Merge-WorkerPluginDelta $worker $delta (Join-Path $root 'worker-candidate') $env:PLUGIN_ID
+            if ($env:PLUGIN_ID -eq 'crs.xueqiu-watch') {
+              dotnet run --project tests/CRS.Tests.Background -c Release --no-restore -- --xueqiu-private-data (Join-Path $root 'worker-candidate')
+              if ($LASTEXITCODE) { throw 'Xueqiu candidate failed the isolated private pipe and routed read checks.' }
+            }
             if ($env:PLUGIN_ID -eq 'crs.equity-research') {
               $fixtures = Join-Path $root 'equity-fixtures'
               dotnet run --project tests/Plugin/CRS.Tests.EquityResearch.Jobs -c Release --no-restore -- --runner-fixtures $fixtures

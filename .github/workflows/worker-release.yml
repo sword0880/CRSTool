@@ -189,6 +189,11 @@ jobs:
         with:
           name: worker-package
           path: ${{ runner.temp }}/worker
+      - name: Verify Xueqiu private data and nickname routing inside the packaged Runner
+        shell: pwsh
+        run: |
+          dotnet run --project tests/CRS.Tests.Background -c Release --no-build -- --xueqiu-private-data (Join-Path $env:RUNNER_TEMP 'worker')
+          if ($LASTEXITCODE) { throw 'Packaged Worker does not support the Xueqiu private read contract.' }
       - name: Verify EquityResearch Parquet decoding inside the packaged Runner
         shell: pwsh
         run: |

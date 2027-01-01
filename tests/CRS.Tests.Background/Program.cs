@@ -159,6 +159,12 @@ if(args is ["--plugin-package-compatibility",var hostPackage,var separatePlugins
     await PipeCompatibilityChecks.RunAsync(hostPackage,true,pluginPackage:separatePlugins);
     return;
 }
+if(args is ["--xueqiu-restart-upgrade", ..])
+{
+    if (args.Length != 4) throw new ArgumentException("Expected published, host and merged package paths.");
+    await PipeCompatibilityChecks.RunUpgradeAsync(args[1], args[2], args[3]);
+    return;
+}
 if(args is ["--xueqiu-private-data",var xueqiuPackage]){await PipeCompatibilityChecks.RunAsync(xueqiuPackage,true,true);return;}
 if(args is ["--feed-engine"]){await FeedEngineChecks.RunAsync();return;}
 if(args is ["--xueqiu-portfolio-worker", ..])

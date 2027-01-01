@@ -32,6 +32,12 @@ Directory.CreateDirectory(root);
 var passed = 0;
 try
 {
+    if (args is ["--xueqiu-upgrade", ..])
+    {
+        if (args.Length != 7) throw new ArgumentException("Expected three package directory and digest pairs.");
+        await XueqiuUpgradeChecks.RunAsync(root, args[1], args[2], args[3], args[4], args[5], args[6]);
+        return;
+    }
     if (args is ["--directory-audit-checks"])
     {
         await InstallationDirectoryAuditChecks.RunAsync(root);
