@@ -31,7 +31,7 @@ internal static class SettingsViewChecks
             app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
             app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("pack://application:,,,/CRS.Desktop.Wpf;component/Styles/BrandPalette.xaml")});
             app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("pack://application:,,,/CRS.Desktop.Wpf;component/Styles/SharedStyles.xaml")});
-            var brandAccent = (SolidColorBrush)app.FindResource("BrandAccentBrush");
+            var brandAccent = (SolidColorBrush)app.FindResource("BrandWorkspaceActionBrush");
             Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(brandAccent.Color, Wpf.Ui.Appearance.ApplicationTheme.Light);
             var vault=new VaultInteractionChecks.FakeVault{HelloSupported=true};vault.CompleteEnrollmentAsync(true).GetAwaiter().GetResult();
             var workerLogs=new WorkerLogs();

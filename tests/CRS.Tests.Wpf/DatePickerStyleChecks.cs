@@ -100,7 +100,7 @@ internal static class DatePickerStyleChecks
         SetState(button, typeof(UIElement), UIElement.IsMouseOverProperty, false);
     }
 
-    private static void SetState(DependencyObject element, Type owner, DependencyProperty property, bool value)
+    internal static void SetState(DependencyObject element, Type owner, DependencyProperty property, bool value)
     {
         var key = owner.GetFields(BindingFlags.NonPublic | BindingFlags.Static)
             .Where(field => field.FieldType == typeof(DependencyPropertyKey))

@@ -398,7 +398,11 @@ public partial class WatchPage : UserControl
                     ToolTip = isCurrent ? "显示全部作者" : $"筛选 {name} 的原帖"
                 };
                 button.SetResourceReference(StyleProperty, "BrandButton");
-                if (isCurrent) button.SetResourceReference(ForegroundProperty, "BrandAccentDarkBrush");
+                if (isCurrent)
+                {
+                    button.SetResourceReference(ForegroundProperty, "BrandWorkspaceLabelBrush");
+                    button.SetResourceReference(BackgroundProperty, "BrandWorkspaceTagBrush");
+                }
                 button.Click += (_, _) =>
                     AuthorFilter.SelectedItem = isCurrent ? AuthorFilter.Items[0] : author;
                 MentionAuthorCounts.Children.Add(button);

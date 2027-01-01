@@ -74,8 +74,8 @@ public partial class App : System.Windows.Application
         base.OnStartup(e);
         startupAttempt = DesktopStartupConfirmation.ParseAttempt(e.Args);
         IsStartupRecovery = e.Args is [DesktopStartupConfirmation.RecoveryArgument];
-        // WPF-UI 的主按钮、导航选中与焦点色均从品牌调色板取得，禁止跟随操作系统蓝色。
-        if (Resources["BrandAccentBrush"] is System.Windows.Media.SolidColorBrush brandAccent)
+        // WPF-UI 的默认强调色跟随共享工作区操作色，避免普通操作呈现危险色。
+        if (Resources["BrandWorkspaceActionBrush"] is System.Windows.Media.SolidColorBrush brandAccent)
             Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(brandAccent.Color, Wpf.Ui.Appearance.ApplicationTheme.Light);
         // 启动向导和锁定切换不应被最后一个旧窗口关闭触发自动退出。
         ShutdownMode=ShutdownMode.OnExplicitShutdown;

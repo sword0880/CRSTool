@@ -22,7 +22,7 @@ internal static partial class WorkspaceWindowChecks
     {
         Directory.CreateDirectory(directory);
         Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(
-            ((SolidColorBrush)Application.Current.FindResource("BrandAccentBrush")).Color,
+            ((SolidColorBrush)Application.Current.FindResource("BrandWorkspaceActionBrush")).Color,
             Wpf.Ui.Appearance.ApplicationTheme.Light);
         var palette = new CRS.DesktopClient.Styles.HighContrastPalette();
         palette.Apply(true);

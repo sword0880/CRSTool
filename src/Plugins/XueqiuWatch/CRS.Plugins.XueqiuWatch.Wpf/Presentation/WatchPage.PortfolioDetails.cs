@@ -161,7 +161,7 @@ public partial class WatchPage
                     ToolTip = $"查找持有 {stock.Name}（{stock.Code}）的组合", Tag = stock.Code
                 };
                 find.SetResourceReference(StyleProperty, "UiGhostButton");
-                find.SetResourceReference(ForegroundProperty, "BrandAccentBrush");
+                find.SetResourceReference(ForegroundProperty, "BrandWorkspaceLabelBrush");
                 find.Click += FindRelatedPortfolios;
                 line.Children.Add(find);
                 Add(line);

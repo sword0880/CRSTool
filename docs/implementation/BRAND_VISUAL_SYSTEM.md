@@ -55,13 +55,19 @@
 - 认证窗口现有暖白底与橘红色是品牌基线，强调色 #C13D24；其他功能页和插件不自行定义蓝色主色。
 - 品牌色值只允许在 `src/Desktop/CRS.Desktop.Wpf/Styles/BrandPalette.xaml` 中定义，使用 `{DynamicResource BrandAccentBrush}` 等语义资源。
 - `SharedStyles.xaml` 是公共按钮、卡片、页面标题、指标卡和表格的唯一默认样式来源。局部 XAML 可以调整布局、尺寸、业务状态，但不得复制整套按钮模板或单独配置另一套主色。
-- `App.xaml` 按顺序加载 WPF-UI Light、Controls、BrandPalette、SharedStyles、HighContrastPalette。启动时使用 BrandAccentBrush 初始化 WPF-UI 全局强调色；导航、主按钮等第三方控件因此继承统一强调色。
+- `App.xaml` 按顺序加载 WPF-UI Light、Controls、BrandPalette、SharedStyles、HighContrastPalette。启动时用 BrandWorkspaceActionBrush 初始化 WPF-UI 全局操作色，品牌标记仍使用独立资源。
 - 插件通过 Application.Resources 使用相同资源；不要在插件程序集放另一份品牌调色板。
+
+## 操作按钮
+
+同一操作区只突出一个首要动作。切换编辑上下文时，原先的主操作可以降为次要操作。动态创建按钮、工具栏、表格和独立弹窗都复用共享样式。错误提示、财经涨跌与品牌导航使用各自的资源。参见[原生按钮和插件实窗](../validation/DESKTOP_UI_ACCEPTANCE.md#按钮语义与市场研究)。
 
 ## 语义角色
 | 角色 | 资源 | 用途 |
 |---|---|---|
-| 主要操作 | BrandAccentBrush | 主要按钮、激活状态、关键可点击文本 |
+| 主要操作 | BrandWorkspaceActionBrush / BrandWorkspacePressedBrush | 蓝底白字，悬停、按下时加深。原生 PrimaryAction、UiPrimaryButton、UiFinanceAction 与 Wpf.Ui 的 Primary 共用 |
+| 次要操作 | UiSecondaryButton / UiGhostButton | 中性的刷新、取消、暂停、普通查询和配置操作，沿用原有命令和权限 |
+| 不可逆操作 | UiDangerButton | 仅永久删除等危险操作使用红色，仍须走原确认流程 |
 | 聚焦与悬停 | BrandAccentDarkBrush / BrandBorderStrongBrush | 键盘焦点、悬停强调 |
 | 页面背景 | BrandCanvasBrush | 主窗口、插件承载层、设置及辅助窗口 |
 | 内容卡片 | BrandSurfaceBrush / BrandSurfaceAltBrush | 卡片、信息面板和次级表面 |
@@ -75,7 +81,7 @@
 1. 新增页面优先使用 UiPageTitle、UiSectionTitle、UiHintText、UiToolbar 和语义按钮样式。旧页面可继续使用 PageTitle、Subtitle、ActionButton、PrimaryAction。
 2. 禁止再使用旧蓝色主色 #2563EB、#EFF6FF、#DBEAFE、#F0F5FF、#1E3A8A 编写新页面；如确为金融图表序列色，应写明其数据语义。
 3. 禁止在业务页面重新创建整套 Style/ControlTemplate 用于主按钮；确需特殊控件请抽出 SharedStyles 中的语义样式。
-4. 如修改品牌颜色，仅更新 BrandPalette.xaml。WPF-UI 全局主色从 BrandAccentBrush 动态读取，不重复定义十六进制色值。
+4. 如修改品牌颜色，仅更新 BrandPalette.xaml。WPF-UI 全局操作色从 BrandWorkspaceActionBrush 读取，不重复定义十六进制色值。
 
 ## 主窗口品牌栏
 
@@ -88,7 +94,7 @@
 
 ## 验收
 - 身份认证、工作区侧栏与导航选中、概览指标卡、数据导入、历史、税务、绩效、插件管理、设置、日志窗口、任务编辑窗口视觉一致。
-- 按钮默认/悬停/按下/键盘焦点/禁用状态可辨识；主按钮白字与深橘底对比清晰。
+- 按钮默认/悬停/按下/键盘焦点/禁用状态可辨识；主按钮白字与蓝底对比清晰。
 - 表格行选中时文字可读，滚动条可拖动，长日志仍可复制；Windows Hello/TOTP/锁定/导入/计算命令不因样式变更而受影响。
 - 插件页面在主窗口导航折叠/展开、不同 DPI 与窗口尺寸下保持可用。
 - **未完成 Windows WPF 实际运行验证前，不能标记视觉验收通过。**

@@ -64,7 +64,7 @@
 | 主题 | 浅灰导航、白色数据面、细分隔线。品牌橘红用于当前导航、主操作与焦点。普通界面无渐变或装饰阴影 | `Styles/BrandPalette.xaml` 的 BrandCanvas、Surface、Text、Accent、Border 系列资源 |
 | 层级 | 中文 Microsoft YaHei UI，数字 Segoe UI 等宽数字。页名 21、区标题 15、正文 13–14、说明 12、工作台指标 19、概览指标 22–26。数字右对齐，金额与比例沿用现有精度 | `PageTitle`、`UiPageTitle`、`UiSectionTitle`、`UiBodyText`、`UiHintText`、`MetricValue` |
 | 布局 | 间距 4 / 8 / 12 / 16 / 24。标题栏 40、侧栏 182、折叠 56、状态栏最小 32。主内容边距左右 18、上下 12 | `MainWindow`、`NavigationView`、`BrandNavigationToggle`、`NavigationPageLayout` |
-| 工具区 | 控件高 32，主按钮只突出当前首要操作。窄窗优先缩短标签、收纳次要操作，必要时换行 | `UiToolbar`、`UiPrimaryButton`、`UiSecondaryButton`、`UiGhostButton`、`UiDangerButton` |
+| 工具区 | 控件高 32，主按钮只突出当前首要操作。主操作蓝色，次要操作中性，红色按钮只用于危险或不可逆操作。窄窗优先缩短标签、收纳次要操作，必要时换行 | `UiToolbar`、`UiPrimaryButton`、`UiSecondaryButton`、`UiGhostButton`、`UiDangerButton` |
 | 表格 | 表头 30–36，常规行 36，紧凑行 30–32。固定关键列，长表保留虚拟化。金额不截断，超宽时只滚动表格 | `UiReadOnlyDataGrid`、`UiDenseDataGrid`、`UiFilterableDataGrid`、`UiEditableDataGrid` |
 | 图表 | 组合青色实线、基准灰色虚线。保留起点、币种、基准口径、质量与缺口说明，浮层交互使用 LiveCharts 原生提示 | `PerformanceChartsView` 与 LiveCharts 现有序列和坐标轴。工作台复用一个图表实例切换两组投影 |
 

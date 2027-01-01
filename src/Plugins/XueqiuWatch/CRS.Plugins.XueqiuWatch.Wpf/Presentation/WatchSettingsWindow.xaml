@@ -101,10 +101,10 @@
           <WrapPanel Grid.Row="3" Margin="0,10,0,0" HorizontalAlignment="Right">
             <Button x:Name="EditSelected" Content="编辑" IsEnabled="False" Click="EditManaged" Style="{DynamicResource UiSecondaryButton}"/>
            <Button x:Name="ArchiveSelected" IsEnabled="False" Content="归档" Style="{DynamicResource UiGhostButton}" Click="ChangeArchive"/>
-            <Button x:Name="DeleteArchived" Visibility="Collapsed" IsEnabled="False" Content="永久删除" Style="{DynamicResource UiGhostButton}" Click="ChangeArchive"/>
+            <Button x:Name="DeleteArchived" Visibility="Collapsed" IsEnabled="False" Content="永久删除" Style="{DynamicResource UiDangerButton}" Click="ChangeArchive"/>
             <Button x:Name="MoveSelected" IsEnabled="False" Content="调整分组" Style="{DynamicResource UiSecondaryButton}" Click="MoveManagedPortfolios" Margin="8,0"/>
             <Button x:Name="ConfirmSelected" IsEnabled="False" Content="确认跟踪" Style="{DynamicResource UiSecondaryButton}" Click="ConfirmManagedPortfolios"/>
-            <Button x:Name="RestoreArchived" Visibility="Collapsed" IsEnabled="False" Content="恢复跟踪" Style="{DynamicResource UiPrimaryButton}" Click="ChangeArchive"/>
+            <Button x:Name="RestoreArchived" Visibility="Collapsed" IsEnabled="False" Content="恢复跟踪" Style="{DynamicResource UiSecondaryButton}" Click="ChangeArchive"/>
           </WrapPanel>
           <TextBlock Grid.Row="4" x:Name="ManageHint" Text="按 Ctrl 或 Shift 多选。仅预览中的组合可确认跟踪。"
                      Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,6,0,0"/>

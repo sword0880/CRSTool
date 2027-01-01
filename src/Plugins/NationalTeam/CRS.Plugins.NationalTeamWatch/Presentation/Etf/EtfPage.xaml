@@ -30,7 +30,17 @@
    </Border>
   </StackPanel>
   <!-- 联网采集为主入口，不再要求用户先下载文件。 -->
-  <WrapPanel x:Name="EtfQueryToolbar" Grid.Row="1" Margin="0,6,0,6"><TextBlock Text="查询范围" FontSize="12" Foreground="{DynamicResource BrandTextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/><DatePicker SelectedDateFormat="Short" SelectedDate="{Binding SyncFrom}" Width="138"/><TextBlock Text="至" VerticalAlignment="Center" Margin="8,0"/><DatePicker SelectedDateFormat="Short" SelectedDate="{Binding SyncTo}" Width="138"/><ui:Button Content="采集 / 补历史" Appearance="Primary" Command="{Binding SyncHistoryCommand}" IsEnabled="{Binding CanEditConfiguration}" ToolTipService.ShowOnDisabled="True" ToolTip="需要管理权限，当前操作结束后可采集" Margin="8,0"/><ui:Button Content="刷新" ToolTip="重新读取后台服务数据" Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}"/><ui:Button Content="取消" IsEnabled="{Binding Busy}" ToolTip="取消当前页面操作" Command="{Binding CancelCommand}" Margin="8,0"/></WrapPanel>
+  <WrapPanel x:Name="EtfQueryToolbar" Grid.Row="1" Margin="0,6,0,6"><TextBlock Text="查询范围" FontSize="12" Foreground="{DynamicResource BrandTextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/><DatePicker SelectedDateFormat="Short" SelectedDate="{Binding SyncFrom}" Width="138"/><TextBlock Text="至" VerticalAlignment="Center" Margin="8,0"/><DatePicker SelectedDateFormat="Short" SelectedDate="{Binding SyncTo}" Width="138"/><ui:Button Content="采集 / 补历史" Command="{Binding SyncHistoryCommand}" IsEnabled="{Binding CanEditConfiguration}" ToolTipService.ShowOnDisabled="True" ToolTip="需要管理权限，当前操作结束后可采集" Margin="8,0">
+    <ui:Button.Style>
+     <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+      <Style.Triggers>
+       <DataTrigger Binding="{Binding IsSelected, ElementName=ConfigurationTab}" Value="False">
+        <Setter Property="Appearance" Value="Primary"/>
+       </DataTrigger>
+      </Style.Triggers>
+     </Style>
+    </ui:Button.Style>
+   </ui:Button><ui:Button Content="刷新" ToolTip="重新读取后台服务数据" Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}"/><ui:Button Content="取消" IsEnabled="{Binding Busy}" ToolTip="取消当前页面操作" Command="{Binding CancelCommand}" Margin="8,0"/></WrapPanel>
   <TabControl Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
    <TabItem Header="ETF份额监控"><ScrollViewer Padding="0,0,12,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <!-- 限制概览表高度，表格滚动与当前页签滚动相互独立。 -->
@@ -100,7 +110,7 @@
      </StackPanel>
     </Border>
    </Grid></ScrollViewer></TabItem>
-   <TabItem Header="ETF配置与来源"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="12">
+   <TabItem x:Name="ConfigurationTab" Header="ETF配置与来源"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="12">
     <TextBlock Text="ETF目录与监控配置" FontSize="20" FontWeight="SemiBold"/>
     <TextBlock Text="内置24个观察项目默认全部监控，也可自行新增、修改和停用；停用保留历史数据。参考目录不代表已确认机构持有。采集期间保存会排队，执行情况可在任务中心查看。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,8"/>
     <WrapPanel Margin="0,8,0,12"><TextBlock Text="搜索" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBox Text="{Binding ConfigurationSearch,UpdateSourceTrigger=PropertyChanged}" Width="240" ToolTip="搜索代码、名称、市场或指数分组" AutomationProperties.Name="搜索ETF配置"/>
@@ -123,7 +133,7 @@
     <Border x:Name="ConfigurationEditor" Padding="0,12,0,0" Margin="0,12,0,0" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="0,1,0,0" Visibility="{Binding CanManage,Converter={StaticResource BooleanVisibility}}">
      <StackPanel IsEnabled="{Binding CanEditConfiguration}">
       <DockPanel Margin="0,0,0,12">
-       <ui:Button DockPanel.Dock="Right" Content="保存ETF配置" Command="{Binding SaveConfigurationCommand}" Appearance="Primary"/>
+       <ui:Button DockPanel.Dock="Right" x:Name="SaveEtfConfiguration" Content="保存ETF配置" Command="{Binding SaveConfigurationCommand}" Appearance="Primary"/>
        <TextBlock Text="{Binding ConfigurationTitle}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
       <WrapPanel><StackPanel Margin="0,0,12,12"><TextBlock Text="市场（SSE上交所 / SZSE深交所）" Margin="0,0,0,5"/><ComboBox ItemsSource="{Binding Markets}" SelectedItem="{Binding Market}" IsEnabled="{Binding IsNewConfiguration}" Width="210"/></StackPanel>

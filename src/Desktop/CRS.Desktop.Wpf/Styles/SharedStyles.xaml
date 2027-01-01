@@ -73,8 +73,8 @@
     <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
    </Border>
    <ControlTemplate.Triggers>
-    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonBorder" Property="BorderBrush" Value="{DynamicResource BrandBorderStrongBrush}"/></Trigger>
-    <Trigger Property="IsPressed" Value="True"><Setter TargetName="ButtonBorder" Property="Opacity" Value="0.72"/></Trigger>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonBorder" Property="BorderBrush" Value="{DynamicResource BrandTextMutedBrush}"/></Trigger>
+    <Trigger Property="IsPressed" Value="True"><Setter TargetName="ButtonBorder" Property="Opacity" Value="0.9"/></Trigger>
     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ButtonBorder" Property="BorderBrush" Value="{DynamicResource BrandTextPrimaryBrush}"/></Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="ButtonBorder" Property="Opacity" Value="0.45"/></Trigger>
    </ControlTemplate.Triggers>
@@ -84,6 +84,56 @@
  <!-- WPF UI 4.3.0 的模板父级可能是 DatePicker 或 ContentPresenter。按下前景色应从按钮自身读取。 -->
  <Style TargetType="ui:Button" BasedOn="{StaticResource DefaultUiButtonStyle}">
   <Style.Triggers>
+   <!-- 保留 Wpf.Ui 的图标与内容模板，操作颜色和原生主按钮使用同一组资源。 -->
+   <MultiTrigger>
+    <MultiTrigger.Conditions>
+     <Condition Property="Appearance" Value="Primary"/>
+     <Condition Property="IsEnabled" Value="True"/>
+    </MultiTrigger.Conditions>
+    <Setter Property="Background" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource BrandOnAccentBrush}"/>
+    <Setter Property="MouseOverBackground" Value="{DynamicResource BrandWorkspacePressedBrush}"/>
+    <Setter Property="MouseOverBorderBrush" Value="{DynamicResource BrandWorkspacePressedBrush}"/>
+    <Setter Property="PressedBackground" Value="{DynamicResource BrandWorkspacePressedBrush}"/>
+    <Setter Property="PressedBorderBrush" Value="{DynamicResource BrandWorkspacePressedBrush}"/>
+    <Setter Property="PressedForeground" Value="{DynamicResource BrandOnAccentBrush}"/>
+   </MultiTrigger>
+   <MultiTrigger>
+    <MultiTrigger.Conditions>
+     <Condition Property="Appearance" Value="Primary"/>
+     <Condition Property="IsEnabled" Value="True"/>
+     <Condition Property="IsMouseOver" Value="True"/>
+    </MultiTrigger.Conditions>
+    <Setter Property="Background" Value="{DynamicResource BrandWorkspacePressedBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BrandWorkspacePressedBrush}"/>
+   </MultiTrigger>
+   <MultiTrigger>
+    <MultiTrigger.Conditions>
+     <Condition Property="Appearance" Value="Primary"/>
+     <Condition Property="IsEnabled" Value="True"/>
+     <Condition Property="IsPressed" Value="True"/>
+    </MultiTrigger.Conditions>
+    <Setter Property="Background" Value="{DynamicResource BrandWorkspacePressedBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BrandWorkspacePressedBrush}"/>
+   </MultiTrigger>
+   <MultiTrigger>
+    <MultiTrigger.Conditions>
+     <Condition Property="Appearance" Value="Primary"/>
+     <Condition Property="IsEnabled" Value="True"/>
+     <Condition Property="IsKeyboardFocused" Value="True"/>
+    </MultiTrigger.Conditions>
+    <Setter Property="BorderBrush" Value="{DynamicResource BrandTextPrimaryBrush}"/>
+   </MultiTrigger>
+   <MultiTrigger>
+    <MultiTrigger.Conditions>
+     <Condition Property="Appearance" Value="Primary"/>
+     <Condition Property="IsEnabled" Value="False"/>
+    </MultiTrigger.Conditions>
+    <Setter Property="Background" Value="{DynamicResource BrandSurfaceAltBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource BrandTextSecondaryBrush}"/>
+   </MultiTrigger>
    <MultiTrigger>
     <MultiTrigger.Conditions>
      <Condition Property="IsEnabled" Value="True"/>
@@ -149,11 +199,20 @@
   </ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style x:Key="PrimaryAction" TargetType="Button" BasedOn="{StaticResource BrandButton}">
-  <Setter Property="Background" Value="{DynamicResource BrandAccentBrush}"/>
+  <Setter Property="Background" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
   <Setter Property="Foreground" Value="{DynamicResource BrandOnAccentBrush}"/>
-  <Setter Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/>
+  <Setter Property="BorderBrush" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
   <Setter Property="FontWeight" Value="SemiBold"/>
   <Setter Property="MinHeight" Value="32"/>
+  <Style.Triggers>
+   <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandWorkspacePressedBrush}"/></Trigger>
+   <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{DynamicResource BrandWorkspacePressedBrush}"/></Trigger>
+   <Trigger Property="IsEnabled" Value="False">
+    <Setter Property="Background" Value="{DynamicResource BrandSurfaceAltBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource BrandTextSecondaryBrush}"/>
+   </Trigger>
+  </Style.Triggers>
  </Style>
  <Style x:Key="PageTitle" TargetType="TextBlock"><Setter Property="FontSize" Value="21"/><Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="Margin" Value="0,0,0,8"/></Style>
  <Style x:Key="Subtitle" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource BrandTextSecondaryBrush}"/><Setter Property="Margin" Value="0,0,0,12"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
@@ -263,6 +322,10 @@
  <Style x:Key="UiSecondaryButton" TargetType="Button" BasedOn="{StaticResource BrandButton}"/>
  <Style x:Key="UiGhostButton" TargetType="Button" BasedOn="{StaticResource BrandButton}">
   <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
+  <Style.Triggers>
+   <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/></Trigger>
+   <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderThickness" Value="1"/></Trigger>
+  </Style.Triggers>
  </Style>
  <Style x:Key="UiDangerButton" TargetType="Button" BasedOn="{StaticResource BrandButton}">
   <Setter Property="Foreground" Value="{DynamicResource BrandStatusErrorBrush}"/>
@@ -362,7 +425,7 @@
  <Style x:Key="UiPluginActionIcon" TargetType="ui:SymbolIcon">
   <Setter Property="Foreground" Value="{DynamicResource BrandTextMutedBrush}"/>
   <Style.Triggers>
-   <DataTrigger Binding="{Binding IsNextEnabled}" Value="False"><Setter Property="Foreground" Value="{DynamicResource BrandAccentBrush}"/></DataTrigger>
+   <DataTrigger Binding="{Binding IsNextEnabled}" Value="False"><Setter Property="Foreground" Value="{DynamicResource BrandWorkspaceLabelBrush}"/></DataTrigger>
   </Style.Triggers>
  </Style>
  <DataTemplate DataType="{x:Type vm:ResultTable}">
@@ -462,13 +525,7 @@
   <Setter Property="Margin" Value="0,4,0,2"/>
   <Setter Property="TextWrapping" Value="Wrap"/>
  </Style>
- <Style x:Key="UiFinanceAction" TargetType="Button" BasedOn="{StaticResource UiPrimaryButton}">
-  <Setter Property="Background" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
-  <Setter Property="BorderBrush" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
-  <Style.Triggers>
-   <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandWorkspacePressedBrush}"/></Trigger>
-  </Style.Triggers>
- </Style>
+ <Style x:Key="UiFinanceAction" TargetType="Button" BasedOn="{StaticResource UiPrimaryButton}"/>
  <Style x:Key="UiFinanceMetricButton" TargetType="Button" BasedOn="{StaticResource MetricButton}">
   <Setter Property="Background" Value="{DynamicResource BrandSurfaceBrush}"/>
   <Setter Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/>
@@ -510,15 +567,7 @@
   <Setter Property="FontWeight" Value="SemiBold"/>
  </Style>
  <!-- Wpf.Ui 按钮保留原有图标、禁用与按下模板。 -->
- <Style x:Key="UiFinancePrimaryControl" TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
-  <Style.Triggers>
-   <Trigger Property="IsEnabled" Value="True">
-    <Setter Property="Background" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
-    <Setter Property="Foreground" Value="{DynamicResource BrandOnAccentBrush}"/>
-   </Trigger>
-  </Style.Triggers>
- </Style>
+ <Style x:Key="UiFinancePrimaryControl" TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}"/>
  <Style x:Key="UiFinanceAccountGrid" TargetType="DataGrid" BasedOn="{StaticResource UiReadOnlyDataGrid}">
   <Setter Property="RowStyle" Value="{StaticResource UiFinanceRow}"/>
   <Setter Property="CellStyle" Value="{StaticResource UiFinanceCell}"/>
