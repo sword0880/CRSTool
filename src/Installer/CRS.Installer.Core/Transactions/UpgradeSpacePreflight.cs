@@ -8,9 +8,30 @@ public sealed class UpgradeSpacePreflight(Func<string, long>? availableBytes = n
     private const long Reserve = 64L * 1024 * 1024;
     private readonly Func<string, long> available = availableBytes ?? (root => new DriveInfo(root).AvailableFreeSpace);
 
-    public void Check(string program, string data, PackageVerificationResult candidate, CancellationToken ct = default)
+    // 运行中的 SQLite 在事务结束时会移除回滚日志。仅重试完整测量，不能跳过文件或复用部分大小。
+    public static long MeasureRunningData(Func<long> measure, CancellationToken ct)
     {
-        var snapshot = UpgradeFiles.LiveBytes(data, ct);
+        for (var attempt = 0; ; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            try { return measure(); }
+            catch (FileNotFoundException error) when (attempt < 2 &&
+                error.FileName?.EndsWith(".db-journal", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                // 下次重新枚举。连续变化时仍阻断升级。
+            }
+        }
+    }
+
+    public void Check(string program, string data, PackageVerificationResult candidate, CancellationToken ct = default) =>
+        Check(program, data, candidate, ct, serviceRunning: false);
+
+    internal void Check(string program, string data, PackageVerificationResult candidate, CancellationToken ct,
+        bool serviceRunning)
+    {
+        var snapshot = serviceRunning
+            ? MeasureRunningData(() => UpgradeFiles.LiveBytes(data, ct), ct)
+            : UpgradeFiles.LiveBytes(data, ct);
         var staging = candidate.VerifiedFiles.Append("release.json").Sum(relative =>
         {
             ct.ThrowIfCancellationRequested();

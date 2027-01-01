@@ -9,6 +9,39 @@ internal static class UpgradeExecutionChecks
 {
     public static async Task<int> RunPreflightAsync(string root)
     {
+        var attempts = 0;
+        const string journal = "source-budgets.db-journal";
+        var size = UpgradeSpacePreflight.MeasureRunningData(() =>
+            ++attempts == 1 ? throw new FileNotFoundException("已提交", journal) : 1234L, default);
+        if (size != 1234 || attempts != 2) throw new Exception("日志消失后应重新测量完整目录。");
+        foreach (var missing in new[] { journal, "scheduler-config.db", "service-key.dpapi" })
+        {
+            attempts = 0;
+            try
+            {
+                UpgradeSpacePreflight.MeasureRunningData(() =>
+                {
+                    attempts++;
+                    throw new FileNotFoundException("缺失", missing);
+                }, default);
+                throw new Exception("不能放行缺失的文件。");
+            }
+            catch (FileNotFoundException) when (attempts == (missing == journal ? 3 : 1)) { }
+        }
+        using var cancel = new CancellationTokenSource();
+        attempts = 0;
+        try
+        {
+            UpgradeSpacePreflight.MeasureRunningData(() =>
+            {
+                attempts++;
+                cancel.Cancel();
+                throw new FileNotFoundException("已提交", journal);
+            }, cancel.Token);
+            throw new Exception("重测未响应取消。");
+        }
+        catch (OperationCanceledException) when (attempts == 1) { }
+        Console.WriteLine("PASS SQLite 临时回滚日志消失、持续变化、关键文件缺失及取消");
         const long reserve = 64L * 1024 * 1024;
         long free = reserve + 300;
         var space = new UpgradeSpacePreflight(volume => volume == "program" ? reserve + 100 : free);

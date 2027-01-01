@@ -58,7 +58,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         progress?.Report(InstallationProgressStage.Verifying);
         var preflight = spacePreflight ?? new UpgradeSpacePreflight();
         var incoming = await Verify(source, digest, ct, role: "candidate");
-        preflight.Check(program, data, incoming, ct);
+        preflight.Check(program, data, incoming, ct, serviceRunning: true);
         progress?.Report(InstallationProgressStage.PausingCleanup);
         await platform.PauseCleanupAsync(program, ct);
         using var operation = await InstallationLock.AcquireAsync(UpgradeFiles.Child(data, "maintenance.lock"), progress, maintenanceLockTimeout, ct);
@@ -90,7 +90,7 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
         progress?.ReportVersions(previous.Manifest.Version, candidate.Manifest!.Version);
         var migrationTime = ReleaseUpgradePolicy.MigrationBudget(candidate);
         var programLayout = ReleaseUpgradePolicy.ProgramLayout(candidate);
-        preflight.Check(program, data, candidate, ct);
+        preflight.Check(program, data, candidate, ct, serviceRunning: true);
         Directory.CreateDirectory(UpgradeFiles.Child(data, "maintenance"));
         if (existing is not null)
         {
