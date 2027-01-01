@@ -295,6 +295,34 @@ if ($ManagedDeployKit) {
     if ((Get-FileHash -LiteralPath $installedManager).Hash -ne (Get-FileHash -LiteralPath $ManagerPath).Hash) {
         throw '向导安装的共享管理器与构建载荷不一致。'
     }
+    if ($env:PINNED_SCM -eq 'true') {
+        # 仅在通过空机检查的一次性验收环境中，调用真实卸载入口并重装同一发行。
+        $retained = Invoke-Acceptance @('--isolated-fact-create', 'CRS.Worker.Service.v2') | Select-Object -Last 1
+        if ($retained -notmatch '^[a-f0-9]{32}$') { throw 'Missing pre-uninstall record.' }
+        & $installedManager uninstall
+        if ($LASTEXITCODE -ne 0) { throw 'Worker uninstall failed.' }
+        $deadline = [DateTimeOffset]::UtcNow.AddSeconds(30)
+        do {
+            $removed = (Get-TestScmState) -eq 'Missing' -and
+                !(Get-CimInstance Win32_Service -Filter "Name='CRSUpdateAgent'" -ErrorAction Stop)
+            if ($removed) { break }
+            Start-Sleep -Milliseconds 500
+        } while ([DateTimeOffset]::UtcNow -lt $deadline)
+        if (!$removed -or (Test-Path -LiteralPath $program) -or
+            !(Test-Path -LiteralPath (Join-Path $data 'scheduler-config.db') -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash) {
+            throw 'Uninstall did not remove both services and program while retaining data and key.'
+        }
+        $null = Invoke-TestSetup $SetupPath 'worker-reinstall.log' 0
+        Assert-InstalledWorker $Version
+        if ((Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash -or
+            (Get-Service -Name CRSUpdateAgent).Status -ne 'Running') {
+            throw 'Reinstall replaced the service key or failed to restore the agent.'
+        }
+        Invoke-Acceptance @('--isolated-fact-read', 'CRS.Worker.Service.v2', $retained)
+        if ($PreviousArchive) { Invoke-Acceptance @('--isolated-fact-read', $pipe, $fact) }
+        Write-Host 'PASS SCM uninstall and same-manifest reinstall retained encrypted records and key.'
+    }
     $kit = Join-Path $env:RUNNER_TEMP 'managed-deploy-kit'
     [IO.Compression.ZipFile]::ExtractToDirectory($ManagedDeployKit, $kit)
     $kitManager = Join-Path $kit 'installer/CRS.Installer.Windows.exe'
@@ -399,6 +427,41 @@ if ($ManagedDeployKit) {
         $hash = (Get-FileHash -LiteralPath $PluginArchive).Hash
         & $installedManager plugin-archive $PluginArchive --archive-sha256 $hash --plugin crs.xueqiu-watch --verify-only true
         if ($LASTEXITCODE -ne 0) { throw '插件增量发行校验失败。' }
+        if ($env:PINNED_SCM -eq 'true') {
+            # 先由生产入口预检，再构造占锁条件。仅打开锁被拒时短暂等待，不重跑任何事务。
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            while ($true) {
+                try {
+                    $lock = [Threading.Mutex]::new($false, 'Global\CRS.WorkerWindowsDeployment')
+                    break
+                } catch {
+                    if ($_.Exception.GetBaseException() -isnot [UnauthorizedAccessException] -or
+                        $timer.Elapsed.TotalSeconds -ge 10) { throw }
+                    Start-Sleep -Milliseconds 200
+                }
+            }
+            $held = $false
+            try {
+                try { $held = $lock.WaitOne(15000) } catch [Threading.AbandonedMutexException] { $held = $true }
+                if (!$held) { throw 'Could not establish the contention fixture.' }
+                $argsForProbe = @('plugin-archive', $PluginArchive, '--archive-sha256', $hash,
+                    '--plugin', 'crs.xueqiu-watch', '--verify-only', 'true')
+                $elapsed = [Diagnostics.Stopwatch]::StartNew()
+                $denied = & $installedManager @argsForProbe
+                if ($LASTEXITCODE -eq 0 -or ($denied -join ' ') -notmatch 'Another Windows Worker deployment' -or
+                    $elapsed.Elapsed.TotalSeconds -lt 9 -or $elapsed.Elapsed.TotalSeconds -gt 30) {
+                    throw 'A held deployment lock must cause a bounded refusal before verification.'
+                }
+                $probe = Start-Process -FilePath $installedManager -ArgumentList $argsForProbe -PassThru -WindowStyle Hidden
+                if ($probe.WaitForExit(1500)) { throw 'Contended verification did not wait for the deployment lock.' }
+            } finally {
+                if ($held) { $lock.ReleaseMutex() }
+                $lock.Dispose()
+            }
+            if (!$probe.WaitForExit(60000) -or $probe.ExitCode -ne 0) { throw 'Verification failed after lock release.' }
+            Assert-InstalledWorker $Version
+            Write-Host 'PASS SCM deployment lock bounded refusal, transient contention and unchanged Worker.'
+        }
         & $installedManager plugin-archive $PluginArchive --archive-sha256 $hash --plugin crs.xueqiu-watch
         if ($LASTEXITCODE -ne 0 -or (Read-WorkerUpgrade $data).Stage -ne 'Committed') {
             throw '插件增量升级未提交。'

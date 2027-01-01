@@ -120,7 +120,88 @@ jobs:
           & dotnet (Join-Path $fixture 'CRS.Tests.Background.dll') --storage-migration-host $fixture (Join-Path $env:RUNNER_TEMP 'storage-migration-host')
           if ($LASTEXITCODE -ne 0) { throw 'Isolated storage maintenance regression failed.' }
 
+  scm-candidate:
+    if: inputs.pinned_scm
+    runs-on: windows-latest
+    timeout-minutes: 25
+    outputs:
+      digest: ${{ steps.bundle.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore CRS.sln --locked-mode
+      - name: Build one immutable SCM host, installer and Xueqiu delta for both runners
+        id: bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testRoot = Join-Path $env:RUNNER_TEMP 'scm-build'
+          $null = New-Item -ItemType Directory $testRoot
+          $managed = $true
+          $workerVersion = '2.0.21'
+          $minimum = '2.0.20'
+          # 用本次 PR 的代码构建待验收候选包。
+          $engine = Join-Path $testRoot 'mihomo-windows-amd64-compatible-v1.19.34.zip'
+          Invoke-WebRequest 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-windows-amd64-compatible-v1.19.34.zip' -OutFile $engine
+          $workerPackage = Join-Path $testRoot 'worker-package'
+          $publish = @{ OutputDirectory = $workerPackage; MihomoArchive = $engine; WorkerBuildVersion = $workerVersion }
+          $setupOptions = @{}
+          if ($managed) {
+            $publish.SelfContained = $true
+            $publish.ManagedDeployment = $true
+            $manager = Join-Path $testRoot 'manager'
+            dotnet publish src/Installer/CRS.Installer.Windows -c Release -r win-x64 --self-contained -o $manager -p:NuGetLockFilePath=obj/installer-win-x64.publish.lock.json
+            if ($LASTEXITCODE -ne 0) { throw 'C# installer publish failed.' }
+            $setupOptions.InstallerManagerDirectory = $manager
+            if ($env:DEPLOYMENT_CASE -eq 'upgrade') { $publish.MigrateNationalTeamStorage = $true }
+          }
+          ./tests/Publish-BackgroundService.ps1 @publish
+          $releaseDirectory = Join-Path $testRoot 'release'
+          ./tools/background/New-WorkerGitHubRelease.ps1 -PackageDirectory $workerPackage -ExpectedVersion $workerVersion -MinimumUpgradeFromVersion $minimum -OutputDirectory $releaseDirectory
+          $archive = Join-Path $releaseDirectory 'CRS.Worker.Service-win-x64-unsigned.zip'
+          $license = Join-Path $testRoot 'Mihomo-LICENSE.txt'
+          Invoke-WebRequest 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.34/LICENSE' -OutFile $license
+          $candidate = Join-Path $testRoot 'candidate'
+          ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $archive -Version $workerVersion -MihomoLicensePath $license -OutputDirectory $candidate -BuildInstaller @setupOptions
+          Import-Module ./tools/background/WorkerMaintenance.psm1 -Force
+          . ./tools/background/WorkerReleaseArchive.ps1
+          $verified = Join-Path $testRoot 'verified'
+          Expand-VerifiedArchive $archive $verified (Get-FileHash $archive).Hash
+          $test = @{ CandidateManifestSha256 = (Get-FileHash (Join-Path $verified 'release.json')).Hash }
+          # 候选 Worker 的默认插件版本会随发版变化；事务测试必须使用真正高一版的隔离增量。
+          $baselinePlugin = Get-WorkerPluginIndex $verified 'crs.xueqiu-watch'
+          $installedVersion = [Version]$baselinePlugin.Entry.version
+          $nextPluginVersion = "$($installedVersion.Major).$($installedVersion.Minor).$($installedVersion.Build + 1)"
+          $sameVersionRejected = $false
+          try {
+            ./tools/background/New-WorkerPluginRelease.ps1 -PluginId crs.xueqiu-watch `
+              -BaselineDirectory $verified -BaselineManifestSha256 $test.CandidateManifestSha256 `
+              -PluginVersion ($installedVersion.ToString()) -OutputDirectory (Join-Path $testRoot 'same-plugin-delta')
+          } catch { $sameVersionRejected = $_.Exception.Message -match '后台插件版本必须递增' }
+          if (-not $sameVersionRejected) { throw 'Equal plugin versions must be rejected before building.' }
+          $delta = ./tools/background/New-WorkerPluginRelease.ps1 -PluginId crs.xueqiu-watch `
+            -BaselineDirectory $verified -BaselineManifestSha256 $test.CandidateManifestSha256 `
+            -PluginVersion $nextPluginVersion -OutputDirectory (Join-Path $testRoot 'plugin-delta')
+          $bundle = Join-Path $env:RUNNER_TEMP 'scm-input'
+          $null = New-Item -ItemType Directory $bundle
+          Copy-Item -LiteralPath $manager -Destination $bundle -Recurse
+          Copy-Item -LiteralPath $archive,$license,$delta.Archive,(Join-Path $candidate 'CRS-Worker-Setup-x64.exe'),(Join-Path $candidate 'CRS-Worker-Windows-Deploy.zip') -Destination $bundle
+          $zip = Join-Path $env:RUNNER_TEMP 'scm-input.zip'
+          [IO.Compression.ZipFile]::CreateFromDirectory($bundle,$zip,'NoCompression',$false)
+          "digest=$((Get-FileHash $zip).Hash)" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pinned-scm-input
+          path: ${{ runner.temp }}/scm-input.zip
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
   worker-windows-setup:
+    needs: scm-candidate
+    if: ${{ !cancelled() && (!inputs.pinned_scm || needs.scm-candidate.result == 'success') }}
     runs-on: windows-latest
     timeout-minutes: 35
     strategy:
@@ -180,11 +261,17 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v7
+        if: inputs.pinned_scm
+        with:
+          name: pinned-scm-input
+          path: ${{ runner.temp }}
       - name: Restore release projects
         run: dotnet restore CRS.sln --locked-mode
       - name: Compile and verify the Worker setup on a clean Windows runner
         shell: pwsh
         env:
+          SCM_DIGEST: ${{ needs.scm-candidate.outputs.digest }}
           PINNED_SCM: ${{ inputs.pinned_scm }}
           DEPLOYMENT_CASE: ${{ matrix.deployment }}
           INSTALLER_ENGINE: ${{ matrix.engine }}
@@ -208,29 +295,39 @@ jobs:
           }
           $managed = $env:INSTALLER_ENGINE -eq 'csharp'
 
-          # 用本次 PR 的代码构建待验收候选包。
-          $engine = Join-Path $testRoot 'mihomo-windows-amd64-compatible-v1.19.34.zip'
-          Invoke-WebRequest 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-windows-amd64-compatible-v1.19.34.zip' -OutFile $engine
-          $workerPackage = Join-Path $testRoot 'worker-package'
-          $publish = @{ OutputDirectory = $workerPackage; MihomoArchive = $engine; WorkerBuildVersion = $workerVersion }
-          $setupOptions = @{}
-          if ($managed) {
-            $publish.SelfContained = $true
-            $publish.ManagedDeployment = $true
+          if ($env:PINNED_SCM -eq 'true') {
+            $bundle = Join-Path $env:RUNNER_TEMP 'scm-input.zip'
+            if ((Get-FileHash $bundle).Hash -cne $env:SCM_DIGEST) { throw 'SCM input digest mismatch.' }
+            [IO.Compression.ZipFile]::ExtractToDirectory($bundle, $testRoot)
+            $candidate = $testRoot
             $manager = Join-Path $testRoot 'manager'
-            dotnet publish src/Installer/CRS.Installer.Windows -c Release -r win-x64 --self-contained -o $manager -p:NuGetLockFilePath=obj/installer-win-x64.publish.lock.json
-            if ($LASTEXITCODE -ne 0) { throw 'C# installer publish failed.' }
-            $setupOptions.InstallerManagerDirectory = $manager
-            if ($env:DEPLOYMENT_CASE -eq 'upgrade') { $publish.MigrateNationalTeamStorage = $true }
+            $archive = Join-Path $testRoot 'CRS.Worker.Service-win-x64-unsigned.zip'
+            $license = Join-Path $testRoot 'Mihomo-LICENSE.txt'
+          } else {
+            # 用本次 PR 的代码构建待验收候选包。
+            $engine = Join-Path $testRoot 'mihomo-windows-amd64-compatible-v1.19.34.zip'
+            Invoke-WebRequest 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-windows-amd64-compatible-v1.19.34.zip' -OutFile $engine
+            $workerPackage = Join-Path $testRoot 'worker-package'
+            $publish = @{ OutputDirectory = $workerPackage; MihomoArchive = $engine; WorkerBuildVersion = $workerVersion }
+            $setupOptions = @{}
+            if ($managed) {
+              $publish.SelfContained = $true
+              $publish.ManagedDeployment = $true
+              $manager = Join-Path $testRoot 'manager'
+              dotnet publish src/Installer/CRS.Installer.Windows -c Release -r win-x64 --self-contained -o $manager -p:NuGetLockFilePath=obj/installer-win-x64.publish.lock.json
+              if ($LASTEXITCODE -ne 0) { throw 'C# installer publish failed.' }
+              $setupOptions.InstallerManagerDirectory = $manager
+              if ($env:DEPLOYMENT_CASE -eq 'upgrade') { $publish.MigrateNationalTeamStorage = $true }
+            }
+            ./tests/Publish-BackgroundService.ps1 @publish
+            $releaseDirectory = Join-Path $testRoot 'release'
+            ./tools/background/New-WorkerGitHubRelease.ps1 -PackageDirectory $workerPackage -ExpectedVersion $workerVersion -MinimumUpgradeFromVersion $minimum -OutputDirectory $releaseDirectory
+            $archive = Join-Path $releaseDirectory 'CRS.Worker.Service-win-x64-unsigned.zip'
+            $license = Join-Path $testRoot 'Mihomo-LICENSE.txt'
+            Invoke-WebRequest 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.34/LICENSE' -OutFile $license
+            $candidate = Join-Path $testRoot 'candidate'
+            ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $archive -Version $workerVersion -MihomoLicensePath $license -OutputDirectory $candidate -BuildInstaller @setupOptions
           }
-          ./tests/Publish-BackgroundService.ps1 @publish
-          $releaseDirectory = Join-Path $testRoot 'release'
-          ./tools/background/New-WorkerGitHubRelease.ps1 -PackageDirectory $workerPackage -ExpectedVersion $workerVersion -MinimumUpgradeFromVersion $minimum -OutputDirectory $releaseDirectory
-          $archive = Join-Path $releaseDirectory 'CRS.Worker.Service-win-x64-unsigned.zip'
-          $license = Join-Path $testRoot 'Mihomo-LICENSE.txt'
-          Invoke-WebRequest 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.34/LICENSE' -OutFile $license
-          $candidate = Join-Path $testRoot 'candidate'
-          ./tools/background/New-WorkerWindowsDeployment.ps1 -ArchivePath $archive -Version $workerVersion -MihomoLicensePath $license -OutputDirectory $candidate -BuildInstaller @setupOptions
           $test = @{ SetupPath = Join-Path $candidate 'CRS-Worker-Setup-x64.exe'; Version = $workerVersion }
           if ($env:DEPLOYMENT_CASE -ne 'fresh') {
             if ($previousVersion -eq '2.0.20') {
@@ -310,7 +407,14 @@ jobs:
             $test.AcceptanceAssembly = Join-Path $PWD 'tests/CRS.Tests.Background/bin/Release/net10.0-windows/CRS.Tests.Background.dll'
             if ($env:DEPLOYMENT_CASE -ne 'fresh') {
               $test.CandidatePackage = $verified
-            } else {
+            }
+            if ($env:PINNED_SCM -eq 'true') {
+              $entry = (Get-WorkerPluginIndex $verified 'crs.xueqiu-watch').Entry
+              $v = [version]$entry.version
+              $test.ExpectedPluginVersion = "$($v.Major).$($v.Minor).$($v.Build + 1)"
+              $test.PluginArchive = (Get-Item (Join-Path $testRoot 'CRS.XueqiuWatch.Worker-*.zip')).FullName
+              if (!$test.PluginArchive) { throw 'Missing Xueqiu plugin delta.' }
+            } elseif ($env:DEPLOYMENT_CASE -eq 'fresh') {
               # 候选 Worker 的默认插件版本会随发版变化；事务测试必须使用真正高一版的隔离增量。
               $baselinePlugin = Get-WorkerPluginIndex $verified 'crs.xueqiu-watch'
               $installedVersion = [Version]$baselinePlugin.Entry.version
@@ -332,7 +436,7 @@ jobs:
           Write-Host "SCM candidate $workerVersion manifest SHA256 $($test.CandidateManifestSha256)"
           ./tests/Test-WorkerWindowsSetup.ps1 @test
       - uses: actions/upload-artifact@v6
-        if: success() && matrix.deployment == 'fresh'
+        if: success() && matrix.deployment == 'fresh' && !inputs.pinned_scm
         with:
           name: worker-windows-setup-${{ matrix.engine }}-tested
           path: ${{ runner.temp }}/worker-setup-test/candidate/CRS-Worker-Setup-x64.exe
