@@ -397,6 +397,31 @@ if ($ManagedDeployKit) {
 
     if ($PluginArchive) {
         $hash = (Get-FileHash -LiteralPath $PluginArchive).Hash
+        if ($env:PINNED_SCM -eq 'true') {
+            # This runs only on disposable Windows runners. Keep the SCManager service live.
+            $lock = [Threading.Mutex]::new($false, 'Global\CRS.WorkerWindowsDeployment')
+            $held = $false
+            try {
+                try { $held = $lock.WaitOne(15000) } catch [Threading.AbandonedMutexException] { $held = $true }
+                if (!$held) { throw 'Could not establish the contention fixture.' }
+                $argsForProbe = @('plugin-archive', $PluginArchive, '--archive-sha256', $hash,
+                    '--plugin', 'crs.xueqiu-watch', '--verify-only', 'true')
+                $elapsed = [Diagnostics.Stopwatch]::StartNew()
+                $denied = & $installedManager @argsForProbe
+                if ($LASTEXITCODE -eq 0 -or ($denied -join ' ') -notmatch 'Another Windows Worker deployment' -or
+                    $elapsed.Elapsed.TotalSeconds -lt 9 -or $elapsed.Elapsed.TotalSeconds -gt 30) {
+                    throw 'A held deployment lock must cause a bounded refusal before verification.'
+                }
+                $probe = Start-Process -FilePath $installedManager -ArgumentList $argsForProbe -PassThru -WindowStyle Hidden
+                if ($probe.WaitForExit(1500)) { throw 'Contended verification did not wait for the deployment lock.' }
+            } finally {
+                if ($held) { $lock.ReleaseMutex() }
+                $lock.Dispose()
+            }
+            if (!$probe.WaitForExit(60000) -or $probe.ExitCode -ne 0) { throw 'Verification failed after lock release.' }
+            Assert-InstalledWorker $Version
+            Write-Host 'PASS SCM deployment lock bounded refusal, transient contention and unchanged Worker.'
+        }
         & $installedManager plugin-archive $PluginArchive --archive-sha256 $hash --plugin crs.xueqiu-watch --verify-only true
         if ($LASTEXITCODE -ne 0) { throw '插件增量发行校验失败。' }
         & $installedManager plugin-archive $PluginArchive --archive-sha256 $hash --plugin crs.xueqiu-watch

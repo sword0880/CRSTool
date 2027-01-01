@@ -172,9 +172,26 @@ static void RefreshRecoveryCache() => WindowsRecoveryCache.Refresh(
 static void RunWithDeploymentMutex(Action action)
 {
     // 与旧部署入口共用互斥锁。获取和释放必须由同一线程完成。
-    using var mutex = new Mutex(false, @"Global\CRS.WorkerWindowsDeployment");
+    // A SYSTEM maintenance process can temporarily own an inaccessible named object.
+    // Retry only opening the lock, never the transaction or a failed permission check inside it.
+    var elapsed = System.Diagnostics.Stopwatch.StartNew();
+    var budget = TimeSpan.FromSeconds(10);
+    Mutex handle;
+    while (true)
+    {
+        try
+        {
+            handle = new Mutex(false, @"Global\CRS.WorkerWindowsDeployment");
+            break;
+        }
+        catch (UnauthorizedAccessException) when (elapsed.Elapsed < budget)
+        {
+            Thread.Sleep(200);
+        }
+    }
+    using var mutex = handle;
     bool acquired;
-    try { acquired = mutex.WaitOne(0); }
+    try { acquired = mutex.WaitOne(TimeSpan.FromMilliseconds(Math.Max(0, (budget - elapsed.Elapsed).TotalMilliseconds))); }
     catch (AbandonedMutexException) { acquired = true; }
     if (!acquired)
         throw new InvalidOperationException("Another Windows Worker deployment is in progress.");
