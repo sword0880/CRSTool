@@ -106,6 +106,8 @@ public partial class ExecutionLogViewModel : ObservableObject, IDisposable
             ProgressLabel=IsRunning?$"最近阶段：{Time(last.Utc)} · {(seconds>=60?$"{seconds/60}分钟前":$"{seconds}秒前")} · {DescribeProgress(last.Detail)}":$"最后阶段：{Time(last.Utc)} · {DescribeProgress(last.Detail)}";
         }
         else ProgressLabel=IsRunning?"尚无阶段记录；旧服务仅提供结束摘要。":"此历史没有阶段记录。";
+        if (IsRunning && record.LiveAt is { } at && record.LiveWork is { } work)
+            ProgressLabel=$"实时阶段：{Time(at)} · {TaskActivityItem.WorkText(work)}";
         if(record.EndedUtc is { } ended)lines.Add($"[{Time(ended)}] 记录结束 · {ResultLabel(record.Result)}");
         if(!string.IsNullOrWhiteSpace(record.Checkpoint))lines.Add("执行摘要："+Describe(record.Checkpoint));
         else lines.Add(record.Result=="Running"?"本次执行尚未保存结束摘要，可点击刷新查看。":"本条历史未保存详细执行摘要。");
@@ -125,6 +127,7 @@ public partial class ExecutionLogViewModel : ObservableObject, IDisposable
     /// <summary>按结构化白名单翻译进度，始终区分来源行数与真实提交数量。</summary>
     private string DescribeProgress(BackgroundProgress value)
     {
+        if (value.Work is { } work) return TaskActivityItem.WorkText(work);
         var scope=$"{value.Date:yyyy-MM-dd} {value.Market}".Trim();
         var counts=$"收到{value.Received}条；新增已接受{value.Added}条，重复跳过{value.Duplicates}条，新增待审核{value.Pending}条";
         var stage=value.Stage switch

@@ -295,6 +295,9 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
         {
             if(!Guid.TryParseExact(request.ExecutionId,"N",out var id))return Reply("InvalidRequest");
             var record=repository.FindExecution(id.ToString("N"));
+            if (record is { EndedUtc:null } && latestWork.TryGetValue(record.ExecutionId,out var live)
+                && live.At>live.Persisted)
+                record=record with { LiveAt=live.At,LiveWork=live.Detail.Work };
             return new(WorkerProtocol.Version,request.RequestId,record is null?"UnknownExecution":"Ok",Execution:record);
         }
         if (request.Command == "GetCommand")
@@ -416,7 +419,7 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
         var handler = Jobs.Single(x => x.PluginId == plan.PluginId && x.Descriptor.JobId == plan.JobId);
         // 参数来自已提交的持久命令，强杀恢复后继续使用同一业务操作。
         var work = Task.Run(() => plan.VpnNode is not null && (handler.Descriptor.SupportsVpn || plan.VpnNode.Length > 0)
-            ? ExecuteVpnJobAsync(handler, plan, source.Token)
+            ? ExecuteVpnJobAsync(handler, plan, detail=>SaveProgressAsync(execution,detail,source.Token), source.Token)
             : handler.Session is IProgressBackgroundSession progress
             ?progress.ExecuteWithProgressAsync(plan.JobId,payload,detail=>SaveProgressAsync(execution,detail,source.Token),source.Token,request)
             :handler.Session is IParameterizedBackgroundSession parameterized
@@ -466,6 +469,7 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
         catch (Exception error) when (StorageError(error)) { await TripFaultAsync("StorageFault"); }
         finally
         {
+            latestWork.Remove(execution);
             running.Remove(key);runningExecutions.Remove(key);gate.Release();
             // 即使插件主体已经结束，仍需等取消回调结束才能释放会话与存储。
             var callbacks=source.Complete();
@@ -509,7 +513,29 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
     private async Task SaveProgressAsync(string execution,BackgroundProgress progress,CancellationToken token)
     {
         await gate.WaitAsync(token);
-        try{repository.AppendProgress(execution,progress);}
+        try
+        {
+            // 每个执行独立采样。高频原件阶段仅在内存刷新，持久记录按时间合并，关键保存回执保留。
+            if (progress.Work is { } work)
+            {
+                if (!runningExecutions.Values.Any(x=>x.Execution==execution)) return;
+                work.Validate();
+                var now=CRS.Timing.BeijingClock.Now;
+                if (latestWork.TryGetValue(execution,out var last) && work.Phase is WorkPhase.Download or WorkPhase.Parse &&
+                    now-last.Persisted < TimeSpan.FromSeconds(3))
+                {
+                    latestWork[execution]=(now,last.Persisted,new BackgroundProgress("SourceStarted"){Work=work});
+                    return;
+                }
+                repository.AppendProgress(execution,progress);
+                latestWork[execution]=(now,now,progress);
+            }
+            else
+            {
+                repository.AppendProgress(execution,progress);
+                latestWork.Remove(execution);
+            }
+        }
         catch(Exception error) when(StorageError(error)){await TripFaultAsync("StorageFault");throw;}
         finally{gate.Release();}
     }

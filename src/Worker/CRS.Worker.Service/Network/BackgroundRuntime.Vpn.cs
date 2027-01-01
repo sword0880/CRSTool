@@ -39,11 +39,12 @@ public sealed partial class BackgroundRuntime
     private static bool IsAllowedVpnSelection(BackgroundJobDescriptor descriptor, string? node) =>
         node is null || descriptor.SupportsVpn && (node.Length == 0 || VpnNode.IsValid(node));
 
-    private async Task<BackgroundJobResult> ExecuteVpnJobAsync(HostedBackgroundJob handler, TaskDefinition plan, CancellationToken token)
+    private async Task<BackgroundJobResult> ExecuteVpnJobAsync(HostedBackgroundJob handler, TaskDefinition plan,
+        Func<BackgroundProgress,Task> report, CancellationToken token)
     {
         if (handler.Session is not IProxyBackgroundSession routed)
             return new("Failed", "任务版本不支持所选 VPN 节点。");
-        if (string.IsNullOrEmpty(plan.VpnNode)) return await routed.ExecuteViaProxyAsync(plan.JobId, null, token);
+        if (string.IsNullOrEmpty(plan.VpnNode)) return await routed.ExecuteViaProxyWithProgressAsync(plan.JobId, null, report, token);
         if (Vpn is null) return new("Failed", "后台服务的 VPN 功能不可用。");
         VpnProxyAccess route;
         try { route = await Vpn.OpenAsync(plan.VpnNode, null, true, token); }
@@ -59,7 +60,7 @@ public sealed partial class BackgroundRuntime
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new("Failed", "VPN 连接超时。"); }
         catch (Exception error) when (VpnFailure(error)) { return new("Failed", "无法连接所选 VPN 节点。"); }
-        return await routed.ExecuteViaProxyAsync(plan.JobId, route.ToProxy(), token);
+        return await routed.ExecuteViaProxyWithProgressAsync(plan.JobId, route.ToProxy(), report, token);
     }
 
     private static bool VpnFailure(Exception error) =>

@@ -66,6 +66,7 @@
       <DataGrid.Columns>
        <DataGridTextColumn Header="任务" Binding="{Binding Row.Name}" Width="156" ElementStyle="{DynamicResource UiEllipsisCell}"/>
        <DataGridTextColumn Header="当前进展" Binding="{Binding ReasonText}" Width="370" ElementStyle="{StaticResource ActivityReason}"/>
+       <DataGridTextColumn Header="已运行／阶段回报（北京）" Binding="{Binding TimeSummary}" Width="270" ElementStyle="{StaticResource ActivityReason}"/>
        <DataGridTextColumn Header="开始／清理提交时间（北京时间）" Binding="{Binding ActivityTime,Converter={StaticResource BeijingTimestamp}}" Width="248" ElementStyle="{DynamicResource UiEllipsisCell}"/>
        <DataGridTextColumn Header="插件" Binding="{Binding Row.PluginId}" Width="150" ElementStyle="{DynamicResource UiEllipsisCell}"/>
        <DataGridTextColumn Header="任务编号（英文）" Binding="{Binding Row.JobId}" Width="160" ElementStyle="{DynamicResource UiEllipsisCell}"/>

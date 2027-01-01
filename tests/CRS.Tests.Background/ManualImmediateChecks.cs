@@ -94,7 +94,7 @@ internal static class ManualImmediateChecks
                 repository.FindCommand(followUp.RequestId, caller.Sid)?.State == "Pending" &&
                 (await runtime.HandleAsync(coalesced, caller, default)).Code == "AlreadyQueued",
                 "运行中的采集可持久排入一次后续执行，重复触发合并，普通手动执行仍返回正在运行");
-            File.Delete(hold);var cursor=first.NextCursor;
+            var cursor=first.NextCursor;
             while(cursor is not null)
             {
                 var page=await runtime.HandleAsync(new(WorkerProtocol.Version,Guid.NewGuid(),"GetTaskActivity",Cursor:cursor,PageSize:1),caller,default);
@@ -102,6 +102,14 @@ internal static class ManualImmediateChecks
                 rows.AddRange(page.TaskActivity.Rows);cursor=page.NextCursor;
             }
             Check(rows.Count==3&&rows.Select(x=>x.RequestId).Distinct().Count()==3,"运行、排队、待执行互不重复，不受历史分页影响");
+            repository.AppendProgress(longExecution!,new("RequestStarted")
+                { Work=new(CRS.Worker.Abstractions.WorkPhase.Download,1,5,0) });
+            var fresh=await runtime.HandleAsync(new(WorkerProtocol.Version,Guid.NewGuid(),"GetTaskActivity"),caller,default);
+            Check(fresh.TaskActivity!.Rows.Single(x=>x.ExecutionId==longExecution) is
+                    { LastProgressAt:not null,LatestProgress.Work.Processed:1 } &&
+                fresh.TaskActivity.Rows.Where(x=>x.ExecutionId!=longExecution).All(x=>x.LatestProgress==null) &&
+                rows.Single(x=>x.State=="Running").LatestProgress is { Stage:"DayStarted",Work:null },"进度只进入新快照的对应执行，不污染排队和先前分页");
+            File.Delete(hold);
             Check(rows.Single(x=>x.State=="Running").ExecutionId==longExecution,"历史窗口之外仍显示真正执行中的任务");
             Check(rows.Single(x=>x.State=="Waiting") is{JobId:"two",QueuePosition:1,NotBefore:null},"首次手动请求只等待插件空闲，排队顺序明确");
             Check(rows.Single(x=>x.State=="Pending") is{Reason:"RetryDeferred"} pending&&pending.NotBefore==deadline,"已执行过的延期请求仍显示真实重试期限");

@@ -21,6 +21,9 @@ internal sealed partial class ResearchStore
         return new(count);
     }
 
+    public int PendingFilingCount() =>
+        Convert.ToInt32(Scalar("SELECT count(*) FROM filing_review WHERE queued=1"));
+
     public (string Run, string Code)? NextFiling()
     {
         using var command=Command("SELECT run_id,code FROM filing_review WHERE queued=1 ORDER BY rowid LIMIT 1",null);

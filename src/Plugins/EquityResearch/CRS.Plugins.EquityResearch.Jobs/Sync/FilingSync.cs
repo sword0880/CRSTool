@@ -23,6 +23,17 @@ internal sealed class FilingTrace : EventSource
 
 internal static class FilingSync
 {
+    // 进度通道故障不能被原件处理逻辑误记为下载失败，取消与存储事务仍由原路径处理。
+    internal static async Task NotifyAsync(Func<BackgroundProgress,Task> send, BackgroundProgress item, CancellationToken token)
+    {
+        try { await send(item); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            FilingTrace.Log.Stage("ProgressUnavailable");
+            token.ThrowIfCancellationRequested();
+        }
+    }
+
     internal static async Task<byte[]> ReadDocumentAsync(ResearchGateway gateway,string ticket,CancellationToken token)
     {
         byte[]? pdf=null,hash=null;
@@ -44,13 +55,21 @@ internal static class FilingSync
     }
 
     public static async Task<BackgroundJobResult> RunAsync(ResearchGateway gateway, TimeProvider clock,
-        Func<Action<ResearchStore>,Task> save, CancellationToken token)
+        Func<Action<ResearchStore>,Task> save, CancellationToken token, Func<BackgroundProgress,Task>? report=null)
     {
         int done=0,failed=0,matched=0,different=0,pending=0,alerts=0;
         var started=clock.GetTimestamp();
+        int? total=null;
+        Task Report(WorkPhase phase,string stage)
+        {
+            if (report==null || token.IsCancellationRequested) return Task.CompletedTask;
+            return NotifyAsync(report,new(stage) { Work=new(phase,done+failed,total,failed) },token);
+        }
+        await Report(WorkPhase.Claim,"RangeStarted");
         while (true)
         {
             token.ThrowIfCancellationRequested();
+            if (done+failed>0) await Report(WorkPhase.Saved,"SourceParsed");
             bool deferred=false;
             Evidence? card=null;
             DateOnly date=default;
@@ -63,6 +82,7 @@ internal static class FilingSync
                     deferred=true;
                     return;
                 }
+                total=done+failed+db.PendingFilingCount();
                 card=db.ReadEvidence(next.Run,next.Code) ?? throw new InvalidDataException();
                 date=db.ReadRun(next.Run)!.AsOf;
                 FilingTrace.Log.Stage("Claim");
@@ -73,14 +93,19 @@ internal static class FilingSync
             if (card is null) break;
             var id=card.RunId;
             var code=card.Code;
-            Task State(string status,bool retry=false,FilingReview? review=null) => save(db=>
+            async Task State(string status,bool retry=false,FilingReview? review=null)
             {
-                FilingTrace.Log.Stage("Save");
-                db.FilingState(id,code,status,retry,review);
-                FilingTrace.Log.Stage("Saved");
-            });
+                await Report(WorkPhase.Save,"SourceStarted");
+                await save(db=>
+                {
+                    FilingTrace.Log.Stage("Save");
+                    db.FilingState(id,code,status,retry,review);
+                    FilingTrace.Log.Stage("Saved");
+                });
+            }
             try
             {
+                await Report(WorkPhase.Index,"SourceStarted");
                 FilingTrace.Log.Stage("Index");
                 var bytes=await gateway.FetchAsync(new(1,"filings",[code],Period:ResearchStore.Text(date)),token);
                 var index=bytes is null ? null : JsonSerializer.Deserialize<FilingSource[]>(bytes);
@@ -98,10 +123,12 @@ internal static class FilingSync
                     var hash="";
                     try
                     {
+                        await Report(WorkPhase.Download,"RequestStarted");
                         FilingTrace.Log.Stage("Download");
                         var pdf=await ReadDocumentAsync(gateway,source.Ticket,token);
                         hash=Convert.ToHexString(SHA256.HashData(pdf));
                         var limit=source.Kind switch { "Annual"=>700,"Distribution"=>5,_=>50 };
+                        await Report(WorkPhase.Parse,"ResponseReceived");
                         FilingTrace.Log.Stage("Parse");
                         var pages=PdfTextPages.Read(pdf,token).Take(limit).ToArray();
                         var doc=new FilingDocument(source,hash,pages);
@@ -116,6 +143,7 @@ internal static class FilingSync
                     }
                 }
                 if(documents.Count==0) { await State("原件全部不可用，待重试"); failed++; continue; }
+                await Report(WorkPhase.Verify,"SourceParsed");
                 FilingTrace.Log.Stage("Verify");
                 var risks=FinancialRisk.Scan(card,date,documents);
                 var financial=FilingVerifier.Verify(card,date,documents.Where(d=>d.Source.Kind is "Annual" or "Distribution" or "Results"));

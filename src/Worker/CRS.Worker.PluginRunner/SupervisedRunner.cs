@@ -60,16 +60,19 @@ internal static class SupervisedRunner
                     var request=RunnerChannel.Data<RunnerExecution>(message);
                     if(request.Payload?.Length>32768)throw new InvalidDataException();
                     var job=catalog.Jobs.Single(x=>x.PluginId==id&&x.Descriptor.JobId==request.JobId);
+                    using var pulse=request.ObserveActivity ? channel!.ObserveExecution(message.Id) : null;
                     var session=job.Session;
+                    async Task Report(BackgroundProgress value) =>
+                        await channel!.CallAsync<bool>("Progress",new RunnerProgress(message.Id,value),token).ConfigureAwait(false);
                     // 显式直连也属于一次线路配置。只有声明支持 VPN 的任务可以接收该配置。
                     if (request.RouteSpecified)
                     {
                         if (!job.Descriptor.SupportsVpn || session is not IProxyBackgroundSession routed || request.Payload is not null)
                             throw new ArgumentException("Runner job does not accept route settings.");
-                        return await routed.ExecuteViaProxyAsync(request.JobId, request.Proxy?.ToProxy(), token).ConfigureAwait(false);
+                        return await routed.ExecuteViaProxyWithProgressAsync(request.JobId, request.Proxy?.ToProxy(), Report, token).ConfigureAwait(false);
                     }
                     if(session is IProgressBackgroundSession progress)return await progress.ExecuteWithProgressAsync(request.JobId,request.Payload,
-                        async value=>{await channel!.CallAsync<bool>("Progress",new RunnerProgress(message.Id,value),token).ConfigureAwait(false);},token,request.CommandId).ConfigureAwait(false);
+                        Report,token,request.CommandId).ConfigureAwait(false);
                     return session is IParameterizedBackgroundSession parameterized
                         ?await parameterized.ExecuteAsync(request.JobId,request.Payload,token,request.CommandId).ConfigureAwait(false)
                         :await session.ExecuteAsync(request.JobId,token).ConfigureAwait(false);

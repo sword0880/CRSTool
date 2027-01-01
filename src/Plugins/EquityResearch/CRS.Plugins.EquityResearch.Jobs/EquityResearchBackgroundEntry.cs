@@ -28,7 +28,7 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
     internal static IBackgroundPluginSession CreateSession(IBackgroundHostContext context, TimeProvider clock) => new Session(context, clock);
 
     private sealed class Session(IBackgroundHostContext context, TimeProvider clock)
-        : IBackgroundPluginSession, IBackgroundQuerySession, IBackgroundPrivateDataSession, IGroupedBackgroundSession
+        : IBackgroundPluginSession, IBackgroundQuerySession, IBackgroundPrivateDataSession, IGroupedBackgroundSession, IProgressBackgroundSession
     {
         // 同步任务与查询共用一个库连接。SQLite 连接不能并发使用，所有访问经同一把锁。
         private readonly SemaphoreSlim gate = new(1);
@@ -47,7 +47,7 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
             new(HongKongJob, "同步港交所目录与富途港股筛选", "0 30 17 ? * MON-FRI", Zone, false) { RequiresPlanCreation = true },
             new(HongKongFundamentalsJob, "同步港股年报与分红并复筛", "0 0 18 ? * MON-FRI", Zone, false) { RequiresPlanCreation = true },
             new(ScreeningJob, "运行价值红利筛选", "0 0 22 1-7 5 ?", Zone, false) { RequiresPlanCreation = true },
-            new("verify-filings", "核实 A 股与港股年报及公告", "0 15 19 ? * MON-FRI", Zone, false) { RequiresPlanCreation = true }
+            new("verify-filings", "核实 A 股与港股年报及公告", "0 15 19 ? * MON-FRI", Zone, false) { RequiresPlanCreation = true, QuietAfterSeconds = 120 }
         ];
 
         public ValueTask StartAsync(CancellationToken cancellationToken)
@@ -59,20 +59,36 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
             return ValueTask.CompletedTask;
         }
 
-        public async Task<BackgroundJobResult> ExecuteAsync(string jobId, CancellationToken cancellationToken)
+        public Task<BackgroundJobResult> ExecuteAsync(string jobId, CancellationToken cancellationToken) =>
+            ExecuteWithProgressAsync(jobId,null,_=>Task.CompletedTask,cancellationToken);
+
+        public async Task<BackgroundJobResult> ExecuteWithProgressAsync(string jobId, string? payload,
+            Func<BackgroundProgress,Task> report, CancellationToken cancellationToken, Guid? commandId=null)
         {
+            if (!string.IsNullOrEmpty(payload)) return new("Failed","不支持任务参数。");
             if (context is not IBackgroundFinancialDatasetContext data) return new("Failed", "宿主不支持研究数据集，请升级 Worker。");
             if (jobId is HongKongJob or HongKongFundamentalsJob or "verify-filings")
             {
                 // 网络等待不占用库连接，港股采集期间允许读取 A 股和上次完成的批次。
+                WorkProgress? latest = null;
+                Task Track(BackgroundProgress progress)
+                {
+                    latest = progress.Work;
+                    return report(progress);
+                }
                 async Task Save(Action<ResearchStore> write)
                 {
-                    await gate.WaitAsync(CancellationToken.None);
+                    if (!gate.Wait(0))
+                    {
+                        if (latest != null && !cancellationToken.IsCancellationRequested)
+                            await FilingSync.NotifyAsync(report,new("SourceStarted") { Work=latest with {Phase=WorkPhase.WaitForStorage} },CancellationToken.None);
+                        await gate.WaitAsync(CancellationToken.None);
+                    }
                     try { write(store ?? throw new InvalidOperationException("研究库未启动。")); }
                     finally { gate.Release(); }
                 }
                 if (jobId == "verify-filings")
-                    return await FilingSync.RunAsync(new ResearchGateway(data),clock,Save,cancellationToken);
+                    return await FilingSync.RunAsync(new ResearchGateway(data),clock,Save,cancellationToken,Track);
                 if (jobId == HongKongFundamentalsJob)
                     return await HongKongFundamentalSync.RunAsync(new ResearchGateway(data), clock, Save, cancellationToken);
                 return await HongKongScreen.RunAsync(data, clock, Save, cancellationToken);
@@ -81,7 +97,7 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
             try
             {
                 var current = store ?? throw new InvalidOperationException("价值红利选股尚未启动。");
-                var sync = new ResearchSync(current, data, context.DataDirectory, clock);
+                var sync = new ResearchSync(current, data, context.DataDirectory, clock, report);
                 switch (jobId)
                 {
                     case UniverseJob:
@@ -96,6 +112,7 @@ public sealed class EquityResearchBackgroundEntry : IContextualBackgroundPluginE
                         var (summary, _) = await sync.SyncFinancialsAsync(cancellationToken);
                         return BackgroundJobResult.Success(summary);
                     case ScreeningJob:
+                        await report(new("SourceStarted") {Work=new(WorkPhase.Screening,0,null,null)});
                         return BackgroundJobResult.Success(Screening.Run(current, null, clock.GetUtcNow()).Summary);
                     default:
                         throw new InvalidOperationException("未知的价值红利选股任务。");

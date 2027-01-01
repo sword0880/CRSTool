@@ -16,6 +16,16 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
     private readonly ConcurrentDictionary<Guid,IBackgroundSourceLease> leases=[];
     private readonly object leaseGate=new();
     private long generation;
+    // 插件级通道可能同时服务多项任务。来信只证明该代进程有通信，不能更新任何执行的业务计数。
+    private sealed record Contact(long Generation, DateTimeOffset At);
+    private Contact? lastContact;
+    private Contact? lastPulse;
+    public DateTimeOffset? LastRunnerPulse =>
+        Volatile.Read(ref lastPulse) is { } value && value.Generation == Interlocked.Read(ref generation)
+            ? value.At : null;
+    public DateTimeOffset? LastRunnerContact =>
+        Volatile.Read(ref lastContact) is { } value && value.Generation == Interlocked.Read(ref generation)
+            ? value.At : null;
     private readonly Queue<long> restarts=[];
     private readonly TimeProvider clock=timeProvider??TimeProvider.System;
     private Process? process;
@@ -83,6 +93,7 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
                 RunnerChannel? connection=null;
                 connection=new RunnerChannel(process.StandardOutput.BaseStream,process.StandardInput.BaseStream,
                     (message,cancellation)=>HandleCapabilityAsync(connection!,epoch,message,cancellation));
+                connection.OnRunnerPulse=()=>Volatile.Write(ref lastPulse,new Contact(epoch,clock.GetUtcNow()));
                 channel=connection;
                 byte[]? key=null;
                 try
@@ -199,12 +210,15 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
     public Task<BackgroundJobResult> ExecuteAsync(string id,string? payload,CancellationToken token,Guid? commandId=null)
         =>ExecuteWithProgressAsync(id,payload,_=>Task.CompletedTask,token,commandId);
     public Task<BackgroundJobResult> ExecuteWithProgressAsync(string id,string? payload,Func<BackgroundProgress,Task> progress,CancellationToken token,Guid? commandId=null)
-        =>InvokeAsync<BackgroundJobResult>("Execute",new RunnerExecution(id,payload,commandId),token,progress);
+        =>InvokeAsync<BackgroundJobResult>("Execute",new RunnerExecution(id,payload,commandId){ObserveActivity=true},token,progress);
     public Task<BackgroundJobResult> ExecuteViaProxyAsync(string id, System.Net.IWebProxy? proxy, CancellationToken token) =>
+        ExecuteViaProxyWithProgressAsync(id,proxy,_=>Task.CompletedTask,token);
+    public Task<BackgroundJobResult> ExecuteViaProxyWithProgressAsync(string id, System.Net.IWebProxy? proxy,
+        Func<BackgroundProgress,Task> report, CancellationToken token) =>
         InvokeAsync<BackgroundJobResult>("Execute", new RunnerExecution(id, null, null)
         {
-            RouteSpecified = true, Proxy = proxy is null ? null : RunnerProxy.FromProxy(proxy)
-        }, token);
+            ObserveActivity=true, RouteSpecified = true, Proxy = proxy is null ? null : RunnerProxy.FromProxy(proxy)
+        }, token,report);
     public Task<string> QueryAsync(string payload,CancellationToken token)=>description?.SupportsQueries==false
         ?throw new ArgumentException("Plugin has no queries."):InvokeAsync<string>("Query",payload,token);
     public bool SupportsPrivateData => description?.SupportsPrivateData == true;
@@ -228,6 +242,7 @@ public sealed class IsolatedPluginSession(string runnerPath,string root,string t
     {
         // 此实例的context在包验证后由Worker绑定，子进程不能自报其它插件身份。
         if(epoch!=Interlocked.Read(ref generation))throw new OperationCanceledException(token);
+        Volatile.Write(ref lastContact,new Contact(epoch,clock.GetUtcNow()));
         if(message.Command=="Progress")
         {await connection.ProgressAsync(RunnerChannel.Data<RunnerProgress>(message)).ConfigureAwait(false);return true;}
         if(message.Command=="Lifecycle")

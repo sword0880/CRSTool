@@ -5,6 +5,15 @@ internal static class TaskActivityChecks
 {
     public static async Task RunAsync()
     {
+        var now=DateTimeOffset.UtcNow;
+        var slow=new TaskActivityItem(new("plugin","job","任务","Running","Executing",StartedAt:now.AddMinutes(-6))
+        {
+            LastProgressAt=now.AddMinutes(-4), RunnerContactAt=now,
+            LatestProgress=new("RequestStarted"){Work=new(CRS.Worker.Abstractions.WorkPhase.Download,2,10,1)}
+        }) {ObservedAt=now};
+        Check(slow.ReasonText.Contains("下载") && slow.ReasonText.Contains("2/10") &&
+            slow.TimeSummary.Contains("00:06:00") && slow.TimeSummary.Contains("4 分钟无新回报") && slow.TimeSummary.Contains("插件通信"),
+            "宿主采样和业务进度分开，长时间下载不虚报成功");
         var control=new Control();using var stop=new CancellationTokenSource();
         var pipe="CRS.TaskActivity."+Guid.NewGuid().ToString("N");
         var server=new BackgroundPipeServer(control,pipe).RunAsync(stop.Token);

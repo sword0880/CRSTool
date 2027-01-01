@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CRS.Worker.Ipc;
+using CRS.Worker.Abstractions;
 using CRS.DesktopClient.Services;
 namespace CRS.DesktopClient.ViewModels;
 
@@ -32,10 +33,10 @@ public partial class BackgroundServiceViewModel
             var rows=snapshot.Rows;
             Replace(RunningTasks,"Running");Replace(WaitingTasks,"Waiting");Replace(PendingTasks,"Pending");
             UpdateCleanupRow();
-            ActivityStatus=$"执行中 {RunningTasks.Count} · 排队中 {WaitingTasks.Count} · 待执行请求 {PendingTasks.Count} · {snapshot.ObservedAt:yyyy-MM-dd HH:mm:ss}（北京时间）";
+            ActivityStatus=$"执行中 {RunningTasks.Count} · 排队中 {WaitingTasks.Count} · 待执行请求 {PendingTasks.Count} · 宿主采样 {snapshot.ObservedAt:yyyy-MM-dd HH:mm:ss}（北京时间）";
             if(cleanup?.TasksAvailable==true&&!cleanup.TaskStatusKnown)ActivityStatus+=" · 清理状态未确认，清理任务如有显示则为上次快照。";
             void Replace(ObservableCollection<TaskActivityItem> target,string state)
-            {target.Clear();foreach(var row in rows.Where(x=>x.State==state))target.Add(new(row));}
+            {target.Clear();foreach(var row in rows.Where(x=>x.State==state))target.Add(new(row) { ObservedAt=snapshot.ObservedAt });}
         }
         catch(OperationCanceledException) when(lifetime.IsCancellationRequested){}
         catch(Exception){ActivityStatus="当前任务未能更新；如有列表，内容为上次快照，请检查后台连接后刷新。";}
@@ -58,12 +59,54 @@ public partial class BackgroundServiceViewModel
 public sealed record TaskActivityItem(BackgroundTaskActivityRow Row,string? ProgressText=null,DateTimeOffset? SubmittedAt=null)
 {
     public DateTimeOffset? ActivityTime=>SubmittedAt??Row.StartedAt;
-    public string ReasonText=>ProgressText??Row.Reason switch
+    public DateTimeOffset? ObservedAt { get; init; }
+    public string TimeSummary
     {
-        "Executing"=>"正在执行", "Cooldown"=>"执行中，等待来源冷却", "RateWait"=>"执行中，等待来源访问额度",
+        get
+        {
+            if (ObservedAt is not { } now || Row.StartedAt is not { } started) return "—";
+            var elapsed = now - started;
+            var duration = $"{Math.Max(0,(long)elapsed.TotalHours):00}:{Math.Max(0,elapsed.Minutes):00}:{Math.Max(0,elapsed.Seconds):00}";
+            var last = Row.LastProgressAt;
+            var label = last is null ? "暂无阶段回报" : $"阶段回报 {last.Value.ToOffset(TimeSpan.FromHours(8)):HH:mm:ss}";
+            var quiet = now - (last ?? started);
+            var threshold=Math.Clamp(Row.QuietAfterSeconds ?? 180,60,86400);
+            var contact=Row.RunnerContactAt is { } at ? $" · 插件通信 {at.ToOffset(TimeSpan.FromHours(8)):HH:mm:ss}" : "";
+            return $"{duration} · {label}" + contact +
+                (quiet >= TimeSpan.FromSeconds(threshold) ? $" · {(int)quiet.TotalMinutes} 分钟无新回报" : "");
+        }
+    }
+    internal static string WorkText(WorkProgress work)
+    {
+        var stage=work.Phase switch
+        {
+            WorkPhase.Claim=>"领取任务", WorkPhase.Index=>"读取公告目录", WorkPhase.Download=>"下载与校验原件",
+            WorkPhase.Parse=>"解析原件", WorkPhase.Verify=>"业务核对", WorkPhase.Save=>"保存结果",
+            WorkPhase.Securities=>"证券目录", WorkPhase.Valuations=>"估值", WorkPhase.Bars=>"日线导入",
+            WorkPhase.Actions=>"分红送配", WorkPhase.Statements=>"年报数据", WorkPhase.Indicators=>"财务指标",
+            WorkPhase.Screening=>"执行筛选", WorkPhase.Timeline=>"最近动态", WorkPhase.OriginalPages=>"动态正文",
+            WorkPhase.HistoryPages=>"历史回填", WorkPhase.Portfolio=>"组合同步", WorkPhase.StockDirectory=>"股票目录",
+            WorkPhase.Saved=>"已保存", WorkPhase.WaitForStorage=>"等待存储锁", _=>"阶段待确认"
+        };
+        var count=work.Total is { } total ? $"{work.Processed}/{total}" : work.Processed.ToString();
+        if (work.Failed is null && work.Total is null && work.Processed == 0) return stage;
+        return $"{stage} · 本轮已处理 {count}" + (work.Failed is int failed ? $" · 失败 {failed}" : "");
+    }
+    public string ReasonText=>ProgressText??(Row.LatestProgress?.Work is { } work ? WorkText(work) : Row.Reason switch
+    {
+        "Executing"=>CurrentStage(Row.LatestProgress?.Stage), "Cooldown"=>"执行中，等待来源冷却", "RateWait"=>"执行中，等待来源访问额度",
         "PluginBusy"=>"等待同插件前序任务结束", "AwaitingCapacity"=>"等待可用执行名额", "RetryDeferred"=>"已尝试执行，等待重试时间",
         "AwaitingDispatch"=>"已受理，等待调度", "Maintenance"=>"后台维护中", "ServiceFault"=>"后台故障，需修复后恢复",
         "RestartRequired"=>"插件异常，等待后台重启", "JobUnavailable"=>"插件或任务不可用", _=>"状态待确认"
+    });
+    private static string CurrentStage(string? stage) => stage switch
+    {
+        "RangeStarted"=>"开始区间采集", "DayStarted"=>"开始日期查询", "SourceStarted"=>"读取来源",
+        "RequestStarted"=>"等待网络响应", "ResponseReceived"=>"收到响应", "SourceParsed"=>"来源解析完成",
+        "RequestFailed" or "SourceFailed"=>"来源请求失败", "RequestTimedOut"=>"来源请求超时",
+        "DayCommitted" or "ReportIndexCommitted"=>"数据已提交", "ReportIndexPage"=>"读取报告目录",
+        "MarketDayCompleted"=>"单日处理完成", "RangeCompleted" or "MarketRangeCompleted"=>"区间处理完成",
+        _=>"正在执行"
     };
     public string EarliestText=>Row.NotBefore?.ToString("yyyy-MM-dd HH:mm:ss")??"就绪后尽快执行";
 }

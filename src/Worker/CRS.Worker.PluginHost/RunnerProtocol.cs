@@ -21,6 +21,7 @@ public sealed record RunnerDescription(string PluginId,string PackageHash,string
 }
 public sealed record RunnerExecution(string JobId,string? Payload,Guid? CommandId)
 {
+    public bool ObserveActivity { get; init; }
     public bool RouteSpecified { get; init; }
     public RunnerProxy? Proxy { get; init; }
 }
@@ -84,7 +85,7 @@ public sealed class RunnerChannel : IAsyncDisposable
         MaxDepth = 24,
         TypeInfoResolver = JsonTypeInfoResolver.Combine(RunnerJson.Default, new DefaultJsonTypeInfoResolver())
     };
-    private sealed record Pending(TaskCompletionSource<RunnerMessage> Completion,Func<BackgroundProgress,Task>? Progress);
+    private sealed record Pending(TaskCompletionSource<RunnerMessage> Completion,Func<BackgroundProgress,Task>? Progress,bool ObserveActivity);
     private readonly Stream input,output;
     private readonly Func<RunnerMessage,CancellationToken,Task<object?>> handler;
     private readonly SemaphoreSlim writing=new(1);
@@ -94,6 +95,29 @@ public sealed class RunnerChannel : IAsyncDisposable
     private readonly ConcurrentDictionary<Guid,Task> active=[];
     private readonly Task reading;
     public Task Completion=>reading;
+    internal Action? OnRunnerPulse { get; set; }
+
+    // 旁路活动帧不占用请求槽、不访问仓储，仅说明 Runner 的调度与写管道仍可用。
+    public IDisposable ObserveExecution(Guid id)
+    {
+        var timer=new PeriodicTimer(TimeSpan.FromSeconds(30));
+        _=SendPulsesAsync(id,timer);
+        return timer;
+    }
+    private async Task SendPulsesAsync(Guid id,PeriodicTimer timer)
+    {
+        try
+        {
+            do
+            {
+                await SendAsync(new(Version,id,"Pulse","Execute"),stopping.Token).ConfigureAwait(false);
+            } while(await timer.WaitForNextTickAsync(stopping.Token).ConfigureAwait(false));
+        }
+        catch(Exception ex) when(ex is OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            // 断线后的执行结果由原请求通道判定。
+        }
+    }
 
     public RunnerChannel(Stream input,Stream output,Func<RunnerMessage,CancellationToken,Task<object?>> handler)
     {this.input=input;this.output=output;this.handler=handler;reading=ReadLoopAsync();}
@@ -110,7 +134,8 @@ public sealed class RunnerChannel : IAsyncDisposable
     {
         token.ThrowIfCancellationRequested();
         if(pending.Count>=32)throw new IOException("Runner request capacity exceeded.");
-        var id=Guid.NewGuid();var item=new Pending(new(TaskCreationOptions.RunContinuationsAsynchronously),progress);
+        var id=Guid.NewGuid();var item=new Pending(new(TaskCreationOptions.RunContinuationsAsynchronously),progress,
+            command=="Execute" && data is RunnerExecution { ObserveActivity:true });
         if(!pending.TryAdd(id,item))throw new IOException("Runner request collision.");
         try
         {
@@ -179,6 +204,12 @@ public sealed class RunnerChannel : IAsyncDisposable
                 var message=JsonSerializer.Deserialize<RunnerMessage>(bytes,Json)??throw new InvalidDataException("Runner frame missing.");
                 if(message.Version!=Version||message.Id==Guid.Empty||message.Command.Length is <1 or >40)
                     throw new InvalidDataException("Runner frame version or identity rejected.");
+                if(message.Kind=="Pulse" && message.Command=="Execute" && OnRunnerPulse!=null)
+                {
+                    if(pending.TryGetValue(message.Id,out var call) && call.ObserveActivity && !call.Completion.Task.IsCompleted)
+                        OnRunnerPulse();
+                    continue;
+                }
                 if(message.Kind=="Response")
                 {
                     if(pending.TryGetValue(message.Id,out var operation))operation.Completion.TrySetResult(message);

@@ -14,8 +14,21 @@ public sealed partial class XueqiuBackgroundEntry
         public Task<BackgroundJobResult> ExecuteViaProxyAsync(string jobId, IWebProxy? proxy, CancellationToken token) =>
             ExecuteCoreAsync(jobId, proxy, token);
 
-        private async Task<BackgroundJobResult> ExecuteCoreAsync(string jobId, IWebProxy? proxy, CancellationToken token)
+        public Task<BackgroundJobResult> ExecuteViaProxyWithProgressAsync(string jobId, IWebProxy? proxy,
+            Func<BackgroundProgress,Task> report, CancellationToken token) =>
+            ExecuteCoreAsync(jobId,proxy,token,report);
+
+        public Task<BackgroundJobResult> ExecuteWithProgressAsync(string jobId, string? payload,
+            Func<BackgroundProgress,Task> report, CancellationToken token, Guid? commandId=null) =>
+            ExecuteCoreAsync(jobId,null,token,report);
+
+        private async Task<BackgroundJobResult> ExecuteCoreAsync(string jobId, IWebProxy? proxy, CancellationToken token,
+            Func<BackgroundProgress,Task>? report=null)
         {
+            Task Stage(WorkPhase phase) => report?.Invoke(new("SourceStarted"){Work=new(phase,0,null,null)})
+                ?? Task.CompletedTask;
+            if (jobId == PortfolioCommand.SyncJob) await Stage(WorkPhase.Portfolio);
+            if (jobId == StockDirectoryJobId) await Stage(WorkPhase.StockDirectory);
             if (jobId == PortfolioCommand.SyncJob) return await SyncPortfolioAsync(proxy, token);
             if (jobId == StockDirectoryJobId) return await RefreshStockDirectoryAsync(token);
             if (jobId is PortfolioProbeJobId or AnonymousProbeJobId) return await ExecutePortfolioProbeAsync(jobId == AnonymousProbeJobId, proxy, token);
@@ -38,8 +51,11 @@ public sealed partial class XueqiuBackgroundEntry
             if (api is not IAuthorTimelineReader reader)
                 return new("Rejected", "当前 Worker 未提供雪球作者动态 API。");
 
+            await Stage(WorkPhase.Timeline);
             var timeline = await DiscoverTimelinesAsync(reader, sources, metrics, token);
+            if (timeline.OriginalLimit > 0) await Stage(WorkPhase.OriginalPages);
             var originals = await ReadOriginalPagesAsync(api, timeline.OriginalLimit, metrics, token);
+            if (timeline.SparePages > 0 && originals.RetryAfter is null) await Stage(WorkPhase.HistoryPages);
             var history = timeline.SparePages > 0 && originals.RetryAfter is null
                 ? await FillHistoryAsync(reader, timeline, metrics, token) : new HistoryRun();
             var historicalBodies = originals.Spare > 0 && HistoryWindow(WatchProtocol.BeijingNow) && history.RetryAfter is null

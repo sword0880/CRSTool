@@ -1,10 +1,12 @@
 using CRS.Worker.Abstractions;
 using CRS.Worker.Ipc;
+using CRS.Worker.PluginHost;
 using Quartz;
 namespace CRS.Worker.Service;
 
 public sealed partial class BackgroundRuntime
 {
+    private readonly Dictionary<string,(DateTimeOffset At,DateTimeOffset Persisted,BackgroundProgress Detail)> latestWork=[];
     private readonly Dictionary<JobKey,(string Execution,Guid? Request)> runningExecutions=[];
     private readonly Dictionary<string,(string Sid,DateTimeOffset Until,BackgroundTaskActivity Value)> activitySnapshots=[];
     // 首次手动运行不继承定时任务退避；已经尝试并返回RetryDeferred的同一请求仍遵守重试期限。
@@ -55,10 +57,21 @@ public sealed partial class BackgroundRuntime
         {
             var record=repository.FindExecution(pair.Value.Execution);
             if(record is null)continue;
-            var progress=record.Progress?.LastOrDefault()?.Detail;
+            var handler=Jobs.FirstOrDefault(job=>job.PluginId==pair.Key.Group && job.Descriptor.JobId==pair.Key.Name);
+            var runner=handler?.Session as IsolatedPluginSession;
+            var contact=runner?.LastRunnerContact;
+            if (runner?.LastRunnerPulse is { } pulse && (contact==null || pulse>contact)) contact=pulse;
+            var stored=record.Progress?.LastOrDefault();
+            var live=latestWork.GetValueOrDefault(record.ExecutionId);
+            var progress=live.Detail ?? stored?.Detail;
             var reason=progress?.Stage is "Cooldown" or "RateWait"?progress.Stage:"Executing";
             rows.Add(new(pair.Key.Group,pair.Key.Name,Name(pair.Key.Group,pair.Key.Name),"Running",reason,
-                pair.Value.Request,record.ExecutionId,record.StartedUtc,progress?.Until));
+                pair.Value.Request,record.ExecutionId,record.StartedUtc,progress?.Until)
+                {
+                    LatestProgress=progress, LastProgressAt=live.Detail!=null ? live.At : stored?.Utc,
+                    RunnerContactAt=contact>=record.StartedUtc ? contact : null,
+                    QuietAfterSeconds=handler?.Descriptor.QuietAfterSeconds
+                });
         }
         var queuedRequests=new HashSet<Guid>();
         foreach(var plugin in waitingOrder)

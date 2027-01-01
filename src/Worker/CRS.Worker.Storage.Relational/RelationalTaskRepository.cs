@@ -251,6 +251,7 @@ public abstract partial class RelationalTaskRepository : ITaskRepositorySession
     {
         Persist(() =>
         {
+            progress.Work?.Validate();
             if(progress.Stage is not ("RangeStarted" or "DayStarted" or "SourceStarted" or "SourceParsed" or "SourceFailed" or "RequestStarted" or "ResponseReceived" or "RequestFailed" or "RequestTimedOut" or "RateWait" or "Cooldown" or "DayCommitted" or "RangeCompleted" or "ReportIndexPage" or "ReportIndexCommitted"
                     or "MarketClosed" or "MarketReused" or "MarketNoData" or "MarketDayCompleted" or "MarketRangeCompleted")
                 || progress.Market is not (null or "SSE" or "SZSE") || progress.Received<0 || progress.Added<0 || progress.Duplicates<0 || progress.Pending<0 || progress.HttpStatus is <100 or >599

@@ -18,7 +18,13 @@ public sealed record BackgroundRequest(int ProtocolVersion, Guid RequestId, stri
 public sealed record BackgroundPluginScheduling(string PluginId, int MaxConcurrency, int Running, int Waiting);
 public sealed record BackgroundPendingRequest(Guid RequestId, string PluginId, string JobId, DateTimeOffset? NotBefore=null);
 public sealed record BackgroundTaskActivityRow(string PluginId,string JobId,string Name,string State,string Reason,
-    Guid? RequestId=null,string? ExecutionId=null,DateTimeOffset? StartedAt=null,DateTimeOffset? NotBefore=null,int? QueuePosition=null);
+    Guid? RequestId=null,string? ExecutionId=null,DateTimeOffset? StartedAt=null,DateTimeOffset? NotBefore=null,int? QueuePosition=null)
+{
+    public DateTimeOffset? RunnerContactAt { get; init; }
+    public int? QuietAfterSeconds { get; init; }
+    public DateTimeOffset? LastProgressAt { get; init; }
+    public BackgroundProgress? LatestProgress { get; init; }
+}
 public sealed record BackgroundTaskActivity(DateTimeOffset ObservedAt,IReadOnlyList<BackgroundTaskActivityRow> Rows,int Running,int Waiting,int Pending);
 public sealed record BackgroundScheduling(int MaxConcurrency, int Running, int Waiting, int MaxPendingPerPlugin, long CoalescedTriggers,
     long CapacityDeferredTriggers, int PendingManualCommands = 0, IReadOnlyList<BackgroundPluginScheduling>? Plugins = null);

@@ -55,7 +55,7 @@ public sealed partial class XueqiuBackgroundEntry : IContextualBackgroundPluginE
         Func<System.Net.IWebProxy?, string?, IOriginalPageReader>? openOriginalPages,
         Func<CancellationToken, Task<Security[]>>? readStockDirectory,
         Func<System.Net.IWebProxy?, string?, XueqiuPortfolioApi>? openPortfolio = null)
-        : IBackgroundPluginSession, IBackgroundPrivateDataSession, IProxyBackgroundSession
+        : IBackgroundPluginSession, IBackgroundPrivateDataSession, IProxyBackgroundSession, IProgressBackgroundSession
     {
         private readonly SemaphoreSlim gate = new(1);
         private WatchStore? store;

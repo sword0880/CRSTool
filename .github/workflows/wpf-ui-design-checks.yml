@@ -219,7 +219,10 @@ jobs:
         run: dotnet run --project tests/CRS.Tests.Background -c Release --no-build -- --runner-integrity
       - name: Verify supervised plugin fault isolation and durable execution
         shell: pwsh
-        run: dotnet run --project tests/CRS.Tests.Background -c Release --no-build -- --supervised-plugins
+        run: dotnet run --project tests/CRS.Tests.Background -c Release --no-build -- --runner-pulse
+      - name: Verify bounded execution progress and recovery
+        shell: pwsh
+        run: dotnet run --project tests/CRS.Tests.Background -c Release --no-build -- --execution-progress
       # 可选诊断阻塞不得延误业务取消确认，也不得终止同进程正常后台作业。
       - name: Verify runner diagnostic backpressure preserves cooperative cancellation
         shell: pwsh
@@ -336,6 +339,12 @@ jobs:
       - name: Verify footer direct navigation into recent executions and anomaly filtering
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --task-center-deeplink-checks
+      - name: Verify task activity and stale progress
+        run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --task-activity-checks
+      - name: Verify service plan actions and pagination
+        run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --task-button-checks
+      - name: Verify task center refresh isolation
+        run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --task-center-refresh-checks
       - name: Render main-window brand preview (synthetic)
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --shell-brand-preview "$env:GITHUB_WORKSPACE/artifacts/ui-preview/main"

@@ -13,7 +13,14 @@ internal static class ExecutionProgressChecks
             repository.RegisterDefault("crs.national-team",new("sync","同步","0 0 0 * * ?","China Standard Time",true));
             repository.RegisterDefault("crs.heartbeat",new("heartbeat","心跳","0 0 0 * * ?","China Standard Time",true));
             var plan=repository.Plans().Single(x=>x.PluginId=="crs.national-team");id=repository.Begin(plan,DateTimeOffset.UtcNow);
-            repository.AppendProgress(id,new("DayStarted",new(2026,10,14),"SSE"));
+            repository.AppendProgress(id,new("DayStarted",new(2026,10,14),"SSE"){Work=new(WorkPhase.Verify,2,3,1)});
+            Check(repository.FindExecution(id)!.Progress!.Single().Detail.Work is { Phase: WorkPhase.Verify, Failed:1 },
+                "工作阶段和计数可从加密记录回读");
+            foreach(var invalid in new WorkProgress[]{new((WorkPhase)999,1,1,0),new(WorkPhase.Parse,2,1,0),new(WorkPhase.Parse,1,2,2)})
+            {
+                try {repository.AppendProgress(id,new("SourceStarted"){Work=invalid});throw new Exception("未拒绝非法进度");}
+                catch(ArgumentException){}
+            }
             Check(repository.FindExecution(id) is{Result:"Running",Progress.Count:1},"运行期间即可读到已提交阶段");
             var rejected=false;try{repository.AppendProgress(id,new("secret=private-path"));}catch(ArgumentException){rejected=true;}
             Check(rejected && repository.FindExecution(id)!.Progress!.Count==1,"拒绝任意文本且不破坏既有记录");

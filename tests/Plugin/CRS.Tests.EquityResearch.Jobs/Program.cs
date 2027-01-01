@@ -470,19 +470,34 @@ internal static class Checks
         using (var db=new ResearchStore(context.DataDirectory,key))
         {
             Task Save(Action<ResearchStore> action) { action(db); return Task.CompletedTask; }
-            Task<BackgroundJobResult> Run() => FilingSync.RunAsync(new ResearchGateway(context),clock,Save,default);
+            var progress = new List<BackgroundProgress>();
+            Task<BackgroundJobResult> Run(bool disconnect=false) => FilingSync.RunAsync(new ResearchGateway(context),clock,Save,default,
+                item => {
+                    progress.Add(item);
+                    if (disconnect && item.Work?.Phase==WorkPhase.Download) throw new IOException("模拟进度管道断开");
+                    return Task.CompletedTask;
+                });
             context.Calls.Clear();
             Check((await Run()).Status=="Succeeded" && context.Calls.Count==0,"再次重开不请求中断原件");
             Check(db.QueueFilings(run,codes[0])?.Count==1,"允许显式重新提交");
             context.Stop="RateLimited";
             Check((await Run()).Status=="RetryDeferred" && db.NextFiling()==(run,codes[0]),"限流后可自动继续");
             context.Stop=null;
+            progress.Clear();
             context.Document="%PDF-invalid"u8.ToArray();
             using var events=new FilingEvents();
             Check((await Run()).Status=="Failed" && db.NextFiling() is null &&
                 db.FilingResults(run,codes[0])?.CheckedAt==previous,"坏原件不覆盖旧依据或循环重试");
+            Check(progress.Select(x=>x.Work!.Phase).SequenceEqual([WorkPhase.Claim,WorkPhase.Index,
+                WorkPhase.Download,WorkPhase.Parse,WorkPhase.Save,WorkPhase.Saved]) &&
+                progress.Last().Work is { Processed:1, Total:1, Failed:1 } &&
+                !JsonSerializer.Serialize(progress).Contains(codes[0]),"核验阶段与落库计数不携带证券身份");
             Check(events.Phases.SequenceEqual(["Claim","Index","Download","Parse","Save","Saved"]),
                 "诊断仅报告实际阶段："+string.Join(",",events.Phases));
+            events.Phases.Clear();
+            Check(db.QueueFilings(run,codes[0])?.Count==1 && (await Run(true)).Status=="Failed" &&
+                events.Phases.SequenceEqual(["Claim","Index","ProgressUnavailable","Download","Parse","Save","Saved"]) &&
+                db.FilingResults(run,codes[0])?.CheckedAt==previous,"进度断线仍下载、解析并按原件结果保存");
         }
         CryptographicOperations.ZeroMemory(key);
         Console.WriteLine("PASS 年报异常中断隔离、手动重提、限流续跑和解析诊断");

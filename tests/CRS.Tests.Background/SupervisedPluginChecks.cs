@@ -21,7 +21,7 @@ internal static class SupervisedPluginChecks
         public ValueTask DisposeAsync() { disposed(); return ValueTask.CompletedTask; }
     }
 
-    public static async Task RunAsync(string root)
+    public static async Task RunAsync(string root,bool verifyPulse=false)
     {
         Directory.CreateDirectory(root);var passed=0;
         void Check(bool value,string text){if(!value)throw new Exception(text);passed++;Console.WriteLine("PASS 插件监督："+text);}
@@ -110,6 +110,8 @@ internal static class SupervisedPluginChecks
         Check(await catalog.QueryAsync("crs.good","pid",default)==healthy,"证据类业务拒绝不会重启正在服务的Runner");
         var progress=0;var command=Guid.NewGuid();
         var result=await proxies["crs.good"].ExecuteWithProgressAsync("one","ok",_=>{progress++;return Task.CompletedTask;},default,command);
+        Check(proxies["crs.good"].LastRunnerPulse!=null && proxies["crs.bad"].LastRunnerPulse==null,
+            "运行脉冲只归属执行中的插件，且不计入业务阶段");
         Check(result.Status=="Succeeded"&&result.Checkpoint=="command="+command.ToString("N")&&progress==1,"命令ID、实时进度、来源租约和通知经过双向能力代理");
         Check(contexts["crs.good"].Active==0&&contexts["crs.good"].Notifications==1,"成功执行恰好归还额度并提交一次合成通知");
         contexts["crs.good"].RejectCode="SourceCooldown";
@@ -120,9 +122,19 @@ internal static class SupervisedPluginChecks
         using(var cancel=new CancellationTokenSource())
         {
             var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var work=proxies["crs.bad"].ExecuteWithProgressAsync("one","hang",_=>{entered.TrySetResult();return Task.CompletedTask;},cancel.Token);
+            var stages=0;
+            var work=proxies["crs.bad"].ExecuteWithProgressAsync("one","hang",_=>{Interlocked.Increment(ref stages);entered.TrySetResult();return Task.CompletedTask;},cancel.Token);
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Check(contexts["crs.bad"].Active==1,"失控执行确实持有宿主来源额度");
+            if (verifyPulse)
+            {
+                var initial=proxies["crs.bad"].LastRunnerPulse;
+                var idle=proxies["crs.good"].LastRunnerPulse;
+                await Task.Delay(TimeSpan.FromSeconds(33));
+                Check(initial!=null && proxies["crs.bad"].LastRunnerPulse>initial && stages==1 &&
+                    !work.IsCompleted && proxies["crs.good"].LastRunnerPulse==idle,
+                    "30 秒运行脉冲未伪造业务进度，空闲进程不再发出脉冲");
+            }
             cancel.Cancel();
             try{await work;throw new Exception("失控任务被报为成功");}catch(RunnerOutcomeUnknownException){}
         }

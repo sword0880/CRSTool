@@ -30,6 +30,10 @@ public interface IBackgroundPluginSession : IAsyncDisposable
 public interface IProxyBackgroundSession
 {
     Task<BackgroundJobResult> ExecuteViaProxyAsync(string jobId, System.Net.IWebProxy? proxy, CancellationToken cancellationToken);
+
+    // 旧插件仍按本次指定的线路执行，不支持阶段上报时也不能改为直连。
+    Task<BackgroundJobResult> ExecuteViaProxyWithProgressAsync(string jobId, System.Net.IWebProxy? proxy,
+        Func<BackgroundProgress,Task> report, CancellationToken token) => ExecuteViaProxyAsync(jobId,proxy,token);
 }
 
 /// <summary>仅在会话的任务、连接和进度回调都可并发时显式声明；旧插件默认串行。</summary>
@@ -50,6 +54,8 @@ public sealed record BackgroundJobDescriptor(string JobId, string Name, string D
     string TimeZoneId, bool EnabledByDefault, bool RunOnStartup = false,bool ManualOnly=false)
 {
     public bool Diagnostic{get;init;}
+    /// <summary>仅影响无回报提示，不用于判定超时或终止执行。</summary>
+    public int? QuietAfterSeconds { get; init; }
     /// <summary>普通插件任务可等待管理员创建计划；既有任务仍按原规则注册。</summary>
     public bool RequiresPlanCreation { get; init; }
     public bool SupportsVpn { get; init; }
@@ -92,6 +98,9 @@ public sealed record ExecutionRecord(string ExecutionId, string PluginId, string
     DateTimeOffset ScheduledUtc, DateTimeOffset StartedUtc, DateTimeOffset? EndedUtc,
     string Result, string? Checkpoint, int Attempt, IReadOnlyList<ExecutionProgressEvent>? Progress=null)
 {
+    // 实时采样没有持久序号，仅在运行中的单条详情返回。
+    public DateTimeOffset? LiveAt { get; init; }
+    public WorkProgress? LiveWork { get; init; }
     public static ExecutionRecord FromDataCleanupTask(CRS.Maintenance.DataCleanupTask task)
     {
         var result = task.State switch
@@ -120,6 +129,20 @@ public sealed record BackgroundProgress(string Stage,DateOnly? Date=null,string?
     public int? Empty {get;init;}
     public int? Deferred {get;init;}
     public int? Issues {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public WorkProgress? Work {get;init;}
+}
+// 仅发送固定阶段和数量。未知总量不得填零或推算百分比。
+public enum WorkPhase { Claim=1, Index, Download, Parse, Verify, Save, Saved, WaitForStorage,
+    Securities, Valuations, Bars, Actions, Statements, Indicators, Screening,
+    Timeline, OriginalPages, HistoryPages, Portfolio, StockDirectory }
+public sealed record WorkProgress(WorkPhase Phase, int Processed, int? Total, int? Failed)
+{
+    public void Validate()
+    {
+        if (!Enum.IsDefined(Phase) || Processed < 0 || Total < Processed || Failed < 0 || Failed > Processed)
+            throw new ArgumentException("任务进度计数无效。");
+    }
 }
 public sealed record ExecutionProgressEvent(long Sequence,DateTimeOffset Utc,BackgroundProgress Detail);
 /// <summary>可选进度端口；宿主为每次执行创建回调并立即持久化，旧插件仍按原接口运行。</summary>

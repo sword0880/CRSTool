@@ -13,8 +13,22 @@ namespace CRS.Plugins.EquityResearch.Jobs.Sync;
 /// 后台同步任务。每次执行在 <see cref="Budget"/> 内主动结束，给 Worker 15 分钟超时留余量；
 /// 未完成的部分靠 fetch_attempt 和已入库事实在下次执行时续跑，不重复请求。
 /// </summary>
-internal sealed class ResearchSync(ResearchStore store, IBackgroundFinancialDatasetContext context, string dataDirectory, TimeProvider? clock = null)
+internal sealed class ResearchSync(ResearchStore store, IBackgroundFinancialDatasetContext context, string dataDirectory, TimeProvider? clock = null,
+    Func<BackgroundProgress,Task>? report = null)
 {
+    private WorkPhase? lastPhase;
+    private long lastReported;
+
+    // 同一阶段最多每三秒一次，不按股票或行情行写日志。
+    private Task ReportAsync(WorkPhase phase, int processed=0)
+    {
+        if (report == null || lastPhase==phase && Stopwatch.GetElapsedTime(lastReported)<TimeSpan.FromSeconds(3))
+            return Task.CompletedTask;
+        lastPhase=phase;
+        lastReported=Stopwatch.GetTimestamp();
+        return report(new("SourceStarted") {Work=new(phase,processed,null,null)});
+    }
+
     internal static readonly TimeSpan Budget = TimeSpan.FromMinutes(12);
     /// <summary>P0 实测：证券表 300 行约 63KB，低于 80KB 回复上限。</summary>
     internal const int TickerPage = 300;
@@ -35,6 +49,7 @@ internal sealed class ResearchSync(ResearchStore store, IBackgroundFinancialData
         var securities = new List<DatasetParser.Security>();
         for (var offset = 0; offset < 20_000; offset += TickerPage)
         {
+            await ReportAsync(WorkPhase.Securities,securities.Count);
             var body = await gateway.FetchAsync(new(FinancialDatasetRequest.CurrentVersion, "tickers", [], Limit: TickerPage, Offset: offset), token);
             if (body is null) break;
             var (rows, raw) = DatasetParser.Securities(body);
@@ -50,6 +65,7 @@ internal sealed class ResearchSync(ResearchStore store, IBackgroundFinancialData
         var valuations = new List<(string, decimal?, decimal?)>();
         foreach (var chunk in codes.Chunk(ValuationBatch))
         {
+            await ReportAsync(WorkPhase.Valuations,valuations.Count);
             token.ThrowIfCancellationRequested();
             if (await gateway.FetchAsync(new(FinancialDatasetRequest.CurrentVersion, "valuations", chunk), token) is { } body)
                 valuations.AddRange(DatasetParser.Valuations(body).Select(v => (v.Code, v.Pe, v.Pb)));
@@ -103,6 +119,7 @@ internal sealed class ResearchSync(ResearchStore store, IBackgroundFinancialData
         // 本地日线落后超过 7 个交易日时，按同花顺文档改用全量文件。
         if (!full && (store.LatestBarDate() is not { } latest || latest < Today.AddDays(-10))) full = true;
 
+        await ReportAsync(WorkPhase.Bars);
         var bars = 0;
         var barFile = await gateway.StageAsync(full ? "daily-k" : "daily-k-10d", token);
         if (barFile is not null)
@@ -116,6 +133,7 @@ internal sealed class ResearchSync(ResearchStore store, IBackgroundFinancialData
                     batch.Add(bar);
                     if (batch.Count < 50_000) continue;
                     store.InsertBars(batch); count += batch.Count; batch.Clear();
+                    await ReportAsync(WorkPhase.Bars,count);
                 }
                 store.InsertBars(batch); count += batch.Count;
                 return count;
@@ -124,6 +142,7 @@ internal sealed class ResearchSync(ResearchStore store, IBackgroundFinancialData
             store.RecordBatch(full ? "daily-k" : "daily-k-10d", Now, "Ok", bars, barFile.Sha256);
         }
 
+        await ReportAsync(WorkPhase.Actions);
         var actions = 0;
         var actionFile = await gateway.StageAsync("adjustment-factors", token);
         if (actionFile is not null)
@@ -177,6 +196,7 @@ internal sealed class ResearchSync(ResearchStore store, IBackgroundFinancialData
         foreach (var chunk in candidates.Where(c => !reported.Contains((c, latest))).Chunk(StatementBatch))
         {
             if (watch.Elapsed > Budget) break;
+            await ReportAsync(WorkPhase.Statements,statements);
             foreach (var part in new[] { StatementPart.Income, StatementPart.Balance, StatementPart.CashFlow })
                 statements += await FetchStatementsAsync(chunk, part, token);
             store.RecordAttempts(chunk, "statements", [latest], Now);
@@ -195,6 +215,7 @@ internal sealed class ResearchSync(ResearchStore store, IBackgroundFinancialData
             if (watch.Elapsed > Budget) break;
             var years = (needsAll.Contains(code) ? allYears : [latest]).Where(y => !attempted.Contains((code, y))).ToArray();
             if (years.Length == 0) continue;
+            await ReportAsync(WorkPhase.Indicators,indicators);
             var results = new List<(int, decimal?, bool)>();
             foreach (var year in years)
             {

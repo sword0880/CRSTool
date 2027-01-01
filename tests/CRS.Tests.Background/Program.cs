@@ -60,6 +60,14 @@ if(args is ["--diagnostic-jobs"]){await DiagnosticJobChecks.RunAsync();return;}
 if(args is ["--plugin-plan-creation"]){await PluginPlanCreationChecks.RunAsync();return;}
 if(args is ["--task-failure-policy"]){await TaskFailurePolicyChecks.RunAsync();return;}
 if(args is ["--command-tracker"]){BackgroundCommandTrackerChecks.Run();return;}
+if(args is ["--execution-progress"])
+{
+    var progressRoot=Directory.CreateTempSubdirectory("CRS.Progress.").FullName;
+    var progressKey=RandomNumberGenerator.GetBytes(32);
+    try { StorageSecurity.Prepare(progressRoot,true); ExecutionProgressChecks.Run(progressRoot,progressKey); }
+    finally { CryptographicOperations.ZeroMemory(progressKey); Directory.Delete(progressRoot,true); }
+    return;
+}
 if(args is ["--command-table"]){WorkerCommandTableChecks.Run();return;}
 if(args is ["--staged-documents",var stagedRoot]){StagedDocumentChecks.Run(stagedRoot);return;}
 if(args is ["--document-ingress-boundaries",var ingressRoot]){await DocumentIngressBoundaryChecks.RunAsync(ingressRoot);return;}
@@ -69,6 +77,7 @@ if(args is ["--annual-exchange-rates"]){await AnnualExchangeRateJobChecks.RunAsy
 if(args is ["--cleanup-tasks"]){await CleanupTaskChecks.RunAsync();return;}
 if(args is ["--data-cleanup-audit",var cleanupRoot]){await using var audit=new WorkerDataCleanup(cleanupRoot);Console.WriteLine(JsonSerializer.Serialize(audit.Audit(new())));return;}
 if(args is ["--runner-integrity"]){await RunnerIntegrityChecks.RunAsync();return;}
+if(args is ["--runner-pulse"]){await SupervisedPluginChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.RunnerPulse",Guid.NewGuid().ToString("N")),verifyPulse:true);return;}
 if(args is ["--supervised-plugins"]){await SupervisedPluginChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.SupervisedPlugins",Guid.NewGuid().ToString("N")));return;}
 if(args is ["--query-workloads"]){await QueryWorkloadChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.QueryWorkloads",Guid.NewGuid().ToString("N")));return;}
 if(args is ["--runner-failures",var failureRoot]){await RunnerFailureChecks.RunAsync(failureRoot);return;}
