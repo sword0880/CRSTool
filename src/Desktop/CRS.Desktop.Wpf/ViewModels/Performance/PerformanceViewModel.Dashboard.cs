@@ -20,11 +20,16 @@ public partial class PerformanceViewModel
     [ObservableProperty] private string dashboardCoverage = "暂无账户快照";
 
     public string DashboardAction => dashboardRevealed ? "隐藏金额" : "显示金额";
+    // 只把当前允许显示的文本交给模板，隐藏时不向可视树传递原始快照。
+    public sealed record DashboardFigureRow(string Period, string AssetsLabel, string Assets, string CashLabel, string Cash);
+    public DashboardFigureRow[] DashboardRows => dashboardTotals.Take(3).Select(t => new DashboardFigureRow(
+        $"{t.Date:yyyy-MM-dd}  ·  {t.Currency}",
+        dashboardRevealed && t.NetAssets.HasValue ? $"净资产（{t.NetAssetAccounts} 个账户）" : "净资产",
+        dashboardRevealed ? t.NetAssets?.ToString("N2") ?? t.NetAssetsDisplay : "••••••",
+        dashboardRevealed && t.Cash.HasValue ? $"现金（{t.CashAccounts} 个账户）" : "现金",
+        dashboardRevealed ? t.Cash?.ToString("N2") ?? t.CashDisplay : "••••••")).ToArray();
     public string DashboardFigures => dashboardTotals.Length == 0 ? "暂无可确认的净资产或现金" :
-        string.Join("\n", dashboardTotals.Take(3).Select(t =>
-            $"{t.Date:yyyy-MM-dd}  {t.Currency}  " + (dashboardRevealed
-                ? $"净资产 {t.NetAssetsDisplay}   现金 {t.CashDisplay}"
-                : "净资产 ••••••   现金 ••••••")));
+        string.Join("\n", DashboardRows.Select(row => $"{row.Period}  {row.AssetsLabel} {row.Assets}   {row.CashLabel} {row.Cash}"));
 
     private bool DashboardIsCurrent(int read, CancellationToken cancellation) =>
         !closed && !cancellation.IsCancellationRequested && read == dashboardRead;
@@ -74,6 +79,7 @@ public partial class PerformanceViewModel
         OnPropertyChanged(nameof(DashboardProblem));
         OnPropertyChanged(nameof(DashboardAction));
         OnPropertyChanged(nameof(DashboardFigures));
+        OnPropertyChanged(nameof(DashboardRows));
         ToggleDashboardAmountsCommand.NotifyCanExecuteChanged();
     }
 }

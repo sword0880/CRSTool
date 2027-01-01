@@ -22,14 +22,14 @@
      <DatePicker x:Name="PerformanceTo" SelectedDateFormat="Short" Width="132" Height="32" FontSize="13" SelectedDate="{Binding To}" AutomationProperties.Name="结束日期"/>
     </StackPanel>
     <ComboBox Width="88" Height="32" MinHeight="32" FontSize="13" ItemsSource="{Binding Currencies}" SelectedItem="{Binding Currency}" Margin="0,0,8,5" AutomationProperties.Name="报告币种"/>
-    <Button x:Name="CalculateButton" Content="联网更新 / 重算" Command="{Binding CalculateCommand}" Style="{StaticResource UiPrimaryButton}" MinHeight="32" Height="32" FontSize="13" Padding="11,4" Margin="0,0,6,5"/>
+    <Button x:Name="CalculateButton" Content="联网更新 / 重算" Command="{Binding CalculateCommand}" Style="{StaticResource UiFinanceAction}" MinHeight="32" Height="32" FontSize="13" Padding="11,4" Margin="0,0,6,5"/>
     <Button Content="刷新资料" Command="{Binding RefreshCommand}" MinHeight="32" Height="32" FontSize="13" Padding="10,4" Margin="0,0,0,5"/>
    </WrapPanel>
    <Border MaxHeight="62"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <TextBlock x:Name="PerformanceSummary" Text="{Binding Summary}" Style="{StaticResource UiStatusText}" AutomationProperties.LiveSetting="Polite"/>
    </ScrollViewer></Border>
   </StackPanel>
-  <TabControl Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+  <TabControl ItemContainerStyle="{StaticResource UiFinanceTab}" Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
    <!-- 导航主题的默认选页容器会按内容扩高；用有限星号行承载页内容。 -->
    <TabControl.Template><ControlTemplate TargetType="TabControl"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><TabPanel IsItemsHost="True" Panel.ZIndex="1"/><ContentPresenter Grid.Row="1" ContentSource="SelectedContent" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/></Grid></ControlTemplate></TabControl.Template>
    <TabItem Header="绩效工作台"><parts:PerformanceWorkbenchView/></TabItem>

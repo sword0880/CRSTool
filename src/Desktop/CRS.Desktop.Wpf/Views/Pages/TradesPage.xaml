@@ -1,4 +1,27 @@
 <Page x:Class="CRS.DesktopClient.Views.Pages.TradesPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <Page.Resources>
+  <!-- 保留原始列值、筛选器与复制行为。方向与投资损益使用不同的视觉语义。 -->
+  <Style x:Key="TradeSide" TargetType="TextBlock" BasedOn="{StaticResource UiGridText}">
+   <Setter Property="HorizontalAlignment" Value="Left"/>
+   <Setter Property="Padding" Value="5,2"/>
+   <Setter Property="FontSize" Value="12"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding Side}" Value="BUY">
+     <Setter Property="Background" Value="{DynamicResource BrandWorkspaceTagBrush}"/>
+     <Setter Property="Foreground" Value="{DynamicResource BrandWorkspaceLabelBrush}"/>
+    </DataTrigger>
+    <DataTrigger Binding="{Binding Side}" Value="SELL">
+     <Setter Property="Background" Value="{DynamicResource BrandSurfaceAltBrush}"/>
+     <Setter Property="Foreground" Value="{DynamicResource BrandTextSecondaryBrush}"/>
+    </DataTrigger>
+    <DataTrigger Binding="{Binding IsSelected,RelativeSource={RelativeSource AncestorType=DataGridCell}}" Value="True">
+     <Setter Property="Background" Value="Transparent"/>
+     <Setter Property="Foreground" Value="{DynamicResource BrandSelectionTextBrush}"/>
+    </DataTrigger>
+   </Style.Triggers>
+  </Style>
+ </Page.Resources>
  <Grid Margin="{DynamicResource UiPageInset}">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <DockPanel Margin="0,0,0,12">
@@ -7,11 +30,12 @@
   </DockPanel>
   <DataGrid x:Name="TradesGrid" Grid.Row="1" ItemsSource="{Binding Trades}" AutoGenerateColumns="False"
             Style="{StaticResource UiFilterableDataGrid}" FrozenColumnCount="1" MinColumnWidth="64"
+            RowStyle="{StaticResource UiFinanceRow}" CellStyle="{StaticResource UiFinanceCell}"
             RowHeight="32" AutomationProperties.Name="交易记录">
    <DataGrid.Columns>
-    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="证券" Binding="{Binding Symbol}"/>
+    <DataGridTextColumn ElementStyle="{StaticResource UiFinanceIdentifier}" Header="证券" Binding="{Binding Symbol}"/>
     <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="成交时间" Binding="{Binding Time, StringFormat=yyyy-MM-dd HH:mm:ss}" Width="170"/>
-    <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="方向" Binding="{Binding Side}"/>
+    <DataGridTextColumn ElementStyle="{StaticResource TradeSide}" Header="方向" Binding="{Binding Side}"/>
     <DataGridTextColumn Header="数量" Binding="{Binding Quantity, StringFormat=G29}" ElementStyle="{StaticResource UiNumericCell}"/>
     <DataGridTextColumn Header="价格" Binding="{Binding Price, StringFormat=G29}" ElementStyle="{StaticResource UiNumericCell}"/>
     <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="币种" Binding="{Binding Key.Currency}"/>
@@ -25,14 +49,15 @@
   </DataGrid>
   <TextBlock Grid.Row="1" DataContext="{Binding ElementName=TradesGrid}" Style="{StaticResource UiEmptyHint}" Text="当前没有可显示的交易"/>
   <!-- 详情仅引用当前选中项，筛选或清空时不能滞留旧文件名。 -->
-  <Border x:Name="TradeDetails" Grid.Row="2" DataContext="{Binding SelectedItem,ElementName=TradesGrid}" BorderThickness="0,1,0,0" Padding="8,10,8,0">
-   <Border.Style><Style TargetType="Border" BasedOn="{StaticResource UiDivider}">
+  <Border x:Name="TradeDetails" Grid.Row="2" DataContext="{Binding SelectedItem,ElementName=TradesGrid}"
+          Margin="0,8,0,0" Padding="12,8" Background="{DynamicResource BrandSurfaceAltBrush}">
+   <Border.Style><Style TargetType="Border" BasedOn="{StaticResource UiFinanceCard}">
     <Style.Triggers><DataTrigger Binding="{Binding SelectedItem,ElementName=TradesGrid}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
    </Style></Border.Style>
    <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1.4*"/><ColumnDefinition/><ColumnDefinition Width="2.6*"/><ColumnDefinition Width="1.5*"/></Grid.ColumnDefinitions>
     <StackPanel Grid.Column="0" Margin="0,0,10,0">
      <TextBlock Style="{StaticResource UiHintText}" Text="证券"/>
-     <TextBlock Text="{Binding Symbol}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Symbol}"/>
+     <TextBlock Text="{Binding Symbol}" FontWeight="SemiBold" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Symbol}"/>
     </StackPanel>
     <StackPanel Grid.Column="1" Margin="0,0,10,0">
      <TextBlock Style="{StaticResource UiHintText}" Text="账户"/>
@@ -48,7 +73,7 @@
     </StackPanel>
     <StackPanel Grid.Column="4" Margin="0,0,10,0">
      <TextBlock Style="{StaticResource UiHintText}" Text="{Binding Key.Currency,StringFormat=净变动 · {0}}"/>
-     <TextBlock Text="{Binding Net,StringFormat=N2}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Net}"/>
+     <TextBlock Text="{Binding Net,StringFormat=N2}" Margin="0,4,0,0" FontFamily="{DynamicResource UiNumberFont}" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Net}"/>
     </StackPanel>
    </Grid>
   </Border>

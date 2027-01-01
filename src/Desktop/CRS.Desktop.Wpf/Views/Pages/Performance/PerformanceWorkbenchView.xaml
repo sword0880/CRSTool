@@ -4,12 +4,15 @@
  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
  xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF" xmlns:converters="clr-namespace:CRS.DesktopClient.Converters">
  <!-- 从绩效主页面抽出的 UI 子视图；模型由父 Page 提供，业务计算与敏感状态不迁移。 -->
- <UserControl.Resources><converters:PerformanceScopeHeightConverter x:Key="ScopeHeight"/></UserControl.Resources>
+ <UserControl.Resources>
+  <converters:PerformanceScopeHeightConverter x:Key="ScopeHeight"/>
+  <converters:MetricHeadlineSizeConverter x:Key="MetricSize"/>
+ </UserControl.Resources>
 
  <Grid Margin="0,2,0,0">
   <Grid.RowDefinitions>
    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-   <RowDefinition Height="2*"/><RowDefinition Height="Auto"/><RowDefinition Height="3*" MaxHeight="182"/>
+   <RowDefinition Height="2*" MinHeight="126"/><RowDefinition Height="Auto"/><RowDefinition Height="3*" MaxHeight="182"/>
   </Grid.RowDefinitions>
   <DockPanel>
    <WrapPanel x:Name="ExportActions" DockPanel.Dock="Right" VerticalAlignment="Top">
@@ -24,23 +27,26 @@
      <TextBlock Text="起点按日末快照时点计，之后至结束快照的流量纳入区间；精确 TWR 缺流量前后估值时不可计算。" Foreground="{DynamicResource BrandTextHintBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
     </StackPanel></ScrollViewer></Expander>
   </DockPanel>
-  <ItemsControl Grid.Row="1" ItemsSource="{Binding Highlights}">
+  <ItemsControl x:Name="PerformanceHighlights" Grid.Row="1" Margin="-4,0,-4,0" ItemsSource="{Binding Highlights}">
    <ItemsControl.Style><Style TargetType="ItemsControl"><Style.Triggers>
     <DataTrigger Binding="{Binding IsExpanded,ElementName=Scope}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
    </Style.Triggers></Style></ItemsControl.Style>
    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
    <ItemsControl.ItemTemplate><DataTemplate>
-    <Border Style="{StaticResource UiDivider}" Padding="8,6" ToolTip="{Binding Explanation}">
+    <Border Style="{StaticResource UiFinanceCard}" Padding="12,8" Margin="4,4,4,8" ToolTip="{Binding Explanation}">
      <StackPanel>
       <TextBlock Style="{StaticResource UiHintText}"><Run Text="{Binding Name,Mode=OneWay}"/> · <Run Text="{Binding Quality,Mode=OneWay}"/></TextBlock>
-      <TextBlock Text="{Binding Headline}" FontFamily="{DynamicResource UiNumberFont}" TextWrapping="Wrap" FontSize="19" Margin="0,2,0,0">
-       <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource MetricValue}">
+      <!-- 金额、符号和币种作为整体缩小，禁止在小数点处换行。 -->
+      <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,4,0,2">
+      <TextBlock Text="{Binding Headline}" TextWrapping="NoWrap" Margin="0" FontSize="{Binding ActualWidth,RelativeSource={RelativeSource AncestorType=ItemsControl},Converter={StaticResource MetricSize}}">
+       <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource UiFinanceMetric}">
         <Style.Triggers>
          <DataTrigger Binding="{Binding Direction}" Value="1"><Setter Property="Foreground" Value="{DynamicResource BrandGainBrush}"/></DataTrigger>
          <DataTrigger Binding="{Binding Direction}" Value="-1"><Setter Property="Foreground" Value="{DynamicResource BrandLossBrush}"/></DataTrigger>
         </Style.Triggers>
        </Style></TextBlock.Style>
       </TextBlock>
+      </Viewbox>
      </StackPanel>
     </Border>
    </DataTemplate></ItemsControl.ItemTemplate>

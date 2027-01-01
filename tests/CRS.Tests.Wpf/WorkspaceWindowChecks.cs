@@ -18,12 +18,9 @@ using CRS.Domain.Performance;
 /// <summary>显示真实主窗体，跳过个人保险库与后台连接，使用可复核的合成数据。</summary>
 internal static partial class WorkspaceWindowChecks
 {
-    internal static async Task RunAsync(string directory, bool checkDisplay = false, bool concept = false)
+    internal static async Task RunAsync(string directory, bool checkDisplay = false, bool financePages = false)
     {
         Directory.CreateDirectory(directory);
-        if (concept)
-            Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary
-                { Source = new Uri("pack://application:,,,/CRS.Tests.Wpf;component/FintrackConcept.xaml") });
         Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(
             ((SolidColorBrush)Application.Current.FindResource("BrandAccentBrush")).Color,
             Wpf.Ui.Appearance.ApplicationTheme.Light);
@@ -42,13 +39,19 @@ internal static partial class WorkspaceWindowChecks
         if (checkDisplay) { window.Width = 1040; window.Height = 700; }
         window.Show();
         window.IsNavigationExpanded = true;
-        if (concept && !SystemParameters.HighContrast)
-            ((Control)window.FindName("Navigation")).SetResourceReference(Control.BackgroundProperty, "ConceptPane");
         try
         {
             foreach (var route in new[] { "performance", "trades", "dashboard", "history", "import", "tax", "review", "reports", "fifo", "rates", "ai-history" })
             {
-                if (concept && route is not ("performance" or "trades" or "dashboard")) continue;
+                if (financePages && route is not ("performance" or "trades" or "dashboard")) continue;
+                if (financePages && route == "dashboard")
+                {
+                    // 合成大额快照只供真实窗口遮罩、换行及重新隐藏检查。
+                    var day = new DateOnly(2025, 12, 19);
+                    cases.AccountOverviewValuations = [new("sample", "A", new DateTimeOffset(2025, 12, 19, 23, 59, 0, TimeSpan.Zero),
+                        day, ValuationMoment.EndOfDay, [new("Cash", "USD", 123456789012.34m)], new("SYNTHETIC", "workspace"))];
+                    cases.Data = cases.Data with { Valuations = cases.AccountOverviewValuations };
+                }
                 if (!window.Navigate(route)) throw new InvalidOperationException("路由不可达 " + route);
                 await Task.Delay(450);
                 if (route == "performance")
@@ -57,16 +60,6 @@ internal static partial class WorkspaceWindowChecks
                     shell.Performance.To = new(2025, 12, 19);
                     await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                     Populate(shell.Performance);
-                    if (concept)
-                    {
-                        var view = Find<PerformanceWorkbenchView>(window) ?? throw new InvalidOperationException("未加载绩效工作台");
-                        var grid = (Grid)view.Content;
-                        // 预留坐标轴与图例的可读高度，短窗口内明细表按行滚动。
-                        grid.RowDefinitions[3].MinHeight = 126;
-                        var metrics = grid.Children.OfType<ItemsControl>().Single(c => Grid.GetRow(c) == 1);
-                        metrics.Margin = new Thickness(-4, 0, -4, 0);
-                        metrics.ItemTemplate = (DataTemplate)view.FindResource("ConceptHighlight");
-                    }
                 }
                 if (route == "trades")
                 {
@@ -83,7 +76,6 @@ internal static partial class WorkspaceWindowChecks
                 }
                 foreach (int width in new[] { 1280, 1040 })
                 {
-                    if (concept) Application.Current.Resources["ConceptAmountSize"] = width == 1040 ? 19d : 26d;
                     window.Width = width;
                     window.Height = width == 1040 ? 700 : 880;
                     await Task.Delay(350);
@@ -113,9 +105,10 @@ internal static partial class WorkspaceWindowChecks
                     }
                     Capture(window, Path.Combine(directory, $"{route}-{width}.png"));
                 }
-                if (concept)
+                if (financePages)
                 {
                     await CheckDisplayAsync(window, palette, directory, route);
+                    await CheckFinancePageAsync(window, shell, directory, route);
                     continue;
                 }
                 if (route == "history")
@@ -247,6 +240,78 @@ internal static partial class WorkspaceWindowChecks
             }
         }
         finally { window.PrepareLock(); window.Close(); }
+    }
+
+    private static async Task CheckFinancePageAsync(MainWindow window, ShellViewModel shell, string directory, string route)
+    {
+        if (route == "dashboard")
+        {
+            var page = Find<DashboardPage>(window)!;
+            var figures = (ItemsControl)page.FindName("DashboardFigures");
+            string VisibleText(DependencyObject node)
+            {
+                if (node is TextBlock { IsVisible: true } label) return label.Text;
+                return string.Join(" ", Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(node))
+                    .Select(i => VisibleText(VisualTreeHelper.GetChild(node, i))));
+            }
+            var command = shell.Performance.ToggleDashboardAmountsCommand;
+            if (!VisibleText(figures).Contains("••••••") || !command.CanExecute(null))
+                throw new InvalidOperationException("概览初始金额未遮罩或不可切换");
+            command.Execute(null);
+            await Settle(window);
+            var shown = VisibleText(figures);
+            if (!shown.Contains("USD") || shown.Contains("••••••") || !shown.Contains(123456789012.34m.ToString("N2")))
+                throw new InvalidOperationException("概览金额或币种未完整显示");
+            Capture(window, Path.Combine(directory, "dashboard-revealed.png"));
+            await shell.Performance.RefreshAccountBrokerSummaryAsync(CancellationToken.None);
+            await Settle(window);
+            if (!VisibleText(figures).Contains("••••••") || VisibleText(figures).Contains("123"))
+                throw new InvalidOperationException("刷新后未恢复遮罩");
+            Console.WriteLine("PASS 概览默认遮罩、主动显示、刷新后重新遮罩");
+        }
+        if (route == "performance")
+        {
+            var view = Find<PerformanceWorkbenchView>(window)!;
+            var panel = (ItemsControl)view.FindName("PerformanceHighlights");
+            var calculate = (Button)Find<PerformancePage>(window)!.FindName("CalculateButton");
+            if (!calculate.Focusable || !calculate.IsTabStop || calculate.Command != shell.Performance.CalculateCommand)
+                throw new InvalidOperationException("重算命令或键盘入口失效");
+            var metrics = shell.Performance.Metrics;
+            var index = metrics.IndexOf(metrics.Single(m => m.Id == "Profit"));
+            var old = metrics[index];
+            metrics[index] = old with { Value = "-123,456,789,012.34 CNY", Direction = -1 };
+            await Settle(window);
+            if (panel.Items.Count != 4 || Find<CartesianChart>(view) is not { ActualHeight: >= 105 } ||
+                !Find<DataGrid>(view)!.IsVisible || panel.ActualHeight < 1)
+                throw new InvalidOperationException("长金额挤压了绩效工作台");
+            Capture(window, Path.Combine(directory, "performance-long.png"));
+            metrics[index] = old;
+            Console.WriteLine("PASS 绩效长负金额布局及重算键盘入口");
+        }
+        if (route == "trades")
+        {
+            var view = Find<TradesPage>(window)!;
+            var grid = (DataGrid)view.FindName("TradesGrid");
+            var details = (Border)view.FindName("TradeDetails");
+            if (!DataGridExtensions.DataGridFilter.GetIsAutoFilterEnabled(grid) || grid.FrozenColumnCount != 1 ||
+                !grid.Columns[0].IsFrozen || grid.Columns.Count != 12 || !grid.IsReadOnly)
+                throw new InvalidOperationException("交易表筛选、冻结列、列数或只读属性不符");
+            DataGridExtensions.DataGridFilterColumn.SetFilter(grid.Columns[2], "SELL");
+            await Task.Delay(DataGridExtensions.DataGridFilter.GetFilterEvaluationDelay(grid));
+            await Settle(window);
+            if (grid.Items.Count is 0 or >= 32 || grid.Items.Cast<Trade>().Any(t => t.Side != "SELL") || details.IsVisible)
+                throw new InvalidOperationException($"方向筛选未生效或旧详情仍在，行数 {grid.Items.Count}，详情 {details.IsVisible}，条件 {DataGridExtensions.DataGridFilterColumn.GetFilter(grid.Columns[2])}");
+            grid.SelectedIndex = 0;
+            grid.ScrollIntoView(grid.SelectedItem, grid.Columns.Last());
+            await Settle(window);
+            if (!ReferenceEquals(details.DataContext, grid.SelectedItem) || !details.IsVisible)
+                throw new InvalidOperationException("筛选后的交易详情未联动");
+            DataGridExtensions.DataGridFilterColumn.SetFilter(grid.Columns[2], null);
+            await Task.Delay(DataGridExtensions.DataGridFilter.GetFilterEvaluationDelay(grid));
+            await Settle(window);
+            if (grid.Items.Count != 32) throw new InvalidOperationException("清除方向筛选后记录未恢复");
+            Console.WriteLine("PASS 交易方向筛选、重置、冻结首列、横向滚动和详情联动");
+        }
     }
 
     private static void Capture(Window window, string path)

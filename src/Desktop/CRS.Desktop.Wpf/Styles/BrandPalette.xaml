@@ -36,6 +36,12 @@
  <!-- 盈亏与操作状态分离。现金变动不使用这两种颜色。 -->
  <SolidColorBrush x:Key="BrandGainBrush" Color="#B42D38"/>
  <SolidColorBrush x:Key="BrandLossBrush" Color="#087654"/>
- <SolidColorBrush x:Key="BrandPortfolioBrush" Color="#086B68"/>
- <SolidColorBrush x:Key="BrandBenchmarkBrush" Color="#798C9F"/>
+ <!-- 工作区操作与涨跌、告警分色，保留品牌标志和认证页原配色。 -->
+ <SolidColorBrush x:Key="BrandWorkspaceActionBrush" Color="#194AFB"/>
+ <SolidColorBrush x:Key="BrandWorkspacePressedBrush" Color="#143EC7"/>
+ <SolidColorBrush x:Key="BrandWorkspaceSelectionBrush" Color="#E7EEFF"/>
+ <SolidColorBrush x:Key="BrandWorkspaceTagBrush" Color="#EDF2FF"/>
+ <SolidColorBrush x:Key="BrandWorkspaceLabelBrush" Color="#143EC7"/>
+ <SolidColorBrush x:Key="BrandPortfolioBrush" Color="#315FE6"/>
+ <SolidColorBrush x:Key="BrandBenchmarkBrush" Color="#75849B"/>
 </ResourceDictionary>

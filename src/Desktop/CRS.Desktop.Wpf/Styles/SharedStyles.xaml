@@ -421,4 +421,90 @@
   <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
   <Setter Property="ToolTip" Value="{Binding Text,RelativeSource={RelativeSource Self}}"/>
  </Style>
+ <!-- 财务工作区显式引用，其他页面继续使用各自的原生模板。 -->
+ <Style x:Key="UiFinanceTab" TargetType="TabItem" BasedOn="{StaticResource UiWorkspaceTab}">
+  <Setter Property="Margin" Value="0,2,4,6"/>
+  <Setter Property="Padding" Value="10,5"/>
+  <Setter Property="Foreground" Value="{DynamicResource BrandTextHintBrush}"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="TabItem">
+     <Border x:Name="Tab" CornerRadius="7" Padding="{TemplateBinding Padding}" Background="Transparent"
+             BorderThickness="1" BorderBrush="Transparent">
+      <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tab" Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/></Trigger>
+      <Trigger Property="IsSelected" Value="True">
+       <Setter TargetName="Tab" Property="Background" Value="{DynamicResource BrandSurfaceAltBrush}"/>
+       <Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
+       <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource BrandBorderSubtleBrush}"/>
+       <Setter TargetName="Tab" Property="TextElement.FontWeight" Value="SemiBold"/>
+      </Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource BrandWorkspaceActionBrush}"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".65"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+ <Style x:Key="UiFinanceCard" TargetType="Border" BasedOn="{StaticResource Card}">
+  <Setter Property="CornerRadius" Value="12"/>
+  <Setter Property="Padding" Value="16,12"/>
+ </Style>
+ <Style x:Key="UiFinanceMetric" TargetType="TextBlock" BasedOn="{StaticResource MetricValue}">
+  <Setter Property="FontSize" Value="26"/>
+  <Setter Property="FontWeight" Value="SemiBold"/>
+  <Setter Property="FontFamily" Value="{DynamicResource UiNumberFont}"/>
+  <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+  <Setter Property="Margin" Value="0,4,0,2"/>
+  <Setter Property="TextWrapping" Value="Wrap"/>
+ </Style>
+ <Style x:Key="UiFinanceAction" TargetType="Button" BasedOn="{StaticResource UiPrimaryButton}">
+  <Setter Property="Background" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
+  <Setter Property="BorderBrush" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
+  <Style.Triggers>
+   <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandWorkspacePressedBrush}"/></Trigger>
+  </Style.Triggers>
+ </Style>
+ <Style x:Key="UiFinanceMetricButton" TargetType="Button" BasedOn="{StaticResource MetricButton}">
+  <Setter Property="Background" Value="{DynamicResource BrandSurfaceBrush}"/>
+  <Setter Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/>
+  <Setter Property="BorderThickness" Value="1"/>
+  <Setter Property="Margin" Value="4,0"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="Button">
+     <Border x:Name="Panel" CornerRadius="12" BorderThickness="{TemplateBinding BorderThickness}"
+             Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+      <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Panel" Property="BorderBrush" Value="{DynamicResource BrandWorkspaceActionBrush}"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Panel" Property="Background" Value="{DynamicResource BrandWorkspaceTagBrush}"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Panel" Property="BorderBrush" Value="{DynamicResource BrandTextPrimaryBrush}"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Panel" Property="Opacity" Value="0.55"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+ <Style x:Key="UiFinanceRow" TargetType="DataGridRow" BasedOn="{StaticResource UiPluginTableRow}">
+  <Style.Triggers>
+   <Trigger Property="IsSelected" Value="True">
+    <Setter Property="Background" Value="{DynamicResource BrandWorkspaceSelectionBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
+   </Trigger>
+  </Style.Triggers>
+ </Style>
+ <Style x:Key="UiFinanceCell" TargetType="DataGridCell" BasedOn="{StaticResource UiPluginTableCell}">
+  <Style.Triggers>
+   <Trigger Property="IsSelected" Value="True">
+    <Setter Property="Background" Value="{DynamicResource BrandWorkspaceSelectionBrush}"/>
+   </Trigger>
+  </Style.Triggers>
+ </Style>
+ <Style x:Key="UiFinanceIdentifier" TargetType="TextBlock" BasedOn="{StaticResource UiGridText}">
+  <Setter Property="FontWeight" Value="SemiBold"/>
+ </Style>
 </ResourceDictionary>

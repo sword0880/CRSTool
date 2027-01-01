@@ -26,7 +26,7 @@
    </DockPanel>
    <Grid Margin="0,0,0,12" Visibility="{Binding Performance.Available, Converter={StaticResource BooleanVisibility}}">
     <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
-    <Border Style="{StaticResource Card}" Margin="0,0,8,0">
+    <Border Style="{StaticResource UiFinanceCard}" Margin="0,0,8,0">
      <StackPanel>
       <DockPanel>
        <ui:Button DockPanel.Dock="Right" Content="查看账户汇总" Command="{Binding OpenAccountOverviewCommand}" IsEnabled="{Binding State.IsIdle}" Appearance="Transparent" Padding="6,3"/>
@@ -34,12 +34,37 @@
       </DockPanel>
       <TextBlock Text="{Binding Performance.AccountBrokerSummary}" TextWrapping="Wrap" Margin="0,6,0,0"/>
       <TextBlock Text="{Binding Performance.DashboardCoverage}" Style="{StaticResource UiHintText}" TextWrapping="Wrap"/>
-      <TextBlock x:Name="DashboardFigures" Text="{Binding Performance.DashboardFigures}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+      <ItemsControl x:Name="DashboardFigures" ItemsSource="{Binding Performance.DashboardRows}">
+       <ItemsControl.ItemTemplate>
+        <DataTemplate>
+         <Grid Margin="0,8,0,0">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <TextBlock Grid.ColumnSpan="2" Text="{Binding Period}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+          <StackPanel Grid.Row="1" Margin="0,0,6,0">
+           <TextBlock Text="{Binding AssetsLabel}" Style="{StaticResource UiHintText}"/>
+           <TextBlock Text="{Binding Assets}" Style="{StaticResource UiFinanceMetric}" FontSize="16" Margin="0,2,0,0"/>
+          </StackPanel>
+          <StackPanel Grid.Row="1" Grid.Column="1" Margin="6,0,0,0">
+           <TextBlock Text="{Binding CashLabel}" Style="{StaticResource UiHintText}"/>
+           <TextBlock Text="{Binding Cash}" Style="{StaticResource UiFinanceMetric}" FontSize="16" Margin="0,2,0,0"/>
+          </StackPanel>
+         </Grid>
+        </DataTemplate>
+       </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Text="暂无可确认的净资产或现金" Margin="0,8,0,0">
+       <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource UiHintText}">
+        <Style.Triggers><DataTrigger Binding="{Binding HasItems,ElementName=DashboardFigures}" Value="True">
+         <Setter Property="Visibility" Value="Collapsed"/>
+        </DataTrigger></Style.Triggers>
+       </Style></TextBlock.Style>
+      </TextBlock>
       <TextBlock Text="{Binding Performance.DashboardYield}" FontWeight="SemiBold" Margin="0,8,0,0"/>
       <TextBlock Text="{Binding Performance.DashboardPeriod}" Style="{StaticResource UiHintText}" TextWrapping="Wrap"/>
      </StackPanel>
     </Border>
-    <Border Grid.Column="1" Style="{StaticResource Card}" Margin="4,0,0,0">
+    <Border Grid.Column="1" Style="{StaticResource UiFinanceCard}" Margin="4,0,0,0">
      <StackPanel>
       <DockPanel>
        <ui:Button DockPanel.Dock="Right" Content="查看待核" Command="{Binding OpenDetailCommand}" CommandParameter="review"
@@ -47,7 +72,7 @@
        <TextBlock Text="年度报税" Style="{StaticResource UiSectionTitle}"/>
       </DockPanel>
       <TextBlock Text="{Binding ScopeTitle}" Margin="0,6,0,0" TextWrapping="Wrap"/>
-      <TextBlock Text="{Binding TaxStatus}" TextWrapping="Wrap"/>
+      <TextBlock Text="{Binding TaxStatus}" FontSize="16" FontWeight="SemiBold" Margin="0,6,0,4" TextWrapping="Wrap"/>
       <TextBlock Text="{Binding IssueCount, StringFormat=待核对 {0} 项}" Visibility="{Binding HasResult, Converter={StaticResource BooleanVisibility}}"/>
       <TextBlock Text="{Binding TaxHint}" Style="{StaticResource UiHintText}" TextWrapping="Wrap"/>
       <TextBlock Text="{Binding EmptyMessage}" TextWrapping="Wrap" Visibility="{Binding ShowEmpty, Converter={StaticResource BooleanVisibility}}"/>
@@ -69,14 +94,14 @@
    </WrapPanel>
    <TextBlock Text="正在读取年度结果……" Style="{StaticResource Subtitle}"
               Visibility="{Binding IsReading, Converter={StaticResource BooleanVisibility}}" AutomationProperties.LiveSetting="Polite"/>
-   <Border Style="{StaticResource Card}" Margin="0,0,0,16"
+   <Border Style="{StaticResource UiFinanceCard}" Margin="0,0,0,16"
            Visibility="{Binding ShowEmpty, Converter={StaticResource BooleanVisibility}}">
     <StackPanel>
      <TextBlock Text="{Binding EmptyMessage}" FontSize="16" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
      <ui:Button Content="{Binding ImportLabel}" Command="{Binding OpenImportCommand}" Appearance="Primary" Margin="0,12,0,0"/>
     </StackPanel>
    </Border>
-   <Border Style="{StaticResource Card}" Margin="0,0,0,16"
+   <Border Style="{StaticResource UiFinanceCard}" Margin="0,0,0,16"
            Visibility="{Binding LoadFailed, Converter={StaticResource BooleanVisibility}}">
     <StackPanel>
      <TextBlock Text="暂时无法读取年度核算结果。" AutomationProperties.LiveSetting="Polite"/>
@@ -121,32 +146,32 @@
        </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
-    <UniformGrid Columns="4" Margin="0,4,0,12">
-     <Button BorderThickness="0" Style="{StaticResource MetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="trades">
+    <UniformGrid x:Name="DashboardMetrics" Columns="4" Margin="-4,4,-4,12">
+     <Button Style="{StaticResource UiFinanceMetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="trades">
       <StackPanel>
        <TextBlock Text="交易记录" Foreground="{DynamicResource BrandTextHintBrush}"/>
-       <TextBlock Text="{Binding TradeCount}" Style="{StaticResource MetricValue}"/>
+       <TextBlock Text="{Binding TradeCount}" Style="{StaticResource UiFinanceMetric}"/>
        <TextBlock Text="该结果已导入的交易笔数" Style="{StaticResource UiHintText}"/>
       </StackPanel>
      </Button>
-     <Button Style="{StaticResource MetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="review">
+     <Button Style="{StaticResource UiFinanceMetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="review">
       <StackPanel>
        <TextBlock Text="待核对" Foreground="{DynamicResource BrandTextHintBrush}"/>
-       <TextBlock Text="{Binding IssueCount}" Foreground="{DynamicResource BrandStatusWarningBrush}" Style="{StaticResource MetricValue}"/>
+       <TextBlock Text="{Binding IssueCount}" Foreground="{DynamicResource BrandStatusWarningBrush}" Style="{StaticResource UiFinanceMetric}"/>
        <TextBlock Text="查看问题与人工依据" Style="{StaticResource UiHintText}"/>
       </StackPanel>
      </Button>
-     <Button Style="{StaticResource MetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="fifo">
+     <Button Style="{StaticResource UiFinanceMetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="fifo">
       <StackPanel>
        <TextBlock Text="FIFO 匹配明细" Foreground="{DynamicResource BrandTextHintBrush}"/>
-       <TextBlock Text="{Binding MatchCount}" Style="{StaticResource MetricValue}"/>
+       <TextBlock Text="{Binding MatchCount}" Style="{StaticResource UiFinanceMetric}"/>
        <TextBlock Text="已生成的成本匹配批次" Style="{StaticResource UiHintText}"/>
       </StackPanel>
      </Button>
-     <Button Style="{StaticResource MetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="tax">
+     <Button Style="{StaticResource UiFinanceMetricButton}" Command="{Binding OpenDetailCommand}" CommandParameter="tax">
       <StackPanel>
        <TextBlock Text="税务计算" Foreground="{DynamicResource BrandTextHintBrush}"/>
-       <TextBlock Text="{Binding TaxStatus}" TextWrapping="Wrap" FontSize="18" Style="{StaticResource MetricValue}"/>
+       <TextBlock Text="{Binding TaxStatus}" TextWrapping="Wrap" FontSize="18" Style="{StaticResource UiFinanceMetric}"/>
        <TextBlock Text="{Binding TaxHint}" Style="{StaticResource UiHintText}"/>
       </StackPanel>
      </Button>
@@ -156,7 +181,7 @@
     <StackPanel>
      <DockPanel Margin="0,0,0,14">
       <ui:Button DockPanel.Dock="Right" Content="查看全部" Command="{Binding NavigateCommand}" CommandParameter="history"
-                 Appearance="Transparent" Foreground="{DynamicResource BrandAccentBrush}"/>
+                 Appearance="Transparent" Foreground="{DynamicResource BrandWorkspaceLabelBrush}"/>
       <TextBlock Text="最近导入（所有年度）" Style="{StaticResource UiSectionTitle}" VerticalAlignment="Center"/>
      </DockPanel>
      <Border Background="{DynamicResource BrandSurfaceAltBrush}" Padding="10,7">

@@ -54,7 +54,7 @@ if(args is ["--workspace-display",var displayDir])
     return;
 }
 if(args is ["--workspace-ui",var workspaceDir]){Environment.ExitCode=RunHotSwapOnSta(()=>WorkspaceWindowChecks.RunAsync(workspaceDir));return;}
-if(args is ["--fintrack-concept",var conceptDir]){Environment.ExitCode=RunHotSwapOnSta(()=>WorkspaceWindowChecks.RunAsync(conceptDir,concept:true));return;}
+if(args is ["--finance-pages" or "--fintrack-concept",var financeDir]){Environment.ExitCode=RunHotSwapOnSta(()=>WorkspaceWindowChecks.RunAsync(financeDir,financePages:true));return;}
 if(args is ["--shell-brand-preview",var brandDirectory]){ShellBrandPreview.Run(brandDirectory);return;}
 if(args is ["--compact-navigation",var navigationDirectory]){CompactNavigationChecks.Run(navigationDirectory);return;}
 if(args is ["--plugin-header-native",var headerDirectory]){PluginHeaderNativeChecks.Run(headerDirectory);return;}
