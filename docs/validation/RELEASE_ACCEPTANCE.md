@@ -5,6 +5,17 @@ Windows Worker 升级前的重启文件冲突及插件运行程序缺失处置�
 > **公开产品验收为 No-Go / ReleaseApproved=false。**
 > 以下日期、具体版本与当时的工作流参数用于追溯。请按[自动版本准备与发布](../deployment/RELEASE_VERSION_MANAGEMENT.md)执行本次发行，并按[独立打包方案](../architecture/DESKTOP_PLUGIN_PACKAGING_PLAN.md)检查桌面宿主与插件。最近的[本机复测](CRS_LOCAL_VALIDATION_20261228.md)仅覆盖对应环境。
 
+## 双机 Windows 灾备暂存
+
+2027-01-01 [只读验收工作流](https://github.com/sword0880/CRSTool/actions/runs/53154870005)在 `3d2047a7` 通过。手动选择 `worker-upgrade-recovery-checks.yml`，只启用 `windows_stage=true`。此模式跳过常规安装矩阵，不发布。禁止传入真实资料、真实密钥或线上恢复包。
+
+- 源 Windows 虚机用隔离控制台 Worker 的维护进程导出合成冷备。仅传递合成档案及元数据，独立传递元数据摘要。夹具秘密可由测试标识推导，不能用于保护任何真实资料。
+- [另一台 Windows 虚机](https://github.com/sword0880/CRSTool/actions/runs/53154870005/job/164602903234)用真实 SCM、LocalService 账户及 Worker 服务 SID 启动测试宿主。先验证 ACL 和来源，再只读检查调度、预算、雪球、市场及来源策略五库与原件。目标机 DPAPI 重封装后重新开钥核对，回执绑定源清单、目标发行、包编号及事实。密钥与数据分目录，不激活调度。
+- 错误秘密被拒。密钥刷盘后、回执生成前进程强退，下一进程拒绝未完成目录。在新目录成功暂存，重启后拒绝错误目标摘要、拒绝重复写入，正确复验通过。
+- 新建 96 MiB NTFS 虚拟磁盘，校验盘符和镜像对应关系后写满。目标暂存收到磁盘满错误，未产生已验证目录。另一卷的成功暂存重新验库通过。只覆盖接收暂存写满，未证明升级切换、活动卷或所有写入阶段的空间故障。
+
+本机回归通过密钥封装 345 项、授权 126 项、授权持久化 36 项和合成冷备导出。进程退出未模拟存储断电。仍需可控断电环境、生产授权接入、签名与版本校验、显式激活和联合恢复，维持 `ReleaseApproved=false`。
+
 ## 雪球后台真实 Windows SCM 验收
 
 2027-01-01 使用一次性 Windows 虚机和合成记录。[复验步骤](../../tests/README.md#在隔离-windows-上复验真实-scm)使用只读工作流。旧版为已发布的 Worker 2.0.20 归档，SHA-256 为 `A9F9212014BC7410D5D3AC3EA0822AAC69130EC4DA96C674D462EF0E09BCD9C2`，由本次候选安装管理器部署。新宿主 2.0.21 与雪球 1.0.11 均仅供验收。

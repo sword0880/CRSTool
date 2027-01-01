@@ -41,6 +41,10 @@ on:
       - 'global.json'
   workflow_dispatch:
     inputs:
+      windows_stage:
+        description: 'Isolated Windows to Windows recovery staging with synthetic data'
+        type: boolean
+        default: false
       pinned_scm:
         description: 'Isolated Windows SCM 2.0.20 to 2.0.21 and clean-machine repairs (no publication)'
         type: boolean
@@ -50,7 +54,64 @@ permissions:
   contents: read
 
 jobs:
+  windows-cold-fixture:
+    if: inputs.windows_stage
+    outputs:
+      metadata: ${{ steps.export.outputs.digest }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore Windows Worker and source fixtures
+        run: dotnet restore CRS.sln --locked-mode
+      - name: Build Windows Worker source fixture tests
+        run: dotnet build tests/CRS.Tests.Background/CRS.Tests.Background.csproj -c Release --no-restore -m:1
+      - name: Export from an isolated Windows Worker with synthetic business data
+        id: export
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'crs-windows-source-package'
+          ./tests/Publish-BackgroundService.ps1 -OutputDirectory $package
+          Import-Module ./tools/background/WorkerMaintenance.psm1 -Force
+          $null = Test-WorkerPackage -Directory $package -Development
+          $fixture = Join-Path $env:RUNNER_TEMP 'crs-windows-handoff'
+          & ./tests/CRS.Tests.Background/bin/Release/net10.0-windows/CRS.Tests.Background.exe --export-windows-handoff-fixture $package $fixture
+          if ($LASTEXITCODE -ne 0) { throw 'Windows synthetic cold recovery export failed.' }
+          "digest=$((Get-FileHash (Join-Path $fixture 'handoff.json')).Hash)" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v6
+        with:
+          name: crs-windows-synthetic-handoff
+          path: |
+            ${{ runner.temp }}/crs-windows-handoff/handoff.json
+            ${{ runner.temp }}/crs-windows-handoff/windows-transfer.crsw
+          if-no-files-found: error
+          retention-days: 1
+
+  windows-stage:
+    needs: windows-cold-fixture
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore CRS.sln --locked-mode
+      - run: dotnet build tests/CRS.Tests.Background -c Release --no-restore -m:1
+      - uses: actions/download-artifact@v7
+        with:
+          name: crs-windows-synthetic-handoff
+          path: ${{ runner.temp }}/handoff
+      - name: Verify target identity, DPAPI, restart and disk exhaustion
+        env:
+          EXPECTED: ${{ needs.windows-cold-fixture.outputs.metadata }}
+        run: ./tests/Test-WindowsRecoveryStage.ps1 -Fixture "$env:RUNNER_TEMP/handoff" -Expected $env:EXPECTED
+
   worker-upgrade-recovery:
+    if: ${{ !inputs.windows_stage }}
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -201,7 +262,7 @@ jobs:
 
   worker-windows-setup:
     needs: scm-candidate
-    if: ${{ !cancelled() && (!inputs.pinned_scm || needs.scm-candidate.result == 'success') }}
+    if: ${{ !cancelled() && !inputs.windows_stage && (!inputs.pinned_scm || needs.scm-candidate.result == 'success') }}
     runs-on: windows-latest
     timeout-minutes: 35
     strategy:

@@ -89,6 +89,11 @@ if(args is ["--cancellation-boundaries"]){await WorkerCancellationChecks.RunAsyn
 if(args is ["--recovery-export-authorization"]){await RecoveryExportAuthorizationChecks.RunAsync();return;}
 if(args is ["--cold-snapshot-export"]){await ColdSnapshotExportChecks.RunAsync();return;}
 if(args is ["--cold-recovery-package", var coldRecoveryPackage]){await ColdSnapshotExportChecks.RunAsync(coldRecoveryPackage);return;}
+if (args is ["--windows-stage-fixture", var fixtureDirectory, var fixtureHash])
+{
+    System.ServiceProcess.ServiceBase.Run(new WindowsStageProbe(fixtureDirectory, fixtureHash));
+    return;
+}
 if(args is ["--export-windows-handoff-fixture", var coldFixturePackage, var coldFixtureOutput])
 {await ColdSnapshotExportChecks.ExportHandoffAsync(coldFixturePackage,coldFixtureOutput);return;}
 if(args is ["--recovery-export-persistence"]){await RecoveryExportPersistenceChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.RecoveryPersistence",Guid.NewGuid().ToString("N")));return;}
