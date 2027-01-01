@@ -88,6 +88,7 @@ internal static partial class WorkspaceWindowChecks
                 if (!details.IsVisible || details.TranslatePoint(new(0, details.ActualHeight),window).Y > window.ActualHeight - 28)
                     throw new InvalidOperationException("切换 DPI 后交易详情不可见");
             }
+            CheckTaxTable(window, route);
             Capture(window, Path.Combine(directory, $"{route}-dpi-{dpi}.png"));
         }
 

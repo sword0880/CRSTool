@@ -33,8 +33,9 @@ internal static partial class WorkspaceWindowChecks
         await vault.CompleteEnrollmentAsync(true);
         var cases = new YearCases();
         var shell = new ShellViewModel(cases,new SilentInteraction(),new SettingsViewChecks.Settings(),vault);
-        var window = new MainWindow(shell,startWorkspace:false){Width=1280,Height=800,ShowActivated=false};
+        var window = new MainWindow(shell,startWorkspace:false,readPane:()=>null,savePane:_=>{}){Width=1280,Height=800,ShowActivated=false};
         window.Show();
+        window.IsNavigationExpanded = true;
         try
         {
             // 首次启动时等待导航控件模板加载完毕，再等待账户页完成布局。
@@ -88,6 +89,25 @@ internal static partial class WorkspaceWindowChecks
             var grid=(DataGrid)page.FindName("TradesGrid");
             if (!grid.IsVisible || grid.Items.Count!=vm.Trades.Length) throw new Exception("交易表格未绑定");
             Capture(window,Path.Combine(directory,"trades.png"));
+            await CheckDisplayAsync(window, new CRS.DesktopClient.Styles.HighContrastPalette(), directory, "accounts");
+            if (tabs.Items.Count != 9) throw new Exception("投资账户页签缺失");
+            foreach (TabItem tab in tabs.Items)
+            {
+                tabs.SelectedItem = tab;
+                await Settle(window);
+                var table = Find<DataGrid>(tabs) ?? throw new Exception($"缺少账户表格 {tab.Header}");
+                int frozen = tab.Name is "SettlementTab" or "QuantityTab" ? 2 : 1;
+                if (!tab.IsVisible || !tab.IsTabStop || !table.IsReadOnly || !table.IsVisible ||
+                    table.ActualHeight < 80 || table.FrozenColumnCount != frozen ||
+                    table.ClipboardCopyMode != DataGridClipboardCopyMode.None || !vm.Hidden)
+                    throw new Exception($"账户页签布局、冻结列或遮罩异常 {tab.Header} {table.ActualHeight}");
+            }
+            tabs.SelectedItem = page.FindName("HistoryTab");
+            await Settle(window);
+            window.IsNavigationExpanded = false;
+            await Settle(window);
+            Capture(window,Path.Combine(directory,"accounts-compact.png"));
+            Console.WriteLine("PASS 账户九个页签最小窗口、只读、冻结列和遮罩");
             vm.Scope=vm.Scopes[1];
             if (vm.Trades.Length!=2 || vm.Movements.Length!=6 || vm.Trades.Any(x=>x.Account!=ibkr.Label))
                 throw new Exception("账户过滤错误");

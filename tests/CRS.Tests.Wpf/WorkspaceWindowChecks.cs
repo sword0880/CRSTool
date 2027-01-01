@@ -41,7 +41,7 @@ internal static partial class WorkspaceWindowChecks
         window.IsNavigationExpanded = true;
         try
         {
-            foreach (var route in new[] { "performance", "trades", "dashboard", "history", "import", "tax", "review", "reports", "fifo", "rates", "ai-history" })
+            foreach (var route in new[] { "fifo", "rates", "performance", "trades", "dashboard", "history", "import", "tax", "review", "reports", "ai-history" })
             {
                 if (financePages && route is not ("performance" or "trades" or "dashboard")) continue;
                 if (financePages && route == "dashboard")
@@ -69,6 +69,29 @@ internal static partial class WorkspaceWindowChecks
                     var grid = Find<DataGrid>(window) ?? throw new InvalidOperationException("交易表格未加载");
                     grid.SelectedIndex = 2;
                 }
+                if (route == "fifo")
+                {
+                    if (shell.Results.FifoTables.Count != 0 || Find<DataGrid>(window) != null)
+                        throw new Exception("FIFO 空状态残留旧表格");
+                    Capture(window, Path.Combine(directory, "fifo-empty.png"));
+                    // 只验证结果控件的显示及交互，合成行不参与成本计算。
+                    shell.Results.FifoTables.Add(new ResultTable("FIFO 明细", Enumerable.Range(1, 18)
+                        .Select(i => new { 证券 = i % 2 == 0 ? "DEMO" : "SAMPLE", 批次 = i, 匹配数量 = i * 10,
+                            币种 = "USD", 成本 = i * 100.25m, 收入 = i * 110.50m }).ToArray()));
+                    await Settle(window);
+                    var sections = Find<TabControl>(Find<FifoPage>(window)!)!;
+                    var table = Find<DataGrid>(window) ?? throw new Exception($"FIFO 未从空状态切换至明细 {sections.Items.Count} {sections.SelectedIndex} {shell.Results.FifoTables.Count}");
+                    table.Items.SortDescriptions.Add(new("批次", System.ComponentModel.ListSortDirection.Descending));
+                    DataGridExtensions.DataGridFilterColumn.SetFilter(table.Columns[0], "DEMO");
+                    await Task.Delay(DataGridExtensions.DataGridFilter.GetFilterEvaluationDelay(table));
+                    await Settle(window);
+                    if (table.Items.Count != 9 || !table.Items[0].Equals(shell.Results.FifoTables[0].Rows.Cast<object>().Last()))
+                        throw new Exception("FIFO 筛选或排序未生效");
+                    DataGridExtensions.DataGridFilterColumn.SetFilter(table.Columns[0], null);
+                    await Task.Delay(DataGridExtensions.DataGridFilter.GetFilterEvaluationDelay(table));
+                    await Settle(window);
+                    if (table.Items.Count != 18) throw new Exception("FIFO 重置后明细缺失");
+                }
                 if (checkDisplay)
                 {
                     await CheckDisplayAsync(window, palette, directory, route);
@@ -88,6 +111,7 @@ internal static partial class WorkspaceWindowChecks
                         || (route == "trades" && location.Text != "导入与记录  ›  交易记录")
                         || (route == "performance" && location.Text != "投资绩效"))
                         throw new InvalidOperationException("标题栏当前路径与导航或可用空间不符：" + route);
+                    CheckTaxTable(window, route);
                     if (route == "trades")
                     {
                         var page = Find<TradesPage>(window)!;
@@ -312,6 +336,16 @@ internal static partial class WorkspaceWindowChecks
             if (grid.Items.Count != 32) throw new InvalidOperationException("清除方向筛选后记录未恢复");
             Console.WriteLine("PASS 交易方向筛选、重置、冻结首列、横向滚动和详情联动");
         }
+    }
+
+    private static void CheckTaxTable(MainWindow window, string route)
+    {
+        if (route is not ("tax" or "review" or "fifo" or "rates")) return;
+        var grid = Find<DataGrid>(window) ?? throw new Exception($"{route} 结果表未加载");
+        if (!grid.IsVisible || grid.ActualHeight < 150 || !grid.IsReadOnly || !grid.CanUserSortColumns ||
+            !DataGridExtensions.DataGridFilter.GetIsAutoFilterEnabled(grid) ||
+            string.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetName(grid)))
+            throw new Exception($"{route} 结果表布局、名称、只读、排序或筛选异常");
     }
 
     private static void Capture(Window window, string path)

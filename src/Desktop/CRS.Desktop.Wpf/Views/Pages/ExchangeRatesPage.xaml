@@ -7,7 +7,7 @@
    <ui:Button x:Name="ReadRatesButton" Content="更新官方汇率" Click="OnReadRates" Style="{StaticResource ActionButton}"/>
   </WrapPanel>
   <Grid Grid.Row="2"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-   <DataGrid x:Name="RateRows" AutomationProperties.Name="年度汇率" Grid.Row="1" ItemsSource="{Binding Rates}" AutoGenerateColumns="True"/>
+   <DataGrid x:Name="RateRows" RowHeight="32" RowStyle="{StaticResource UiFinanceRow}" CellStyle="{StaticResource UiFinanceCell}" AutomationProperties.Name="年度汇率" Grid.Row="1" ItemsSource="{Binding Rates}" AutoGenerateColumns="True"/>
    <!-- 年度无记录时沿用读取结果或错误，仅筛选为空时提示清除筛选。 -->
    <TextBlock x:Name="RateMessage" AutomationProperties.LiveSetting="Polite" IsHitTestVisible="False">
     <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource UiHintText}">

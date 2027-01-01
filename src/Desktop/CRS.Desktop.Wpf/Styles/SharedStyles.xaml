@@ -367,7 +367,8 @@
  </Style>
  <DataTemplate DataType="{x:Type vm:ResultTable}">
   <Grid>
-   <DataGrid x:Name="ResultRows" ItemsSource="{Binding Rows}" AutoGenerateColumns="True"/>
+   <DataGrid x:Name="ResultRows" AutomationProperties.Name="{Binding Title}" RowHeight="32"
+             RowStyle="{DynamicResource UiFinanceRow}" CellStyle="{DynamicResource UiFinanceCell}" ItemsSource="{Binding Rows}" AutoGenerateColumns="True"/>
    <TextBlock DataContext="{Binding ElementName=ResultRows}" Style="{StaticResource UiEmptyHint}" Text="当前没有可显示的明细"/>
   </Grid>
  </DataTemplate>
@@ -423,8 +424,9 @@
  </Style>
  <!-- 财务工作区显式引用，其他页面继续使用各自的原生模板。 -->
  <Style x:Key="UiFinanceTab" TargetType="TabItem" BasedOn="{StaticResource UiWorkspaceTab}">
-  <Setter Property="Margin" Value="0,2,4,6"/>
-  <Setter Property="Padding" Value="10,5"/>
+  <Setter Property="MinHeight" Value="28"/>
+  <Setter Property="Margin" Value="0,0,3,0"/>
+  <Setter Property="Padding" Value="8,3"/>
   <Setter Property="Foreground" Value="{DynamicResource BrandTextHintBrush}"/>
   <Setter Property="Template">
    <Setter.Value>
@@ -506,5 +508,12 @@
  </Style>
  <Style x:Key="UiFinanceIdentifier" TargetType="TextBlock" BasedOn="{StaticResource UiGridText}">
   <Setter Property="FontWeight" Value="SemiBold"/>
+ </Style>
+ <Style x:Key="UiFinanceAccountGrid" TargetType="DataGrid" BasedOn="{StaticResource UiReadOnlyDataGrid}">
+  <Setter Property="RowStyle" Value="{StaticResource UiFinanceRow}"/>
+  <Setter Property="CellStyle" Value="{StaticResource UiFinanceCell}"/>
+  <Setter Property="FrozenColumnCount" Value="1"/>
+  <Setter Property="ClipboardCopyMode" Value="None"/>
+  <Setter Property="RowHeight" Value="32"/>
  </Style>
 </ResourceDictionary>
