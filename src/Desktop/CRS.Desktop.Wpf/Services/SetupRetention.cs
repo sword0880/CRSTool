@@ -21,7 +21,7 @@ internal sealed record SetupReview(SetupRecord Record,string Operation)
 }
 internal sealed record SetupPlan(SetupPolicy Policy,DateTimeOffset At,List<SetupReview> Items,int Blocked,int Completed)
 {
-    public string Summary=>$"{At:yyyy-MM-dd HH:mm} · 已登记包中可处理 {Items.Count} 项，保留或待核 {Blocked} 项，终态 {Completed} 项。未登记包全部保留。";
+    public string Summary=>$"{At.ToOffset(TimeSpan.FromHours(8)):yyyy-MM-dd HH:mm}（北京） · 已登记包中可处理 {Items.Count} 项，保留或待核 {Blocked} 项，终态 {Completed} 项。未登记包全部保留。";
 }
 
 // 只有经过更新器核验的系统安装包才能进入该状态机。所有路径由规范版本和本地事务编号推导。
@@ -39,6 +39,8 @@ internal sealed class SetupRetention(string home,string desktop,TimeProvider clo
     private string Source(string version)=>Child(home,$"Downloads/desktop-v{version}/{DesktopRelease.Setup}");
     private string Held(Guid id)=>Child(Store,"held/"+id.ToString("N")+".bin");
     private DateTimeOffset Now=>clock.GetUtcNow();
+    // 只在执行前检查回执写入余量，盘点和预览仍可在低空间时使用。
+    internal Func<string,long> AvailableBytes {get;init;}=path=>new DriveInfo(Path.GetPathRoot(path)!).AvailableFreeSpace;
     internal Action<string>? Checkpoint {get;init;}
 
     internal static bool Unavailable(Exception e)=>e is IOException or UnauthorizedAccessException or
@@ -182,6 +184,8 @@ internal sealed class SetupRetention(string home,string desktop,TimeProvider clo
 
     public int Execute(SetupPlan plan,CancellationToken token)
     {
+        if(plan.Items.Count==0)return 0;
+        if(AvailableBytes(home)<4*1024*1024)throw new IOException("维护回执空间不足。");
         using var gate=Lock();
         var policy=Policy();
         if(policy!=plan.Policy || plan.At>Now || Now-plan.At>TimeSpan.FromMinutes(10))
@@ -192,6 +196,7 @@ internal sealed class SetupRetention(string home,string desktop,TimeProvider clo
         foreach(var item in plan.Items)
         {
             token.ThrowIfCancellationRequested();
+            if(AvailableBytes(home)<4*1024*1024)throw new IOException("维护回执空间不足。");
             var r=Read(item.Record.Id);
             if(r!=item.Record || Decide(r,policy)!=item.Operation)continue;
             if(item.Operation=="核对中断")

@@ -37,6 +37,23 @@ internal static class SetupRetentionChecks
                 File.WriteAllText(path,content);
                 return path;
             }
+            var data=Path.Combine(root,"data");
+            var id=Guid.NewGuid().ToString("N");
+            var activeHash=Hash(Put("Background/release.json","new"));
+            var oldHash=Hash(Put("Maintenance/Background/"+id+"/previous/release.json","old"));
+            Put("WorkerRecovery/"+activeHash+"/release.json","new");
+            var oldCache=Put("WorkerRecovery/"+oldHash+"/release.json","old");
+            var manifest=Put("data/maintenance/"+id+"/snapshot.json","snapshot");
+            var upgrade=new WorkerUpgradeRecord(1,id,oldHash,activeHash,"2.0.1","2.0.2","Committed",true,clock.Now,Hash(manifest)){ProgramLayout=1};
+            await new WorkerUpgradeJournalStore(data).WriteAsync(upgrade,default);
+            Put("Maintenance/Background/"+id+"/terminal.json",JsonSerializer.Serialize(upgrade));
+            Task<string> Audit()=>WorkerRecoveryInventory.CheckAsync(root,data,[],default);
+            Check((await Audit()).Contains("清单引用一致"),"程序、快照和两代恢复缓存引用一致");
+            File.WriteAllText(manifest,"partial");
+            Check((await Audit()).Contains("未核实"),"快照清单变化时保留全部恢复资料");
+            File.WriteAllText(manifest,"snapshot");
+            File.Delete(oldCache);
+            Check((await Audit()).Contains("未核实"),"缺失上代恢复缓存不可确认");
             var source=Put("DesktopVersions/Downloads/desktop-v1.0.1/CRS-Desktop-Setup-x64.exe","sample");
             Put("Desktop/1.0.8/app","old");
             Put("Desktop/1.0.9/app","current");
@@ -64,6 +81,12 @@ internal static class SetupRetentionChecks
             Check(!ui.ApplySetupPlanCommand.CanExecute(null)&&!ui.SetupConfirmed,"策略编辑清除确认");
             await ui.ApplySetupPlanCommand.ExecuteAsync(null);
             Check(File.Exists(source),"失效预览不移动文件");
+            var lowSpace=new SetupRetention(home,desktop,clock){AvailableBytes=_=>4096};
+            var lowPlan=lowSpace.Preview(default);
+            try{lowSpace.Execute(lowPlan,default);throw new Exception("低磁盘仍执行");}catch(IOException){}
+            Check(lowPlan.Items.Count==1 && File.Exists(source),"低磁盘可预览，禁止无回执余量的隔离操作");
+            Check(lowPlan.Summary.Contains(clock.Now.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm")+"（北京）"),
+                "预览统一显示北京时间");
             var expired=manager.Preview(default);
             clock.Now=clock.Now.AddMinutes(11);
             try{manager.Execute(expired,default);throw new Exception("预览超时仍能执行");}catch(InvalidDataException){}

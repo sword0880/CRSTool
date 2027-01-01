@@ -150,7 +150,9 @@ internal sealed class StorageInventoryReader
             var result=await new InstallationDirectoryAuditReader().ReadAsync(Path.Combine(roots[3],"Background"),
                 Path.Combine(roots[2],"Background"),Path.Combine(roots[3],"Desktop"),token).ConfigureAwait(false);
             var review=result.Transactions.Count(t=>t.Classification=="TerminalNeedsRetentionReview"&&t.InventoryStatus=="Complete");
-            maintenance=$"安装事务 {result.Transactions.Count} 项，终态待复核 {review} 项，其他保留 {result.Transactions.Count-review} 项，告警 {result.Warnings.Count} 条。";
+            var recovery=await WorkerRecoveryInventory.CheckAsync(roots[3],Path.Combine(roots[2],"Background"),
+                result.Transactions,token).ConfigureAwait(false);
+            maintenance=$"安装事务 {result.Transactions.Count} 项，终态待复核 {review} 项，其他保留 {result.Transactions.Count-review} 项，告警 {result.Warnings.Count} 条。\n{recovery}";
         }
         catch(Exception error) when(ReceiptUnavailable(error))
         {
