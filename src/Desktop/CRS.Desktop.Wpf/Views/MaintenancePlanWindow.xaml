@@ -9,8 +9,8 @@
    </TextBlock>
    <TextBlock Text="{Binding Cleanup.AutomaticPlanStatus,FallbackValue=状态未确认}" FontWeight="SemiBold" Margin="0,12,0,0" TextWrapping="Wrap"/>
   </StackPanel>
-  <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="24,0,18,0" Padding="0,0,6,0">
-   <StackPanel>
+  <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="24,0,18,0" x:Name="MaintenanceOptions">
+   <StackPanel Margin="0,0,12,0">
     <Border Style="{StaticResource TaskPlanCard}"><StackPanel>
      <TextBlock Text="清理规则" Style="{StaticResource TaskPlanCaption}"/>
      <TextBlock x:Name="PlanRetention" Text="{Binding Cleanup.AutomaticPlanPolicy,FallbackValue=计划详情未确认}" TextWrapping="Wrap" LineHeight="20"/>
@@ -34,7 +34,7 @@
   </ScrollViewer>
   <Grid Grid.Row="3" Margin="24,14,24,20"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <TextBlock Text="自动清理由后台管理。可在设置中提交一次清理任务。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,14,0"/>
-   <Button Grid.Column="1" Content="关闭" IsCancel="True" Padding="18,8" Click="OnClose"/>
+   <Button x:Name="ClosePlan" Grid.Column="1" Style="{StaticResource UiSecondaryButton}" Content="关闭" IsCancel="True" Padding="18,8" Click="OnClose"/>
   </Grid>
  </Grid>
 </ui:FluentWindow>

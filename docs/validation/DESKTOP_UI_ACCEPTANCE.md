@@ -1,5 +1,19 @@
 # Desktop 界面验收
 
+## 计划窗口
+
+2027-01-02 使用独立 WPF 窗口、合成计划和隔离管道。三个最小窗口均向本进程发送 120、144、96 DPI 消息，未修改系统缩放或真实计划。
+
+- [计划编辑](desktop-ui/plans/schedule-enabled-720.png)覆盖 720×820 和 620×600。在有 VPN 选择的[添加计划窗口](desktop-ui/plans/vpn-invalid-dpi-96.png)，旧布局把无效 Cron 原因放到首屏下方。现在固定显示校验错误和权限提示，修正后移除错误并恢复保存。测试节点来自合成计划，未刷新订阅。
+- [插件计划选择](desktop-ui/plans/picker-dpi-96.png)覆盖空目录、可添加、已有计划和待接入。530×360 下待接入项不可提交，操作按钮向自动化接口提供原因。
+- [维护详情](desktop-ui/plans/maintenance-dpi-96.png)用静态快照核对 720×600 和 620×500，Cron 只读、关闭按钮固定，下次执行时间可滚入视口。未提交清理。
+- `--schedule-editor-checks` 通过 13 项隔离断言。真实多屏、系统高对比度、完整键盘和读屏待验。
+
+```powershell
+dotnet run --project tests/CRS.Tests.Wpf -c Release -- --schedule-editor-ui artifacts/maint-schedule-editor-ui
+dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --schedule-editor-checks
+```
+
 ## 文档加密设置
 
 2027-01-02 在正式 SettingsWindow 和模拟保险库中复现保存后再次输入仍显示上次成功的问题。修复后手动编辑显示未保存，手动清空说明当前设置不变。保存操作自动清空时保留其结果。原有解锁、校验、存储和导出权限不变。

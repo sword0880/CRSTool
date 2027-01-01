@@ -6,7 +6,9 @@ using Wpf.Ui.Controls;
 namespace CRS.DesktopClient.Views;
 public partial class ScheduleEditWindow : FluentWindow
 {
-    public ScheduleEditWindow(ScheduleEditViewModel model)
+    public ScheduleEditWindow(ScheduleEditViewModel model) : this(model, token => model.Vpn.LoadAsync(false, token)) { }
+
+    internal ScheduleEditWindow(ScheduleEditViewModel model, Func<CancellationToken, Task> loadVpn)
     {
         InitializeComponent();
         StartupWindowSizing.Attach(this);
@@ -18,7 +20,7 @@ public partial class ScheduleEditWindow : FluentWindow
         Loaded+=(_,_)=>{if(model.Lifetime.IsCancellationRequested)Close();else{CronEditor.Focus();CronEditor.SelectAll();}};
         Loaded += async (_, _) =>
         {
-            if (model.SupportsVpn) await model.Vpn.LoadAsync(false, model.Lifetime);
+            if (model.SupportsVpn) await loadVpn(model.Lifetime);
         };
     }
     private void OnCancel(object sender,RoutedEventArgs e)=>Close();

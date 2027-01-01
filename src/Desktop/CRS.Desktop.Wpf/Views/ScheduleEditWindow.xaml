@@ -12,7 +12,7 @@
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="16,0,0,0">
      <Button Content="取消" Style="{DynamicResource UiSecondaryButton}" Click="OnCancel" IsCancel="True" Padding="16,6" Margin="0,0,8,0"/>
      <Button x:Name="SavePlanButton" Content="保存计划" Command="{Binding SaveCommand}" IsDefault="True"
-             Style="{DynamicResource UiPrimaryButton}" MinHeight="36" Padding="16,6"/>
+             Style="{DynamicResource UiFinanceAction}" MinHeight="36" Padding="16,6"/>
     </StackPanel>
     <StackPanel>
      <TextBlock Text="{Binding TaskLabel}" Style="{StaticResource TaskPlanHeading}" TextWrapping="Wrap"/>
@@ -26,8 +26,8 @@
    </WrapPanel>
    <TextBlock Text="{Binding EditHint}" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"/>
   </StackPanel>
-  <ScrollViewer x:Name="PlanOptions" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="18,0,12,0" Padding="0,0,6,0">
-   <StackPanel IsEnabled="{Binding CanEdit}">
+  <ScrollViewer x:Name="PlanOptions" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="18,0,12,0">
+   <StackPanel IsEnabled="{Binding CanEdit}" Margin="0,0,12,0">
     <Border Style="{StaticResource TaskPlanCard}">
      <StackPanel>
       <TextBlock Text="执行频率" Style="{StaticResource Caption}"/>
@@ -56,14 +56,23 @@
     <TextBlock Text="选择“手动表达式”可输入高级规则；格式为 秒 分 时 日 月 星期，可选年份。" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,14"/>
     <TextBlock Text="时区" Style="{StaticResource Caption}"/>
     <TextBlock Text="北京时间（UTC+08:00）" AutomationProperties.Name="任务计划时区" Margin="0,6"/>
-    <Border Style="{StaticResource TaskPlanTimesCard}"><StackPanel>
+    <Border Style="{StaticResource TaskPlanTimesCard}" Visibility="{Binding Valid,Converter={StaticResource VisibleWhen}}"><StackPanel>
      <TextBlock Text="{Binding NextTimesCaption}" FontWeight="SemiBold" Foreground="{DynamicResource BrandTextSecondaryBrush}"/>
-     <TextBlock Text="{Binding Validation}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,8"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource BrandTextHintBrush}"/><Style.Triggers><DataTrigger Binding="{Binding Valid}" Value="False"><Setter Property="Foreground" Value="{DynamicResource BrandStatusWarningBrush}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+     <TextBlock Text="{Binding Validation}" Style="{StaticResource UiHintText}" AutomationProperties.LiveSetting="Polite" Margin="0,6,0,8"/>
      <ItemsControl ItemsSource="{Binding NextTimes}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontFamily="Consolas, Microsoft YaHei" Foreground="{DynamicResource BrandTextPrimaryBrush}" Margin="0,2"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
     </StackPanel></Border>
    </StackPanel>
   </ScrollViewer>
-  <TextBlock Grid.Row="3" Text="{Binding Status}" Style="{DynamicResource UiStatusText}"
-             AutomationProperties.LiveSetting="Polite" Margin="18,8,18,12"/>
+  <!-- 即使节点选择把预览挤到屏幕下方，也要说明不能保存的原因。 -->
+  <StackPanel Grid.Row="3" Margin="18,8,18,12">
+   <TextBlock x:Name="PlanValidationError" Text="{Binding Validation}" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,4">
+    <TextBlock.Style>
+     <Style TargetType="TextBlock" BasedOn="{StaticResource UiStatusWarningText}">
+      <Style.Triggers><DataTrigger Binding="{Binding Valid}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+     </Style>
+    </TextBlock.Style>
+   </TextBlock>
+   <TextBlock Text="{Binding Status}" Style="{DynamicResource UiStatusText}" AutomationProperties.LiveSetting="Polite"/>
+  </StackPanel>
  </Grid>
 </ui:FluentWindow>

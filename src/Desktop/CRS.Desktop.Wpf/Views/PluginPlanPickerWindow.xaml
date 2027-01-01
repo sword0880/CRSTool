@@ -12,7 +12,7 @@
   <TextBlock x:Name="PickerHint" Grid.Row="1" Margin="20,10,20,12" TextWrapping="Wrap"
              Text="选择一个插件任务，然后设置执行时间。" Style="{StaticResource TaskPlanCaption}"/>
   <DataGrid x:Name="PluginTasks" Grid.Row="2" Margin="20,0" AutoGenerateColumns="False" CanUserAddRows="False"
-            IsReadOnly="True" SelectionMode="Single"
+            IsReadOnly="True" SelectionMode="Single" RowStyle="{StaticResource UiFinanceRow}" CellStyle="{StaticResource UiFinanceCell}"
             AutomationProperties.Name="插件任务" Style="{DynamicResource UiDenseDataGrid}">
    <DataGrid.Columns>
     <DataGridTextColumn ElementStyle="{StaticResource UiEllipsisCell}" Header="任务" Binding="{Binding Name}" Width="1.6*" MinWidth="150"/>
@@ -23,8 +23,8 @@
   <DockPanel Grid.Row="3" Margin="20,14,20,18">
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
     <Button Content="关闭" Style="{StaticResource UiSecondaryButton}" IsCancel="True" Padding="16,7" Margin="0,0,8,0"/>
-    <Button x:Name="ContinueButton" Content="设置计划" IsDefault="True" Click="OnContinue" IsEnabled="False"
-            Padding="16,7" Style="{StaticResource UiPrimaryButton}"/>
+    <Button x:Name="ContinueButton" AutomationProperties.HelpText="{Binding Text,ElementName=SelectionDetail}" ToolTipService.ShowOnDisabled="True" ToolTip="{Binding SelectedItem.Detail,ElementName=PluginTasks}" Content="设置计划" IsDefault="True" Click="OnContinue" IsEnabled="False"
+            Padding="16,7" Style="{StaticResource UiFinanceAction}"/>
    </StackPanel>
    <ScrollViewer MaxHeight="80" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Center">
     <TextBlock x:Name="SelectionDetail" TextWrapping="Wrap" Style="{StaticResource UiHintText}" AutomationProperties.LiveSetting="Polite"/>
