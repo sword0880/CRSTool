@@ -9,7 +9,7 @@
  </UserControl.Resources>
  <StackPanel DataContext="{Binding Cleanup}">
   <WrapPanel>
-   <ui:Button x:Name="InspectStorageButton" Content="只读盘点" Command="{Binding InspectStorageCommand}" Appearance="Primary"/>
+   <ui:Button x:Name="InspectStorageButton" Style="{StaticResource UiFinancePrimaryControl}" Content="只读盘点" Command="{Binding InspectStorageCommand}" Appearance="Primary"/>
    <ui:Button Content="停止盘点" Command="{Binding InspectStorageCancelCommand}" Margin="8,0,0,0"/>
   </WrapPanel>
   <TextBlock Text="{Binding InventorySummary}" TextWrapping="Wrap" Margin="0,10,0,0"/>
@@ -46,10 +46,10 @@
      <StackPanel Margin="0,0,12,6"><TextBlock Text="隔离天数"/><ComboBox Width="100" AutomationProperties.Name="隔离天数" ItemsSource="{Binding GraceOptions}" SelectedItem="{Binding SetupGrace,Mode=TwoWay}"/></StackPanel>
      <ui:Button Content="保存策略" Command="{Binding SaveSetupPolicyCommand}" VerticalAlignment="Bottom" Margin="0,0,0,6"/>
     </WrapPanel>
-    <TextBlock Text="{Binding SetupStatus}" Style="{StaticResource StorageNote}"/>
+    <TextBlock AutomationProperties.LiveSetting="Polite" Text="{Binding SetupStatus}" Style="{StaticResource StorageNote}"/>
     <ItemsControl ItemsSource="{Binding SetupActions}" AutomationProperties.Name="安装包预览"/>
     <CheckBox Content="已核对以上操作，确认隔离或永久回收" IsChecked="{Binding SetupConfirmed,Mode=TwoWay}"/>
-    <ui:Button x:Name="ApplySetupPlanButton" Content="执行本次预览" Command="{Binding ApplySetupPlanCommand}" HorizontalAlignment="Left"/>
+    <ui:Button x:Name="ApplySetupPlanButton" ToolTipService.ShowOnDisabled="True" ToolTip="先预览并核对操作，再勾选确认。隔离到期后的回收会永久删除文件。" Content="执行本次预览" Command="{Binding ApplySetupPlanCommand}" HorizontalAlignment="Left"/>
    </StackPanel>
   </Expander>
   <TextBlock Text="后台保留策略" FontSize="16" FontWeight="SemiBold"/>

@@ -4,10 +4,10 @@
  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
  <StackPanel IsEnabled="{Binding CanEdit}">
   <!-- 仅接收模型选择与新凭证，已保存的 API Key 不会回填到密码框。 -->
-  <StackPanel Orientation="Horizontal">
+  <DockPanel>
    <TextBlock Text="当前默认模型" FontWeight="SemiBold" Margin="0,0,10,0"/>
-   <TextBlock Text="{Binding DefaultLabel}" Foreground="{DynamicResource BrandTextHintBrush}"/>
-  </StackPanel>
+   <TextBlock Text="{Binding DefaultLabel}" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}"/>
+  </DockPanel>
   <TextBlock Text="供应商" Style="{StaticResource InputLabel}"/>
   <ComboBox x:Name="ProviderInput" AutomationProperties.Name="供应商"
             ItemsSource="{Binding Providers}" DisplayMemberPath="DisplayName"
@@ -27,7 +27,7 @@
   <PasswordBox x:Name="ApiKeyInput" AutomationProperties.Name="API Key" MaxLength="4096"/>
   <TextBlock Text="{Binding KeyStatus}" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,6,0,0"/>
   <WrapPanel Margin="0,18,0,10">
-   <ui:Button x:Name="TestAndSaveButton" Content="测试并设为默认" Appearance="Primary" Click="OnTestAndSave" Margin="0,0,8,6"/>
+   <ui:Button x:Name="TestAndSaveButton" Style="{StaticResource UiFinancePrimaryControl}" Content="测试并设为默认" Appearance="Primary" Click="OnTestAndSave" Margin="0,0,8,6"/>
    <ui:Button Content="测试本机工具" Command="{Binding TestGatewayCommand}" Margin="0,0,8,6"/>
    <ui:Button Content="清除密钥" IsEnabled="{Binding HasSavedKey}" Click="OnRemoveKey" Margin="0,0,0,6"/>
   </WrapPanel>

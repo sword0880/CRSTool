@@ -10,14 +10,14 @@ public partial class SettingsViewModel
 {
     private readonly IWorkerLogSettingsGateway? workerLogSettingsGateway;
     private WorkerLogSettings? savedWorkerLogSettings;
-    [ObservableProperty] private int workerLogRetentionDays = WorkerLogSettings.DefaultRetentionDays;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasWorkerLogChanges))] private int workerLogRetentionDays = WorkerLogSettings.DefaultRetentionDays;
     [ObservableProperty] private string workerLogSettingsMessage = "打开本页时读取后台设置。";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanEditWorkerLogSettings))]
     [NotifyCanExecuteChangedFor(nameof(RefreshWorkerLogSettingsCommand), nameof(SaveCommand))]
     private bool workerLogSettingsBusy;
 
     public bool CanEditWorkerLogSettings => savedWorkerLogSettings is not null && !WorkerLogSettingsBusy;
-    private bool HasWorkerLogChanges => savedWorkerLogSettings is { } saved && saved.RetentionDays != WorkerLogRetentionDays;
+    public bool HasWorkerLogChanges => savedWorkerLogSettings is { } saved && saved.RetentionDays != WorkerLogRetentionDays;
 
     private bool CanRefreshWorkerLogSettings() => workerLogSettingsGateway?.CanExecute == true && !WorkerLogSettingsBusy;
 
@@ -73,5 +73,6 @@ public partial class SettingsViewModel
         savedWorkerLogSettings = settings;
         WorkerLogRetentionDays = settings?.RetentionDays ?? WorkerLogSettings.DefaultRetentionDays;
         OnPropertyChanged(nameof(CanEditWorkerLogSettings));
+        OnPropertyChanged(nameof(HasWorkerLogChanges));
     }
 }

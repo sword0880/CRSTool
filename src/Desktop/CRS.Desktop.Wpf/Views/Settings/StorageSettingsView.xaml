@@ -3,12 +3,7 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
  <UserControl.Resources>
-  <Style x:Key="DataCard" TargetType="Border">
-   <Setter Property="Background" Value="{DynamicResource BrandSurfaceBrush}"/>
-   <Setter Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/>
-   <Setter Property="BorderThickness" Value="1"/>
-   <Setter Property="CornerRadius" Value="10"/>
-   <Setter Property="Padding" Value="18,16"/>
+  <Style x:Key="DataCard" TargetType="Border" BasedOn="{StaticResource UiFinanceCard}">
    <Setter Property="Margin" Value="0,0,0,12"/>
   </Style>
   <Style x:Key="DataHeading" TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="16"/></Style>
@@ -17,7 +12,7 @@
  <StackPanel>
   <Border Style="{StaticResource DataCard}" x:Name="SandboxEntry"><StackPanel>
 <DockPanel>
-     <ui:Button x:Name="EnterSandbox" DockPanel.Dock="Right" Content="进入隔离测试" Appearance="Primary" Click="OnEnter" Margin="12,0,0,0" VerticalAlignment="Center"/>
+     <ui:Button x:Name="EnterSandbox" DockPanel.Dock="Right" Style="{StaticResource UiFinancePrimaryControl}" Content="进入隔离测试" Appearance="Primary" Click="OnEnter" Margin="12,0,0,0" VerticalAlignment="Center"/>
      <StackPanel><TextBlock Text="PostgreSQL 隔离测试" Style="{StaticResource DataHeading}"/>
 <TextBlock Text="用临时库测试税务交易、雪球和国家队。仅写入合成样本，退出后清除。" Style="{StaticResource DataNote}"/></StackPanel>
     </DockPanel>

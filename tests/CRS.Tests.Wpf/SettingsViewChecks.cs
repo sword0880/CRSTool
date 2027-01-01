@@ -56,10 +56,10 @@ internal static class SettingsViewChecks
                         if(!retention.IsEnabled||retention.Value!=14)throw new Exception("前台没有读取后台日志保留天数。");
                         retention.SetCurrentValue(Wpf.Ui.Controls.NumberBox.ValueProperty,30d);
                         await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-                        if(model.WorkerLogRetentionDays!=30||!model.SaveCommand.CanExecute(null))
+                        if(model.WorkerLogRetentionDays!=30||!model.HasWorkerLogChanges||!model.SaveCommand.CanExecute(null))
                             throw new Exception($"前台输入未提交，保留天数={model.WorkerLogRetentionDays}，可以保存={model.SaveCommand.CanExecute(null)}。");
                         await model.SaveCommand.ExecuteAsync(null);
-                        if(workerLogs.Settings!=new WorkerLogSettings(30,1)||!model.WorkerLogSettingsMessage.Contains("30 天"))
+                        if(model.HasWorkerLogChanges||workerLogs.Settings!=new WorkerLogSettings(30,1)||!model.WorkerLogSettingsMessage.Contains("30 天"))
                             throw new Exception("保存设置没有更新后台日志保留天数。"+model.WorkerLogSettingsMessage);
                         Console.WriteLine("PASS 前台可读取并保存后台日志保留天数。");
                     }
@@ -179,6 +179,7 @@ internal static class SettingsViewChecks
                     Capture(window,Path.Combine(directory,"compact.png"));
                     if (cleanupAudit is null)
                     {
+                        await VerifyCompactSectionsAsync(window, model, directory, viewport);
                         await VerifyDocumentDraftAsync(window, model, vault, directory);
                         await VerifyChannelsAsync(window, model, directory, viewport);
                         model.SelectedSection=model.Sections[0];
@@ -234,6 +235,64 @@ internal static class SettingsViewChecks
     }
 
     // 通过真实选择器和按钮验证默认模型保存、密码框清空及两项诊断相互独立。
+    private static async Task VerifyCompactSectionsAsync(SettingsWindow window, SettingsViewModel model,
+        string directory, ScrollViewer viewport)
+    {
+        foreach (var (key, section, target) in new[]
+        {
+            ("storage","StorageSection","WorkspaceProvider"),
+            ("security","SecuritySection","SaveVerification"),
+            ("logging","LoggingSection","WorkerLogRetentionBox"),
+            ("cleanup","CleanupSection","ApplySetupPlanButton"),
+            ("ai-models","AiModelSection","TestAndSaveButton")
+        })
+        {
+            model.SelectedSection = model.Sections.Single(s => s.Key == key);
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            var view = (UserControl)window.FindName(section);
+            var control = (FrameworkElement)view.FindName(target);
+            if (key == "cleanup")
+            {
+                ((Expander)view.FindName("SetupPolicyExpander")).IsExpanded = true;
+                // 等待展开过渡完成，再按实际内容位置计算滚动距离。
+                await Task.Delay(400);
+            }
+            if (key == "logging") model.WorkerLogRetentionDays = 365;
+            if (key == "security")
+            {
+                foreach (var field in new[]{"SecurityPasswordInput","SecurityCodeInput"})
+                {
+                    var input = (PasswordBox)view.FindName(field);
+                    var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(input);
+                    if (peer?.IsPassword() != true || string.IsNullOrWhiteSpace(peer.GetName()))
+                        throw new Exception("验证凭据没有密码语义或名称");
+                }
+            }
+            window.UpdateLayout();
+            // 缩放前将目标滚至视口中部，避免贴底时不同 DPI 的换行跨过边界。
+            var y = control.TranslatePoint(new Point(), viewport).Y + viewport.VerticalOffset;
+            if (key == "storage") control.BringIntoView();
+            else viewport.ScrollToVerticalOffset(Math.Max(0, y - (viewport.ActualHeight - control.ActualHeight) / 2));
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            await WorkspaceWindowChecks.CheckCompactDpiAsync(window, directory, key, () =>
+            {
+                var top = control.TranslatePoint(new Point(), viewport);
+                if (!control.IsVisible || top.Y < -1 || top.Y + control.ActualHeight > viewport.ActualHeight + 1 ||
+                    top.X < 0 || top.X + control.ActualWidth > viewport.ActualWidth + 1)
+                    throw new Exception($"{key} 操作无法完整滚入视口 {top} {control.ActualHeight} / {viewport.ActualHeight}");
+                if (key == "cleanup" && (control.IsEnabled || !ToolTipService.GetShowOnDisabled(control)))
+                    throw new Exception("未预览时不得执行安装包维护，并应保留操作说明");
+                if (key == "logging" && (control is not Wpf.Ui.Controls.NumberBox { Value:365, ActualWidth: >= 170 } ||
+                    view.FindName("RetentionDraftHint") is not TextBlock { IsVisible:true }))
+                    throw new Exception("三位日志保留天数未完整保留");
+                if (key == "ai-models" && ((PasswordBox)view.FindName("ApiKeyInput")).Password.Length != 0)
+                    throw new Exception("切回模型设置时回填了密钥");
+            });
+            if (key == "logging") model.WorkerLogRetentionDays = 30;
+            if (key == "cleanup") ((Expander)view.FindName("SetupPolicyExpander")).IsExpanded = false;
+        }
+    }
+
     private static async Task VerifyDocumentDraftAsync(SettingsWindow window, SettingsViewModel model,
         VaultInteractionChecks.FakeVault vault, string directory)
     {
