@@ -56,6 +56,14 @@ public partial class SettingsViewModel : ObservableObject
     public string DocumentPassword {get;set;}="";
     public string DocumentPasswordConfirmation {get;set;}="";
     public event Action? DocumentInputsCleared;
+
+    // 仅在用户编辑时更新提示。保存或锁定时模型先清空，再清理控件，保留操作结果。
+    internal void NotifyDocumentDraftChanged()
+    {
+        DocumentPasswordMessage = DocumentPassword.Length == 0 && DocumentPasswordConfirmation.Length == 0
+            ? "未输入新密码，当前设置保持不变。"
+            : "新密码尚未保存。";
+    }
     [ObservableProperty] private string documentPasswordMessage="文档加密密码统一用于税务底稿、投资绩效归档及解密，在当前加密数据库内保存。旧文件仍需要其原密码，可在此切换。";
     [RelayCommand(CanExecute=nameof(CanSavePhone))]
     private async Task SaveDocumentPasswordAsync()

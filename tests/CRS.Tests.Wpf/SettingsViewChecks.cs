@@ -179,6 +179,7 @@ internal static class SettingsViewChecks
                     Capture(window,Path.Combine(directory,"compact.png"));
                     if (cleanupAudit is null)
                     {
+                        await VerifyDocumentDraftAsync(window, model, vault, directory);
                         await VerifyChannelsAsync(window, model, directory, viewport);
                         model.SelectedSection=model.Sections[0];
                         await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
@@ -233,6 +234,49 @@ internal static class SettingsViewChecks
     }
 
     // 通过真实选择器和按钮验证默认模型保存、密码框清空及两项诊断相互独立。
+    private static async Task VerifyDocumentDraftAsync(SettingsWindow window, SettingsViewModel model,
+        VaultInteractionChecks.FakeVault vault, string directory)
+    {
+        model.SelectedSection = model.Sections.Single(s => s.Key == "documents");
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        var view = (DocumentSettingsView)window.FindName("DocumentsSection");
+        var password = (PasswordBox)view.FindName("DocumentPasswordInput");
+        var confirm = (PasswordBox)view.FindName("DocumentConfirmationInput");
+        var feedback = (TextBlock)view.FindName("DocumentFeedback");
+        var save = (Button)view.FindName("SaveDocumentPasswordButton");
+        foreach (var input in new[] {password, confirm})
+        {
+            var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(input);
+            if (peer?.IsPassword() != true || string.IsNullOrWhiteSpace(peer.GetName()) || input.MaxLength != 1024)
+                throw new Exception("文档密码输入框的密码属性、名称或长度上限异常");
+        }
+        const string draft = "synthetic-document-only";
+        password.Password = draft;
+        confirm.Password = "synthetic-mismatch";
+        await model.SaveDocumentPasswordCommand.ExecuteAsync(null);
+        if (vault.DocumentEncryptionPassword != "" || !model.DocumentPasswordMessage.Contains("一致"))
+            throw new Exception("文档密码不一致时未阻止保存或缺少提示");
+        var viewport = (ScrollViewer)window.FindName("SectionContentScroll");
+        await WorkspaceWindowChecks.CheckCompactDpiAsync(window, directory, "documents", () =>
+        {
+            if (!save.IsEnabled || !feedback.IsVisible || !feedback.Text.Contains("一致") ||
+                feedback.TranslatePoint(new Point(0,feedback.ActualHeight),viewport).Y > viewport.ActualHeight ||
+                save.Command != model.SaveDocumentPasswordCommand) throw new Exception("文档密码错误提示或保存入口异常");
+        });
+        confirm.Password = draft;
+        if (model.DocumentPasswordMessage.Contains("一致")) throw new Exception("修正密码后仍显示旧错误");
+        await model.SaveDocumentPasswordCommand.ExecuteAsync(null);
+        if (vault.DocumentEncryptionPassword != draft || password.Password.Length != 0 || confirm.Password.Length != 0 ||
+            !model.DocumentPasswordMessage.Contains("已保存")) throw new Exception("文档密码保存反馈或清空异常");
+        password.Password = "synthetic-second-draft";
+        if (model.DocumentPasswordMessage.Contains("已保存")) throw new Exception("编辑新密码后仍显示上次保存成功");
+        password.Clear();
+        if (vault.DocumentEncryptionPassword != draft || !model.DocumentPasswordMessage.Contains("保持不变"))
+            throw new Exception("清空新草稿后原密码状态异常");
+        password.Password = draft;
+        Console.WriteLine("PASS 文档密码不匹配、修正、模拟保存、再次编辑和放弃草稿");
+    }
+
     private static async Task VerifyChannelsAsync(SettingsWindow window, SettingsViewModel model, string directory, ScrollViewer viewport)
     {
         foreach (var (key, name, fields) in new[]

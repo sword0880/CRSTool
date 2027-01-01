@@ -2,15 +2,40 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
- <StackPanel>
-<TextBlock Text="解锁保险库后可管理此项设置。" Foreground="{DynamicResource BrandTextHintBrush}" TextWrapping="Wrap"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding SecuritySettingsAvailable}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>   <StackPanel Margin="0,0,0,20" Visibility="{Binding SecuritySettingsAvailable,Converter={StaticResource BooleanVisibility}}">
-
-    <TextBlock Text="统一用于所有页面的加密文档导出和解密；密码保存在加密数据库中。更改密码不会重写旧文件。" TextWrapping="Wrap" Margin="0,8"/>
-    <TextBlock Text="报税加密 Excel、PDF 打开时也使用此密码。PDF 密码最多支持 127 个 UTF-8 字节（中文通常每字 3 字节）。" TextWrapping="Wrap" Margin="0,0,0,8"/>
-    <TextBlock Text="新密码（12—1024 个字符）"/><PasswordBox x:Name="DocumentPasswordInput" MaxLength="1024" PasswordChanged="OnDocumentPassword" Margin="0,6"/>
-    <TextBlock Text="再次输入"/><PasswordBox x:Name="DocumentConfirmationInput" MaxLength="1024" PasswordChanged="OnDocumentConfirmation" Margin="0,6"/>
-    <ui:Button Content="保存文档加密密码" Command="{Binding SaveDocumentPasswordCommand}" HorizontalAlignment="Left" Margin="0,6"/>
-    <TextBlock Text="{Binding DocumentPasswordMessage}" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}"/>
-   </StackPanel>
- </StackPanel>
+ <Grid>
+  <TextBlock Text="解锁保险库后可管理此项设置。">
+   <TextBlock.Style>
+    <Style TargetType="TextBlock" BasedOn="{StaticResource UiHintText}">
+     <Setter Property="Visibility" Value="Collapsed"/>
+     <Style.Triggers>
+      <DataTrigger Binding="{Binding SecuritySettingsAvailable}" Value="False">
+       <Setter Property="Visibility" Value="Visible"/>
+      </DataTrigger>
+     </Style.Triggers>
+    </Style>
+   </TextBlock.Style>
+  </TextBlock>
+  <StackPanel Visibility="{Binding SecuritySettingsAvailable,Converter={StaticResource BooleanVisibility}}">
+   <TextBlock Style="{StaticResource UiHintText}" Margin="0,0,0,12"
+              Text="所有页面的加密导出和解密共用此密码，密码保存在加密数据库中。更改后，旧文件仍需原密码。"/>
+   <Border Style="{StaticResource UiFinanceCard}">
+    <StackPanel>
+     <TextBlock Text="新密码（12–1024 个字符）" Style="{StaticResource InputLabel}" Margin="0,0,0,6"/>
+     <PasswordBox x:Name="DocumentPasswordInput" MaxLength="1024" PasswordChanged="OnDocumentPassword"
+                  AutomationProperties.Name="新文档加密密码" AutomationProperties.HelpText="12–1024 个字符"/>
+     <TextBlock Text="再次输入新密码" Style="{StaticResource InputLabel}"/>
+     <PasswordBox x:Name="DocumentConfirmationInput" MaxLength="1024" PasswordChanged="OnDocumentConfirmation"
+                  AutomationProperties.Name="确认文档加密密码"/>
+     <TextBlock Style="{StaticResource UiHintText}" Margin="0,10,0,12"
+                Text="打开加密的报税 Excel 和 PDF 也需要此密码。PDF 密码最多支持 127 个 UTF-8 字节，中文通常每字 3 字节。"/>
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <ui:Button x:Name="SaveDocumentPasswordButton" Content="保存文档加密密码" Command="{Binding SaveDocumentPasswordCommand}"/>
+      <TextBlock Grid.Column="1" x:Name="DocumentFeedback" Text="{Binding DocumentPasswordMessage}"
+                 Style="{StaticResource UiHintText}" Margin="12,0,0,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+     </Grid>
+    </StackPanel>
+   </Border>
+  </StackPanel>
+ </Grid>
 </UserControl>

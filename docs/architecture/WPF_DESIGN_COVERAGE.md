@@ -53,7 +53,7 @@
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Settings/AI/AiModelSettingsView.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Settings/DataCleanupSettingsView.xaml` |
 | 设置、安全与服务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#通知渠道设置)  | `src/Desktop/CRS.Desktop.Wpf/Views/Settings/DingTalkSettingsView.xaml` |
-| 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Settings/DocumentSettingsView.xaml` |
+| 设置、安全与服务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#文档加密设置)  | `src/Desktop/CRS.Desktop.Wpf/Views/Settings/DocumentSettingsView.xaml` |
 | 设置、安全与服务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#通知渠道设置)  | `src/Desktop/CRS.Desktop.Wpf/Views/Settings/EmailSettingsView.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Settings/FinancialDataSettingsView.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Settings/LoggingSettingsView.xaml` |

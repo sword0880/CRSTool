@@ -1,5 +1,17 @@
 # Desktop 界面验收
 
+## 文档加密设置
+
+2027-01-02 在正式 SettingsWindow 和模拟保险库中复现保存后再次输入仍显示上次成功的问题。修复后手动编辑显示未保存，手动清空说明当前设置不变。保存操作自动清空时保留其结果。原有解锁、校验、存储和导出权限不变。
+
+- [860×640 双输入不一致提示](desktop-ui/settings-tasks/documents-dpi-96.png)使用合成密码。核对拒绝保存、修正后清除旧错误、模拟保存生效、两个输入框清空、再次编辑和放弃草稿。锁定设置时再核对凭据清空。
+- 向最小窗口发送 120、144、96 DPI 消息，检查局部反馈仍在视口、保存命令绑定和两个密码框的 UI Automation 密码属性与名称。未操作真实保险库。物理跨屏、系统高对比度、实际读屏和完整键盘流程待验。
+
+```powershell
+dotnet run --project tests/CRS.Tests.Wpf -c Release -- --settings-ui artifacts/maint-settings-ui
+dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build
+```
+
 ## 通知渠道设置
 
 2027-01-02 在正式 SettingsWindow 加载隔离配置，分别检查常用窗口和最小窗口。使用下方设置测试程序的 `--settings-ui artifacts/maint-settings-ui` 复验，截图只含合成资料。
