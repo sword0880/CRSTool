@@ -75,10 +75,10 @@
 
 ## 主窗口品牌栏
 
-- `MainWindow.xaml` 使用 40 DIP 标题栏，左上角整段品牌区是一个切换按钮，包含折叠图标、30 DIP 牛头 Logo 和「小财牛」。主界面不再重复显示口号；认证页口号与交付素材保持不变。
-- 品牌区通过 `Navigation.IsPaneOpen` 统一切换宽度，展开 182 DIP、收起 56 DIP。收起只保留切换按钮，不强行压缩图文；侧栏主体继续交给 WPF-UI `NavigationView`。
+- `MainWindow.xaml` 使用 40 DIP 标题栏，左上角使用独立的 32 DIP 侧栏开关，旁边显示 30 DIP 牛头 Logo 和「小财牛」。主界面不再重复显示口号；认证页口号与交付素材保持不变。
+- 品牌区通过 `Navigation.IsPaneOpen` 统一切换宽度，展开 220 DIP、收起 64 DIP。无偏好时默认展开，用户操作后记忆折叠状态。收起保留开关和 Logo，隐藏文字；侧栏主体继续交给 WPF-UI `NavigationView`。
 - 隐藏 NavigationView 自带折叠按钮，避免出现两个入口；标题栏按钮只反转同一个 `IsPaneOpen`，已有 `PluginSurface` 偏移、内置页面及插件互斥规则沿用该状态。不要为某插件复制侧栏布局。
-- 插件页眉的交互内容放在`TitleBar.Header`，不覆盖原生标题栏拖动区域；点击区域只覆盖真实按钮，`WindowChrome.IsHitTestVisibleInChrome` 确保标题栏按钮能接收点击；Logo 与文字把命中留给品牌切换按钮，拖动使用其右侧的标题空白区。保留系统最小化/最大化/关闭按钮。
+- 插件页眉的交互内容放在`TitleBar.Header`，不覆盖原生标题栏拖动区域；点击区域只覆盖真实按钮，`WindowChrome.IsHitTestVisibleInChrome` 确保标题栏按钮能接收点击；点击 Logo 与文字不切换侧栏，拖动使用其右侧的标题空白区。保留系统最小化/最大化/关闭按钮。
 - 切换按钮样式唯一来源为 `SharedStyles.xaml` 的 `BrandNavigationToggle`，含鼠标悬停、按下、键盘焦点与禁用态。折叠/展开的动态提示和箭头在 `MainWindow.xaml` 根据 `Navigation.IsPaneOpen` 切换，不引入额外主题色。
 - WPF 脱离窗口生命周期的视觉回归：`dotnet run --project tests/CRS.Tests.Wpf -c Release -- --shell-brand-preview artifacts/brand-header-preview`。分别输出 1040、1280、1440 宽度、展开/收起截图，并检查按钮点击、品牌图文、插件偏移及拖拽命中。**该预览不能替代 Windows 实际显示/窗口拖拽、DPI、最大化及插件会话实测。**
 
