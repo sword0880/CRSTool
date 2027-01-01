@@ -62,24 +62,25 @@
    </DockPanel>
    <TextBlock x:Name="CatalogNotice" Grid.Row="1" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
     Foreground="{DynamicResource BrandTextSecondaryBrush}" Margin="0,0,0,12"/>
-   <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-    <ItemsControl x:Name="CatalogEntries">
-     <ItemsControl.ItemTemplate><DataTemplate>
-      <Border Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="1"
-       Padding="6,12" Margin="0,0,0,4" CornerRadius="0">
-       <DockPanel>
-        <Button DockPanel.Dock="Right" Content="{Binding Action}" IsEnabled="{Binding CanAct}" Click="OnInstallCatalogPlugin"
-         Tag="{Binding}" VerticalAlignment="Center" Padding="12,5" Margin="12,0,0,0"/>
-        <StackPanel>
-         <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap"/>
-         <TextBlock Text="{Binding Requirements}" Foreground="{DynamicResource BrandTextSecondaryBrush}" Margin="0,5,0,0" TextWrapping="Wrap"/>
-         <TextBlock Text="{Binding State}" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
-        </StackPanel>
-       </DockPanel>
-      </Border>
-     </DataTemplate></ItemsControl.ItemTemplate>
-    </ItemsControl>
-   </ScrollViewer>
+    <DataGrid x:Name="CatalogEntries" Style="{DynamicResource UiReadOnlyDataGrid}" Grid.Row="2" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserSortColumns="False" HeadersVisibility="Column" GridLinesVisibility="None" RowHeaderWidth="0" BorderThickness="0" Background="{DynamicResource BrandSurfaceBrush}" RowHeight="54" HorizontalScrollBarVisibility="Auto" SelectionMode="Single" SelectionUnit="FullRow" AlternationCount="2" EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AutomationProperties.Name="GitHub 插件目录" ColumnHeaderStyle="{DynamicResource UiPluginTableHeader}" RowStyle="{DynamicResource UiPluginTableRow}" CellStyle="{DynamicResource UiPluginTableCell}">
+     <DataGrid.Columns>
+      <DataGridTemplateColumn Header="插件" Width="2*" MinWidth="156"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+       <TextBlock Margin="8,0" VerticalAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="46" Text="{Binding Listing.Channel.Name}" ToolTip="{Binding Listing.Channel.Name}"/>
+      </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+      <DataGridTemplateColumn Header="版本" Width="90" MinWidth="85"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+       <TextBlock Margin="8,0" VerticalAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="46" Text="{Binding Listing.Release.Version}" ToolTip="{Binding Listing.Release.Version}"/>
+      </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+      <DataGridTemplateColumn Header="兼容要求" Width="2*" MinWidth="184"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+       <TextBlock Margin="8,0" VerticalAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="46" Text="{Binding Requirements}" ToolTip="{Binding Requirements}"/>
+      </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+      <DataGridTemplateColumn Header="状态" Width="2*" MinWidth="140"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+       <TextBlock Margin="8,0" VerticalAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="46" Text="{Binding State}" ToolTip="{Binding State}"/>
+      </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+      <DataGridTemplateColumn Header="操作" Width="120" MinWidth="110"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+       <Button Padding="10,4" Content="{Binding Action}" IsEnabled="{Binding CanAct}" Click="OnInstallCatalogPlugin" Tag="{Binding}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Title}"/>
+      </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+     </DataGrid.Columns>
+    </DataGrid>
   </Grid>
  </TabItem>
  </TabControl>

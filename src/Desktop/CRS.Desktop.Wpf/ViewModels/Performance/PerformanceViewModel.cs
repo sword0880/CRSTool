@@ -300,11 +300,28 @@ public partial class PerformanceViewModel : ObservableObject
 
     public async Task RefreshAccountBrokerSummaryAsync(CancellationToken cancellation)
     {
+        ResetDashboard();
         if (closed || useCases is null) return;
+        var read = dashboardRead;
+        AccountBrokerSummary = "正在读取账户资料…";
         try
         {
-            var data = (await useCases.LoadAsync(cancellation)).Data;
-            if (closed || cancellation.IsCancellationRequested) return;
+            var snapshot = await useCases.LoadAsync(cancellation);
+            if (closed || cancellation.IsCancellationRequested || read != dashboardRead) return;
+            var data = snapshot.AccountOverviewValuations is { } values
+                ? snapshot.Data with { Valuations = values } : snapshot.Data;
+            var today = DateOnly.FromDateTime(CRS.Timing.BeijingClock.Today);
+            var latest = await Task.Run(() => PerformanceAccountValuations.Latest(data, today, cancellation), cancellation);
+            if (closed || cancellation.IsCancellationRequested || read != dashboardRead) return;
+            var rows = latest.Values.Select(v => new PerformanceAccountOverviewRow("", "", v.Date, v.Currency, v.NetAssets, v.Cash)
+            {
+                CashByCurrency = v.CashByCurrency, NetAssetsByCurrency = v.NetAssetsByCurrency
+            }).ToArray();
+            dashboardTotals = PerformanceAccountOverviewTotal.FromAccounts(rows);
+            var covered = rows.Count(r => r.HasAmounts);
+            DashboardCoverage = $"有金额快照 {covered}/{data.Accounts.Length} 个账户 · 按日期和币种分列" +
+                (dashboardTotals.Length > 3 ? $" · 仅列最近 3 组，共 {dashboardTotals.Length} 组" : "");
+            NotifyDashboard();
             var brokers = data.Accounts.GroupBy(a => BrokerName(a.Broker))
                 .OrderBy(g => g.Key, StringComparer.CurrentCulture)
                 .Select(g => $"{g.Key} {g.Count()} 个");
@@ -314,7 +331,8 @@ public partial class PerformanceViewModel : ObservableObject
         catch (OperationCanceledException) { }
         catch (Exception error)
         {
-            if (closed || cancellation.IsCancellationRequested) return;
+            if (closed || cancellation.IsCancellationRequested || read != dashboardRead) return;
+            ResetDashboard();
             state.UseCases.LogFailure(error.GetType().Name);
             AccountBrokerSummary = "账户资料暂不可用，可在投资绩效中刷新资料。";
         }
@@ -475,6 +493,7 @@ public partial class PerformanceViewModel : ObservableObject
         CurveFailed=false;closed=true;useCases?.SetOnlineUpdatesAllowed(false);NotifyNetworkMode();privacy=new([],[]);AccountDetails="";parameterRevision++;inputSnapshotId="";operation?.Cancel();ManualJson="";ManualSource="";AccountAlias="";RevisionReason="";TransferReason="";SourceReason="";
         SelectedHistory=null;SelectedEvent=null;TransferOut=null;TransferIn=null;ManualAccount=null;SelectedPortfolio=null;SelectedSource=null;
         SecuritiesValue=CashValue=Receivable=Liability=Payable=EventAmount=EventQuantity=EventFee=EventWithholding=0;EventSecurity="";EventMarket="";
+        ResetDashboard();
         AccountOverview = []; ShowAccountsWithoutAmounts = false; AccountBrokerSummary = "";
         ShowLatestAssetAmount = false; AnnualAssetsChart = ChartPresentation.Empty; AnnualAssetRows = [];
         Accounts.Clear();Events.Clear();Metrics.Clear();Issues.Clear();History.Clear();Portfolios.Clear();Sources.Clear();AccountResults.Clear();Exposure.Clear();workspace=null;run=null;NetAssetsChart=ChartPresentation.Empty;ComparisonChart=ChartPresentation.Empty;HasNetAssetsPoints=false;HasComparisonPoints=false;NetAssetsStatus=ComparisonStatus=CurveExplanation="数据已锁定。";Summary="保险库已锁定，绩效资料已清理。";RefreshCommands();

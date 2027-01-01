@@ -4,6 +4,7 @@ using System.Text.Json;
 using CRS.DesktopClient.Services;
 using CRS.DesktopClient.ViewModels;
 using CRS.Installer.Core.Transactions;
+using CRS.Installer.Core.Diagnostics;
 using static CRS.Installer.Core.Transactions.UpgradeFiles;
 
 internal static class SetupRetentionChecks
@@ -49,6 +50,22 @@ internal static class SetupRetentionChecks
             Put("Maintenance/Background/"+id+"/terminal.json",JsonSerializer.Serialize(upgrade));
             Task<string> Audit()=>WorkerRecoveryInventory.CheckAsync(root,data,[],default);
             Check((await Audit()).Contains("清单引用一致"),"程序、快照和两代恢复缓存引用一致");
+            // 模拟连续升级后旧事务混有丢失、破损、已回滚及正常归档，不能跨事务借用证明。
+            var history=new List<InstallationDirectoryTransaction>();
+            for(var i=0;i<64;i++)
+            {
+                var key=Guid.NewGuid().ToString("N");
+                var path=Put("Maintenance/Background/"+key+"/failed/work","keep");
+                history.Add(new("Worker",key,path,null,null,null,null,"","",1,4,[new("failed","Directory",1,4)]));
+                var archive="data/maintenance/"+key+".json";
+                if(i%4==1)Put(archive,"{");
+                if(i%4>=2)Put(archive,JsonSerializer.Serialize(upgrade with{Id=key,Stage=i%4==2?"RolledBack":"Committed"}));
+            }
+            var scans=await Task.WhenAll(Enumerable.Range(0,4).Select(_=>Task.Run(()=>
+                WorkerRecoveryInventory.CheckAsync(root,data,history,default))));
+            Check(scans.All(s=>s.Contains("清单引用一致") && s.Contains("归档缺失或异常 32 项") &&
+                s.Contains("回滚失败载荷 16 项") && s.Contains("其他旧事务 16 项")) &&
+                history.All(item=>File.ReadAllText(item.Path)=="keep"),"四路并发核对 64 代混合归档，遗留载荷全部保留");
             File.WriteAllText(manifest,"partial");
             Check((await Audit()).Contains("未核实"),"快照清单变化时保留全部恢复资料");
             File.WriteAllText(manifest,"snapshot");
@@ -72,6 +89,15 @@ internal static class SetupRetentionChecks
             Check(Blocked(),"未过期安装包保留");
             clock.Now=clock.Now.AddDays(31);
             Check(!Blocked(),"到期可预览");
+            var repair=Put("Desktop/maintenance/repair-leases/active","repair");
+            Check(Blocked() && File.Exists(source),"修复租约与安装包隔离互斥");
+            File.Delete(repair);
+            var stale=manager.Preview(default);
+            var orphan=Put("Maintenance/Desktop/"+Guid.NewGuid().ToString("N")+"/terminal.json","{");
+            try{manager.Execute(stale,default);throw new Exception("未阻断新增的不完整事务");}
+            catch(JsonException){}
+            Check(Blocked() && File.Exists(source),"预览后新增未完成升级，禁止沿用原预览");
+            Directory.Delete(Path.GetDirectoryName(orphan)!,true);
             var ui=new DataCleanupViewModel(null){Retention=()=>manager};
             await ui.PreviewSetupsCommand.ExecuteAsync(null);
             Check(ui.SetupActions.Length==1 && !ui.ApplySetupPlanCommand.CanExecute(null),"只读预览不授权执行");

@@ -14,6 +14,14 @@ internal static class TaskActivityChecks
         Check(slow.ReasonText.Contains("下载") && slow.ReasonText.Contains("2/10") &&
             slow.TimeSummary.Contains("00:06:00") && slow.TimeSummary.Contains("4 分钟无新回报") && slow.TimeSummary.Contains("插件通信"),
             "宿主采样和业务进度分开，长时间下载不虚报成功");
+        var waiting=slow with {Row=slow.Row with {Reason="Cooldown"}};
+        Check(waiting.ReasonText.Contains("冷却") && !waiting.ReasonText.Contains("下载"),"等待原因优先于上次下载进度");
+        string Legacy(CRS.Worker.Abstractions.BackgroundProgress progress)=>
+            (slow with {Row=slow.Row with {LatestProgress=progress}}).ReasonText;
+        Check(Legacy(new("ReportIndexCommitted",Added:3))=="报告目录已提交 · 3 页","目录页数不能当作新增持仓");
+        Check(Legacy(new("DayCommitted"))=="数据已提交","旧插件未传计数不推断零值");
+        Check(Legacy(new("MarketDayCompleted",Received:18){Reused=2,Deferred=3,Issues=1})==
+            "单日处理完成 · 收到 18 · 复用 2 · 推迟 3 · 问题 1","单日阶段独立展示真实计数");
         var control=new Control();using var stop=new CancellationTokenSource();
         var pipe="CRS.TaskActivity."+Guid.NewGuid().ToString("N");
         var server=new BackgroundPipeServer(control,pipe).RunAsync(stop.Token);

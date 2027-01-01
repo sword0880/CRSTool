@@ -319,6 +319,7 @@ public partial class DashboardViewModel : ObservableObject
 
     public void ClearForLock()
     {
+        Performance.ResetDashboard();
         lifetime.Cancel();
         readVersion++;
         OpenedHistoryTask = null;

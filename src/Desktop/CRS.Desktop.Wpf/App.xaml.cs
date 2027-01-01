@@ -100,7 +100,7 @@ public partial class App : System.Windows.Application
                 DesktopComposition.ConfigureLogging(vaultSettings);
                 DesktopDiagnostics.Lifecycle("启动");
                 vault ??= DesktopComposition.CreateVault();
-                OpenWorkspace(); return;
+                OpenWorkspace(firstLaunch: startupAttempt is null); return;
             }
             var runtime = DesktopComposition.Create(true);
             vault=runtime.Vault;
@@ -128,12 +128,14 @@ public partial class App : System.Windows.Application
         }
     }
     /// <summary>每次解锁都建立全新的工作区和仓储会话，旧后台任务无法借新会话继续提交。</summary>
-    private void OpenWorkspace()
+    private void OpenWorkspace(bool firstLaunch=false)
     {
         if(!lifecycle.TryBeginAuthentication())
             throw new InvalidOperationException("当前桌面生命周期不允许开始身份验证。");
         var security=new VaultViewModel(vault!,vaultSettings!,new UserInteraction());
         var gate=new VaultWindow(security); MainWindow=gate;
+        nint loginMonitor=0;
+        if(firstLaunch) gate.Closing+=(_,_)=>loginMonitor=StartupWindowSizing.MonitorOf(gate);
         gate.ContentRendered += (_, _) =>
         {
             if (authenticationRendered) return;
@@ -177,16 +179,17 @@ public partial class App : System.Windows.Application
         if(!lifecycle.CompleteAuthentication(true))
             throw new InvalidOperationException("桌面身份验证生命周期状态不一致。");
         DesktopDiagnostics.Lifecycle("解锁完成");
-        OpenAuthenticatedWorkspace();
+        OpenAuthenticatedWorkspace(loginMonitor);
     }
     /// <summary>完整身份验证后建立工作区，备份与恢复绑定到当前会话。</summary>
-    private void OpenAuthenticatedWorkspace()
+    private void OpenAuthenticatedWorkspace(nint loginMonitor)
     {
         var opening = System.Diagnostics.Stopwatch.StartNew();
         var runtime=DesktopComposition.Create(false,vault,vaultSettings);
         // 解锁后重新装配桌面会话，恢复该 Windows 用户已保存的模型选择。
         var shell=new ShellViewModel(runtime.UseCases,new UserInteraction(),runtime.Settings,runtime.Vault,runtime.Performance,cleanup:new WorkerDataCleanupGateway(),aiModels:runtime.AiModels,aiHistory:runtime.AiHistory,pluginPreferences:runtime.PluginPreferences);
         workspace=new MainWindow(shell); MainWindow=workspace;
+        if(loginMonitor!=0) StartupWindowSizing.CenterOnLoginMonitor(workspace,loginMonitor);
         workspace.ShowSettings=dialog=>ShowSettings(dialog,runtime.DirectoryPath);
         workspace.LockRequested+=LockWorkspace;
         workspace.Closed+=OnAuthenticatedWorkspaceClosed;

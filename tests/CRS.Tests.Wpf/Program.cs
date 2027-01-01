@@ -126,6 +126,8 @@ if(args is ["--task-button-checks"]){await TaskCenterButtonChecks.RunAsync();ret
 if(args is ["--worker-status-preview",var workerDirectory]){WorkerStatusPreview.Run(workerDirectory);return;}
 if(args is ["--performance-component-preview",var componentDirectory]){PerformanceComponentPreview.Run(componentDirectory);return;}
 if(args is ["--date-picker-style"]){DatePickerStyleChecks.Run();return;}
+if(args is ["--watch-panes",var watchAssembly,var paneOutput]){WatchPaneChecks.Run(watchAssembly,paneOutput);return;}
+if(args is ["--performance-interactions"]){await PerformanceInteractionChecks.RunAsync();return;}
 if(args is ["--dashboard-checks"] or ["--dashboard-checks",_])
 {await DashboardInteractionChecks.RunAsync();DashboardInteractionChecks.CheckPage(args.ElementAtOrDefault(1));return;}
 if(args is ["--plugin-management-preview",var pluginManagementDirectory]){PluginManagementPreview.Run(pluginManagementDirectory);return;}

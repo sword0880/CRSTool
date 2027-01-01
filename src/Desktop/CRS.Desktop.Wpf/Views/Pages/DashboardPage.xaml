@@ -20,8 +20,38 @@
       </ComboBox.ItemTemplate>
      </ComboBox>
     </StackPanel>
-    <TextBlock Text="年度概览" Style="{StaticResource PageTitle}" Margin="0" VerticalAlignment="Center"/>
+    <ui:Button DockPanel.Dock="Right" Content="{Binding Performance.DashboardAction}" Command="{Binding Performance.ToggleDashboardAmountsCommand}"
+               Visibility="{Binding Performance.Available, Converter={StaticResource BooleanVisibility}}" Margin="0,0,14,0" Padding="12,4"/>
+    <TextBlock Text="概览" Style="{StaticResource PageTitle}" Margin="0" VerticalAlignment="Center"/>
    </DockPanel>
+   <Grid Margin="0,0,0,12" Visibility="{Binding Performance.Available, Converter={StaticResource BooleanVisibility}}">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+    <Border Style="{StaticResource Card}" Margin="0,0,8,0">
+     <StackPanel>
+      <DockPanel>
+       <ui:Button DockPanel.Dock="Right" Content="查看账户汇总" Command="{Binding OpenAccountOverviewCommand}" IsEnabled="{Binding State.IsIdle}" Appearance="Transparent" Padding="6,3"/>
+       <TextBlock Text="投资账户" Style="{StaticResource UiSectionTitle}"/>
+      </DockPanel>
+      <TextBlock Text="{Binding Performance.AccountBrokerSummary}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+      <TextBlock Text="{Binding Performance.DashboardCoverage}" Style="{StaticResource UiHintText}" TextWrapping="Wrap"/>
+      <TextBlock x:Name="DashboardFigures" Text="{Binding Performance.DashboardFigures}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+     </StackPanel>
+    </Border>
+    <Border Grid.Column="1" Style="{StaticResource Card}" Margin="4,0,0,0">
+     <StackPanel>
+      <DockPanel>
+       <ui:Button DockPanel.Dock="Right" Content="查看待核" Command="{Binding OpenDetailCommand}" CommandParameter="review"
+                  Visibility="{Binding HasResult, Converter={StaticResource BooleanVisibility}}" Appearance="Transparent" Padding="6,3"/>
+       <TextBlock Text="年度报税" Style="{StaticResource UiSectionTitle}"/>
+      </DockPanel>
+      <TextBlock Text="{Binding ScopeTitle}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+      <TextBlock Text="{Binding TaxStatus}" TextWrapping="Wrap"/>
+      <TextBlock Text="{Binding IssueCount, StringFormat=待核对 {0} 项}" Visibility="{Binding HasResult, Converter={StaticResource BooleanVisibility}}"/>
+      <TextBlock Text="{Binding TaxHint}" Style="{StaticResource UiHintText}" TextWrapping="Wrap"/>
+      <TextBlock Text="{Binding EmptyMessage}" TextWrapping="Wrap" Visibility="{Binding ShowEmpty, Converter={StaticResource BooleanVisibility}}"/>
+     </StackPanel>
+    </Border>
+   </Grid>
    <TextBlock Text="正在读取年度结果……" Style="{StaticResource Subtitle}"
               Visibility="{Binding IsReading, Converter={StaticResource BooleanVisibility}}" AutomationProperties.LiveSetting="Polite"/>
    <Border Style="{StaticResource Card}" Margin="0,0,0,16"
@@ -70,7 +100,7 @@
           <ColumnDefinition Width="*"/>
          </Grid.ColumnDefinitions>
          <TextBlock Text="{Binding Broker}" FontWeight="SemiBold" MaxWidth="180" TextWrapping="Wrap"/>
-         <TextBlock Grid.Column="1" Text="{Binding Accounts}" Foreground="{DynamicResource BrandTextHintBrush}"
+         <TextBlock Grid.Column="1" Text="{Binding Count, StringFormat={}{0} 个账户}" Foreground="{DynamicResource BrandTextHintBrush}"
                     TextWrapping="Wrap" Margin="16,0,0,0"/>
         </Grid>
        </DataTemplate>
@@ -107,18 +137,6 @@
      </Button>
     </UniformGrid>
    </StackPanel>
-   <Border BorderBrush="{DynamicResource BrandBorderSubtleBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,0" Margin="0,0,0,16"
-           Visibility="{Binding Performance.Available, Converter={StaticResource BooleanVisibility}}">
-    <DockPanel>
-     <ui:Button DockPanel.Dock="Right" Content="查看账户汇总" Command="{Binding OpenAccountOverviewCommand}"
-                IsEnabled="{Binding State.IsIdle}" Appearance="Transparent" Padding="8,4"
-                Foreground="{DynamicResource BrandAccentBrush}"/>
-     <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0">
-      <Run Text="证券账户总览" FontWeight="SemiBold"/><Run Text="　"/>
-      <Run Text="{Binding Performance.AccountBrokerSummary, Mode=OneWay}" Foreground="{DynamicResource BrandTextHintBrush}"/>
-     </TextBlock>
-    </DockPanel>
-   </Border>
    <Border Style="{StaticResource UiDivider}" BorderThickness="0,1,0,0">
     <StackPanel>
      <DockPanel Margin="0,0,0,14">

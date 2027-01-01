@@ -5,6 +5,15 @@
  xmlns:local="clr-namespace:CRS.Plugins.XueqiuWatch.Wpf"
  Style="{DynamicResource UiPageRoot}">
  <UserControl.Resources>
+  <Style x:Key="WatchPaneToggle" TargetType="Button" BasedOn="{StaticResource UiGhostButton}">
+   <Setter Property="Width" Value="32"/><Setter Property="Height" Value="32"/>
+   <Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/>
+   <Setter Property="Padding" Value="0"/><Setter Property="HorizontalAlignment" Value="Left"/>
+   <Style.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandPressedSurfaceBrush}"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Background" Value="{DynamicResource BrandPressedSurfaceBrush}"/></Trigger>
+   </Style.Triggers>
+  </Style>
   <Style x:Key="WatchIconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="Height" Value="32"/>
    <Setter Property="MinHeight" Value="0"/>
@@ -130,21 +139,20 @@
     <ColumnDefinition x:Name="SplitterColumn" Width="10"/>
     <ColumnDefinition Width="*"/>
    </Grid.ColumnDefinitions>
-   <Border x:Name="StockPane" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource BrandBorderBrush}" Padding="0,0,8,0">
+   <Border x:Name="StockPane" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource BrandBorderSubtleBrush}" Padding="10,8,10,12">
     <Grid>
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <!-- 排序与数量共用标题行，窄侧栏也保留完整的检索宽度。 -->
-     <DockPanel LastChildFill="True">
-      <StackPanel x:Name="StockHeaderActions" DockPanel.Dock="Right" Orientation="Horizontal">
-       <TextBlock x:Name="StockCount" Style="{DynamicResource UiHintText}" VerticalAlignment="Center" MaxWidth="80" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
-       <ComboBox x:Name="SortFilter" Width="122" MinHeight="30" FontSize="13" Margin="6,0,0,0"
-                 SelectionChanged="FilterChanged" AutomationProperties.Name="股票排序" Visibility="Collapsed"/>
-      </StackPanel>
-       <Button x:Name="ToggleStocksButton" Click="ToggleStocks" Style="{DynamicResource UiGhostButton}"
-               Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0" HorizontalAlignment="Left"
+     <DockPanel>
+       <Button x:Name="ToggleStocksButton" Click="ToggleStocks" Style="{StaticResource WatchPaneToggle}"
                ToolTip="收起股票清单" AutomationProperties.Name="收起股票清单">
         <ui:SymbolIcon Symbol="PanelLeftContract20" FontSize="20"/>
        </Button>
+      <DockPanel x:Name="StockHeaderActions" Margin="6,0,0,0">
+       <ComboBox x:Name="SortFilter" DockPanel.Dock="Right" Width="112" MinHeight="30" FontSize="13" Margin="4,0,0,0"
+                 SelectionChanged="FilterChanged" AutomationProperties.Name="股票排序" Visibility="Collapsed"/>
+       <TextBlock FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                  ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"><Run Text="标的 "/><Run x:Name="StockCount"/></TextBlock>
+      </DockPanel>
      </DockPanel>
      <Grid x:Name="StockPaneContent" Grid.Row="1" Margin="0,8,0,0">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -254,12 +262,11 @@
             BorderBrush="{DynamicResource BrandBorderSubtleBrush}">
      <DockPanel Margin="10,8,10,12">
       <DockPanel DockPanel.Dock="Top">
-       <Button x:Name="TogglePortfoliosButton" Click="TogglePortfolios" Style="{DynamicResource UiGhostButton}"
-               Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0" HorizontalAlignment="Left"
+       <Button x:Name="TogglePortfoliosButton" Click="TogglePortfolios" Style="{StaticResource WatchPaneToggle}"
                ToolTip="收起组合清单" AutomationProperties.Name="收起组合清单">
         <ui:SymbolIcon Symbol="PanelLeftContract20" FontSize="20"/>
        </Button>
-       <TextBlock x:Name="PortfolioCount" FontSize="14" FontWeight="SemiBold" Text="我的组合"
+       <TextBlock x:Name="PortfolioCount" Margin="6,0,0,0" FontSize="14" FontWeight="SemiBold" Text="我的组合"
                   VerticalAlignment="Center" TextWrapping="Wrap"/>
       </DockPanel>
       <DockPanel x:Name="PortfolioPaneContent">

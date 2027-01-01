@@ -48,6 +48,28 @@ internal static class ExecutionProgressChecks
             Check(repository.HistoryPage(null,10,"crs.national-team","sync").Rows.Count==2,"同插件的其他任务不会污染筛选");
             Check(repository.HistoryPage(null,10,null,"review").Rows.Count==10
                 && repository.HistoryPage(null,10,"crs.heartbeat","review").Rows.Count==0,"支持单独任务筛选及无匹配组合");
+            // 同一计划并发执行，模拟断线后的重复读取、迟到事件与不同阶段的独立计数。
+            var phases=new[]{WorkPhase.Timeline,WorkPhase.Portfolio,WorkPhase.Bars,WorkPhase.Verify};
+            var runs=phases.Select(_=>repository.Begin(plan,DateTimeOffset.UtcNow)).ToArray();
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            Parallel.For(0,runs.Length,i=>
+            {
+                for(var n=1;n<=160;n++)
+                {
+                    repository.AppendProgress(runs[i],new("SourceParsed"){Work=new(phases[i],n,160,n/10)});
+                    if(n%40==0 && repository.FindExecution(runs[i])!.Progress![^1].Detail.Work?.Processed!=n)
+                        throw new Exception("并发读取进度计数不符");
+                }
+                repository.End(runs[i],plan,BackgroundJobResult.Success());
+                repository.AppendProgress(runs[i],new("RequestFailed"){Work=new(phases[i],160,160,160)});
+            });
+            Console.WriteLine($"四路并发 640 次阶段写入及回读耗时 {timer.ElapsedMilliseconds} ms");
+            Check(runs.Select((run,i)=>
+            {
+                var log=repository.FindExecution(run)!.Progress!;
+                return log.Count==128 && log.Select((row,j)=>row.Sequence==j+33 &&
+                    row.Detail.Work==new WorkProgress(phases[i],j+33,160,(j+33)/10)).All(ok=>ok);
+            }).All(ok=>ok),"并发阶段、进度与失败数按执行隔离，结束后迟到事件不能覆盖");
         }
         using(var repository=new EncryptedTaskRepository(path,key))
         {

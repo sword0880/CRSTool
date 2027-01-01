@@ -24,6 +24,7 @@ public partial class DashboardPage : Page
         {
             shell.History.RecentTasksRefreshed -= OnRecentTasksRefreshed;
             accountRead?.Cancel();
+            shell.Performance.ResetDashboard();
         };
     }
 

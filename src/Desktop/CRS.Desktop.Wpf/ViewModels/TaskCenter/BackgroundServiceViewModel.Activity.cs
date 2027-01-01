@@ -92,13 +92,37 @@ public sealed record TaskActivityItem(BackgroundTaskActivityRow Row,string? Prog
         if (work.Failed is null && work.Total is null && work.Processed == 0) return stage;
         return $"{stage} · 本轮已处理 {count}" + (work.Failed is int failed ? $" · 失败 {failed}" : "");
     }
-    public string ReasonText=>ProgressText??(Row.LatestProgress?.Work is { } work ? WorkText(work) : Row.Reason switch
+    public string ReasonText=>ProgressText??(Row.Reason switch
     {
-        "Executing"=>CurrentStage(Row.LatestProgress?.Stage), "Cooldown"=>"执行中，等待来源冷却", "RateWait"=>"执行中，等待来源访问额度",
+        "Executing"=>ExecutionText(Row.LatestProgress), "Cooldown"=>"执行中，等待来源冷却", "RateWait"=>"执行中，等待来源访问额度",
         "PluginBusy"=>"等待同插件前序任务结束", "AwaitingCapacity"=>"等待可用执行名额", "RetryDeferred"=>"已尝试执行，等待重试时间",
         "AwaitingDispatch"=>"已受理，等待调度", "Maintenance"=>"后台维护中", "ServiceFault"=>"后台故障，需修复后恢复",
         "RestartRequired"=>"插件异常，等待后台重启", "JobUnavailable"=>"插件或任务不可用", _=>"状态待确认"
     });
+    private static string ExecutionText(BackgroundProgress? progress)
+    {
+        if (progress?.Work is { } work) return WorkText(work);
+        var stage = CurrentStage(progress?.Stage);
+        // 旧插件的字段默认值为 0。只展示有证据的本阶段计数，不推断总量或百分比。
+        if (progress is { Stage: "ReportIndexCommitted", Added: > 0 })
+            return $"报告目录已提交 · {progress.Added} 页";
+        if (progress is not { Stage: "DayCommitted" or "MarketDayCompleted" or "MarketRangeCompleted" })
+            return stage;
+        var parts = new List<string> { stage };
+        void Add(string label, int? value)
+        {
+            if (value > 0) parts.Add($"{label} {value}");
+        }
+        Add("收到", progress.Received);
+        Add("新增", progress.Added);
+        Add("重复", progress.Duplicates);
+        Add("待处理", progress.Pending);
+        Add("复用", progress.Reused);
+        Add("推迟", progress.Deferred);
+        Add("问题", progress.Issues);
+        return string.Join(" · ", parts);
+    }
+
     private static string CurrentStage(string? stage) => stage switch
     {
         "RangeStarted"=>"开始区间采集", "DayStarted"=>"开始日期查询", "SourceStarted"=>"读取来源",

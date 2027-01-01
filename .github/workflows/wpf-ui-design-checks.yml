@@ -21,6 +21,15 @@ jobs:
       - name: Build release
         id: release_build
         run: dotnet build CRS.sln -c Release --no-restore -m:1
+      - name: Check dashboard privacy and watch panes with isolated data
+        shell: pwsh
+        run: |
+          dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --dashboard-checks "$env:GITHUB_WORKSPACE/artifacts/ui-preview/dashboard"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --performance-interactions
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $watch = 'src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/bin/Release/net10.0-windows10.0.19041.0/CRS.Plugins.XueqiuWatch.Wpf.dll'
+          dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --watch-panes $watch "$env:GITHUB_WORKSPACE/artifacts/ui-preview/watch"
       - name: Verify architecture dependency constraints
         shell: pwsh
         run: ./tests/Verify-Architecture.ps1

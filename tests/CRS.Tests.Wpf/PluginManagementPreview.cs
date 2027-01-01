@@ -59,6 +59,31 @@ internal static class PluginManagementPreview
                     var actual = Color.FromArgb(pixel[3], pixel[2], pixel[1], pixel[0]);
                     if (actual != selection)
                         throw new InvalidOperationException($"插件选中行底色为 {actual}，应为 {selection}。行选中状态：{row.IsSelected}，行背景：{row.Background}。");
+                    var rows=Enumerable.Range(0,80).Select(i=>new PluginCatalogRow(
+                        new(DesktopPluginChannel.Xueqiu with {Name=$"合成插件 {i}"+(i==0?new string('长',40):"")},
+                            new(new Version(2,0,1),"tag","file",1,""),new Version(1,0,50),new Version(2,0,67)),
+                        i%2==0?"等待兼容的 Worker 版本":"可安装","安装",i%2==1)).ToArray();
+                    page.SetCatalog(()=>Task.FromResult<IReadOnlyList<PluginCatalogRow>>(rows),
+                        _=>throw new Exception("预览中不应安装插件"));
+                    ((TabControl)page.FindName("PluginTabs")).SelectedIndex=1;
+                    root.Measure(new Size(width,740));root.Arrange(new Rect(0,0,width,740));root.UpdateLayout();
+                    var catalog=(DataGrid)page.FindName("CatalogEntries");
+                    if(catalog.Items.Count!=80 || catalog.Columns.Count!=5 || !catalog.IsReadOnly ||
+                        catalog.RowHeight!=grid.RowHeight || catalog.CellStyle!=grid.CellStyle ||
+                        catalog.RowStyle!=grid.RowStyle || catalog.ColumnHeaderStyle!=grid.ColumnHeaderStyle ||
+                        catalog.CanUserSortColumns || !catalog.EnableRowVirtualization)
+                        throw new Exception("GitHub 目录与已安装表格的交互或主题不一致");
+                    root.Dispatcher.Invoke(()=>{}, DispatcherPriority.ApplicationIdle);
+                    catalog.SelectedIndex=1;
+                    root.UpdateLayout();
+                    var shot=new RenderTargetBitmap(width,740,96,96,PixelFormats.Pbgra32);
+                    shot.Render(root);
+                    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(shot));
+                    using var file=File.Create(Path.Combine(directory,$"github-plugins-{width}.png"));
+                    png.Save(file);
+                    catalog.ScrollIntoView(rows[^1]);root.UpdateLayout();
+                    if(catalog.ItemContainerGenerator.ContainerFromIndex(79) is not DataGridRow)
+                        throw new Exception("GitHub 目录无法滚动到最后一行");
                 }
                 var live = new PluginStatus("test.live", "热更新插件") { Version = "1.0.0", State = PluginState.Started };
                 var notice = "1.0.1 等待应用";

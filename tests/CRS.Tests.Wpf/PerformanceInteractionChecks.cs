@@ -117,6 +117,17 @@ internal static class PerformanceInteractionChecks
         await vm.RefreshAccountBrokerSummaryAsync(CancellationToken.None);
         if (!vm.AccountBrokerSummary.Contains("盈透证券（IBKR） 2 个") || !vm.AccountBrokerSummary.Contains("富途证券 3 个"))
             throw new Exception("概览未按券商统计全部已导入账户。");
+        if (!vm.DashboardFigures.Contains("••••••") || !vm.DashboardCoverage.Contains("3/5"))
+            throw new Exception("概览未默认隐藏金额或覆盖缺口不准确。");
+        vm.ToggleDashboardAmountsCommand.Execute(null);
+        if (!vm.DashboardFigures.Contains("USD") || !vm.DashboardFigures.Contains("HKD") ||
+            vm.DashboardFigures.Contains("••••••") || vm.DashboardFigures.Contains("12345678"))
+            throw new Exception("概览金额未按币种分列或暴露账户号。");
+        await vm.RefreshAccountBrokerSummaryAsync(default);
+        if (!vm.DashboardFigures.Contains("••••••")) throw new Exception("刷新未重新隐藏金额。");
+        vm.ResetDashboard();
+        if (vm.ToggleDashboardAmountsCommand.CanExecute(null) || vm.DashboardFigures.Contains("USD"))
+            throw new Exception("离开概览仍可恢复旧金额。");
         await vm.RefreshCommand.ExecuteAsync(null);
         vm.Currency = "CNY";
         var rows = vm.AccountOverview;

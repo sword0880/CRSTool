@@ -4,6 +4,10 @@ internal static class DesktopLifecycleChecks
 {
     internal static void Run()
     {
+        Require(StartupWindowSizing.Fit(-1920,40,0,1080,1.5,1280,880)==(-1896,64,1872,992),
+            "左侧副屏与顶部任务栏缩放定位错误");
+        Require(StartupWindowSizing.Fit(0,0,1920,1040,1,1280,880)==(320,80,1280,880),
+            "常规屏幕应按最终大小居中");
         var lifecycle=new DesktopLifecycle();
         Require(lifecycle.State==DesktopLifecycleState.Starting,"初始状态错误。");
         Require(lifecycle.TryBeginAuthentication(),"启动时不能进入认证。");
@@ -107,6 +111,22 @@ internal static class DesktopLifecycleChecks
             try
             {
                 var app=new System.Windows.Application { ShutdownMode=System.Windows.ShutdownMode.OnExplicitShutdown };
+                nint lastMonitor=0;
+                for(var i=0;i<2;i++)
+                {
+                    var probe=new System.Windows.Window { Width=1280, Height=880, ShowActivated=false,
+                        ShowInTaskbar=false, Opacity=0, WindowStartupLocation=System.Windows.WindowStartupLocation.Manual };
+                    StartupWindowSizing.Attach(probe);
+                    var monitor=i==0 ? (nint)(-1) : lastMonitor;
+                    StartupWindowSizing.CenterOnLoginMonitor(probe, monitor);
+                    probe.Show();
+                    lastMonitor=StartupWindowSizing.MonitorOf(probe);
+                    var work=System.Windows.SystemParameters.WorkArea;
+                    Require(Math.Abs(probe.Left*2+probe.ActualWidth-work.Left-work.Right)<=3 &&
+                        Math.Abs(probe.Top*2+probe.ActualHeight-work.Top-work.Bottom)<=3,
+                        $"登录屏失效时应在当前工作区居中 {probe.Left},{probe.Top} {probe.ActualWidth}x{probe.ActualHeight} {work}");
+                    probe.Close();
+                }
                 var session=ActiveSession();
                 Require(session.TryBeginUpdate(),"真实 WPF 更新状态未建立。");
                 var window=new System.Windows.Window { Width=320, Height=200, ShowActivated=false, ShowInTaskbar=false,

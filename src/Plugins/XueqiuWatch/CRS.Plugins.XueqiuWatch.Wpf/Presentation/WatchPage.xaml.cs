@@ -145,7 +145,7 @@ public partial class WatchPage : UserControl
         StockColumn.MinWidth = showBoth ? MinimumStockWidth : 0;
         StockColumn.MaxWidth = showBoth ? availableWidth - MinimumDetailWidth - SplitterWidth : double.PositiveInfinity;
         StockColumn.Width = new(showBoth ? stockPaneWidth : stockOnly ? 0 : CollapsedPaneWidth);
-        SplitterColumn.Width = new(stockOnly ? 0 : SplitterWidth);
+        SplitterColumn.Width = new(showBoth ? SplitterWidth : 0);
         Grid.SetColumnSpan(StockPane, stockOnly ? 3 : 1);
         StockHeaderActions.Visibility = StockPaneContent.Visibility =
             showStockPane ? Visibility.Visible : Visibility.Collapsed;
