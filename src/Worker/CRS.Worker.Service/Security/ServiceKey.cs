@@ -21,13 +21,23 @@ public static class ServiceKey
         var created = RandomNumberGenerator.GetBytes(32);
         try
         {
-            var sid = WindowsIdentity.GetCurrent().User!.Value;
-            var envelope = new Envelope(1, sid, ProtectedData.Protect(created, Entropy, DataProtectionScope.LocalMachine));
-            using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            file.Write(JsonSerializer.SerializeToUtf8Bytes(envelope)); file.Flush(true);
+            WriteNew(directory, created);
             return created;
         }
         catch { CryptographicOperations.ZeroMemory(created); throw; }
+    }
+
+    // 首装和受限暂存共用相同格式，只允许新建，身份取自当前令牌。
+    internal static void WriteNew(string directory, byte[] key)
+    {
+        if (key.Length != 32) throw new InvalidDataException("密钥长度错误。");
+        var path = Path.Combine(directory, "service-key.dpapi");
+        StorageSecurity.RejectLinks(path);
+        using var identity = WindowsIdentity.GetCurrent();
+        var envelope = new Envelope(1, identity.User!.Value, ProtectedData.Protect(key, Entropy, DataProtectionScope.LocalMachine));
+        using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        file.Write(JsonSerializer.SerializeToUtf8Bytes(envelope));
+        file.Flush(true);
     }
 
     /// <summary>维护读取只接受已存在的密钥；即使空目录也绝不进入首次初始化分支。</summary>
