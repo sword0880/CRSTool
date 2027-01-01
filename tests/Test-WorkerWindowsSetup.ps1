@@ -425,9 +425,21 @@ if ($ManagedDeployKit) {
 
     if ($PluginArchive) {
         $hash = (Get-FileHash -LiteralPath $PluginArchive).Hash
+        & $installedManager plugin-archive $PluginArchive --archive-sha256 $hash --plugin crs.xueqiu-watch --verify-only true
+        if ($LASTEXITCODE -ne 0) { throw '插件增量发行校验失败。' }
         if ($env:PINNED_SCM -eq 'true') {
-            # This runs only on disposable Windows runners. Keep the SCManager service live.
-            $lock = [Threading.Mutex]::new($false, 'Global\CRS.WorkerWindowsDeployment')
+            # 先由生产入口预检，再构造占锁条件。仅打开锁被拒时短暂等待，不重跑任何事务。
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            while ($true) {
+                try {
+                    $lock = [Threading.Mutex]::new($false, 'Global\CRS.WorkerWindowsDeployment')
+                    break
+                } catch {
+                    if ($_.Exception.GetBaseException() -isnot [UnauthorizedAccessException] -or
+                        $timer.Elapsed.TotalSeconds -ge 10) { throw }
+                    Start-Sleep -Milliseconds 200
+                }
+            }
             $held = $false
             try {
                 try { $held = $lock.WaitOne(15000) } catch [Threading.AbandonedMutexException] { $held = $true }
@@ -450,8 +462,6 @@ if ($ManagedDeployKit) {
             Assert-InstalledWorker $Version
             Write-Host 'PASS SCM deployment lock bounded refusal, transient contention and unchanged Worker.'
         }
-        & $installedManager plugin-archive $PluginArchive --archive-sha256 $hash --plugin crs.xueqiu-watch --verify-only true
-        if ($LASTEXITCODE -ne 0) { throw '插件增量发行校验失败。' }
         & $installedManager plugin-archive $PluginArchive --archive-sha256 $hash --plugin crs.xueqiu-watch
         if ($LASTEXITCODE -ne 0 -or (Read-WorkerUpgrade $data).Stage -ne 'Committed') {
             throw '插件增量升级未提交。'
