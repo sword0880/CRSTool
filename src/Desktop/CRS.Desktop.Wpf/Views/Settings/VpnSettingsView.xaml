@@ -15,7 +15,7 @@
   <TextBlock x:Name="SubscriptionStatus" Margin="0,8,0,0" TextWrapping="Wrap"
              Foreground="{DynamicResource BrandTextHintBrush}"/>
   <WrapPanel x:Name="SubscriptionActions" Margin="0,12,0,0">
-   <ui:Button Content="保存订阅" Appearance="Primary" Click="OnSave" Margin="0,0,8,0"/>
+   <ui:Button Content="保存订阅" Style="{StaticResource UiFinancePrimaryControl}" Appearance="Primary" Click="OnSave" Margin="0,0,8,0"/>
    <ui:Button Content="清除订阅" Click="OnRemove"/>
   </WrapPanel>
 

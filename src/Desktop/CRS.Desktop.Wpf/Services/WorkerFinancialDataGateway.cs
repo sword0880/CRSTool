@@ -5,7 +5,9 @@ using CRS.Worker.Ipc;
 namespace CRS.DesktopClient.Services;
 internal sealed class WorkerFinancialDataGateway : IFinancialDataGateway
 {
-    private readonly BackgroundPipeClient client=new();
+    private readonly BackgroundPipeClient client;
+    public WorkerFinancialDataGateway() : this(new BackgroundPipeClient()) { }
+    internal WorkerFinancialDataGateway(BackgroundPipeClient client) => this.client = client;
     public async Task<FinancialDataSettings> ReadSettingsAsync(CancellationToken token)
     {
         try { return await SendAsync<FinancialDataSettings>("GetFinancialDataSettings",null,token); }

@@ -92,6 +92,12 @@ internal static class VpnSettingsViewChecks
                     encoder.Frames.Add(BitmapFrame.Create(image));
                     using var output = File.Create(screenshot);
                     encoder.Save(output);
+                    await WorkspaceWindowChecks.CheckCompactDpiAsync(window, Path.GetDirectoryName(Path.GetFullPath(screenshot))!, "vpn", () =>
+                    {
+                        if (visible.IsVisible || visible.Text.Length != 0 || !address.IsVisible || address.Password != VpnFixture.Address ||
+                            list.Items.Count != expected.Length || !refresh.IsEnabled)
+                            throw new Exception("VPN 缩放后地址遮罩、节点或刷新入口异常");
+                    });
                 }
                 catch (Exception error) { failure = error; }
                 finally { window.Close(); }

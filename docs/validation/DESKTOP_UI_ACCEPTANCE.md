@@ -1,5 +1,18 @@
 # Desktop 界面验收
 
+## 金融数据源和订阅设置
+
+2027-01-02 正式子控件加载在独立 WPF 窗口，通过隔离管道返回合成内容。向本窗口发送 120、144、96 DPI 消息。
+
+- 同花顺 620×520 在[读取不可用](desktop-ui/settings-tasks/source-unavailable-dpi-96.png)时明确启用及密钥状态未知，不能编辑、保存或测试，仍可刷新。[读取恢复](desktop-ui/settings-tasks/source-ready.png)后显示遮罩并恢复操作。再次断开时复位清除选项，离页清空输入。隔离服务只收到配置读取请求。投资账户专项另核对富途和 IBKR 入口，未验证实际券商或行情授权。
+- [VPN 735×650](desktop-ui/settings-tasks/vpn-dpi-96.png)验证默认遮罩、主动查看、切页后隐藏并清空明文、合成节点加载、延迟排序和地区筛选。未访问真实订阅。真实跨屏、完整键盘、系统高对比度与读屏待核。
+
+```powershell
+dotnet run --project tests/CRS.Tests.Wpf -c Release -- --source-window artifacts/maint-source-window
+dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --vpn-settings-ui artifacts/maint-source-window/vpn.png
+dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --investment-accounts artifacts/maint-investment-accounts
+```
+
 ## 计划窗口
 
 2027-01-02 使用独立 WPF 窗口、合成计划和隔离管道。三个最小窗口均向本进程发送 120、144、96 DPI 消息，未修改系统缩放或真实计划。
