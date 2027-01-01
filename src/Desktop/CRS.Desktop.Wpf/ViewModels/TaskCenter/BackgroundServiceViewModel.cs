@@ -26,13 +26,15 @@ public partial class BackgroundServiceViewModel : ObservableObject
         this.updateService=updateService;
         lifetime.Register(() => Interlocked.Exchange(ref preparedUpdate, null)?.Dispose());
         maintenancePlan=new(cleanup);PlanRows.Add(maintenancePlan);
+        VisiblePlans.Add(maintenancePlan);
+        PlanRows.CollectionChanged+=(_,_)=>SyncVisiblePlans();
         Jobs.CollectionChanged+=OnJobsChanged;
         maintenancePlan.PropertyChanged+=(_,_)=>NotifyPlanCommands();
     }
     public DataCleanupViewModel? Cleanup=>cleanup;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasUnconfirmedRequest))] private BackgroundRequest? uncertainRequest;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasMoreJobs))] private string? jobsCursor;
-    public bool HasMoreJobs=>JobsCursor is not null;
+    public bool HasMoreJobs=>JobsCursor is not null || PlanRows.Count > planOffset + PlanPageSize;
     public bool HasUnconfirmedRequest=>UncertainRequest is not null&&!Busy;
     public ObservableCollection<TaskDefinition> Jobs { get; } = [];
     public ObservableCollection<ExecutionRecord> History { get; } = [];
@@ -131,28 +133,35 @@ public partial class BackgroundServiceViewModel : ObservableObject
         lifetime.ThrowIfCancellationRequested();
         if (health?.Code != "Ok") throw new InvalidOperationException("服务健康查询未完成。");
         if (health.Health?.State is "StorageFault" or "UnresponsivePlugin" or "PluginUnresponsive") return false;
-        var plans = await client.QueryAsync("GetJobs", lifetime);
+        var plans = await ReadPlansAsync(null);
         lifetime.ThrowIfCancellationRequested();
         if (plans.Code != "Ok") throw new InvalidOperationException("服务协议不兼容。");
         JobsCursor = plans.NextCursor;
-        var key = Selected;var keepMaintenance=SelectedPlan?.IsMaintenance==true; Jobs.Clear(); foreach (var row in plans.Jobs ?? []) Jobs.Add(row);
+        var key = Selected;var keepMaintenance=SelectedPlan?.IsMaintenance==true; planOffset=0; Jobs.Clear(); foreach (var row in plans.Jobs ?? []) Jobs.Add(row);
         UpdateHistorySuggestions();
         if(keepMaintenance)SelectedPlan=maintenancePlan;
-        else Selected = Jobs.FirstOrDefault(x => x.PluginId == key?.PluginId && x.JobId == key.JobId) ?? Jobs.FirstOrDefault();
+        else Selected = VisiblePlans.Select(x=>x.Job).FirstOrDefault(x => x != null && x.PluginId == key?.PluginId && x.JobId == key.JobId) ?? Jobs.FirstOrDefault();
         await ReadLegacyPlanStartsAsync(PlanRows);
         return true;
     }
     [RelayCommand]
     private Task MoreJobsAsync() => WithStatusAsync(async () =>
     {
-        if (JobsCursor is null) { Status = "没有更多计划。"; return; }
-        var response = await client.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(), "GetJobs", Cursor: JobsCursor), lifetime);
-        if (response.Code != "Ok") { Status = "计划读取失败：" + response.Code; return; }
-        var previousCount = PlanRows.Count;
-        foreach (var row in response.Jobs ?? []) if (!Jobs.Any(x => x.PluginId == row.PluginId && x.JobId == row.JobId)) Jobs.Add(row);
-        UpdateHistorySuggestions();
-        JobsCursor = response.NextCursor; Status = JobsCursor is null ? "已读取全部计划。" : "已加载下一页计划。";
-        await ReadLegacyPlanStartsAsync(PlanRows.Skip(previousCount));
+        if (!HasMoreJobs) return;
+        var nextOffset = planOffset + PlanPageSize;
+        if (JobsCursor != null && PlanRows.Count < nextOffset + PlanPageSize)
+        {
+            var response = await ReadPlansAsync(JobsCursor);
+            if (response.Code != "Ok") { Status = "计划读取失败：" + response.Code; return; }
+            var previousCount = PlanRows.Count;
+            foreach (var row in response.Jobs ?? [])
+                if (!Jobs.Any(x => x.PluginId == row.PluginId && x.JobId == row.JobId)) Jobs.Add(row);
+            UpdateHistorySuggestions();
+            JobsCursor = response.NextCursor;
+            await ReadLegacyPlanStartsAsync(PlanRows.Skip(previousCount).ToArray());
+        }
+        if (PlanRows.Count > nextOffset) ShowPlansAt(nextOffset);
+        Status = "";
     });
     public static bool IsIssueResult(string result) =>
         result is not ("Succeeded" or "NotPublished" or "Running" or "Cancelled");

@@ -89,6 +89,19 @@ public sealed class ServicePlanItem:ObservableObject
     public bool? Enabled=>Job?.Enabled??(Cleanup?.TaskStatusKnown==true&&Cleanup.AutomaticCleanupPlan is{State:not("Unavailable" or "NotStarted")}?true:null);
     public long? Revision=>Job?.Revision;
     public bool? NeedsReconcile=>Job?.NeedsReconcile;
+    public string ScheduleHint => Job switch
+    {
+        null => "独立维护计划",
+        { PlanState: "Unavailable" } => "请检查插件是否已启动",
+        { PlanState: "Running" or "Queued" } => "本次已提交",
+        { Revision: 0 } => "尚未创建计划",
+        { Enabled: false, Revision: 1, PluginId: "crs.equity-research" } => "初始修订未启用，仍可手动运行",
+        { Enabled: false } => "定时执行已关闭，可手动运行",
+        { LastResult: "AccessBlocked" } => "请先核对来源授权",
+        { PlanState: "Retry" or "Deferred" } => "等待重试时间或来源恢复",
+        { NeedsReconcile: true } => "等待后台应用计划",
+        _ => ""
+    };
     public string StateText => Job is { } job ? (job.PlanState switch
     {
         "Running"=>"执行中", "Unavailable"=>"任务不可用", "Disabled"=>"已暂停", "Reconcile"=>"等待计划生效",

@@ -255,7 +255,7 @@ public sealed partial class BackgroundRuntime(ITaskRepository repository, Backgr
                     _ => true
                 });
             // 筛选清单的顺序须与游标一致，即使一个插件编号是另一编号的前缀。
-            if (request.Command == "GetHistoryJobs")
+            if (request.Command is "GetHistoryJobs" or "GetJobs")
                 matching = matching.OrderBy(x => x.PluginId + ":" + x.JobId, StringComparer.Ordinal);
             var plans = matching.Where(x => request.Cursor is null || string.CompareOrdinal(x.PluginId + ":" + x.JobId, request.Cursor) > 0)
                 .Take(request.PageSize + 1).ToArray();

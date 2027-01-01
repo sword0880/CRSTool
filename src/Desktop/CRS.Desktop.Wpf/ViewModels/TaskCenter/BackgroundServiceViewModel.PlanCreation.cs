@@ -66,6 +66,8 @@ public partial class BackgroundServiceViewModel
         if (response.Jobs is not [var plan] || plan.Revision == 0) return;
         var existing = Jobs.FirstOrDefault(row => row.PluginId == plan.PluginId && row.JobId == plan.JobId);
         if (existing is null) Jobs.Add(plan);
+        var index = Jobs.IndexOf(existing ?? plan) + 1;
+        ShowPlansAt(index / PlanPageSize * PlanPageSize);
         Selected = existing ?? plan;
         UpdateHistorySuggestions();
     }

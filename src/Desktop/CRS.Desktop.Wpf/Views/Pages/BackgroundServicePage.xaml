@@ -122,11 +122,12 @@
      <TextBlock Text="{Binding Status}" Style="{StaticResource PlanFeedback}" AutomationProperties.LiveSetting="Polite"/>
      <TextBlock Text="{Binding ManualRunStatus}" Style="{StaticResource PlanFeedback}" AutomationProperties.LiveSetting="Polite"/>
     </StackPanel>
-    <pages:TaskPlanDataGrid x:Name="PlansGrid" FrozenColumnCount="1" AutomationProperties.Name="服务计划" Style="{DynamicResource {x:Type DataGrid}}" Grid.Row="1" MouseDoubleClick="OnPlanDoubleClick" PreviewKeyDown="OnPlanKeyDown" SelectionMode="Single" ItemsSource="{Binding PlanRows}" SelectedItem="{Binding SelectedPlan}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
+    <pages:TaskPlanDataGrid x:Name="PlansGrid" FrozenColumnCount="1" AutomationProperties.Name="服务计划" Style="{DynamicResource {x:Type DataGrid}}" Grid.Row="1" MouseDoubleClick="OnPlanDoubleClick" PreviewKeyDown="OnPlanKeyDown" SelectionMode="Single" ItemsSource="{Binding VisiblePlans}" SelectedItem="{Binding SelectedPlan}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
      <pages:TaskPlanDataGrid.Columns>
       <DataGridTextColumn Header="任务" Binding="{Binding Name}" Width="188" ElementStyle="{DynamicResource UiEllipsisCell}"/>
       <DataGridCheckBoxColumn Header="启用" Width="68" Binding="{Binding Enabled,Mode=OneWay}" IsThreeState="True" ElementStyle="{StaticResource PlanCheck}"/>
       <DataGridTextColumn Header="当前状态" Binding="{Binding StateText}" Width="110" ElementStyle="{DynamicResource UiEllipsisCell}"/>
+      <DataGridTextColumn Header="调度说明" Binding="{Binding ScheduleHint}" Width="240" ElementStyle="{DynamicResource UiEllipsisCell}"/>
       <DataGridTextColumn Header="下次执行时间（北京时间）" Binding="{Binding NextDueText}" SortMemberPath="NextDueAt" Width="196" ElementStyle="{DynamicResource UiEllipsisCell}">
        <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource UiPluginTableHeader}"><Setter Property="ToolTip" Value="显示计划时间或重试时间。旧版后台未提供计划时间时，按 Cron 和任务时区推算。"/></Style></DataGridTextColumn.HeaderStyle>
       </DataGridTextColumn>
@@ -139,7 +140,11 @@
       </DataGridCheckBoxColumn>
      </pages:TaskPlanDataGrid.Columns>
     </pages:TaskPlanDataGrid>
-    <Button x:Name="MorePlansButton" Grid.Row="2" Content="加载更多计划" Command="{Binding MoreJobsCommand}" Visibility="{Binding HasMoreJobs,Converter={StaticResource TaskButtonVisibility}}" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+    <WrapPanel Grid.Row="2" Margin="0,10,0,0">
+     <Button Content="上一页" Command="{Binding PreviousPlansCommand}" Visibility="{Binding HasPreviousPlans,Converter={StaticResource TaskButtonVisibility}}"/>
+     <TextBlock Text="{Binding PlanPageText}" VerticalAlignment="Center" Margin="8,0"/>
+     <Button x:Name="MorePlansButton" Content="下一页" Command="{Binding MoreJobsCommand}" Visibility="{Binding HasMoreJobs,Converter={StaticResource TaskButtonVisibility}}"/>
+    </WrapPanel>
    </Grid></TabItem>
    <TabItem x:Name="ExecutionHistoryTab" Header="执行记录"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <!-- 筛选在服务端分页前执行，空白表示全部。 -->

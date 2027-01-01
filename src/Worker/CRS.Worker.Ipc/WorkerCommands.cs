@@ -41,7 +41,7 @@ internal static class WorkerCommands
     [
         // 调度、历史和健康状态。
         Query("GetHealth", WorkerCommandRoute.Core),
-        Query("GetJobs", WorkerCommandRoute.Core) with { Linux = true },
+        Query("GetJobs", WorkerCommandRoute.Core) with { MaxPageSize = 50, Linux = true },
         Query("GetDiagnosticJobs", WorkerCommandRoute.Core) with { Linux = true },
         Query("GetHistoryJobs", WorkerCommandRoute.Core) with { Linux = true },
         Query("GetHistory", WorkerCommandRoute.Core) with { Linux = true },

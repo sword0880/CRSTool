@@ -36,6 +36,9 @@ internal static class WorkerCommandTableChecks
         Check(all.All(x => BackgroundPipeServer.IsMutation(x.Name) == x.Management), "客户端选择控制通道的依据与登记一致");
         Check(WorkerCommands.Find("AuditDenied") is null && WorkerCommands.Find(null) is null && WorkerCommands.Find("unknown") is null &&
               !WorkerCommands.IsQuery("AuditDenied"), "内部转写命令和未知命令不在登记表中，仍写审计");
+        Check(WorkerCommands.Find("GetJobs")?.MaxPageSize == 50 &&
+              WorkerCommands.Find("GetDiagnosticJobs")?.MaxPageSize == 10 &&
+              WorkerCommands.Find("GetHistory")?.MaxPageSize == 10, "服务计划独立支持每页 50 条");
         Check(WorkerCommands.Find("GetHistoryByDate")?.MaxPageSize == 50 &&
               WorkerCommands.Find(WorkerProtocol.RefreshAnnualExchangeRates)?.Timeout == TimeSpan.FromSeconds(24) &&
               WorkerCommands.Find(WorkerProtocol.ImportAnnualExchangeRateSnapshot)?.PayloadLimit == 80000 &&

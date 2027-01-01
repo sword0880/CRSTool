@@ -6,11 +6,59 @@ internal static class TaskCenterButtonChecks
 {
     public static async Task RunAsync()
     {
-        using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var control=new Control();var pipe="CRS.TaskButtons."+Guid.NewGuid().ToString("N");
         var server=new BackgroundPipeServer(control,pipe).RunAsync(stop.Token);
         try
         {
+            foreach (int total in new[]{0,49,50,51,101})
+            foreach (bool legacy in new[]{false,true})
+            {
+                // 每个模拟 Worker 独立计量请求，避免十组场景共用同一个十秒限流窗口。
+                using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                var fixture=new Control();
+                var testPipe="CRS.PlanPages."+Guid.NewGuid().ToString("N");
+                var testServer=new BackgroundPipeServer(fixture,testPipe).RunAsync(lifetime.Token);
+                try
+                {
+                    fixture.Total=total;
+                    fixture.Legacy=legacy;
+                    fixture.Sizes.Clear();
+                    var list=new BackgroundServiceViewModel(stop.Token,new(testPipe));
+                    await list.RefreshCommand.ExecuteAsync(null);
+                    var ids=new List<string>();
+                    int page=0;
+                    do
+                    {
+                        if(page++>0) await list.MoreJobsCommand.ExecuteAsync(null);
+                        var visible=list.VisiblePlans;
+                        if(page>4 || visible.Count!=Math.Min(50,total+1-ids.Count) ||
+                            visible.Count(x=>x.IsMaintenance)!=(page==1?1:0))
+                            throw new Exception($"计划分页数量错误 {total} {page} {list.Status}");
+                        ids.AddRange(visible.Select(x=>x.JobId));
+                        if(visible.Any(x=>!x.IsMaintenance) && (list.SelectedPlan==null || !visible.Contains(list.SelectedPlan)
+                            || !list.PauseCommand.CanExecute(null) || !list.ResumeCommand.CanExecute(null) || !list.RunNowCommand.CanExecute(null)))
+                            throw new Exception("翻页后选中行与操作命令不一致");
+                    } while(list.HasMoreJobs);
+                    Check(ids.Skip(1).SequenceEqual(Enumerable.Range(0,total).Select(i=>$"job{i}")) &&
+                        fixture.Sizes.First()==50 && fixture.Sizes.Skip(1).All(n=>n==(legacy?10:50)) &&
+                        list.PlanPageText.Contains("兼容模式")==legacy,$"计划 {total} 项，旧版={legacy}，无重复或遗漏");
+                    if(list.HasPreviousPlans) list.PreviousPlansCommand.Execute(null);
+                    await list.RefreshCommand.ExecuteAsync(null);
+                    Check(!list.HasPreviousPlans && list.VisiblePlans[0].IsMaintenance,"刷新返回首页并保留维护入口");
+                }
+                finally
+                {
+                    lifetime.Cancel();
+                    try { await testServer; } catch(OperationCanceledException) { }
+                }
+            }
+            var disabled=new TaskDefinition("crs.equity-research","verify-filings","核验","0 0 0 * * ?","China Standard Time",false,1,false){PlanState="Disabled"};
+            Check(new ServicePlanItem(disabled).ScheduleHint.Contains("初始修订") &&
+                new ServicePlanItem(disabled with { Revision=2 }).ScheduleHint.Contains("定时执行已关闭") &&
+                new ServicePlanItem(disabled with { Revision=0 }).ScheduleHint.Contains("尚未创建") &&
+                new ServicePlanItem(disabled with { PlanState="Unavailable" }).ScheduleHint.Contains("插件"),
+                "调度说明区分初始禁用、修订后关闭、未创建、插件不可用");
             var cleanupGateway=new CleanupTaskModelChecks.Gateway();var cleanup=new DataCleanupViewModel(cleanupGateway);
             var model=new BackgroundServiceViewModel(stop.Token,new(pipe),cleanup);
             await model.RefreshCommand.ExecuteAsync(null);
@@ -47,11 +95,26 @@ internal static class TaskCenterButtonChecks
     {if(!ok)throw new Exception(name);Console.WriteLine("PASS 任务中心按钮："+name);}
     private sealed class Control:IBackgroundControl
     {
+        public int? Total;
+        public bool Legacy;
+        public List<int> Sizes=[];
         public List<BackgroundRequest> Mutations=[];
         private readonly DateTimeOffset now=CRS.Timing.BeijingClock.Now;
         private int commandReads;
         public Task<BackgroundResponse> HandleAsync(BackgroundRequest request,BackgroundCaller caller,CancellationToken token)
         {
+            if(request.Command=="GetJobs" && Total is int total)
+            {
+                Sizes.Add(request.PageSize);
+                if(Legacy && request.PageSize>10)
+                    return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,"InvalidRequest"));
+                int start=int.Parse(request.Cursor??"0");
+                var rows=Enumerable.Range(start,Math.Min(total-start,request.PageSize))
+                    .Select(i=>new TaskDefinition("plugin",$"job{i}",new string('任',80),"0 * * * * ?","China Standard Time",true,1,false)
+                        {PlanState="Waiting"}).ToArray();
+                return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,"Ok",Jobs:rows,
+                    NextCursor:start+rows.Length<total?(start+rows.Length).ToString():null));
+            }
             BackgroundResponse response;
             if(request.Command is "RunNow" or "Pause")
             {
