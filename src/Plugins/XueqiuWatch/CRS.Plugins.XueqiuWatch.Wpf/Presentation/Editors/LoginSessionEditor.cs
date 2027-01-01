@@ -53,9 +53,9 @@ internal sealed class LoginSessionEditor : WatchSettingsForm
 
     private void RefreshStatus()
     {
-        var message = CurrentStatus.UpdatedAt is { } updated ? $"已配置，更新时间 {updated:yyyy-MM-dd HH:mm:ss}（北京时间）。" : "当前使用匿名会话。";
+        var message = CurrentStatus.UpdatedAt is { } updated ? $"已配置，更新时间 {updated.ToOffset(TimeSpan.FromHours(8)):yyyy-MM-dd HH:mm:ss}（北京时间）。" : "当前使用匿名会话。";
         if (CurrentStatus.RestrictedUntil is { } resume)
-            message += $" 雪球 API 全局受限（HTTP {CurrentStatus.HttpStatus}），暂停至 {resume:MM-dd HH:mm}（北京时间）。";
+            message += $" 雪球 API 全局受限（HTTP {CurrentStatus.HttpStatus}），暂停至 {resume.ToOffset(TimeSpan.FromHours(8)):MM-dd HH:mm}（北京时间）。";
         message += Environment.NewLine + EndpointStatus("作者动态 API", CurrentStatus.TimelineHttpStatus,
             CurrentStatus.TimelineRestrictedUntil);
         message += Environment.NewLine + EndpointStatus("原帖详情 API", CurrentStatus.OriginalHttpStatus,
@@ -70,7 +70,7 @@ internal sealed class LoginSessionEditor : WatchSettingsForm
                 { } value => $"最近请求 HTTP {value}",
                 null => "尚无状态记录"
             };
-            if (until is { } resume) state += $"，该接口暂停至 {resume:MM-dd HH:mm}（北京时间）";
+            if (until is { } resume) state += $"，该接口暂停至 {resume.ToOffset(TimeSpan.FromHours(8)):MM-dd HH:mm}（北京时间）";
             return $"{name}：{state}。";
         }
     }

@@ -43,6 +43,16 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
         session = CancellationTokenSource.CreateLinkedTokenSource(token);
         lifetime = session.Token;
         InitializeComponent();
+        // 仅监听当前表单，避免目录搜索或列表操作覆盖反馈。
+        void DraftChanged(object sender, RoutedEventArgs e)
+        {
+            if (!busy && FormHost.Content is WatchSettingsForm)
+                Feedback.Text = "已编辑，保存后生效。";
+        }
+        FormHost.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler(DraftChanged));
+        FormHost.AddHandler(PasswordBox.PasswordChangedEvent, new RoutedEventHandler(DraftChanged));
+        FormHost.AddHandler(CheckBox.CheckedEvent, new RoutedEventHandler(DraftChanged));
+        FormHost.AddHandler(CheckBox.UncheckedEvent, new RoutedEventHandler(DraftChanged));
         if (owner != null) { Owner = owner; Icon = owner.Icon; }
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
