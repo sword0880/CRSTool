@@ -119,7 +119,9 @@ internal sealed class OpinionEditor : WatchEditor
         Field("雪球原帖链接（选填）", source);
         Field("待核实问题（选填）", question);
         Field("核实结果（选填）", finding);
-        Finish(Action("取消", Close), AsyncAction("保存观点", SaveAsync));
+        var save = AsyncAction("保存观点", SaveAsync);
+        save.SetResourceReference(StyleProperty, "UiPrimaryButton");
+        Finish(Cancel(), save);
         Detect(preferredStock, fillFromTag: original is null);
     }
 

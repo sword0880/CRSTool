@@ -150,7 +150,7 @@ internal sealed class AuthorDetailsEditor : WatchEditor
             CloseAfterSave();
         }, lifetime));
         save.SetResourceReference(StyleProperty, "UiPrimaryButton");
-        Finish(new Button { Content = "取消", IsCancel = true, Margin = new(0, 0, 8, 5), Padding = new(9, 5, 9, 5) }, save);
+        Finish(Cancel(), save);
         Loaded += (_, _) => (author is null ? account : name).Focus();
     }
 }

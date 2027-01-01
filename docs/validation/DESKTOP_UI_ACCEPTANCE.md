@@ -1,5 +1,12 @@
 # Desktop 界面验收
 
+## 雪球编辑器与作者选择
+
+2027-01-02 使用 Release 版 CRS.Tests.Wpf 的 `--watch-editors <CRS.Plugins.XueqiuWatch.Wpf.dll 路径> <截图目录>`。正式编辑器在独立 STA 窗口加载，合成数据、已取消会话，未提交业务写入。较高表单压缩至 420 DIP，发送 120、144、96 DPI 消息。
+
+- [观点](desktop-ui/watch/editor-opinion.png)原本取消按钮位于约 830 DIP，视口仅 389 DIP。现在表单单独滚动，首尾均检查取消及反馈可见。缺少作者、[组合代码为空](desktop-ui/watch/editor-portfolio.png)触发本地校验。核对[作者账号只读](desktop-ui/watch/editor-author.png)、[分组](desktop-ui/watch/editor-group.png)、原帖空状态及[长正文只读](desktop-ui/watch/editor-read.png)。另用 `--watch-panes` 复核归档不可编辑。
+- [作者选择](desktop-ui/watch/editor-picker.png)最小 480×380。1000 人虚拟化，筛选至 500 人，无匹配禁选，清空搜索恢复。向分组及取消控件派发 Enter 预览事件，原先会误入提交路径，现仅搜索和名单处理选人快捷键。未使用物理键盘或真实昵称，作者名单主面板、实际保存和外部原帖仍待验。
+
 ## 雪球采集状态和最近消息
 
 2027-01-02 用 Release 版 CRS.Tests.Wpf 运行 `--watch-coverage <CRS.Plugins.XueqiuWatch.Wpf.dll 路径> <截图目录>`。独立加载插件，使用已取消的会话和合成快照。实窗不激活，渲染内容区，向本窗口发送 120、144、96 DPI 消息。

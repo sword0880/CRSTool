@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using CRS.Worker.Ipc;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
@@ -10,6 +11,7 @@ internal abstract class WatchEditor : Window
 {
     protected StackPanel Fields { get; } = new();
     protected TextBlock ErrorText { get; } = new() { TextWrapping = TextWrapping.Wrap, Margin = new(0, 6, 0, 8) };
+
     private bool working;
 
     protected WatchEditor(Window? owner, string title, double width)
@@ -22,9 +24,10 @@ internal abstract class WatchEditor : Window
         WindowStartupLocation = owner is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
         SetResourceReference(BackgroundProperty, "BrandCanvasBrush");
-        Fields.Margin = new(18);
+        Fields.Margin = new(18, 10, 18, 6);
         ErrorText.SetResourceReference(TextBlock.ForegroundProperty, "BrandStatusErrorBrush");
-        Content = new ScrollViewer { Content = Fields, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        AutomationProperties.SetLiveSetting(ErrorText, AutomationLiveSetting.Polite);
+
         Closing += (_, e) => { if (working) e.Cancel = true; };
     }
 
@@ -38,11 +41,31 @@ internal abstract class WatchEditor : Window
 
     protected void Finish(params Button[] buttons)
     {
-        Fields.Children.Add(ErrorText);
+        // 仅表单随窗口滚动，校验反馈和操作始终留在视口内。
+        var layout = new DockPanel();
+        Content = layout;
+        var footer = new StackPanel { Margin = new(18, 0, 10, 8) };
+        DockPanel.SetDock(footer, Dock.Bottom);
+        footer.Children.Add(new ScrollViewer
+        {
+            Content = ErrorText, MaxHeight = 68, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        });
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        foreach (var button in buttons) actions.Children.Add(button);
-        Fields.Children.Add(actions);
+        foreach (var button in buttons)
+        {
+            if (button.IsCancel)
+            {
+                button.SetResourceReference(StyleProperty, "UiSecondaryButton");
+            }
+            actions.Children.Add(button);
+        }
+        footer.Children.Add(actions);
+        layout.Children.Add(footer);
+        layout.Children.Add(new ScrollViewer { Content = Fields, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
     }
+
+    protected static Button Cancel(string caption = "取消") =>
+        new() { Content = caption, IsCancel = true, Margin = new(0, 0, 8, 5), Padding = new(9, 5, 9, 5) };
 
     protected static Button Action(string caption, Action handler)
     {

@@ -353,7 +353,7 @@ internal sealed class AuthorEditor : DirectoryPanel
             {
                 try { Group = WatchInput.Text(input.Text, WatchProtocol.AuthorGroupMaxLength); DialogResult = true; }
                 catch (ArgumentException error) { ErrorText.Text = error.Message; }
-            }), Action("取消", Close));
+            }), Cancel());
         }
     }
     private Task ImportAuthorsAsync()

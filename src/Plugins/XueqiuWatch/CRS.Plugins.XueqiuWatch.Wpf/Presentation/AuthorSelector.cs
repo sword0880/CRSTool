@@ -124,7 +124,9 @@ internal sealed class AuthorPicker : WatchEditor
         var accept = Action("选择", Commit);
         accept.MinWidth = 84;
         accept.Height = 36;
-        var cancel = Action("取消", Close);
+        accept.SetResourceReference(StyleProperty, "UiPrimaryButton");
+        var cancel = Cancel();
+        cancel.SetResourceReference(StyleProperty, "UiSecondaryButton");
         cancel.MinWidth = 84;
         cancel.Height = 36;
         cancel.Margin = new Thickness(8, 0, 0, 0);
@@ -164,10 +166,13 @@ internal sealed class AuthorPicker : WatchEditor
             if (e.OriginalSource is DependencyObject source &&
                 ItemsControl.ContainerFromElement(list, source) is ListBoxItem) Commit();
         };
-        PreviewKeyDown += (_, e) =>
+        // 分组下拉框和取消按钮自行处理 Enter，避免误选当前作者。
+        void ConfirmSelection(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Enter && list.SelectedItem is not null) { e.Handled = true; Commit(); }
-        };
+        }
+        search.PreviewKeyDown += ConfirmSelection;
+        list.PreviewKeyDown += ConfirmSelection;
         Loaded += (_, _) => search.Focus();
         Refresh();
     }

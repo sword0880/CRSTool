@@ -30,7 +30,7 @@ internal sealed class PostBodyViewer : WatchEditor
         {
             PostBrowser.Open(this, post.Url, client, token);
             return Task.CompletedTask;
-        }, token)), Action("关闭", Close));
+        }, token)), Cancel("关闭"));
     }
 
     internal static async Task OpenAsync(Window? owner, WorkerWatchClient client, PostBodyRequest post,

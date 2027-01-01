@@ -27,7 +27,7 @@ internal sealed class PortfolioSettingsEditor : WatchEditor
         }
         Field("本地分组（留空表示未分组）", group);
         if (row != null) Fields.Children.Add(pin);
-        var cancel = new Button { Content = "取消", IsCancel = true, Padding = new(10,5,10,5), Margin = new(0,0,8,5) };
+        var cancel = Cancel();
         if (row?.State == "已归档")
         {
             group.IsEnabled = pin.IsEnabled = false;

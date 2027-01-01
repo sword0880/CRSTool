@@ -107,11 +107,11 @@ internal static class WatchPaneChecks
             editor.Opacity=0;
             editor.ShowActivated=false;
             editor.Show();
-            var fields=(StackPanel)((ScrollViewer)editor.Content).Content;
+            var fields=WatchEditorChecks.Elements<ScrollViewer>(editor).Select(s=>s.Content).OfType<StackPanel>().Single();
             var text=fields.Children.OfType<TextBox>().ToArray();
             var editable=fields.Children.OfType<ComboBox>().Single().IsEnabled;
             var pin=fields.Children.OfType<CheckBox>().Single();
-            var buttons=fields.Children.OfType<WrapPanel>().Single().Children.OfType<Button>().ToList();
+            var buttons=WatchEditorChecks.Elements<WrapPanel>(editor).Single().Children.OfType<Button>().ToList();
             if(text.Length!=4 || text.Any(x=>!x.IsReadOnly) || text[0].Text!=source.Symbol ||
                 editable!=(state!="已归档") || pin.IsEnabled!=editable || buttons.Count!=(editable?2:1) ||
                 !buttons[0].IsCancel)
