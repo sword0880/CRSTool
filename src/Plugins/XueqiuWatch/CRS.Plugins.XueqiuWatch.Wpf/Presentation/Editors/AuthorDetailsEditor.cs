@@ -43,12 +43,80 @@ internal sealed class AuthorDetailsEditor : WatchEditor
             lookup.SetResourceReference(StyleProperty, "UiHintText");
             System.Windows.Automation.AutomationProperties.SetLiveSetting(lookup, System.Windows.Automation.AutomationLiveSetting.Polite);
             Fields.Children.Add(lookup);
-            account.TextChanged += (_,_) =>
+            CancellationTokenSource? request=null;
+            var automatic=false;
+            var writing=false;
+            var manual=false;
+            var delaying=false;
+            Fields.Children.Add(Action("重新查询昵称",()=>Lookup(true)));
+            async void Lookup(bool immediate)
             {
+                request?.Cancel();
+                request=null;
+                if(automatic)
+                {
+                    writing=true;
+                    name.Clear();
+                    writing=false;
+                    automatic=false;
+                }
                 if (string.IsNullOrWhiteSpace(account.Text)) { lookup.Text=""; return; }
-                try { lookup.Text = Duplicate(WatchInput.AccountId(account.Text)) ?? "本地未匹配，当前后台未提供公开昵称核验，请填写显示名称。"; }
-                catch(ArgumentException) { lookup.Text="请输入数字账号或雪球主页链接。"; }
+                string id;
+                try { id=WatchInput.AccountId(account.Text); }
+                catch(ArgumentException) { lookup.Text="请输入数字账号或雪球主页链接。"; return; }
+                if (Duplicate(id) is { } message) { lookup.Text=message; return; }
+                if (manual) { lookup.Text="已保留手填名称，清空后可重新查名。"; return; }
+                delaying=!immediate;
+                using var read=CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+                request=read;
+                read.CancelAfter(TimeSpan.FromSeconds(15));
+                try
+                {
+                    lookup.Text="正在核对作者…";
+                    if (!immediate) await Task.Delay(650,read.Token);
+                    delaying=false;
+                    var reply=await client.AskAsync(new("author-nickname",new(Account:id)),read.Token);
+                    if (read.IsCancellationRequested || request!=read || manual) return;
+                    if(reply.Authors is not [var matched] || matched.Account!=id ||
+                        string.IsNullOrWhiteSpace(matched.Name) || matched.Name.Length>40 || matched.Name.Any(char.IsControl))
+                    { lookup.Text="未匹配昵称，请手填。"; return; }
+                    writing=true;
+                    name.Text=matched.Name;
+                    writing=false;
+                    automatic=true;
+                    lookup.Text="已匹配公开昵称，可手动修改。";
+                }
+                catch(OperationCanceledException) { if(request==read)lookup.Text="查名已停止，可重试或手填。"; }
+                catch(Exception error) when(error is not OutOfMemoryException)
+                {
+                    if(request==read) lookup.Text=error switch
+                    {
+                        ArgumentException => error.Message,
+                        WatchAccessException {Code:"JobUnavailable"} => "未配置作者动态计划，请手填昵称。",
+                        WatchAccessException {Code:"Forbidden"} => "当前身份无权查名，请手填。",
+                        _ => "查名服务暂不可用，请检查后台版本与连接，或手填名称。"
+                    };
+                }
+                finally { if(request==read)request=null; }
+            }
+            account.TextChanged+=(_,_)=>Lookup(false);
+            account.LostKeyboardFocus+=(_,_)=> { if(request!=null && delaying && !automatic) Lookup(true); };
+            account.PreviewKeyDown+=(_,e)=>
+            {
+                if(e.Key!=System.Windows.Input.Key.Enter)return;
+                e.Handled=true;
+                Lookup(true);
             };
+            name.TextChanged+=(_,_) =>
+            {
+                if(writing)return;
+                request?.Cancel();
+                request=null;
+                manual=name.Text.Length!=0;
+                automatic=false;
+                lookup.Text=manual?"已保留手填名称。":"可重新查询昵称。";
+            };
+            Closed+=(_,_)=>{request?.Cancel();request=null;};
         }
         Field("显示名称", name);
         Field("分组（可选择已有分组或输入新名称）", group);

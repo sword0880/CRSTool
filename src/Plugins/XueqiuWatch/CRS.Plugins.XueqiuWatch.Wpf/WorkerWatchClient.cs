@@ -69,7 +69,8 @@ internal sealed partial class WorkerWatchClient
         if (payload.Length > WatchProtocol.MaximumPayload)
             throw new ArgumentException("本次资料过长，请缩短内容或证据摘录。");
         var message = new BackgroundRequest(WorkerProtocol.Version, requestId,
-            WorkerProtocol.PrivatePluginData, WatchProtocol.PluginId, Payload: payload);
+            WorkerProtocol.PrivatePluginData, WatchProtocol.PluginId,
+            JobId:request.Operation=="author-nickname" ? WatchProtocol.LeadJobId : null, Payload: payload);
         var response = await pipe.SendAsync(message, token);
         if (IsBusy(response.Code))
         {

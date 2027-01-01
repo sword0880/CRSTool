@@ -20,7 +20,10 @@ internal interface IAuthorTimelineReader
 
 internal sealed record TimelinePost(string Id, string Title, string Summary, string Content, DateTimeOffset Published);
 internal sealed record TimelinePage(string State, TimelinePost[] Posts, int Returned = 0, int? LastPage = null,
-    TimeSpan? RetryAfter = null, int? HttpStatus = null, XueqiuApiFailure? Failure = null);
+    TimeSpan? RetryAfter = null, int? HttpStatus = null, XueqiuApiFailure? Failure = null)
+{
+    internal string? Nickname {get;init;}
+}
 
 /// <summary>在同一任务中复用雪球会话，读取指定作者的公开动态和帖子详情。</summary>
 internal sealed class XueqiuPostApi : IOriginalPageReader, IAuthorTimelineReader
@@ -244,7 +247,24 @@ internal sealed class XueqiuPostApi : IOriginalPageReader, IAuthorTimelineReader
         }
         var lastPage = int.TryParse(Scalar(Property(json, "maxPage")), NumberStyles.None,
             CultureInfo.InvariantCulture, out var maxPage) ? maxPage : (int?)null;
-        return new("Read", posts.ToArray(), statuses.GetArrayLength(), lastPage);
+        return new("Read", posts.ToArray(), statuses.GetArrayLength(), lastPage)
+            {Nickname=VerifiedNickname(statuses,author)};
+    }
+
+    internal static string? VerifiedNickname(JsonElement statuses,string account)
+    {
+        if(statuses.ValueKind!=JsonValueKind.Array) return null;
+        string? name=null;
+        foreach(var status in statuses.EnumerateArray())
+        {
+            var user=Property(status,"user");
+            if(!IsAuthor(status,account) || Scalar(Property(user,"id"))!=account) continue;
+            var raw=StringProperty(user,"screen_name")?.Trim();
+            if(string.IsNullOrEmpty(raw) || raw.Length>40 || raw.Any(char.IsControl)) continue;
+            if(name!=null && name!=raw) return null;
+            name=raw;
+        }
+        return name;
     }
 
     private static bool IsAuthor(JsonElement status, string author)

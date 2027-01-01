@@ -9,6 +9,50 @@ internal static class XueqiuTimelineChecks
     private const string Primary = "1760673340";
     private const string ApiOnly = "9000000001";
 
+    internal static async Task RunNicknamesAsync()
+    {
+        static string? Verify(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return XueqiuPostApi.VerifiedNickname(doc.RootElement, ApiOnly);
+        }
+        const string valid = """{"user_id":9000000001,"user":{"id":"9000000001","screen_name":"合成昵称"}}""";
+        Check(Verify($"[{valid}]") == "合成昵称" &&
+            Verify($"[{valid},{valid.Replace("合成昵称","不同名称")}]") == null &&
+            Verify("[" + valid.Replace(":9000000001",":1234567") + "]") == null &&
+            Verify("[" + valid.Replace("合成昵称",new string('x',41)) + "]") == null,
+            "昵称来源核对账号、长度与冲突");
+
+        var directory = Path.Combine(Path.GetTempPath(), "CRS.Nicknames", Guid.NewGuid().ToString("N"));
+        var context = new FixtureContext(directory);
+        var api = new TimelineFixture { Nickname = "合成昵称" };
+        var route = new System.Net.WebProxy("http://127.0.0.1:1234");
+        await using var session = new XueqiuBackgroundEntry().CreateSession(context, (proxy,cookie) =>
+        {
+            Check(proxy == route && cookie?.Contains("fixture-access") == true, "使用计划线路及内部登录态");
+            return api;
+        });
+        await session.StartAsync(default);
+        async Task<WatchReply> Ask(WatchRequest request) => WatchProtocol.Decode<WatchReply>(
+            await ((IBackgroundPrivateDataSession)session).AccessPrivateDataAsync(WatchProtocol.Encode(request), default));
+        async Task<WatchReply> Lookup() => WatchProtocol.Decode<WatchReply>(
+            await ((IRoutedPrivateReadSession)session).ReadViaJobRouteAsync(WatchProtocol.LeadJobId,
+                WatchProtocol.Encode(new WatchRequest("author-nickname",new(Account:ApiOnly))), route, default));
+        Check((await Lookup()).Error != null && api.Calls == 0, "未登录不请求");
+        await Ask(new("login-save"){Login=new(){Cookie="Cookie: xq_a_token=fixture-access; xq_is_login=1; u=25; xq_r_token=fixture-refresh"}});
+        Check((await Lookup()).Authors is [{ Name:"合成昵称",Active:false }] &&
+            (await Lookup()).Error != null && api.Calls == 1 &&
+            (await Ask(new("authors"))).Authors!.All(a=>a.Account!=ApiOnly), "限速且预览不新增作者");
+        Check((await Ask(new("author-save",Author:new(ApiOnly,ApiOnly){AwaitingNickname=true,Group="原组"},
+            ChangeId:Guid.NewGuid()))).Error == null, "仅 ID 导入");
+        using var store = new WatchStore(directory,context.OpenDataKey());
+        Check(store.CompleteNickname(ApiOnly,"合成昵称") && !store.CompleteNickname(ApiOnly,"覆盖") &&
+            !store.CompleteNickname(Primary,"覆盖"), "只补一次，不覆盖自定义名称");
+        Check((await Ask(new("authors"))).Authors!.Single(a=>a.Account==ApiOnly)
+            is { Name:"合成昵称",Group:"原组",AwaitingNickname:false }, "回填保留分组");
+        Console.WriteLine("PASS 作者昵称来源、线路、限速和回填");
+    }
+
     internal static async Task RunAsync()
     {
         Check(!XueqiuApiFailure.IsGlobalPause(405, new(XueqiuFailureKind.Restricted, 405)) &&
@@ -1140,6 +1184,7 @@ internal static class XueqiuTimelineChecks
     private sealed class TimelineFixture : IAuthorTimelineReader, IOriginalPageReader
     {
         private readonly DateTimeOffset seen = DateTimeOffset.FromUnixTimeSeconds(WatchProtocol.BeijingNow.ToUnixTimeSeconds());
+        internal string? Nickname { get; init; }
         internal DateTimeOffset NewPostTime => seen.AddMinutes(-1);
         internal int Round { get; set; } = 1;
         internal int Calls { get; private set; }
@@ -1163,7 +1208,7 @@ internal static class XueqiuTimelineChecks
                     Failure: new(XueqiuFailureKind.Restricted, 405)),
                 _ => throw new InvalidOperationException($"意外地读取作者 {account} 的第 {page} 页。")
             };
-            return Task.FromResult(result);
+            return Task.FromResult(result with { Nickname=Nickname });
         }
 
         public Task<OriginalPageRead> ReadAsync(OriginalPageLead post, CancellationToken token)

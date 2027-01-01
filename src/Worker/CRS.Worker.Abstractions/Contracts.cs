@@ -180,6 +180,11 @@ public interface IBackgroundQuerySession
 }
 
 /// <summary>私有研究资料经管理员管道访问，业务输入由插件自行持久化。</summary>
+public interface IRoutedPrivateReadSession
+{
+    Task<string> ReadViaJobRouteAsync(string jobId,string payload,System.Net.IWebProxy? proxy,CancellationToken token);
+}
+
 public interface IBackgroundPrivateDataSession
 {
     Task<string> AccessPrivateDataAsync(string payload, CancellationToken token);

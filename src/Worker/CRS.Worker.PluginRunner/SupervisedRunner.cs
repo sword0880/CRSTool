@@ -51,6 +51,12 @@ internal static class SupervisedRunner
                 }
                 if(catalog is null)throw new InvalidOperationException("Runner has not started.");
                 if(message.Command=="Query")return await catalog.QueryAsync(id,RunnerChannel.Data<string>(message),token).ConfigureAwait(false);
+                if (message.Command=="RoutedPrivateRead")
+                {
+                    var read=RunnerChannel.Data<RunnerExecution>(message);
+                    if(!read.RouteSpecified || read.Payload==null) throw new InvalidDataException();
+                    return await catalog.ReadViaJobRouteAsync(id,read.JobId,read.Payload,read.Proxy?.ToProxy(),token).ConfigureAwait(false);
+                }
                 if (message.Command == "PrivateData")
                     return await catalog.AccessPrivateDataAsync(id, RunnerChannel.Data<string>(message), token).ConfigureAwait(false);
                 if(message.Command=="DrainQueries"){await catalog.DrainQueriesAsync(token).ConfigureAwait(false);return true;}

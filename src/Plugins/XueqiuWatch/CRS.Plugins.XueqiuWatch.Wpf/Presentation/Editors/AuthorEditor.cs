@@ -375,7 +375,7 @@ internal sealed class AuthorEditor : DirectoryPanel
         catch(InvalidDataException error){throw new ArgumentException(error.Message,error);}
         var summary=$"工作表「{preview.Sheet}」\n可导入 {preview.Authors.Length} 位，重复 {preview.Duplicates} 行，无效 {preview.InvalidRows} 行。";
         if(preview.UnnamedAccounts.Length>0)
-            summary+=$"\n其中 {preview.UnnamedAccounts.Length} 位未填写显示名称，暂用账号 ID。后台尚未提供昵称核验，可在导入前补填。";
+            summary+=$"\n其中 {preview.UnnamedAccounts.Length} 位未填写显示名称，暂用账号 ID。新版后台将在正常读取作者动态时核验昵称，不额外发起采集。";
         if(preview.Issues.Length>0)summary+="\n\n"+string.Join("\n",preview.Issues);
         if(preview.Authors.Length==0){MessageBox.Show(owner,summary,"导入观察名单");return;}
         if(MessageBox.Show(owner,summary+"\n\n导入后启用跟踪，已有作者保留。是否继续？","导入观察名单",
@@ -395,7 +395,8 @@ internal sealed class AuthorEditor : DirectoryPanel
             }
             scope.SelectedIndex=0;
             await RefreshAsync(preview.Authors[0].Account);
-            ShowStatus($"已导入 {saved} 位作者，跳过重复 {preview.Duplicates} 行、无效 {preview.InvalidRows} 行。");
+            var pendingNames=allAuthors.Count(a=>a.AwaitingNickname);
+            ShowStatus($"已导入 {saved} 位作者，跳过重复 {preview.Duplicates} 行、无效 {preview.InvalidRows} 行。名单待核昵称 {pendingNames} 位，可刷新查看或手动编辑。");
         }
         catch(Exception error) when(!lifetime.IsCancellationRequested &&
             error is ArgumentException or CRS.Worker.Ipc.BackgroundServiceException or IOException)

@@ -52,9 +52,20 @@ internal static class WatchPaneChecks
         }
         list.SelectedItems.Add(testRows[0]);
         list.SelectedItems.Add(testRows[1]);
-        type.GetMethod("MergeManaged",flags)!.Invoke(settings,[testRows[1] with{Group="新分组"}]);
+        type.GetMethod("MergeManaged",flags)!.Invoke(settings,[testRows[1] with{Group="新分组",State="预览"},true]);
         if(list.SelectedItems.Count!=2 || ((PortfolioHeader)list.Items[1]).Group!="新分组")
             throw new Exception("合并单条回执丢失多选或更改");
+        var confirm=(Button)settings.FindName("ConfirmSelected");
+        var count=(TextBlock)settings.FindName("ManageCount");
+        if(!confirm.IsEnabled || !count.Text.Contains("可跟踪 1")) throw new Exception("混合状态确认数错误");
+        type.GetMethod("MergeManaged",flags)!.Invoke(settings,[testRows[1] with{State="跟踪中"},false]);
+        filter.Invoke(settings,null);
+        if(confirm.IsEnabled || list.SelectedItems.Count!=2) throw new Exception("回执后允许重复确认或丢失选择");
+        var search=(TextBox)settings.FindName("ManageSearch");
+        search.Text="ZH000001";
+        if(list.Items.Count!=1 || list.SelectedItems.Count!=1) throw new Exception("筛选后仍操作不可见项");
+        search.Text="";
+        settings.UpdateLayout();
         var normal=list.ActualHeight;
         Console.WriteLine($"默认表格高度 {normal}");
         foreach(var height in new[]{540,900})
@@ -122,6 +133,25 @@ internal static class WatchPaneChecks
         var client = Activator.CreateInstance(PluginType("WorkerWatchClient"), true);
         var page = (UserControl)Activator.CreateInstance(PluginType("WatchPage"),
             BindingFlags.Instance | BindingFlags.NonPublic, null, [client, new CancellationToken(true)], null)!;
+        var factory=(Func<string,Action,FrameworkElement>)page.Resources["CRS.StockMentions.Create.v1"];
+        var snapshot=System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Market="HK",Code="HK.00700",RunId="demo",From="2025-01-01",AsOf="2025-01-30",Days=30,
+            Rows=new[]{"2025-01-30T15:59:59Z","2025-01-30T16:00:00Z"}.Select(t=>new
+            {Account="123456",Author="合成",Time=t,Kind="提及",Text="样本",Url="https://xueqiu.com/123456/987654"})
+        });
+        var livePage=(UserControl)Activator.CreateInstance(PluginType("WatchPage"),
+            BindingFlags.Instance | BindingFlags.NonPublic,null,[client,CancellationToken.None],null)!;
+        var actual=(Func<string,Action,FrameworkElement>)livePage.Resources["CRS.StockMentions.Create.v1"];
+        var historicalDetail=(DockPanel)actual(snapshot,()=>{});
+        var posts=historicalDetail.Children.OfType<ListBox>().Single();
+        if(posts.Items.Count!=1) throw new Exception("历史观点未按北京截止日裁剪");
+        ((Action<string>)livePage.Resources["CRS.StockMentions.Live.v1"])(snapshot);
+        if(((TextBox)livePage.FindName("StockSearch")).Text!="00700" ||
+            ((TabControl)livePage.FindName("MarketTabs")).SelectedIndex!=1)
+            throw new Exception("独立观点追踪未保留市场和代码");
+        try{factory(snapshot,()=>{}); throw new Exception("已释放会话仍可打开原帖");}
+        catch(OperationCanceledException){}
         var window = new Window { Width=1100, Height=720, ShowActivated=false, ShowInTaskbar=false, Opacity=0, Content=page };
         window.Show();
         page.IsEnabled = true;

@@ -311,8 +311,11 @@ public partial class PerformanceViewModel : ObservableObject
             var data = snapshot.AccountOverviewValuations is { } values
                 ? snapshot.Data with { Valuations = values } : snapshot.Data;
             var today = DateOnly.FromDateTime(CRS.Timing.BeijingClock.Today);
-            var latest = await Task.Run(() => PerformanceAccountValuations.Latest(data, today, cancellation), cancellation);
+            var (latest, performance) = await Task.Run(() => (
+                PerformanceAccountValuations.Latest(data, today, cancellation),
+                DashboardReturn.Read(snapshot.Data, today, cancellation)), cancellation);
             if (!DashboardIsCurrent(read, cancellation)) return;
+            dashboardReturn = performance;
             ApplyDashboard(data, latest);
         }
         catch (OperationCanceledException) { }

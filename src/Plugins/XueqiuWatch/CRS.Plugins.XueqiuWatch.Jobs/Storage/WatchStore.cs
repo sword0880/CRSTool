@@ -185,6 +185,19 @@ internal sealed partial class WatchStore : IDisposable
         return new();
     }
 
+    // 后台动态已读取的公开用户资料可用于补名。再次读取当前记录，防止覆盖人工更名或已归档作者。
+    internal bool CompleteNickname(string account, string nickname)
+    {
+        using var transaction=db.BeginTransaction();
+        var body=Scalar("SELECT body FROM authors WHERE account=$a",transaction,("$a",account)) as string;
+        if(body==null) return false;
+        var current=WatchProtocol.Decode<Author>(body);
+        if(!current.AwaitingNickname || current.Archived || current.Name!=account || !current.Active) return false;
+        SaveAuthor(current with {Name=nickname,AwaitingNickname=false},transaction);
+        transaction.Commit();
+        return true;
+    }
+
     private void SaveAuthor(Author? input, DbTransaction transaction)
     {
         if (input is null) throw new ArgumentException("请填写作者资料。");
@@ -199,7 +212,8 @@ internal sealed partial class WatchStore : IDisposable
         var group = WatchInput.Text(input.Group ?? old?.Group, WatchProtocol.AuthorGroupMaxLength);
         if (input.Priority is { } priority && !Enum.IsDefined(priority)) throw new ArgumentException("作者采集优先级无效。");
         var saved = new Author(account, name, note, input.Active && !input.Archived,
-            input.Archived, input.Revision + 1) { Group = group.Length == 0 ? null : group, Priority = input.Priority ?? old?.Priority };
+            input.Archived, input.Revision + 1) { Group = group.Length == 0 ? null : group, Priority = input.Priority ?? old?.Priority,
+                AwaitingNickname = input.AwaitingNickname && name==account && (old==null || old.AwaitingNickname) };
         Execute("""
             INSERT INTO authors(account,body) VALUES($account,$body)
             ON CONFLICT(account) DO UPDATE SET body=excluded.body

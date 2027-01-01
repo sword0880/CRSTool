@@ -386,10 +386,15 @@
     <TextBlock DockPanel.Dock="Top" x:Name="VoiceScope" Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,0,0,8"/>
          <TextBlock DockPanel.Dock="Top" x:Name="VoiceNames" TextWrapping="Wrap" MaxHeight="63" TextTrimming="CharacterEllipsis"
                     Style="{DynamicResource UiBodyText}" Margin="0,0,0,4" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+         <Grid>
+         <ContentControl x:Name="VoiceHosted" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed"/>
+         <DockPanel x:Name="VoiceFallback">
          <TextBox DockPanel.Dock="Bottom" Height="92" Margin="0,5,0,0" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" IsReadOnly="True"
                   Text="{Binding SelectedItem.Source,ElementName=VoicePosts,Mode=OneWay}" AutomationProperties.Name="雪球原文摘录及链接"/>
          <DataGrid x:Name="VoicePosts" Style="{DynamicResource UiDenseDataGrid}" SelectionMode="Single"
                    AutomationProperties.Name="雪球观点与提及明细" SelectionChanged="VoicePostSelected"/>
+         </DockPanel>
+         </Grid>
    </DockPanel>
   </Border>
   <DockPanel x:Name="StatusBar" Grid.Row="1" Margin="0,8,0,0">

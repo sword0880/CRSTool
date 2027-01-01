@@ -34,6 +34,7 @@ public sealed partial class XueqiuBackgroundEntry
             if (jobId is PortfolioProbeJobId or AnonymousProbeJobId) return await ExecutePortfolioProbeAsync(jobId == AnonymousProbeJobId, proxy, token);
             if (jobId != WatchProtocol.LeadJobId) return new("Rejected");
 
+            await using var routeLease=await EnterTimelineAsync(token);
             var metrics = new CollectionMetrics();
             (Author Author, DateTimeOffset? LastComplete, AuthorBackfill? Backfill)[] sources;
             string? loginCookie;

@@ -170,6 +170,9 @@ internal partial class ScreeningPage
     {
         detailRequest?.Cancel();
         if (VoiceOverlay.Visibility != Visibility.Visible) return;
+        VoiceHosted.Content = null;
+        VoiceHosted.Visibility = Visibility.Collapsed;
+        VoiceFallback.Visibility = VoiceOpen.Visibility = Visibility.Visible;
         VoiceOverlay.Visibility = Visibility.Collapsed;
         VoicePosts.ItemsSource = null;
         VoiceNames.Text = VoiceScope.Text = VoiceHeading.Text = "";
@@ -220,9 +223,32 @@ internal partial class ScreeningPage
             }
             stock = detail;
         }
+        if (TryHostMentions(stock,current,days)) return;
+        VoiceScope.Text += " · 观点追踪扩展不可用或版本不兼容，显示本机只读明细";
         VoicePosts.ItemsSource = stock.Lines;
         VoicePosts.SelectedIndex = stock.People > 0 ? 0 : -1;
         VoiceNames.Text = stock.People == 0 ? "所选时段内未见追踪作者提及。" : stock.DetailHeading;
+    }
+
+    private bool TryHostMentions(VoiceStock stock, RunSummary current, int days)
+    {
+        if (TryFindResource("CRS.StockMentions.Host.v1") is not Func<string, FrameworkElement?> create) return false;
+        try
+        {
+            var json=System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Market=HongKong?"HK":"CN", stock.Stock.Code, current.RunId,
+                From=current.AsOf.AddDays(1-days), current.AsOf, Days=days,
+                Rows=stock.Lines.Select(r=>new {r.Account,r.Author,r.Time,r.Kind,r.Text,r.Url})
+            });
+            if(create(json) is not { } view) return false;
+            VoiceFallback.Visibility=VoiceOpen.Visibility=Visibility.Collapsed;
+            VoiceHosted.Content=view;
+            VoiceHosted.Visibility=Visibility.Visible;
+            VoiceNames.Text=stock.DetailHeading;
+            return true;
+        }
+        catch(Exception error) when(error is not OutOfMemoryException){return false;}
     }
 
     internal static bool IsVoiceSource(VoiceLine line) =>

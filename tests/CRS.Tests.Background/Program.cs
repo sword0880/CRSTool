@@ -181,6 +181,7 @@ if(args is ["--xueqiu-portfolio-probe"]){await XueqiuPortfolioProbeChecks.RunAsy
 if(args is ["--xueqiu-monitor"]){XueqiuLargeAuthorChecks.RunMonitorStates();return;}
 if(args is ["--xueqiu-large-authors"]){XueqiuLargeAuthorChecks.Run();return;}
 if(args is ["--xueqiu-frequency"]){await XueqiuTimelineChecks.RunConfiguredFrequencyAsync();return;}
+if(args is ["--xueqiu-nicknames"]){await XueqiuTimelineChecks.RunNicknamesAsync();return;}
 if(args is ["--xueqiu-timeline"]){await XueqiuLegacyMigrationChecks.RunAsync();await XueqiuTimelineChecks.RunAsync();return;}
 if(args is ["--xueqiu-backfill"]){await XueqiuTimelineChecks.RunBackfillAsync();return;}
 if(args is ["--storage-cold-start",var coldPackage]){await PipeCompatibilityChecks.RunAsync(coldPackage,includePlugins:true,seedDirectory:true,seedStorage:true);return;}

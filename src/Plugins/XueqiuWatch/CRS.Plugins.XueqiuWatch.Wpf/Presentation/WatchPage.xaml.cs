@@ -43,6 +43,15 @@ public partial class WatchPage : UserControl
         IsEnabled = false;
         InitializeComponent();
         Details.Configure(client, lifetime, RunAsync);
+        Resources["CRS.StockMentions.Create.v1"] = (Func<string,Action,FrameworkElement>)((json, open) =>
+            HistoricalMentions.Create(json,client,lifetime,open));
+        Resources["CRS.StockMentions.Live.v1"] = (Action<string>)(json =>
+        {
+            var item=HistoricalMentions.Parse(json);
+            MarketTabs.SelectedIndex=item.Market=="HK" ? 1 : 0;
+            StockSearch.Text=appliedStockSearch=item.Code.Split('.').First(s=>s.Length>0 && char.IsDigit(s[0]));
+            PeriodFilter.SelectedIndex=item.Days switch {7=>1,90=>2,365=>3,_=>0};
+        });
         PortfolioTabs.SelectedIndex = 0;
         ViewTabs.SelectedIndex = 0;
         PeriodFilter.DisplayMemberPath = nameof(ReviewPeriod.Label);

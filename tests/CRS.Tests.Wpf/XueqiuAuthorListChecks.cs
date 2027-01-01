@@ -257,7 +257,7 @@ internal static class XueqiuAuthorListChecks
                 workbook.Write(stream);
             }
             var mixed=AuthorExcelImport.Read(path,new HashSet<string>(),default);
-            if(mixed.UnnamedAccounts is not ["9000000002"] || mixed.Authors.Length!=2 || mixed.InvalidRows!=1)
+            if(mixed.Authors[0].AwaitingNickname || !mixed.Authors[1].AwaitingNickname || mixed.UnnamedAccounts is not ["9000000002"] || mixed.Authors.Length!=2 || mixed.InvalidRows!=1)
                 throw new Exception("手填同名 ID、缺名链接或公式未正确区分。");
         }
         finally { File.Delete(path); }

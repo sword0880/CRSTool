@@ -76,6 +76,18 @@ public sealed partial class BackgroundPluginCatalog(TimeSpan? lifecycleTimeout =
         if(System.Text.Encoding.UTF8.GetByteCount(result)>48000)throw new InvalidDataException("业务查询响应超限。");
         return result;
     }
+    public async Task<string> ReadViaJobRouteAsync(string plugin,string jobId,string payload,System.Net.IWebProxy? proxy,CancellationToken token)
+    {
+        EnsureResponsive();
+        if (!privateSessions.TryGetValue(plugin,out var session) || session is not IRoutedPrivateReadSession routed)
+            throw new ArgumentException("该版本不支持按计划线路查询。");
+        var result="";
+        await InvokeAsync(plugin,"PrivateData",async cancellation=>
+            result=await routed.ReadViaJobRouteAsync(jobId,payload,proxy,cancellation),token);
+        if(System.Text.Encoding.UTF8.GetByteCount(result)>48000) throw new InvalidDataException("私有资料响应超限。");
+        return result;
+    }
+
     public async Task<string> AccessPrivateDataAsync(string plugin, string payload, CancellationToken token)
     {
         EnsureResponsive();

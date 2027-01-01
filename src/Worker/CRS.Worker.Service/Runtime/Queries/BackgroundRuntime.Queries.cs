@@ -21,6 +21,7 @@ public sealed partial class BackgroundRuntime
         var ai = caller.Sid == AiGatewayWorkerRequestPolicy.WindowsServiceSid;
         var privateData = request.Command == WorkerProtocol.PrivatePluginData;
         if (privateData && (!caller.CanManage || ai)) return Reply("Forbidden");
+        string? routeNode=null;
         bool desktopResearch;
         BoundedWorkAdmission admission;
         await gate.WaitAsync(token);
@@ -31,6 +32,14 @@ public sealed partial class BackgroundRuntime
             if (maintenance) return Reply("Maintenance");
             if (request.PluginId is null || request.Payload is null || request.Payload.Length > 4096)
                 return Reply("InvalidRequest");
+            // 路线只能从同插件已登记的计划中读取。不能由客户端提供代理，也不能在 VPN 故障时回退直连。
+            if(privateData && request.JobId is { } routeJob)
+            {
+                var plan=repository.Plans().SingleOrDefault(p=>p.PluginId==request.PluginId && p.JobId==routeJob);
+                if(plan==null || !Jobs.Any(j=>j.PluginId==request.PluginId && j.Descriptor.JobId==routeJob &&
+                    j.Descriptor.SupportsVpn)) return Reply("JobUnavailable");
+                routeNode=plan.VpnNode;
+            }
             if (privateData ? !catalog.SupportsPrivateData(request.PluginId) : !catalog.SupportsQueries(request.PluginId))
                 return Reply("UnknownQuery");
 
@@ -74,6 +83,19 @@ public sealed partial class BackgroundRuntime
             using var aiDeadline = ai ? CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token) : null;
             aiDeadline?.CancelAfter(TimeSpan.FromSeconds(8));
             var execution = aiDeadline?.Token ?? cancellation.Token;
+            if(privateData && request.JobId is { } readJob)
+            {
+                System.Net.IWebProxy? route=null;
+                if(!string.IsNullOrEmpty(routeNode))
+                {
+                    if(Vpn==null) return Reply("VpnUnavailable");
+                    try { route=(await Vpn.OpenAsync(routeNode,null,true,execution)).ToProxy(); }
+                    catch(WorkerVpnException) { return Reply("VpnUnavailable"); }
+                }
+                var data=await catalog.ReadViaJobRouteAsync(request.PluginId,readJob,request.Payload,route,execution);
+                execution.ThrowIfCancellationRequested();
+                return Reply("Ok",data);
+            }
             var result = privateData
                 ? await catalog.AccessPrivateDataAsync(request.PluginId, request.Payload, execution)
                 : await catalog.QueryAsync(request.PluginId, request.Payload, execution);

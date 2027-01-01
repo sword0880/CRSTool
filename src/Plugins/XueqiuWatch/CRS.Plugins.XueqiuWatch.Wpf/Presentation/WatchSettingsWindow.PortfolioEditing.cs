@@ -94,11 +94,11 @@ internal partial class WatchSettingsWindow
         return null;
     }
 
-    private void MergeManaged(PortfolioHeader saved)
+    private void MergeManaged(PortfolioHeader saved, bool refresh = true)
     {
         var index = Array.FindIndex(managed, h => h.Symbol == saved.Symbol);
         if (index < 0) managed = [saved, .. managed];
         else managed[index] = saved;
-        FilterManaged();
+        if (refresh) FilterManaged();
     }
 }

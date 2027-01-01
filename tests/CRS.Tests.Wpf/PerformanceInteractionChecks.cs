@@ -8,9 +8,35 @@ using LiveChartsCore.SkiaSharpView;
 
 internal static class PerformanceInteractionChecks
 {
+    private static void CheckDashboardReturn()
+    {
+        var from=new DateOnly(2025,12,31);
+        var end=new DateOnly(2026,2,3);
+        var source=new PerformanceSource("fixture","1");
+        ValuationSnapshot Nav(DateOnly day,decimal cash)=>new(day.ToString(), "A",
+            new DateTimeOffset(day.ToDateTime(new TimeOnly(23,0)),TimeSpan.Zero),day,ValuationMoment.EndOfDay,
+            [new("Cash","USD",cash)],source,PerformanceQuality.Verified,cash,"USD",true,true);
+        var data=new PerformanceData {Accounts=[new("A","IBKR","合成","USD",from)],
+            Valuations=[Nav(from,100),Nav(end,110),Nav(end.AddDays(1),500)],
+            Coverage=[new("A",from,end,true,source,ExplainedProfit:10,Currency:"USD",Reviewed:true,IncomeComplete:true,CostsComplete:true)]};
+        if(DashboardReturn.Read(data with {Coverage=[data.Coverage[0] with{ExplainedProfit=null}]},end,default).Rate!=null)
+            throw new Exception("没有独立底稿的重建收益不得作为正式值");
+        var verified=DashboardReturn.Read(data,end,default);
+        if(verified.Rate!=0.1m || !verified.Period.Contains("USD"))throw new Exception("正式收益率口径错误 "+verified);
+        if(DashboardReturn.Read(data with{Coverage=[]},end,default).Rate!=null ||
+           DashboardReturn.Read(data with{Valuations=[Nav(end,110)]},end,default).Rate!=null ||
+           DashboardReturn.Read(data with{Accounts=[..data.Accounts,new("B","FUTU","缺失","HKD",from)]},end,default).Rate!=null)
+            throw new Exception("估值缺口不能显示正式收益率");
+        var result=PerformanceCalculator.Calculate(data,new(["A"],from,end,"USD"));
+        if(DashboardReturn.FromResult(result with { Metrics=[new("Twr","估算",0.1m,"比例",PerformanceQuality.Estimated,"")] },"",end).Rate!=null ||
+           !DashboardReturn.FromResult(result with { Issues=[new("FX_MISSING","","","","","")] },"",end).Problem.Contains("汇率"))
+            throw new Exception("估算或汇率异常未进入待核");
+    }
+
     /// <summary>检查真实页面模型的边界、历史参数、取消和锁后清理，不访问用户真实资料。</summary>
     internal static async Task RunAsync()
     {
+        CheckDashboardReturn();
         await CheckAccountOverviewAsync();
         await CheckAnnualAssetsAsync();
         var cases=new Cases();var interaction=new Interaction();var shell=new ShellViewModel(new FakeUseCases(),interaction,performance:cases,documentPassword:()=>"Synthetic-Encrypted-Password");var vm=shell.Performance;

@@ -17,6 +17,8 @@ public sealed record Author(string Account, string Name, string Note = "", bool 
     public string? Group { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public AuthorPriority? Priority { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AwaitingNickname { get; init; }
 }
 
 public sealed record Security(string Market, string Code, string Name, string Industry)

@@ -258,7 +258,7 @@ public partial class MainWindow
     }
     private async Task<PluginHotSwapResult> TryApplyHotPluginAsync(string id, CancellationToken token)
     {
-        bool Idle() => !forceClose && activeHostedPluginId != id &&
+        bool Idle() => !forceClose && activeHostedPluginId != id && !(id==WatchPlugin && showingMentions) &&
             DataContext is ShellViewModel { State.IsIdle: true } && !OwnedWindows.Cast<System.Windows.Window>().Any(window => window.IsVisible);
         if (plugins is null || !Idle()) return new(PluginHotSwapState.Deferred, "新版已下载，离开插件页面并完成当前操作后自动应用。");
         hotSwitchingPluginId = id;

@@ -5,14 +5,14 @@ internal static class XueqiuPrivateDataChecks
 {
     public static async Task RunAsync(BackgroundPipeClient client, string data, CancellationToken token)
     {
-        async Task<WatchReply> Send(WatchRequest request)
+        async Task<WatchReply> Send(WatchRequest request, string? route = null)
         {
             var payload = WatchProtocol.Encode(request);
             BackgroundResponse response;
             while (true)
             {
                 response = await client.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(),
-                    WorkerProtocol.PrivatePluginData, WatchProtocol.PluginId, Payload: payload), token);
+                    WorkerProtocol.PrivatePluginData, WatchProtocol.PluginId, JobId:route, Payload: payload), token);
                 if (response.Code is not ("RateLimited" or "Busy" or "PluginBusy")) break;
                 await Task.Delay(250, token);
             }
@@ -25,6 +25,8 @@ internal static class XueqiuPrivateDataChecks
         Require(publicReply.Code != "Ok" && publicReply.Payload is null, "private records cannot be read through public query");
 
         await CheckLeadPlanAsync(client, token);
+        var lookup = await Send(new("author-nickname",new(Account:"9000000998")), WatchProtocol.LeadJobId);
+        Require(lookup.Error?.Contains("登录") == true && lookup.Authors == null, "线路私有查询无登录不联网");
         Require((await Send(new("leads"))).Leads is { Total: 0 } initialLeads &&
             initialLeads.Authors.Length == WatchProtocol.InitialAuthors.Count,
             "作者动态线索通过私有管道读取");
@@ -78,7 +80,7 @@ internal static class XueqiuPrivateDataChecks
         Require((await Send(new("opinion-save", Opinion: changed, ChangeId: Guid.NewGuid()))).Error is null, "correct saved opinion");
         Require((await Send(new("opinion-save", Opinion: changed, ChangeId: Guid.NewGuid()))).Error is not null, "reject stale revision");
         Require((await Send(new("overview"))).Overview!.Stocks is [{ Bullish: 2, Bearish: 0 }], "corrected matrix");
-        await XueqiuPostBodyChecks.RunAsync(Send, first.Account, $"https://xueqiu.com/{first.Account}/181");
+        await XueqiuPostBodyChecks.RunAsync(request => Send(request), first.Account, $"https://xueqiu.com/{first.Account}/181");
 
         var archive = new WatchRequest("author-save", Author: second with { Active = false, Archived = true }, ChangeId: Guid.NewGuid());
         Require((await Send(archive)).Error is null && (await Send(archive)).Error is null, "author removal and exact replay");

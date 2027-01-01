@@ -70,7 +70,11 @@ public partial class MainWindow : FluentWindow
         pageProvider = new(shell);
         Navigation.SetPageProviderService(pageProvider);
         InitializeAiAssistant(shell);
-        shell.NavigateRequested += page => Navigate(page);
+        shell.NavigateRequested += page =>
+        {
+            if (page == "worker-health") _ = NavigateWorkerHealthAsync();
+            else Navigate(page);
+        };
         if(startWorkspace)Loaded += (_, _) => Navigate("dashboard"); Closing += OnClosing;
         // 子菜单也要接回普通页面，避免插件遮罩挡住切换后的业务内容。
         foreach(var item in NavigationEntries().Where(x=>x.TargetPageType is not null)) item.Click+=(_,_)=>HidePlugin();
@@ -187,6 +191,37 @@ public partial class MainWindow : FluentWindow
             SetValue(DesktopStartupDetailProperty, runningApp.StartupDetail);
         }
     }
+    private const string WatchPlugin = "crs.xueqiu-watch";
+    private const string WatchRoute = WatchPlugin + ":opinions";
+    private bool showingMentions;
+
+    // 宿主按当前路由获取能力。只传递已按批次裁剪的快照，不把另一个插件的类型放入合约。
+    private System.Windows.FrameworkElement? OpenMentionView(string snapshot)
+    {
+        if (forceClose || showingMentions || hotSwitchingPluginId == WatchPlugin ||
+            activeHostedPluginId != "crs.equity-research") return null;
+        var page = plugins?.Pages.SingleOrDefault(p=>p.Route == WatchRoute);
+        if (page == null) return null;
+        var provider = page.Contribution.CreateView();
+        if (provider.Resources["CRS.StockMentions.Create.v1"] is not
+            Func<string, Action, System.Windows.FrameworkElement> build) return null;
+        var content = build(snapshot, () =>
+        {
+            if (!showingMentions || forceClose || hotSwitchingPluginId == WatchPlugin) return;
+            var current = plugins?.Pages.SingleOrDefault(p=>p.Route == WatchRoute);
+            if (current == null) return;
+            var live = current.Contribution.CreateView();
+            if (live.Resources["CRS.StockMentions.Live.v1"] is not Action<string> select) return;
+            select(snapshot);
+            ShowHostedPage(live, WatchPlugin);
+            var item = pluginItems.FirstOrDefault(i=>Equals(i.Tag, WatchRoute));
+            if (item != null) SetActiveNavigationItem(item);
+        });
+        showingMentions = true;
+        content.Unloaded += (_,_)=>showingMentions=false;
+        return content;
+    }
+
     private void RegisterHostedPluginNavigation(CRS.PluginHost.HostedPage page)
     {
         if (!page.Contribution.ShowInNavigation) return;
@@ -221,6 +256,8 @@ public partial class MainWindow : FluentWindow
                     view.Resources["CRS.Preferences.Read.v1"] = (Func<string,CancellationToken,Task<string?>>)preferences.ReadAsync;
                     view.Resources["CRS.Preferences.Write.v1"] = (Func<string,string,CancellationToken,Task>)preferences.WriteAsync;
                 }
+                if (pluginId == "crs.equity-research")
+                    view.Resources["CRS.StockMentions.Host.v1"] = (Func<string,System.Windows.FrameworkElement?>)OpenMentionView;
                 ShowHostedPage(view, pluginId);
                 Composition.DesktopComposition.Log.LogDebug("插件页面已打开 插件={Plugin:l} 耗时毫秒={ElapsedMs}",
                     DesktopDiagnostics.PluginId(pluginId), opening.ElapsedMilliseconds);

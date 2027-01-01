@@ -35,6 +35,8 @@
       <TextBlock Text="{Binding Performance.AccountBrokerSummary}" TextWrapping="Wrap" Margin="0,6,0,0"/>
       <TextBlock Text="{Binding Performance.DashboardCoverage}" Style="{StaticResource UiHintText}" TextWrapping="Wrap"/>
       <TextBlock x:Name="DashboardFigures" Text="{Binding Performance.DashboardFigures}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+      <TextBlock Text="{Binding Performance.DashboardYield}" FontWeight="SemiBold" Margin="0,8,0,0"/>
+      <TextBlock Text="{Binding Performance.DashboardPeriod}" Style="{StaticResource UiHintText}" TextWrapping="Wrap"/>
      </StackPanel>
     </Border>
     <Border Grid.Column="1" Style="{StaticResource Card}" Margin="4,0,0,0">
@@ -52,6 +54,19 @@
      </StackPanel>
     </Border>
    </Grid>
+   <WrapPanel Margin="0,0,0,10">
+    <TextBlock Text="待处理与状态" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+    <Button Content="{Binding Performance.DashboardProblem}" Command="{Binding NavigateCommand}" CommandParameter="performance" Padding="8,4">
+     <Button.Style><Style TargetType="Button" BasedOn="{StaticResource UiGhostButton}"><Style.Triggers>
+      <DataTrigger Binding="{Binding Performance.DashboardProblem}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+      <DataTrigger Binding="{Binding Performance.Available}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+     </Style.Triggers></Style></Button.Style>
+    </Button>
+    <Button Content="{Binding IssueCount}" ContentStringFormat="税务待核 {0} 项" Command="{Binding OpenDetailCommand}" CommandParameter="review"
+            Visibility="{Binding HasResult, Converter={StaticResource BooleanVisibility}}" Style="{StaticResource UiGhostButton}" Padding="8,4"/>
+    <Button x:Name="WorkerAttention" Command="{Binding NavigateCommand}" CommandParameter="worker-health"
+            Style="{StaticResource UiGhostButton}" Padding="8,4"/>
+   </WrapPanel>
    <TextBlock Text="正在读取年度结果……" Style="{StaticResource Subtitle}"
               Visibility="{Binding IsReading, Converter={StaticResource BooleanVisibility}}" AutomationProperties.LiveSetting="Polite"/>
    <Border Style="{StaticResource Card}" Margin="0,0,0,16"

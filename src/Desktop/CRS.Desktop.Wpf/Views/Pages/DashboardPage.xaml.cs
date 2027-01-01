@@ -12,6 +12,8 @@ public partial class DashboardPage : Page
         model = shell.Dashboard;
         InitializeComponent();
         DataContext = model;
+        WorkerAttention.SetBinding(ContentControl.ContentProperty,new System.Windows.Data.Binding("AttentionLabel"){Source=shell.StatusBar});
+        WorkerAttention.SetBinding(ToolTipProperty,new System.Windows.Data.Binding("AttentionDetail"){Source=shell.StatusBar});
         Loaded += async (_, _) =>
         {
             shell.History.RecentTasksRefreshed += OnRecentTasksRefreshed;

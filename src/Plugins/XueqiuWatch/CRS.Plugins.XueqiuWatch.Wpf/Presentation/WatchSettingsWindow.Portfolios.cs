@@ -54,7 +54,7 @@ internal partial class WatchSettingsWindow
         ManageList.ItemsSource = result;
         foreach (var item in result.Where(x=>selected.Contains(x.Symbol))) ManageList.SelectedItems.Add(item);
         if (offset.HasValue && selected.Count>0) Scroller(ManageList)?.ScrollToVerticalOffset(offset.Value);
-        ManageCount.Text = $"共 {result.Length} 个";
+        UpdateSelectionSummary();
         ArchiveSelected.Visibility = ConfirmSelected.Visibility = Visible(!archived);
         RestoreArchived.Visibility = DeleteArchived.Visibility = Visible(archived);
         ManageHint.Text = archived ? "选择一个已归档组合可恢复跟踪或永久删除。永久删除会清除本地历史。"
@@ -166,24 +166,50 @@ internal partial class WatchSettingsWindow
         if (rows.Length == 0) throw new ArgumentException("请先勾选需要添加的组合。");
         var added = 0;
         LocateSymbol = null;
-        foreach (var row in rows)
+        var processed = 0;
+        var canSync = false;
+        try
         {
-            Feedback.Text = $"正在排队，已添加 {added} / {rows.Length} 个组合。";
-            var reply = await client.PortfoliosAsync(new(row.Symbol, "preview", Group: row.Group), lifetime);
-            if (reply.Created) { added++; PortfoliosChanged = true; }
+            foreach (var row in rows)
+            {
+                Feedback.Text = $"已处理 {processed} / {rows.Length} 个组合。";
+                var reply = await client.PortfoliosAsync(new(row.Symbol, "preview", Group: row.Group), lifetime);
+                var header = reply.Items.Single(h => h.Symbol == row.Symbol);
+                // 按回执更新，断线后只重试尚未确认的行。
+                var index = Array.IndexOf(pendingImport, row);
+                pendingImport[index] = row with { Selected = false, Result = reply.Created ? "已添加预览" : "已存在" };
+                processed++;
+                if (reply.Created) { added++; PortfoliosChanged = true; }
+                canSync |= reply.Created && reply.RestrictedUntil == null;
+                MergeManaged(header, refresh:false);
+            }
+        }
+        finally
+        {
+            FilterManaged();
+            ImportPreview.Items.Refresh();
+            ImportSummary.Text = $"本次已处理 {processed} 行 · 未确认 {rows.Length-processed} 行，重试仅提交勾选的有效行";
         }
         ResetPortfolioImport();
-        await LoadManagedPortfoliosAsync();
-        if (added > 0) await client.RequestPortfolioSyncAsync(lifetime);
+        if (canSync) await client.RequestPortfolioSyncAsync(lifetime);
         Feedback.Text = $"已添加 {added} 个预览，跳过 {rows.Length - added} 个已有组合。后台分批核对，请稍后刷新。";
     });
+
+    private void UpdateSelectionSummary()
+    {
+        var count = ManageList.SelectedItems.Count;
+        var ready = ManageList.SelectedItems.OfType<PortfolioHeader>().Count(h => h.State == "预览");
+        ManageCount.Text = $"共 {ManageList.Items.Count} 个" +
+            (count == 0 ? "" : $" · 已选 {count}" + (ready == 0 ? "" : $" · 可跟踪 {ready}"));
+        ConfirmSelected.IsEnabled = !ArchivedScope && ready > 0;
+    }
 
     private void OnManagedSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         EditSelected.IsEnabled = ManageList.SelectedItems.Count == 1;
         EditSelected.Content = ArchivedScope ? "查看" : "编辑";
         MoveSelected.IsEnabled = !ArchivedScope && ManageList.SelectedItems.Count != 0;
-        ConfirmSelected.IsEnabled = ManageList.SelectedItems.OfType<PortfolioHeader>().Any(row => row.State == "预览");
+        UpdateSelectionSummary();
         var single = ManageList.SelectedItems.Count == 1 ? ManageList.SelectedItem as PortfolioHeader : null;
         ArchiveSelected.IsEnabled = single?.State is "跟踪中" or "已暂停";
         RestoreArchived.IsEnabled = DeleteArchived.IsEnabled = single?.State == "已归档";
@@ -238,13 +264,20 @@ internal partial class WatchSettingsWindow
         if (ready.Length == 0) throw new ArgumentException("请选择已读取并核对过主理人的预览。");
         if (MessageBox.Show(this, $"是否对所选的 {ready.Length} 个就绪预览开启长期跟踪？其余状态的组合不变。",
             "确认跟踪", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        foreach (var h in ready)
+        try
         {
-            await client.PortfoliosAsync(new(h.Symbol, "follow", h.Revision), lifetime);
-            PortfoliosChanged = true;
+            foreach (var h in ready)
+            {
+                var reply = await client.PortfoliosAsync(new(h.Symbol, "follow", h.Revision), lifetime);
+                var saved = reply.Items.Single(row => row.Symbol == h.Symbol);
+                if (saved.State != "跟踪中" || saved.Revision == h.Revision)
+                    throw new InvalidOperationException("跟踪状态需刷新核对。");
+                MergeManaged(saved, refresh:false);
+                PortfoliosChanged = true;
+            }
         }
+        finally { FilterManaged(); }
         await client.RequestPortfolioSyncAsync(lifetime);
-        await LoadManagedPortfoliosAsync();
         Feedback.Text = $"已开启 {ready.Length} 个组合的长期跟踪。";
     });
 }

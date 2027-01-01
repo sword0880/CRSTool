@@ -9,6 +9,12 @@ public partial class PerformanceViewModel
 {
     // 概览只保留日期和币种分组，避免把账户别名或原始金额绑定到隐藏控件。
     private PerformanceAccountOverviewTotal[] dashboardTotals = [];
+    private DashboardReturn? dashboardReturn;
+    public string DashboardYield => dashboardReturn?.Rate is { } rate
+        ? dashboardRevealed ? $"年初至今 · 精确 TWR {rate:P2}" : "年初至今 · 精确 TWR ••••••"
+        : "年初至今 · 暂无正式收益率";
+    public string DashboardPeriod => dashboardReturn?.Period ?? "";
+    public string DashboardProblem => dashboardReturn?.Problem ?? "账户资料未确认";
     private bool dashboardRevealed;
     private int dashboardRead;
     [ObservableProperty] private string dashboardCoverage = "暂无账户快照";
@@ -41,7 +47,7 @@ public partial class PerformanceViewModel
             : $"共 {data.Accounts.Length} 个账户 · {string.Join(" · ", brokers)}";
     }
 
-    private bool HasDashboardFigures() => !closed && dashboardTotals.Length > 0;
+    private bool HasDashboardFigures() => !closed && (dashboardTotals.Length > 0 || dashboardReturn?.Rate != null);
 
     [RelayCommand(CanExecute = nameof(HasDashboardFigures))]
     private void ToggleDashboardAmounts()
@@ -56,12 +62,16 @@ public partial class PerformanceViewModel
         dashboardRead++;
         dashboardRevealed = false;
         dashboardTotals = [];
+        dashboardReturn = null;
         DashboardCoverage = "暂无账户快照";
         NotifyDashboard();
     }
 
     private void NotifyDashboard()
     {
+        OnPropertyChanged(nameof(DashboardYield));
+        OnPropertyChanged(nameof(DashboardPeriod));
+        OnPropertyChanged(nameof(DashboardProblem));
         OnPropertyChanged(nameof(DashboardAction));
         OnPropertyChanged(nameof(DashboardFigures));
         ToggleDashboardAmountsCommand.NotifyCanExecuteChanged();

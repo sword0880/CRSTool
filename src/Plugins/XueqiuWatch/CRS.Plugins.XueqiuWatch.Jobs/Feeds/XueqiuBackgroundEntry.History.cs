@@ -81,7 +81,7 @@ public sealed partial class XueqiuBackgroundEntry
                     requested++;
                 }
                 finally { gate.Release(); }
-                using (metrics.History.Measure()) return await reader.ReadTimelineAsync(account, page, cancellation);
+                using (metrics.History.Measure()) return await ReadNamedTimelineAsync(reader,account,page,cancellation);
             }
         }
     }

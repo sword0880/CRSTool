@@ -223,7 +223,7 @@ public sealed partial class XueqiuBackgroundEntry
                     requestedPages++;
                 }
                 finally { gate.Release(); }
-                using (metrics.Live.Measure()) return await reader.ReadTimelineAsync(account, page, cancellation);
+                using (metrics.Live.Measure()) return await ReadNamedTimelineAsync(reader,account,page,cancellation);
             }
 
             async Task<bool> IsAuthorActiveAsync(string account, CancellationToken cancellation)

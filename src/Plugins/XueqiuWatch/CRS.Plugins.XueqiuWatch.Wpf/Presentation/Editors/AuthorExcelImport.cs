@@ -54,7 +54,7 @@ internal static class AuthorExcelImport
                 if(seen.Contains(id)){duplicates++;continue;}
                 var display=WatchInput.Text(ReadText(name),40);
                 var author=new Author(id,display.Length==0?id:display,WatchInput.Text(ReadText(note),80))
-                    {Group=WatchInput.Text(ReadText(group),WatchProtocol.AuthorGroupMaxLength)};
+                    {Group=WatchInput.Text(ReadText(group),WatchProtocol.AuthorGroupMaxLength),AwaitingNickname=display.Length==0};
                 seen.Add(id);
                 authors.Add(author);
                 if(display.Length==0) unnamed.Add(id);
