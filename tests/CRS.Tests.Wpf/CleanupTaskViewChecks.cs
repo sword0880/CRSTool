@@ -22,7 +22,7 @@ internal static class CleanupTaskViewChecks
         Exception? failure=null;
         var thread=new Thread(()=>
         {
-            var app=new Application();
+            var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
             app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ThemesDictionary{Theme=Wpf.Ui.Appearance.ApplicationTheme.Light});
             app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
             app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("pack://application:,,,/CRS.Desktop.Wpf;component/Styles/BrandPalette.xaml")});
@@ -30,15 +30,35 @@ internal static class CleanupTaskViewChecks
             using var stop=new CancellationTokenSource();var pipe="CRS.CleanupTaskView."+Guid.NewGuid().ToString("N");
             var control=new Control();var server=new BackgroundPipeServer(control,pipe).RunAsync(stop.Token);
             var gateway=new CleanupTaskModelChecks.Gateway();var shell=new ShellViewModel(new FakeUseCases(),new SilentInteraction(),new Settings(),cleanup:gateway,workerClient:new(pipe));
-            var window=new MainWindow(shell,false);Directory.CreateDirectory(directory);
+            var window=new MainWindow(shell,false,()=>null,_=>{});Directory.CreateDirectory(directory);
             window.Loaded+=async(_,_)=>
             {
                 try{shell.StatusBar.Start(stop.Token);await VerifyAsync(window,shell,gateway,directory,pipe,control);}
-                catch(Exception error){failure=error;}
-                finally{window.Close();}
+                catch(Exception error){failure=error;Console.Error.WriteLine(error);}
+                finally
+                {
+                    // 先停止轮询并在 STA 消息循环内等待窗口和管道收尾，再允许 WPF 关闭。
+                    try
+                    {
+                        shell.StatusBar.Stop();
+                        shell.Settings!.Cleanup.StopTaskMonitoring();
+                        stop.Cancel();
+                        foreach(var child in app.Windows.OfType<Window>().Where(x=>x!=window).ToArray())
+                            if(child.IsLoaded) child.Close();
+                        window.Close();
+                        await window.CloseCleanup.WaitAsync(TimeSpan.FromSeconds(10));
+                        try { await server.WaitAsync(TimeSpan.FromSeconds(10)); }
+                        catch(OperationCanceledException) when(server.IsCanceled) { }
+                        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                        if(app.Windows.Count!=0 || !server.IsCompleted)
+                            throw new Exception("窗口或测试管道未完成关闭。");
+                        Console.WriteLine("PASS 窗口、管道及调度器收尾");
+                    }
+                    catch(Exception error){failure??=error;Console.Error.WriteLine(error);}
+                    finally{app.Shutdown();}
+                }
             };
             app.Run(window);
-            stop.Cancel();try{server.GetAwaiter().GetResult();}catch(OperationCanceledException){}
         });
         thread.SetApartmentState(ApartmentState.STA);thread.Start();thread.Join();
         if(failure is not null)throw new InvalidOperationException("后台清理任务界面验收失败。",failure);
@@ -180,13 +200,16 @@ internal static class CleanupTaskViewChecks
         public volatile BackgroundTaskActivityRow? Running;
         public Task<BackgroundResponse> HandleAsync(BackgroundRequest request,BackgroundCaller caller,CancellationToken token)
         {
-            var now=CRS.Timing.BeijingClock.Now;
+            var sample=Running;
+            // 合成快照使用同一观察时间，不将 IPC 排队和渲染耗时计入模拟任务。
+            var now=sample?.RunnerContactAt??CRS.Timing.BeijingClock.Now;
             return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,"Ok",
-                Health:new("Running",now,now,123,new(4,0,0,12,0,0),[]),History:[],Plugins:[],TaskActivity:Running is {} row ? new(now,[row],1,0,0) : new(now,[],0,0,0)));
+                Health:new("Running",now,now,123,new(4,0,0,12,0,0),[]),History:[],Plugins:[],TaskActivity:sample is {} row ? new(now,[row],1,0,0) : new(now,[],0,0,0)));
         }
     }
     private static void Capture(Window window,string path)
     {
+        Console.WriteLine($"正在验证 {Path.GetFileName(path)}");
         window.UpdateLayout();var bitmap=new RenderTargetBitmap((int)window.ActualWidth,(int)window.ActualHeight,96,96,PixelFormats.Pbgra32);bitmap.Render(window);
         var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using var stream=File.Create(path);encoder.Save(stream);
     }
