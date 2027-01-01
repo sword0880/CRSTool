@@ -1,0 +1,83 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <!-- 只由概念验收入口加载。系统高对比度字典仍在本字典之后合并。 -->
+ <SolidColorBrush x:Key="BrandAccentBrush" Color="#194AFB"/>
+ <SolidColorBrush x:Key="BrandAccentDarkBrush" Color="#143EC7"/>
+ <SolidColorBrush x:Key="BrandAccentSoftBrush" Color="#F0F4FF"/>
+ <SolidColorBrush x:Key="BrandAccentPaleBrush" Color="#EAF0FF"/>
+ <SolidColorBrush x:Key="BrandPressedSurfaceBrush" Color="#E7EEFF"/>
+ <SolidColorBrush x:Key="BrandPortfolioBrush" Color="#315FE6"/>
+ <SolidColorBrush x:Key="BrandBenchmarkBrush" Color="#75849B"/>
+ <SolidColorBrush x:Key="BrandTextPrimaryBrush" Color="#15161A"/>
+ <SolidColorBrush x:Key="BrandTextHintBrush" Color="#5B616E"/>
+ <SolidColorBrush x:Key="BrandBorderBrush" Color="#E2E5EB"/>
+ <SolidColorBrush x:Key="BrandBorderStrongBrush" Color="#315FE6"/>
+ <SolidColorBrush x:Key="BrandSurfaceAltBrush" Color="#F6F7F9"/>
+ <LinearGradientBrush x:Key="ConceptPane" StartPoint="0,0" EndPoint="1,0.2">
+  <GradientStop Color="#FBF9F7" Offset="0"/>
+  <GradientStop Color="#F6F6FB" Offset="1"/>
+ </LinearGradientBrush>
+ <Style TargetType="TabItem" BasedOn="{StaticResource UiWorkspaceTab}">
+  <Setter Property="Margin" Value="0,2,4,6"/>
+  <Setter Property="Padding" Value="10,5"/>
+  <Setter Property="Foreground" Value="{DynamicResource BrandTextHintBrush}"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="TabItem">
+     <Border x:Name="Tab" CornerRadius="7" Padding="{TemplateBinding Padding}" Background="Transparent"
+             BorderThickness="1" BorderBrush="Transparent">
+      <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tab" Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/></Trigger>
+      <Trigger Property="IsSelected" Value="True">
+       <Setter TargetName="Tab" Property="Background" Value="{DynamicResource BrandSurfaceAltBrush}"/>
+       <Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
+       <Setter TargetName="Tab" Property="TextElement.FontWeight" Value="SemiBold"/>
+      </Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".65"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+ <Style x:Key="MetricValue" TargetType="TextBlock">
+  <Setter Property="Foreground" Value="{DynamicResource BrandTextPrimaryBrush}"/>
+  <Setter Property="FontFamily" Value="{DynamicResource UiNumberFont}"/>
+  <Setter Property="FontSize" Value="28"/>
+  <Setter Property="FontWeight" Value="SemiBold"/>
+  <Setter Property="Margin" Value="0,6,0,2"/>
+ </Style>
+ <Style x:Key="MetricButton" TargetType="Button" BasedOn="{StaticResource BrandButton}">
+  <Setter Property="Background" Value="{DynamicResource BrandCanvasBrush}"/>
+  <Setter Property="Padding" Value="12,8"/>
+  <Setter Property="Margin" Value="4,0"/>
+  <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+  <Setter Property="BorderThickness" Value="1"/>
+  <Setter Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/>
+ </Style>
+ <DataTemplate x:Key="ConceptHighlight">
+  <Border BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="1" CornerRadius="12"
+          Padding="12,8" Margin="4,4,4,8" ToolTip="{Binding Explanation}">
+   <StackPanel>
+    <TextBlock Foreground="{DynamicResource BrandTextHintBrush}" TextWrapping="Wrap" FontSize="12">
+     <Run Text="{Binding Name,Mode=OneWay}"/> · <Run Text="{Binding Quality,Mode=OneWay}"/>
+    </TextBlock>
+    <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,4,0,0">
+     <TextBlock Text="{Binding Headline}" Typography.NumeralAlignment="Tabular" Margin="0"
+                FontSize="{DynamicResource ConceptAmountSize}">
+      <TextBlock.Style>
+       <Style TargetType="TextBlock" BasedOn="{StaticResource MetricValue}">
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding Direction}" Value="1"><Setter Property="Foreground" Value="{DynamicResource BrandGainBrush}"/></DataTrigger>
+         <DataTrigger Binding="{Binding Direction}" Value="-1"><Setter Property="Foreground" Value="{DynamicResource BrandLossBrush}"/></DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </TextBlock.Style>
+     </TextBlock>
+    </Viewbox>
+   </StackPanel>
+  </Border>
+ </DataTemplate>
+</ResourceDictionary>

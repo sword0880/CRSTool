@@ -60,6 +60,11 @@ public partial class MainWindow
     private void SetActiveNavigationItem(NavigationViewItem item)
     {
         activeNavigationItem=item;
+        // 只读菜单文案，避免把文件路径、账户名或原始路由写入标题栏。
+        var group = Navigation.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(x => x.MenuItems.Contains(item));
+        var label = item.Content as string ?? string.Empty;
+        CurrentNavigationPath.Text = group?.Content is string parent && label.Length > 0
+            ? $"{parent}  ›  {label}" : label;
         foreach(var entry in NavigationEntries())
             entry.IsActive=ReferenceEquals(entry,item) || !Navigation.IsPaneOpen && entry.MenuItems.Contains(item);
     }

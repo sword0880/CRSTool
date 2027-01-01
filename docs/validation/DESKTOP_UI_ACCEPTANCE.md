@@ -1,4 +1,21 @@
-# Desktop 界面验收 · 2026-12-28
+# Desktop 界面验收
+
+## 原生概念稿与标题栏路径
+
+2027-01-01 使用真实 WPF 主窗口和合成模型，未连接个人保险库和后台服务。[绩效 1280×880](desktop-ui/wpf-concept/performance-1280.png) · [概览 1040×700](desktop-ui/wpf-concept/dashboard-1040.png) · [交易与当前路径 1040×700](desktop-ui/wpf-concept/trades-1040.png)。
+
+- 默认样式下，11 条工作区路由分别切换两个尺寸，检查标题栏路径、命中和高度。折叠菜单检查覆盖分类路径、顶栏菜单让位、无归属页面清空旧路径、返回内置页面恢复。
+- 概念样式只由测试入口加载。三页均在两个尺寸下呈现，并向本进程的窗口发送 120、144、96 DPI 消息，核对坐标变换、图表和详情。绩效与交易还核对系统画刷覆盖和侧栏 UI Automation，交易表验证 32 行 12 列。没有切换全机显示设置。
+- 初版最小窗口曾把图表压到验收下限以下。调整指标字号和曲线行最小高度后通过。小窗账户表保留纵向滚动。物理多显示器、实际读屏、所有异常状态与其他页面仍按[清单](../architecture/WPF_DESIGN_COVERAGE.md)复核。
+
+```powershell
+dotnet run --project tests/CRS.Tests.Wpf -c Release -- --fintrack-concept artifacts/wpf-concept
+dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --workspace-ui artifacts/wpf-priority/workspace-ui
+dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --compact-navigation artifacts/wpf-priority/compact-navigation
+pwsh -NoProfile -File tests/Test-WpfDesignCoverage.ps1
+```
+
+## 2026-12-28 验收记录
 
 [设计计划](../architecture/DESKTOP_REDESIGN_PLAN.md) · [视觉规范](../implementation/BRAND_VISUAL_SYSTEM.md) · [桌面实现](../implementation/DESKTOP_UI.md)
 

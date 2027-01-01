@@ -18,9 +18,12 @@ using CRS.Domain.Performance;
 /// <summary>显示真实主窗体，跳过个人保险库与后台连接，使用可复核的合成数据。</summary>
 internal static partial class WorkspaceWindowChecks
 {
-    internal static async Task RunAsync(string directory, bool checkDisplay = false)
+    internal static async Task RunAsync(string directory, bool checkDisplay = false, bool concept = false)
     {
         Directory.CreateDirectory(directory);
+        if (concept)
+            Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary
+                { Source = new Uri("pack://application:,,,/CRS.Tests.Wpf;component/FintrackConcept.xaml") });
         Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(
             ((SolidColorBrush)Application.Current.FindResource("BrandAccentBrush")).Color,
             Wpf.Ui.Appearance.ApplicationTheme.Light);
@@ -39,10 +42,13 @@ internal static partial class WorkspaceWindowChecks
         if (checkDisplay) { window.Width = 1040; window.Height = 700; }
         window.Show();
         window.IsNavigationExpanded = true;
+        if (concept && !SystemParameters.HighContrast)
+            ((Control)window.FindName("Navigation")).SetResourceReference(Control.BackgroundProperty, "ConceptPane");
         try
         {
             foreach (var route in new[] { "performance", "trades", "dashboard", "history", "import", "tax", "review", "reports", "fifo", "rates", "ai-history" })
             {
+                if (concept && route is not ("performance" or "trades" or "dashboard")) continue;
                 if (!window.Navigate(route)) throw new InvalidOperationException("路由不可达 " + route);
                 await Task.Delay(450);
                 if (route == "performance")
@@ -51,6 +57,16 @@ internal static partial class WorkspaceWindowChecks
                     shell.Performance.To = new(2025, 12, 19);
                     await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                     Populate(shell.Performance);
+                    if (concept)
+                    {
+                        var view = Find<PerformanceWorkbenchView>(window) ?? throw new InvalidOperationException("未加载绩效工作台");
+                        var grid = (Grid)view.Content;
+                        // 预留坐标轴与图例的可读高度，短窗口内明细表按行滚动。
+                        grid.RowDefinitions[3].MinHeight = 126;
+                        var metrics = grid.Children.OfType<ItemsControl>().Single(c => Grid.GetRow(c) == 1);
+                        metrics.Margin = new Thickness(-4, 0, -4, 0);
+                        metrics.ItemTemplate = (DataTemplate)view.FindResource("ConceptHighlight");
+                    }
                 }
                 if (route == "trades")
                 {
@@ -67,12 +83,19 @@ internal static partial class WorkspaceWindowChecks
                 }
                 foreach (int width in new[] { 1280, 1040 })
                 {
+                    if (concept) Application.Current.Resources["ConceptAmountSize"] = width == 1040 ? 19d : 26d;
                     window.Width = width;
                     window.Height = width == 1040 ? 700 : 880;
                     await Task.Delay(350);
                     await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                     if (!window.IsVisible || PresentationSource.FromVisual(window) == null)
                         throw new InvalidOperationException("未连接实际窗口");
+                    var location = (TextBlock)window.FindName("CurrentNavigationPath");
+                    if (!location.IsVisible || location.IsHitTestVisible || string.IsNullOrWhiteSpace(location.Text)
+                        || location.TranslatePoint(new Point(0, location.ActualHeight), window).Y > 40
+                        || (route == "trades" && location.Text != "导入与记录  ›  交易记录")
+                        || (route == "performance" && location.Text != "投资绩效"))
+                        throw new InvalidOperationException("标题栏当前路径与导航或可用空间不符：" + route);
                     if (route == "trades")
                     {
                         var page = Find<TradesPage>(window)!;
@@ -86,9 +109,14 @@ internal static partial class WorkspaceWindowChecks
                         var chart = Find<CartesianChart>(window);
                         if (chart is null || chart.ActualHeight < 105 || chart.Series.Count() != 2 ||
                             shell.Performance.Highlights.Count() != 4)
-                            throw new InvalidOperationException("绩效曲线或摘要未完整加载");
+                            throw new InvalidOperationException($"绩效曲线或摘要未完整加载：{chart?.ActualHeight} DIP，{chart?.Series.Count()} 个序列，{shell.Performance.Highlights.Count()} 项摘要");
                     }
                     Capture(window, Path.Combine(directory, $"{route}-{width}.png"));
+                }
+                if (concept)
+                {
+                    await CheckDisplayAsync(window, palette, directory, route);
+                    continue;
                 }
                 if (route == "history")
                 {

@@ -133,8 +133,11 @@ internal static class CompactNavigationChecks
                     Check(pluginSurface.Visibility==Visibility.Collapsed&&!extensions.IsActive&&!shell.IsNavigationExpanded,"返回内置页面清除插件选中且保持折叠");
                     Check(ActivePlugin(shell) is null,"离开插件页面解除热更新空闲门禁");
                     var headerSlot=(ContentControl)shell.FindName("PluginHeaderContent");var fixture=new HeaderFixture();
+                    var path=(TextBlock)shell.FindName("CurrentNavigationPath");
+                    Check(path.IsVisible && path.Text=="导入与记录  ›  导入历史","折叠侧栏仍显示完整当前位置");
                     Method("ShowHostedPage").Invoke(shell,[fixture,"test.header"]);await Task.Delay(80);host.UpdateLayout();
                     Check(ReferenceEquals(headerSlot.Content,fixture.HeaderContent)&&fixture.Hosted,"插件菜单移交实际窗口顶栏");
+                    Check(!path.IsVisible && !path.IsHitTestVisible,"当前位置为插件菜单让位且不截获标题栏输入");
                     foreach(var width in new[]{1040,1280})
                     {
                         host.Width=width;await Task.Delay(80);host.UpdateLayout();
@@ -148,8 +151,11 @@ internal static class CompactNavigationChecks
                     Check(fixture.Clicks==2,"顶栏菜单保留可点击交互");
                     Method("ShowHostedPage").Invoke(shell,[new Border(),"test.other"]);
                     Check(headerSlot.Content is null&&!fixture.Hosted,"切换不提供顶栏的插件清空旧菜单并恢复所有权");
+                    Check(path.Text.Length==0,"无导航归属的临时页面不沿用旧路径");
                     Method("ShowHostedPage").Invoke(shell,[fixture,"test.header"]);shell.Navigate("history");
                     Check(headerSlot.Content is null&&!fixture.Hosted,"返回普通页面清理顶栏引用");
+                    await Task.Delay(80);
+                    Check(path.IsVisible && path.Text=="导入与记录  ›  导入历史","返回内置页面恢复当前位置");
                     Invoke(records);await Task.Delay(80);menu=Menu(shell)!;
                     var disabled=(NavigationViewItem)records.MenuItems[0]!;disabled.IsEnabled=false;
                     await Task.Delay(50);

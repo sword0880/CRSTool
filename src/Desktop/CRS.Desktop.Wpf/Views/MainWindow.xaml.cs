@@ -107,6 +107,7 @@ public partial class MainWindow : FluentWindow
         Navigation.ApplyTemplate();
         builtInContent??=FindNavigationContent(Navigation)??throw new InvalidOperationException("导航内容容器未初始化。");
         builtInContent.Visibility=System.Windows.Visibility.Hidden;
+        CurrentNavigationPath.Text = string.Empty;
         ClearPluginHeader();PluginContent.Content=page;SetPluginHeader(page);activeHostedPluginId=pluginId;
         PluginSurface.Visibility=System.Windows.Visibility.Visible;
     }
@@ -299,7 +300,11 @@ public partial class MainWindow : FluentWindow
         CloseCompactNavigation();
         foreach (var item in pluginItems.Where(item => item.Tag is string route && route.StartsWith(id + ":", StringComparison.Ordinal)).ToArray())
         {
-            if (ReferenceEquals(activeNavigationItem, item)) activeNavigationItem = null;
+            if (ReferenceEquals(activeNavigationItem, item))
+            {
+                activeNavigationItem = null;
+                CurrentNavigationPath.Text = string.Empty;
+            }
             Navigation.MenuItems.Remove(item); ExtensionsGroup.MenuItems.Remove(item); pluginItems.Remove(item);
             InvestmentResearchGroup.MenuItems.Remove(item);
         }
