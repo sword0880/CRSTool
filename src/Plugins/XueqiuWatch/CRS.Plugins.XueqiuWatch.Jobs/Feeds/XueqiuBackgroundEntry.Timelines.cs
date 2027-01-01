@@ -214,16 +214,17 @@ public sealed partial class XueqiuBackgroundEntry
             {
                 if (requestedPages > 0)
                     using (metrics.Wait.Measure()) await Task.Delay(TimeSpan.FromSeconds(2), cancellation);
+                bool pending;
                 await gate.WaitAsync(cancellation);
                 try
                 {
                     // 作者可能在上一页请求或分批等待期间被移出名单；请求下一页前重新核验。
-                    if (store?.IsActiveAuthor(account) != true)
+                    if (store == null || !store.IsActiveAuthor(account, out pending))
                         return new TimelinePage("Removed", []);
                     requestedPages++;
                 }
                 finally { gate.Release(); }
-                using (metrics.Live.Measure()) return await ReadNamedTimelineAsync(reader,account,page,cancellation);
+                using (metrics.Live.Measure()) return await ReadNamedTimelineAsync(reader,account,page,pending,cancellation);
             }
 
             async Task<bool> IsAuthorActiveAsync(string account, CancellationToken cancellation)

@@ -115,7 +115,18 @@ internal sealed partial class WatchStore
     }
 
     internal Author[] LeadAuthors() => Authors().Where(author => author.Active && !author.Archived).ToArray();
-    internal bool IsActiveAuthor(string account) => Scalar("SELECT 1 FROM authors WHERE account=$a AND json_extract(body,'$.active')=1 AND COALESCE(json_extract(body,'$.archived'),0)=0", null, ("$a", account)) is not null;
+    internal bool IsActiveAuthor(string account) => IsActiveAuthor(account, out _);
+
+    // 与发起请求前的资格核对共用一次读取，已有昵称的作者不额外开启写事务。
+    internal bool IsActiveAuthor(string account, out bool awaitingNickname)
+    {
+        var pending = Scalar("""
+            SELECT COALESCE(json_extract(body,'$.awaitingNickname'),0) FROM authors
+            WHERE account=$a AND json_extract(body,'$.active')=1 AND COALESCE(json_extract(body,'$.archived'),0)=0
+            """, null, ("$a", account));
+        awaitingNickname = pending is 1L;
+        return pending != null;
+    }
 
     private AuthorDirectoryPage ReadAuthorDirectory(ReviewFilter filter)
     {

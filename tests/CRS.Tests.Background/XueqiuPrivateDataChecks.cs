@@ -25,7 +25,17 @@ internal static class XueqiuPrivateDataChecks
         Require(publicReply.Code != "Ok" && publicReply.Payload is null, "private records cannot be read through public query");
 
         await CheckLeadPlanAsync(client, token);
-        var lookup = await Send(new("author-nickname",new(Account:"9000000998")), WatchProtocol.LeadJobId);
+        var nickname = new WatchRequest("author-nickname",new(Account:"9000000998"));
+        var denied = await client.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(),
+            WorkerProtocol.PrivatePluginData, WatchProtocol.PluginId, WatchProtocol.LeadJobId,
+            Payload:WatchProtocol.Encode(nickname)), token);
+        Require(denied.Code=="JobUnavailable" && denied.Payload==null, "未保存路线不能静默直连");
+        // 只在隔离的临时服务中创建暂停计划，不排程、不触发采集。
+        var added = await client.SendAsync(new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(),
+            WorkerProtocol.AddPluginPlan, WatchProtocol.PluginId, WatchProtocol.LeadJobId,
+            Cron:"0 15 9 * * ?", Payload:"Paused") { VpnNode="" }, token);
+        Require(added.Code is "Ok" or "AcceptedNeedsReconcile", "隔离服务保存暂停线路");
+        var lookup = await Send(nickname, WatchProtocol.LeadJobId);
         Require(lookup.Error?.Contains("登录") == true && lookup.Authors == null, "线路私有查询无登录不联网");
         Require((await Send(new("leads"))).Leads is { Total: 0 } initialLeads &&
             initialLeads.Authors.Length == WatchProtocol.InitialAuthors.Count,

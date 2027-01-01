@@ -74,14 +74,15 @@ public sealed partial class XueqiuBackgroundEntry
             {
                 if (requested > 0 || live.Attempted > 0)
                     using (metrics.Wait.Measure()) await Task.Delay(TimeSpan.FromSeconds(2), cancellation);
+                bool pending;
                 await gate.WaitAsync(cancellation);
                 try
                 {
-                    if (store?.IsActiveAuthor(account) != true) return new("Removed", []);
+                    if (store == null || !store.IsActiveAuthor(account, out pending)) return new("Removed", []);
                     requested++;
                 }
                 finally { gate.Release(); }
-                using (metrics.History.Measure()) return await ReadNamedTimelineAsync(reader,account,page,cancellation);
+                using (metrics.History.Measure()) return await ReadNamedTimelineAsync(reader,account,page,pending,cancellation);
             }
         }
     }

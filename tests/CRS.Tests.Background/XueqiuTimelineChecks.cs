@@ -46,6 +46,8 @@ internal static class XueqiuTimelineChecks
         Check((await Ask(new("author-save",Author:new(ApiOnly,ApiOnly){AwaitingNickname=true,Group="原组"},
             ChangeId:Guid.NewGuid()))).Error == null, "仅 ID 导入");
         using var store = new WatchStore(directory,context.OpenDataKey());
+        Check(store.IsActiveAuthor(ApiOnly,out var pending) && pending && store.IsActiveAuthor(Primary,out var known)
+            && !known && !store.IsActiveAuthor("9999999999"), "只向仍在等待昵称的活动作者回填");
         Check(store.CompleteNickname(ApiOnly,"合成昵称") && !store.CompleteNickname(ApiOnly,"覆盖") &&
             !store.CompleteNickname(Primary,"覆盖"), "只补一次，不覆盖自定义名称");
         Check((await Ask(new("authors"))).Authors!.Single(a=>a.Account==ApiOnly)

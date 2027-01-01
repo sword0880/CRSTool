@@ -18,10 +18,10 @@ public sealed partial class XueqiuBackgroundEntry
             return new(timelineAccess);
         }
 
-        private async Task<TimelinePage> ReadNamedTimelineAsync(IAuthorTimelineReader reader,string id,int page,CancellationToken token)
+        private async Task<TimelinePage> ReadNamedTimelineAsync(IAuthorTimelineReader reader,string id,int page,bool pending,CancellationToken token)
         {
             var result=await reader.ReadTimelineAsync(id,page,token);
-            if(result is {State:"Read",Nickname:{ } nickname})
+            if(pending && result is {State:"Read",Nickname:{ } nickname})
             {
                 await gate.WaitAsync(token);
                 try { store?.CompleteNickname(id,nickname); }
