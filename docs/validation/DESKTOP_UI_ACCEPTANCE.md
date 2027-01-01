@@ -1,5 +1,13 @@
 # Desktop 界面验收
 
+## 通知渠道设置
+
+2027-01-02 在正式 SettingsWindow 加载隔离配置，分别检查常用窗口和最小窗口。使用下方设置测试程序的 `--settings-ui artifacts/maint-settings-ui` 复验，截图只含合成资料。
+
+- [邮件](desktop-ui/settings-tasks/notifications-dpi-96.png)将 SMTP 服务器和端口并排，最小窗口核对五位端口 65535 的完整显示。滚动到[授权码区域](desktop-ui/settings-tasks/smtp-password.png)后可查看保留和清除说明。测试端口只存在于草稿。
+- [钉钉](desktop-ui/settings-tasks/dingtalk-dpi-96.png)分别标明 Token 和加签密钥的清除选项。[个人微信](desktop-ui/settings-tasks/wechat-dpi-96.png)保留 PushPlus 转发说明。三页保留原有保存、刷新和测试命令，明确本渠道保存范围。
+- 860×640 下向本窗口发送 120、144、96 DPI 消息，检查四个凭据框初始无明文、UI Automation 密码属性与名称、草稿存在时测试按钮禁用、反馈可见和输入区可滚达。锁定后逐项检查输入已清空。没有执行渠道保存或测试发送，不证明真实投递。物理跨屏、系统高对比度、键盘全流程和读屏待核。
+
 ## 插件管理实窗
 
 2027-01-02 以 `--plugin-management-preview artifacts/maint-plugin-management-preview` 检查 [1040×700 合成目录](desktop-ui/settings-tasks/catalog-window-1040.png)，同时覆盖 1280、1440 DIP 宽度。80 行合成目录模拟兼容与不兼容的 Worker，检查按钮可用性、禁用原因、包含动作和版本的可访问名称、行虚拟化和末行滚动。单独验证运行状态与恢复提示刷新。未调用真实安装，不涉及插件信任策略和发布流程。此轮目录实窗为 96 DPI，其他缩放和业务插件内部窗口待验。

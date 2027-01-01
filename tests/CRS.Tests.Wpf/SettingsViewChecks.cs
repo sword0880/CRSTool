@@ -177,6 +177,12 @@ internal static class SettingsViewChecks
                     var viewport=(ScrollViewer)window.FindName("SectionContentScroll");
                     if(save.TranslatePoint(new Point(0,save.ActualHeight),window).Y>window.ActualHeight||viewport.ActualHeight<150)throw new Exception("最小设置窗口遮挡操作或正文。");
                     Capture(window,Path.Combine(directory,"compact.png"));
+                    if (cleanupAudit is null)
+                    {
+                        await VerifyChannelsAsync(window, model, directory, viewport);
+                        model.SelectedSection=model.Sections[0];
+                        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    }
                     await WorkspaceWindowChecks.CheckCompactDpiAsync(window, directory, "settings", () =>
                     {
                         if (!save.IsVisible || save.TranslatePoint(new Point(0,save.ActualHeight),window).Y > window.ActualHeight ||
@@ -227,6 +233,56 @@ internal static class SettingsViewChecks
     }
 
     // 通过真实选择器和按钮验证默认模型保存、密码框清空及两项诊断相互独立。
+    private static async Task VerifyChannelsAsync(SettingsWindow window, SettingsViewModel model, string directory, ScrollViewer viewport)
+    {
+        foreach (var (key, name, fields) in new[]
+        {
+            ("notifications", "NotificationsSection", new[] { "EmailPasswordInput" }),
+            ("dingtalk", "DingTalkSection", new[] { "DingTalkToken", "DingTalkSecret" }),
+            ("wechat", "WeChatSection", new[] { "WeChatToken" })
+        })
+        {
+            model.SelectedSection = model.Sections.Single(s => s.Key == key);
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            var view = (UserControl)window.FindName(name);
+            var save = (Button)view.FindName("ChannelSave");
+            var test = (Button)view.FindName("ChannelTest");
+            var feedback = (TextBlock)view.FindName("ChannelFeedback");
+            if (key == "notifications") model.EmailPort = 65535;
+            var inputs = fields.Select(field => (PasswordBox)view.FindName(field)).ToArray();
+            foreach (var input in inputs)
+            {
+                var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(input);
+                if (input.Password.Length != 0 || peer?.IsPassword() != true || string.IsNullOrWhiteSpace(peer.GetName()))
+                    throw new Exception($"{key} 密码输入初始状态或无障碍名称异常");
+                input.Password = "synthetic-channel-draft";
+            }
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            await WorkspaceWindowChecks.CheckCompactDpiAsync(window, directory, key, () =>
+            {
+                if (key == "notifications" && view.FindName("SmtpPort") is not Wpf.Ui.Controls.NumberBox { Value: 65535, ActualWidth: >= 170 })
+                    throw new Exception("SMTP 五位端口未保留完整输入宽度");
+                if (!view.IsVisible || !save.IsEnabled || test.IsEnabled || !ToolTipService.GetShowOnDisabled(test) ||
+                    string.IsNullOrWhiteSpace(feedback.Text) || !feedback.IsVisible ||
+                    feedback.TranslatePoint(new Point(0, feedback.ActualHeight), viewport).Y > viewport.ActualHeight ||
+                    inputs.Any(input => input.Password.Length == 0 || input.ActualWidth < 160))
+                    throw new Exception($"{key} 渠道操作、草稿保护或状态提示异常");
+            });
+            viewport.ScrollToEnd();
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            var last = inputs[^1];
+            if (last.TranslatePoint(new Point(0,last.ActualHeight), viewport).Y > viewport.ActualHeight + 1)
+                throw new Exception($"{key} 最后一个凭据框无法滚入视口");
+            if (key == "notifications")
+            {
+                Capture(window, Path.Combine(directory, "smtp-password.png"));
+                model.EmailPort = 587;
+            }
+            viewport.ScrollToTop();
+            Console.WriteLine($"PASS {key} 渠道密码、操作状态、滚动与缩放，未执行保存或发送");
+        }
+    }
+
     private static async Task VerifyAiModelsAsync(SettingsWindow window, SettingsViewModel model, string directory)
     {
         model.SectionSearch = "DeepSeek";
