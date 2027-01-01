@@ -33,6 +33,25 @@
     </ItemsControl.ItemTemplate>
    </ItemsControl>
   </Expander>
+  <Expander x:Name="SetupPolicyExpander" Header="当前用户 · 安装包保留与隔离" Margin="0,0,0,12">
+   <StackPanel>
+    <TextBlock Style="{StaticResource StorageNote}" Text="只处理有下载校验回执的过期包。先隔离，到期后需再次预览并确认回收。回收将永久删除隔离文件。"/>
+    <WrapPanel>
+     <ui:Button x:Name="PreviewSetupsButton" Content="读取策略并预览" Command="{Binding PreviewSetupsCommand}"/>
+     <ui:Button Content="停止预览" Command="{Binding PreviewSetupsCancelCommand}" Margin="8,0,0,0"/>
+    </WrapPanel>
+    <WrapPanel IsEnabled="{Binding EditingSetupPolicy}" Margin="0,8,0,4">
+     <StackPanel Margin="0,0,12,6"><TextBlock Text="保留天数"/><ComboBox Width="100" AutomationProperties.Name="保留天数" ItemsSource="{Binding AgeOptions}" SelectedItem="{Binding SetupAge,Mode=TwoWay}"/></StackPanel>
+     <StackPanel Margin="0,0,12,6"><TextBlock Text="至少保留版本数"/><ComboBox Width="120" AutomationProperties.Name="至少保留版本数" ItemsSource="{Binding KeepOptions}" SelectedItem="{Binding SetupKeep,Mode=TwoWay}"/></StackPanel>
+     <StackPanel Margin="0,0,12,6"><TextBlock Text="隔离天数"/><ComboBox Width="100" AutomationProperties.Name="隔离天数" ItemsSource="{Binding GraceOptions}" SelectedItem="{Binding SetupGrace,Mode=TwoWay}"/></StackPanel>
+     <ui:Button Content="保存策略" Command="{Binding SaveSetupPolicyCommand}" VerticalAlignment="Bottom" Margin="0,0,0,6"/>
+    </WrapPanel>
+    <TextBlock Text="{Binding SetupStatus}" Style="{StaticResource StorageNote}"/>
+    <ItemsControl ItemsSource="{Binding SetupActions}" AutomationProperties.Name="安装包预览"/>
+    <CheckBox Content="已核对以上操作，确认隔离或永久回收" IsChecked="{Binding SetupConfirmed,Mode=TwoWay}"/>
+    <ui:Button x:Name="ApplySetupPlanButton" Content="执行本次预览" Command="{Binding ApplySetupPlanCommand}" HorizontalAlignment="Left"/>
+   </StackPanel>
+  </Expander>
   <TextBlock Text="后台保留策略" FontSize="16" FontWeight="SemiBold"/>
   <TextBlock Text="{Binding AutomaticPlanStatus}" Margin="0,8,0,0"/>
   <TextBlock Text="{Binding PlanDue}" TextWrapping="Wrap"/>

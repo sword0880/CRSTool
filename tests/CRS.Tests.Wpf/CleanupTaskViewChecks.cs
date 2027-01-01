@@ -187,7 +187,16 @@ internal static class CleanupTaskViewChecks
         // 等待展开动画和布局结束，截图应包含两个分类。
         await Task.Delay(450);
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-        Capture(host,Path.Combine(directory,"storage-preview-640.png"));host.Close();
+        Capture(host,Path.Combine(directory,"storage-preview-640.png"));
+        var retention=(Expander)page.FindName("SetupPolicyExpander");
+        retention.IsExpanded=true;
+        await Task.Delay(450);
+        retention.BringIntoView();
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        if(page.FindName("ApplySetupPlanButton") is not Button {IsEnabled:false} ||
+            page.FindName("PreviewSetupsButton") is not Button {IsEnabled:true})
+            throw new Exception("安装包维护不得在预览确认前执行。");
+        Capture(host,Path.Combine(directory,"setup-retention-640.png"));host.Close();
         var surface=(FrameworkElement)window.FindName("PluginSurface");
         if(Grid.GetRow(notice)<=Grid.GetRow(surface)||Grid.GetRow(notice)>=Grid.GetRow((FrameworkElement)window.FindName("ShellFooter")))
             throw new Exception("清理完成提醒必须独占工作区与底栏之间的一行。");

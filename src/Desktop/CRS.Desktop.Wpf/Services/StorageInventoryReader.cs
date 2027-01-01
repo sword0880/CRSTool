@@ -28,6 +28,7 @@ internal sealed class StorageInventoryReader
     private static readonly Rule ProtectedSetup=new("需保留的安装包","当前或上代版本、占用、下载租约或安装状态未确认。");
     private static readonly Rule CurrentBackup=new("关联升级快照","当前升级回执引用的恢复点，必须由后台核验及保护。");
     private static readonly Rule Setup=new("版本安装包","需核对版本、下载租约、占用及回退引用，未授权回收。",true);
+    private static readonly Rule Isolated=new("安装包隔离区","等待隔离期和二次确认，禁止按目录删除。");
     private static readonly Rule Active=new("安装和下载工作区","维护期间可能仍在使用，交由安装器核对。",true);
     private static readonly Rule Snapshots=new("升级快照","当前及未核实的快照必须保留。旧副本仅由后台按清单预览。",true);
     private static readonly Rule Archives=new("安装事务与隔离区","由安装器核对回执、回滚链和保留期，缺少证据时保留。",true);
@@ -48,6 +49,7 @@ internal sealed class StorageInventoryReader
         {
             0 when parts is ["desktopversions","downloads",var tag,"crs-desktop-setup-x64.exe"]
                 && tag.StartsWith("desktop-v",StringComparison.Ordinal) && InstalledDesktopVersions.TryParseVersion(tag[9..],out _) => Setup,
+            0 when parts is ["desktopversions","maintenance","setup-retention","held",_] => Isolated,
             0 when first is "installerdownloads" or "desktopversions" => Active,
             1 when first=="logs" => Logs,
             1 when first is "webview2" or "googlealertsbrowser" => Browser,
@@ -167,7 +169,7 @@ internal sealed class StorageInventoryReader
         {
             UpgradeFiles.RejectLinks(file.FullName);
             using var handle=File.OpenHandle(file.FullName,FileMode.Open,FileAccess.Read,FileShare.Read);
-            return RandomAccess.GetLength(handle)==file.Length;
+            return SetupFileLease.SingleLink(handle) && RandomAccess.GetLength(handle)==file.Length;
         }
         catch(Exception error) when(Inaccessible(error)) { return false; }
     }

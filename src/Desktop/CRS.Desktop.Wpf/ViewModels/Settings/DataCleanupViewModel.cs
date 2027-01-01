@@ -102,6 +102,9 @@ public sealed partial class DataCleanupViewModel(IDataCleanupGateway? gateway):O
     [RelayCommand(CanExecute=nameof(CanStopWaiting))]public void StopWaiting()
     {
         InspectStorageCommand.Cancel();
+        PreviewSetupsCommand.Cancel();
+        ApplySetupPlanCommand.Cancel();
+        InvalidateSetup();
         waiting?.Cancel();
     }
     private static string StateText(string state)=>state switch{"Scanning"=>"正在扫描","Running"=>"正在清理","Completed"=>"清理完成","Interrupted"=>"未全部完成","Unavailable"=>"扫描不可用","Expired"=>"预览已过期",_=>"结果未知"};

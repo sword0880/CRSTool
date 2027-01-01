@@ -43,6 +43,7 @@ if(args is ["--database-backup-ui",var databaseBackupDirectory]){DatabaseBackupV
 if(args is ["--database-sandbox-ui",var sandboxDirectory]){DatabaseBackupViewChecks.Run(sandboxDirectory,true);return;}
 if(args is ["--data-cleanup-progress-ui",var progressDirectory]){CleanupTaskViewChecks.Run(progressDirectory);return;}
 if(args is ["--storage-inventory-local"]){await StorageInventoryChecks.InspectLocalAsync();return;}
+if(args is ["--setup-retention"]){await SetupRetentionChecks.RunAsync();return;}
 if(args is ["--storage-inventory"]){await StorageInventoryChecks.RunAsync();return;}
 if(args is ["--cleanup-task-model"]){await CleanupTaskModelChecks.RunAsync();return;}
 if(args is ["--cleanup-task-status-probe"]){await CleanupTaskModelChecks.ProbeAsync();return;}

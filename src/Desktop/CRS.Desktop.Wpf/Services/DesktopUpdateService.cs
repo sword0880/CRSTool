@@ -7,6 +7,7 @@ using System.Net.Http;
 using CRS.Update.Core;
 
 using CRS.Installer.Core.Packages;
+using CRS.Installer.Core.Transactions;
 using System.Text.Json;
 using System.Xml;
 using Microsoft.Win32;
@@ -210,7 +211,12 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         {
             using var existing = OpenArchive(cached);
             progress?.Report(new(existing.Length, download.Size > 0 ? download.Size : existing.Length, Verifying: true));
-            if (await MatchesDownloadAsync(existing, download, token).ConfigureAwait(false)) return download;
+            if (await MatchesDownloadAsync(existing, download, token).ConfigureAwait(false))
+            {
+                existing.Dispose();
+                RegisterVerifiedSetup(download,token);
+                return download;
+            }
         }
 
         var archivePath = Path.Combine(stage, asset);
@@ -230,7 +236,19 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         token.ThrowIfCancellationRequested();
         Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
         File.Move(archivePath, cached, overwrite: true);
+        RegisterVerifiedSetup(download,token);
         return download;
+    }
+
+    private void RegisterVerifiedSetup(DownloadedDesktopUpdate download,CancellationToken token)
+    {
+        if(download.MachineInstaller && updateRoot is null)
+        {
+            // 缓存登记失败时仍可安装，未登记的旧包始终保留。
+            try { SetupRetention.Current().Register(download.Release.Version,download.Sha256,token); }
+            catch(Exception error) when(SetupRetention.Unavailable(error))
+            { Trace.WriteLine("未登记安装包的维护回执，保留缓存。"); }
+        }
     }
 
     internal async Task<string> InstallAsync(DownloadedDesktopUpdate download, CancellationToken token)
@@ -312,9 +330,13 @@ internal sealed class DesktopUpdateService(HttpClient http, string? updateRoot =
         if(!File.Exists(executable) || !File.Exists(assembly) || FileVersionInfo.GetVersionInfo(assembly).ProductVersion?.Split('+')[0]!=version)
             throw new InvalidDataException("安装程序退出后未找到匹配版本的桌面程序。");
         await installer.DisposeAsync();
-        try { File.Delete(path); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        // 安装结束释放原读锁后，原路径可能已被替换。只清理同一摘要且无共享链接的包。
+        try
+        {
+            using var cached=new SetupFileLease(path);
+            if(UpgradeFiles.Equal(cached.Identify(CancellationToken.None).Digest,download.Sha256)) cached.Retire();
+        }
+        catch(Exception error) when(SetupRetention.Unavailable(error)) { /* 占用或身份不明时保留 */ }
         return executable;
     }
 
