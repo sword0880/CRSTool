@@ -73,8 +73,13 @@ internal sealed record RealAmountDetails(RealTrade[] Trades, RealMatch[] Matches
     private static int CheckAnnualSplit(Request request, CalculationResult result,
         IReadOnlyDictionary<int, IExchangeRateProvider> rates)
     {
-        if (request.Broker != "FUTU" || request.Files.Length <= 2) return 0;
-        var data = new FutuImporter(request.Year).Parse(request.Files);
+        if (request.Broker == "FUTU" ? request.Files.Length <= 2 : request.Files.Length <= 1) return 0;
+        var data = request.Broker switch
+        {
+            "FUTU" => new FutuImporter(request.Year).Parse(request.Files),
+            "IBKR" => new IbkrImporter().Parse(request.Files),
+            _ => throw new InvalidDataException("不支持的分年核验来源。")
+        };
         var keys = result.Matches.Where(m => m.BuyDate.Year < request.Year).Select(m => m.Key).ToHashSet();
         var transfers = new List<FifoAccountTransfer>();
         foreach (var incoming in data.SecurityMovements.Where(m => m is { Type: "账户升级", Direction: "In" })

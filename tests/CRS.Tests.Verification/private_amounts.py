@@ -1,4 +1,4 @@
-"""本机私有样本复核。仅支持已检查表头的 2021–2025 富途和 2025 IBKR 格式。
+"""本机私有样本复核。支持已检查表头的 2021–2025 富途和 2025、2026 IBKR 格式。
 通过管道接收被测结果。独立解析原件并用十进制数核算，只共享冻结汇率。
 """
 from collections import Counter, defaultdict, deque
@@ -71,12 +71,21 @@ class Statement:
         self.fx = []
         self.cash = Counter()
         self.balances = {}
+        self.ibkr_prior_year = None
+        self.cash_open = {}
+        self.cash_close = {}
+        self.in_lieu_count = 0
 
     def ibkr(self, path):
         report = ET.parse(path).findall(".//FlexStatement")
         if len(report) != 1:
             raise ValueError("需要单账户 Flex 报告")
         doc = report[0]
+        self.account = doc.attrib["accountId"]
+        if not self.account or any(row.get("accountId") != self.account
+                                   for tag in ("Trade", "OpenPosition", "CashTransaction", "CashReportCurrency")
+                                   for row in doc.iter(tag)):
+            raise ValueError("报告账户与明细账户不一致")
         self.periods.append([doc.get("fromDate"), doc.get("toDate")])
         if any(int(date[:4]) != self.year for date in self.periods[0]):
             raise ValueError("正文年度不符")
@@ -108,16 +117,34 @@ class Statement:
                 self.closing[p.get("accountId"), p.get("currency"), p.get("conid"), ""] += D(p.get("position"))
         amounts = defaultdict(Counter)
         for row in doc.iter("CashTransaction"):
+            self.in_lieu_count += int(row.get("type") == "Payment In Lieu Of Dividends")
             pair = row.get("accountId"), row.get("currency")
             amounts[pair][row.get("type")] += D(row.get("amount"))
             self.cash[pair[1]] += D(row.get("amount"))
         for row in doc.findall(".//CashReport/*"):
             if row.get("levelOfDetail") == "Currency":
-                self.balances[row.get("currency")] = D(row.get("endingCash")) - D(row.get("startingCash"))
+                currency = row.attrib["currency"]
+                if currency in self.balances:
+                    raise ValueError("现金余额币种重复")
+                self.cash_open[currency] = D(row.attrib["startingCash"])
+                self.cash_close[currency] = D(row.attrib["endingCash"])
+                self.balances[currency] = self.cash_close[currency] - self.cash_open[currency]
         for pair, cash in amounts.items():
             self.income.append((pair[1], cash["Dividends"], cash["Broker Interest Received"] + cash["Bond Interest Received"]))
             if "Withholding Tax" in cash:
                 self.paid[pair] = -cash["Withholding Tax"]
+
+    def prepend_ibkr(self, prior):
+        if (self.ibkr_prior_year is not None or not self.account or self.account != prior.account or prior.year + 1 != self.year
+                or prior.periods[-1][1] != f"{prior.year}1231" or self.periods[0][0] != f"{self.year}0101"):
+            raise ValueError("账户或跨年期间不连续")
+        if not prior.cash_close or prior.cash_close != self.cash_open:
+            raise ValueError("跨年现金余额不连续")
+        # 只引入历史成本链，收入、换汇、预扣和本年现金流不重复汇总。
+        self.end[prior.year].update(prior.closing)
+        self.ibkr_prior_year = prior.year
+        self.trades = prior.trades + self.trades
+        self.periods = prior.periods + self.periods
 
     def futu(self, path):
         book = openpyxl.load_workbook(path, data_only=True)
@@ -235,11 +262,13 @@ def fifo(raw, rates):
     def reconcile(year):
         move(f"{year}1231")
         bad = set()
-        for key in set(positions) | set(raw.end[year]) | set(raw.begin[year + 1]):
+        opening = raw.begin.get(year + 1, Counter())
+        for key in set(positions) | set(raw.end[year]) | set(opening):
             if key in blocked:
                 continue
             balance = sum(buy.qty - used for buy, used in positions[key])
-            if balance != raw.end[year][key] or balance != raw.begin[year + 1][key]:
+            # IBKR 只有上年期末快照，不能把它复制成独立期初证明。
+            if balance != raw.end[year][key] or (year != raw.ibkr_prior_year and balance != opening[key]):
                 bad.add(key)
         blocked.update(bad)
         return len(bad)
@@ -350,11 +379,18 @@ def compare(raw, actual):
     net_diff = sum(abs(t.net - ((-t.gross if t.side == "BUY" else t.gross) - t.fee)) > D(".02") for t in trades)
     if cross != actual["splitMatches"]:
         diffs["annualSplit"] = True
+    if actual["Broker"] == "IBKR" and len(raw.periods) > 1:
+        if gaps or missing or position_diff:
+            diffs["inventory"] = True
+        if "INCOMPLETE_PERIOD" not in actual["Issues"] or "MISSING_COST" in actual["Issues"]:
+            diffs["partialPeriod"] = True
+        if raw.in_lieu_count and "UNSUPPORTED_CASH" not in actual["Issues"]:
+            diffs["unclassifiedCash"] = True
     if pnl_diff or net_diff:
         diffs["brokerAmounts"] = True
     return dict(periods=raw.periods, trades=len(trades), fx=len(raw.fx), cashCurrencies=sorted(raw.balances),
                 matches=len(matches), lots=len(lots), crossYear=cross,
-                incomeRows=len(income), taxGroups=len(raw.paid), currencies=sorted(rates),
+                incomeRows=len(income), taxGroups=len(raw.paid), inLieuRows=raw.in_lieu_count, currencies=sorted(rates),
                 splitMatches=actual["splitMatches"], boundaryGaps=gaps, unconfirmedRates=[r["Currency"] for r in data["Rates"] if not r["SourceConfirmed"]],
                 provisionalRates=[r["Currency"] for r in data["Rates"] if r["Provisional"]],
                 ratesConfirmed=all(r["SourceConfirmed"] and not r["Provisional"] for r in data["Rates"]),
@@ -362,7 +398,7 @@ def compare(raw, actual):
                 positionDifferences=position_diff, missingInventory=missing, differences=diffs, issues=actual["Issues"])
 
 
-def main(root, dll, output):
+def main(root, dll, output, include_2026=False):
     futu = root / "FUTU"
     activity = {y: next(futu.glob(f"{y}_*.xlsx")) for y in range(2021, 2026)}
     requests, samples, fingerprints = [], [], {}
@@ -385,6 +421,15 @@ def main(root, dll, output):
                     raw.futu(path)
             requests.append(dict(Broker=broker, Year=year, Files=list(map(str, files))))
             samples.append((f"{broker}-{start}-{year}", raw))
+    if include_2026:
+        files = [root / "IBKR" / f"IBKR_{year}.xml" for year in (2025, 2026)]
+        fingerprints[files[1]] = digest(files[1])
+        prior, current = Statement(2025), Statement(2026)
+        prior.ibkr(files[0])
+        current.ibkr(files[1])
+        current.prepend_ibkr(prior)
+        requests.append(dict(Broker="IBKR", Year=2026, Files=list(map(str, files))))
+        samples.append(("IBKR-2025-2026", current))
     run = subprocess.run(["dotnet", str(dll), "--private-real-pipe"], input=json.dumps(requests).encode(),
                          capture_output=True, timeout=300)
     if run.returncode:
@@ -408,10 +453,10 @@ def main(root, dll, output):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("用法: private_amounts.py <Sample目录> <Verification.dll> <私有报告.json>")
+    if len(sys.argv) < 4 or sys.argv[4:] not in ([], ["--ibkr-2026"]):
+        sys.exit("用法: private_amounts.py <Sample目录> <Verification.dll> <私有报告.json> [--ibkr-2026]")
     try:
-        status = main(*(Path(p) for p in sys.argv[1:]))
+        status = main(*(Path(p) for p in sys.argv[1:4]), include_2026=len(sys.argv) == 5)
     except Exception as error:
         # 解析异常可能包含原文件名、账号及金额，不回显输入。
         sys.exit(f"真实样本核对中止，未生成有效新报告 ({type(error).__name__})")

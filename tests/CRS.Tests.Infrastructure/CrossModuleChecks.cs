@@ -10,7 +10,7 @@ internal static class CrossModuleChecks
     private static string Key(string broker,string raw) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(broker+"/"+raw)));
 
-    public static async Task Run(bool synthetic=false)
+    public static async Task Run(bool synthetic=false, bool includeIbkr2026=false)
     {
         int count=0,errors=0;
         if(synthetic)
@@ -23,9 +23,10 @@ internal static class CrossModuleChecks
             foreach(var year in Enumerable.Range(2021,5))
                 await Compare(Directory.GetFiles("Sample/FUTU",$"{year}_*.xlsx").Single(),year,false);
             await Compare("Sample/IBKR/IBKR_2025.xml",2025,true);
+            if (includeIbkr2026) await Compare("Sample/IBKR/IBKR_2026.xml",2026,true);
         }
         Console.WriteLine($"三模块核对 {count} 条，差异 {errors}。");
-        if(errors!=0 || count!=(synthetic?4:1016))throw new Exception($"跨模块成交核验未通过，成交 {count}，差异 {errors}。");
+        if(errors!=0 || count!=(synthetic?4:includeIbkr2026?1116:1016))throw new Exception($"跨模块成交核验未通过，成交 {count}，差异 {errors}。");
 
         async Task Compare(string file,int year,bool ib)
         {
@@ -40,8 +41,16 @@ internal static class CrossModuleChecks
                 using var table=new FutuTable(input);
                 new FutuTradeExcelImporter(useTaxEvidence:true).Read(input,table,tax,year,default);
             }
-            int expected=synthetic?2:ib?146:year switch {2021=>209,2022=>42,2023=>90,2024=>106,_=>423};
-            if(tax.Trades.Count!=expected || ib && tax.Trades.Count(t=>t.Asset=="CASH")!=(synthetic?0:103))
+            var (expected, fxCount) = (synthetic, ib, year) switch
+            {
+                (true, _, _) => (2, 0),
+                (_, true, 2025) => (146, 103),
+                (_, true, 2026) => (100, 76),
+                (_, false, _) => (year switch {2021=>209,2022=>42,2023=>90,2024=>106,2025=>423,
+                    _=>throw new ArgumentOutOfRangeException(nameof(year))}, 0),
+                _ => throw new ArgumentOutOfRangeException(nameof(year))
+            };
+            if(tax.Trades.Count!=expected || ib && tax.Trades.Count(t=>t.Asset=="CASH")!=fxCount)
                 throw new Exception("原件成交覆盖与独立工作表不一致。");
             int index=0;
             foreach(var raw in tax.Sources.Select(s=>s.Account).Distinct())

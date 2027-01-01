@@ -630,7 +630,7 @@ dotnet run --project tests/CRS.Tests.Wpf -c Release -- --tax-trust
 
 ## 第五阶段实账核验
 
-从仓库根目录执行，Python 环境需有 openpyxl 和 pypdf。独立脚本针对本机 Sample 截至 2025 年的 11 份指定格式原件。仅在有授权的私有环境运行，勿将样本或输出提交到仓库。
+从仓库根目录执行，Python 环境需有 openpyxl 和 pypdf。独立脚本默认使用本机 Sample 截至 2025 年的 11 份原件。在私有报告路径后添加 `--ibkr-2026` 可核对 2025 与 2026 连续期间。另用 `dotnet run --project tests/CRS.Tests.Verification -c Release -- --verify-ibkr-real Sample/IBKR artifacts/phase5/IBKR` 验证五种组合的加密往返。仅在有授权的私有环境运行，勿将样本或输出提交到仓库。
 
 ```powershell
 dotnet build tests/CRS.Tests.Verification -c Release
@@ -658,7 +658,7 @@ dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --futu-tax-pro
 dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --ibkr-flex-only
 ```
 
-仅在本机具有第五阶段样本时执行 `dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --cross-module-real`。该专项限定富途 2021–2025 及 IBKR 2025，检查 1,016 条记录与缺资料时的收益率阻断。输出按年度和账户序号列示，差异两侧分别表示未匹配或字段不符的笔数及剩余行数。复核标准见[绩效验收](../docs/validation/PERFORMANCE_ACCEPTANCE.md)。
+仅在本机具有第五阶段样本时执行 `dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --cross-module-real`。默认核验富途 2021–2025 及 IBKR 2025 的 1,016 条记录与收益率阻断。在 `--cross-module-real` 后追加 `--ibkr-2026` 核验 1,116 条。输出按年度和账户序号列示，差异两侧分别表示未匹配或字段不符的笔数及剩余行数。复核标准见[绩效验收](../docs/validation/PERFORMANCE_ACCEPTANCE.md)。
 
 
 ## 第七阶段核心业务门禁

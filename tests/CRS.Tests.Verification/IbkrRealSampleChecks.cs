@@ -38,7 +38,10 @@ internal static class IbkrRealSampleChecks
                     || !Rows(result.CashChecks).SequenceEqual(Rows(replay.CashChecks))
                     || !loaded.IsFrozen || result.EstimatedTopUpCny is not null || result.Complete
                     || !result.Issues.Any(i => i.Code == "INCOMPLETE_PERIOD")
-                    || sample.Year == 2026 && !result.Provisional)
+                    || result.Trust.CanCarry || replay.Trust.CanCarry || replay.Complete || replay.EstimatedTopUpCny is not null
+                    || result.Provisional != replay.Provisional
+                    // 跨年后单日空表可能不使用任何汇率。期间不全仍然禁止放行。
+                    || result.Rates.Any(r => r.Provisional) && !result.Provisional)
                     throw new Exception("技术往返或期间门槛不一致。");
                 // 以券商原始收益对账验证历史成本链；缺失历史时必须提示，不能静默补零成本。
                 if (sample.Kind == "year_to_date" && !result.Issues.Any(i => i.Code == "MISSING_COST"))
@@ -59,7 +62,7 @@ internal static class IbkrRealSampleChecks
             catch (Exception error)
             {
                 // 解析异常可能携带账户或原始行内容，真实样本入口仅记录异常类型，禁止透传敏感消息。
-                Console.Error.WriteLine($"IBKR {sample.Year} 技术验收失败：{error.GetType().Name}。");
+                Console.Error.WriteLine($"IBKR {sample.Year} {sample.Kind} 技术验收失败：{error.GetType().Name}。");
                 Environment.ExitCode = 1; return;
             }
         }
