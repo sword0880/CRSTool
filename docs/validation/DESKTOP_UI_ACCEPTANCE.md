@@ -1,5 +1,14 @@
 # Desktop 界面验收
 
+## 导入历史和报表
+
+2027-01-02 复用下方 `--workspace-ui` 和 `--workspace-display`，在正式主窗口使用隔离用例。分别检查 1280×880、1040×700 及 120、144、96 DPI 消息。交互在最小窗口进行。
+
+- [数据导入](desktop-ui/import-history/import-1040.png)未选报表时禁止计算。自动下载默认收起，展开后 UI Automation 识别密码控件。输入测试字符串，[切到富途](desktop-ui/import-history/import-futu-1040.png)或离页均清空临时值。未删除已存凭据，未下载报告。
+- [导入历史](desktop-ui/import-history/history-group-1040.png)从空列表刷新出八行，保留两列冻结、排序和勾选。选中两条后检查汇总区与分页，清空后收起。切换券商使旧核算失效，再打开历史任务恢复合成结果。
+- [报表](desktop-ui/import-history/reports-1040.png)将反馈移到滚动区外。[模拟导出](desktop-ui/import-history/reports-busy-1040.png)期间检查状态文字可见，通过 UI Automation 取消，确认取消按钮收起并恢复空闲。未导出真实底稿。
+- 未覆盖系统文件对话框、物理跨屏、系统对比度、完整键盘或读屏。
+
 ## 投资账户与税务结果
 
 2027-01-02 在测试进程加载正式 WPF 主窗口。使用合成报表、模拟保险库与用例，未访问个人账户或实际券商。

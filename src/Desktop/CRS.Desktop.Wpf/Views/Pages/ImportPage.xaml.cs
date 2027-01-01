@@ -8,7 +8,12 @@ public partial class ImportPage : Page
     {
         InitializeComponent(); DataContext = shell.Import;
         // 下载结束（成功、失败或取消）后清空密码框，令牌不留在界面控件里。
-        shell.Import.TokenCleared += () => FlexToken.Clear();
+        Loaded += (_, _) => shell.Import.TokenCleared += FlexToken.Clear;
+        Unloaded += (_, _) =>
+        {
+            shell.Import.TokenCleared -= FlexToken.Clear;
+            FlexToken.Clear();
+        };
     }
     private void OnPasswordChanged(object sender, System.Windows.RoutedEventArgs e) => ((ImportViewModel)DataContext).Token = ((PasswordBox)sender).Password;
 }

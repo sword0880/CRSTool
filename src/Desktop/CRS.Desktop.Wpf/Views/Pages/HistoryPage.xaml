@@ -16,7 +16,7 @@
   <!-- 行操作随任务列表显示，刷新与归档视图入口始终可用。 -->
   <StackPanel Grid.Row="1" x:Name="HistoryActions" Visibility="{Binding HasItems, ElementName=HistoryGrid, Converter={StaticResource HistoryHintVisibility}}">
    <WrapPanel>
-    <ui:Button x:Name="OpenSelectedResultButton" Appearance="Primary" Content="打开所选结果" Command="{Binding OpenCommand}" Style="{StaticResource ActionButton}"/>
+    <ui:Button x:Name="OpenSelectedResultButton" Appearance="Primary" Content="打开所选结果" Command="{Binding OpenCommand}" Style="{StaticResource UiFinancePrimaryControl}" Margin="0,0,10,8" MinHeight="36"/>
     <ui:Button Content="校验报告原件" Command="{Binding VerifyOriginalsCommand}" Style="{StaticResource ActionButton}"/>
     <ui:Button Content="复算并另存" Command="{Binding ReplayCommand}" Style="{StaticResource ActionButton}"/>
     <ui:Button Content="按当前规则重新计算并另存" Command="{Binding RecalculateCurrentCommand}" Style="{StaticResource ActionButton}"/>
@@ -35,7 +35,7 @@
     <TextBlock Text="{Binding ArchiveHint}" VerticalAlignment="Center" Style="{StaticResource UiHintText}"/>
    </DockPanel>
   </StackPanel>
-  <DataGrid x:Name="HistoryGrid" Grid.Row="2" AutomationProperties.Name="导入任务" FrozenColumnCount="2" ItemsSource="{Binding SelectableRows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}" SelectionMode="Single" SelectionUnit="FullRow" AutoGenerateColumns="False" IsReadOnly="False" IsEnabled="{Binding State.IsIdle}">
+  <DataGrid x:Name="HistoryGrid" RowStyle="{StaticResource UiFinanceRow}" CellStyle="{StaticResource UiFinanceCell}" RowHeight="32" Grid.Row="2" AutomationProperties.Name="导入任务" FrozenColumnCount="2" ItemsSource="{Binding SelectableRows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}" SelectionMode="Single" SelectionUnit="FullRow" AutoGenerateColumns="False" IsReadOnly="False" IsEnabled="{Binding State.IsIdle}">
    <DataGrid.Columns>
     <DataGridTemplateColumn Header="纳入汇总" Width="76"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding IsIncluded, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanInclude}" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="勾选同年度的来源账户任务"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
     <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="任务类型" Binding="{Binding TaskKind}" IsReadOnly="True" Width="84"/>

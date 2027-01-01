@@ -51,6 +51,9 @@ public partial class ImportViewModel : ObservableObject
     partial void OnYearChanged(int value) { State.Year = value; SetDates(); Invalidate(); }
     partial void OnBrokerChanged(string value)
     {
+        // 切换券商时不保留隐藏面板中的临时令牌，不影响保险库设置。
+        Token = "";
+        TokenCleared?.Invoke();
         accountPeriodsPath=null; AccountPeriodsLabel="未提供账户期间依据，按自然年检查";
         files = []; openingPath = null; ReportsLabel = "尚未选择报表"; OpeningLabel = "尚未选择期初资料";
         futuDividendFile = null; futuTradeFiles = [];

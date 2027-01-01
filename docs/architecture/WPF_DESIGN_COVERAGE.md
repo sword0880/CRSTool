@@ -31,8 +31,8 @@
 | 账户与绩效 | 正式实现，合成实窗已验 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/DashboardPage.xaml` |
 | 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/ExchangeRatesPage.xaml` |
 | 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/FifoPage.xaml` |
-| 资料与税务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/HistoryPage.xaml` |
-| 资料与税务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/ImportPage.xaml` |
+| 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#导入历史和报表)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/HistoryPage.xaml` |
+| 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#导入历史和报表)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/ImportPage.xaml` |
 | 账户与绩效 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/InvestmentAccountsPage.xaml` |
 | 账户与绩效 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/Performance/PerformanceAccountsView.xaml` |
 | 账户与绩效 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/Performance/PerformanceChartsView.xaml` |
@@ -44,7 +44,7 @@
 | 账户与绩效 | 正式实现，合成实窗已验 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/PerformancePage.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/PluginManagementPage.xaml` |
 | 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/ReconciliationPage.xaml` |
-| 资料与税务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/ReportsPage.xaml` |
+| 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#导入历史和报表)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/ReportsPage.xaml` |
 | 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/TaxCalculationPage.xaml` |
 | 账户与绩效 | 正式实现，合成实窗已验 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/TradesPage.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/WorkerStatusPage.xaml` |

@@ -41,7 +41,7 @@ internal static partial class WorkspaceWindowChecks
         window.IsNavigationExpanded = true;
         try
         {
-            foreach (var route in new[] { "fifo", "rates", "performance", "trades", "dashboard", "history", "import", "tax", "review", "reports", "ai-history" })
+            foreach (var route in new[] { "fifo", "rates", "performance", "trades", "dashboard", "import", "history", "tax", "review", "reports", "ai-history" })
             {
                 if (financePages && route is not ("performance" or "trades" or "dashboard")) continue;
                 if (financePages && route == "dashboard")
@@ -135,8 +135,33 @@ internal static partial class WorkspaceWindowChecks
                     await CheckFinancePageAsync(window, shell, directory, route);
                     continue;
                 }
+                if (route == "import")
+                {
+                    var page = Find<ImportPage>(window)!;
+                    var panel = (Expander)page.FindName("FlexPanel");
+                    var token = (PasswordBox)page.FindName("FlexToken");
+                    if (panel.IsExpanded || token.IsVisible || token.Password.Length != 0 ||
+                        ((Button)page.FindName("CalculateButton")).IsEnabled)
+                        throw new Exception("导入初始状态或未选资料门槛异常");
+                    panel.IsExpanded = true;
+                    await Settle(window);
+                    token.Password = "synthetic-test";
+                    if (!token.IsVisible || shell.Import.Token.Length == 0 ||
+                        UIElementAutomationPeer.CreatePeerForElement(token)?.IsPassword() != true)
+                        throw new Exception("Flex 令牌输入没有密码语义");
+                    shell.Import.Broker = "FUTU";
+                    await Settle(window);
+                    if (token.IsVisible || token.Password.Length != 0 || shell.Import.Token.Length != 0)
+                        throw new Exception("切换券商后残留临时令牌");
+                    Capture(window, Path.Combine(directory, "import-futu-1040.png"));
+                    shell.Import.Broker = "IBKR";
+                    await Settle(window);
+                    token.Password = "synthetic-test";
+                }
                 if (route == "history")
                 {
+                    // 切换券商使旧结果失效，随后通过历史任务重新载入税务样例。
+                    if (shell.Import.Token.Length != 0) throw new Exception("离开导入页后临时令牌未清空");
                     var history = Find<HistoryPage>(window)!;
                     var actions = (StackPanel)history.FindName("HistoryActions");
                     var details = (StackPanel)history.FindName("AggregationDetails");
@@ -144,7 +169,8 @@ internal static partial class WorkspaceWindowChecks
                     if (!grid.HasItems && actions.IsVisible) throw new InvalidOperationException("空任务列表仍显示行操作");
                     await shell.History.RefreshCommand.ExecuteAsync(null);
                     await Settle(window);
-                    if (!actions.IsVisible || details.IsVisible || grid.Items.Count != 8)
+                    if (!actions.IsVisible || details.IsVisible || grid.Items.Count != 8 ||
+                        grid.FrozenColumnCount != 2 || !grid.CanUserSortColumns || grid.IsReadOnly)
                         throw new InvalidOperationException("导入历史操作未随任务加载更新");
                     Capture(window, Path.Combine(directory, "history-list-1040.png"));
                     var tableTop = grid.TranslatePoint(new Point(), window).Y;
@@ -159,6 +185,10 @@ internal static partial class WorkspaceWindowChecks
                     shell.History.ClearAggregationSelectionCommand.Execute(null);
                     await Settle(window);
                     if (details.IsVisible) throw new InvalidOperationException("清空选择后仍显示年度汇总操作");
+                    grid.SelectedIndex = 0;
+                    await Settle(window);
+                    await shell.History.OpenCommand.ExecuteAsync(null);
+                    await Settle(window);
                 }
                 if (route == "reports")
                 {
@@ -174,6 +204,10 @@ internal static partial class WorkspaceWindowChecks
                     {
                         var exportTask = sample.Reports.ExportProtectedExcelCommand.ExecuteAsync(null);
                         await Settle(window);
+                        var status = (TextBlock)reports.FindName("ExportStatus");
+                        if (!status.IsVisible || string.IsNullOrWhiteSpace(status.Text) ||
+                            status.TranslatePoint(new(0, status.ActualHeight), window).Y > window.ActualHeight - 28)
+                            throw new Exception("导出反馈超出可见工作区");
                         if (!cancel.IsVisible || !cancel.IsEnabled)
                             throw new InvalidOperationException("加密导出期间无法取消");
                         Capture(window, Path.Combine(directory, "reports-busy-1040.png"));

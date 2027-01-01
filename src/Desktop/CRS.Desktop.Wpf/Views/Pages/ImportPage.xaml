@@ -7,7 +7,7 @@
   <Border Grid.Row="0" Style="{StaticResource UiDivider}" Margin="0,0,0,6">
    <DockPanel>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
-     <ui:Button x:Name="CalculateButton" Content="导入并开始计算" Icon="{ui:SymbolIcon Calculator24}" Appearance="Primary" Command="{Binding CalculateCommand}" MinHeight="32" Padding="12,5"/>
+     <ui:Button x:Name="CalculateButton" Content="导入并开始计算" Icon="{ui:SymbolIcon Calculator24}" Appearance="Primary" Command="{Binding CalculateCommand}" Style="{StaticResource UiFinancePrimaryControl}" MinHeight="32" Padding="12,5"/>
      <ui:Button Content="取消当前操作" Command="{Binding CancelCommand}" Appearance="Transparent" MinHeight="32" Margin="8,0,0,0" Visibility="{Binding State.IsBusy, Converter={StaticResource BooleanVisibility}}"/>
     </StackPanel>
     <StackPanel>
@@ -24,8 +24,8 @@
       <TextBlock Text="1 · 选择年度报表" Style="{StaticResource UiSectionTitle}"/>
       <Grid>
        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-       <StackPanel><TextBlock Text="券商" Style="{StaticResource InputLabel}"/><ComboBox ItemsSource="{Binding Brokers}" SelectedItem="{Binding Broker}"/></StackPanel>
-       <StackPanel Grid.Column="2"><TextBlock Text="测算年度" Style="{StaticResource InputLabel}"/><ui:NumberBox Value="{Binding Year, Mode=TwoWay}" Minimum="2000" Maximum="2100" MaxDecimalPlaces="0" SpinButtonPlacementMode="Compact"/></StackPanel>
+       <StackPanel><TextBlock Text="券商" Style="{StaticResource InputLabel}"/><ComboBox AutomationProperties.Name="券商" ItemsSource="{Binding Brokers}" SelectedItem="{Binding Broker}"/></StackPanel>
+       <StackPanel Grid.Column="2"><TextBlock Text="测算年度" Style="{StaticResource InputLabel}"/><ui:NumberBox AutomationProperties.Name="测算年度" Value="{Binding Year, Mode=TwoWay}" Minimum="2000" Maximum="2100" MaxDecimalPlaces="0" SpinButtonPlacementMode="Compact"/></StackPanel>
       </Grid>
       <StackPanel Visibility="{Binding IsIbkr, Converter={StaticResource BooleanVisibility}}">
        <ui:Button Content="选择年度报表" Command="{Binding PickReportsCommand}" Margin="0,16,0,8" HorizontalAlignment="Stretch"/>
@@ -40,8 +40,8 @@
        <TextBlock Text="{Binding FutuTradesLabel}" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}"/>
       </StackPanel>
      </StackPanel></Border>
-     <Border Style="{StaticResource UiDivider}" Margin="0,16,0,0" Visibility="{Binding IsIbkr, Converter={StaticResource BooleanVisibility}}">
-      <Expander Header="IBKR 自动下载（可选）" HorizontalContentAlignment="Stretch"><StackPanel Margin="0,4,0,0">
+     <Border Style="{StaticResource UiFinanceCard}" Margin="0,12,0,0" Visibility="{Binding IsIbkr, Converter={StaticResource BooleanVisibility}}">
+      <Expander x:Name="FlexPanel" Header="IBKR 自动下载（可选）" HorizontalContentAlignment="Stretch"><StackPanel Margin="0,4,0,0">
        <TextBlock Text="查询 ID" Style="{StaticResource InputLabel}"/><TextBox Text="{Binding QueryId, UpdateSourceTrigger=PropertyChanged}"/>
        <TextBlock Text="服务令牌" Style="{StaticResource InputLabel}"/><PasswordBox x:Name="FlexToken" PasswordChanged="OnPasswordChanged" AutomationProperties.Name="IBKR Flex 服务令牌"/>
        <TextBlock Text="{Binding FlexStatusLabel}" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,4,0,0"/>
@@ -56,9 +56,9 @@
        <ui:Button Content="下载并选用报告" Command="{Binding DownloadCommand}" Margin="0,16,0,0" HorizontalAlignment="Stretch"/>
       </StackPanel></Expander>
      </Border>
-     <Border Style="{StaticResource UiDivider}" Margin="0,16,0,0"><StackPanel>
-      <TextBlock Text="导入与核算说明" FontSize="16" FontWeight="SemiBold"/>
-      <TextBlock Text="IBKR 支持 Activity Flex XML；富途支持年度交易 XLSX 与收入 XLSX / PDF。" TextWrapping="Wrap" Margin="0,12,0,12" Foreground="{DynamicResource BrandTextHintBrush}"/>
+     <Border Style="{StaticResource UiFinanceCard}" Margin="0,12,0,0"><StackPanel>
+      <TextBlock Text="导入与核算说明" Style="{StaticResource UiSectionTitle}"/>
+      <TextBlock Text="IBKR 支持 Activity Flex XML；富途支持年度交易 XLSX 与收入 XLSX / PDF。" TextWrapping="Wrap" Margin="0,8,0,8" Foreground="{DynamicResource BrandTextHintBrush}"/>
       <TextBlock Text="期初持仓需要真实成本。资料缺失或核对差异会列为待处理问题。" TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource BrandTextHintBrush}"/>
       <TextBlock Text="未保存完整规范化快照的历史任务，需要重新导入原件才能查看交易明细。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}"/>
      </StackPanel></Border>

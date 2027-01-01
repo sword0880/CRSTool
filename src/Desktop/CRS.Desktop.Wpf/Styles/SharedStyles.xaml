@@ -509,6 +509,16 @@
  <Style x:Key="UiFinanceIdentifier" TargetType="TextBlock" BasedOn="{StaticResource UiGridText}">
   <Setter Property="FontWeight" Value="SemiBold"/>
  </Style>
+ <!-- Wpf.Ui 按钮保留原有图标、禁用与按下模板。 -->
+ <Style x:Key="UiFinancePrimaryControl" TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+  <Style.Triggers>
+   <Trigger Property="IsEnabled" Value="True">
+    <Setter Property="Background" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource BrandOnAccentBrush}"/>
+   </Trigger>
+  </Style.Triggers>
+ </Style>
  <Style x:Key="UiFinanceAccountGrid" TargetType="DataGrid" BasedOn="{StaticResource UiReadOnlyDataGrid}">
   <Setter Property="RowStyle" Value="{StaticResource UiFinanceRow}"/>
   <Setter Property="CellStyle" Value="{StaticResource UiFinanceCell}"/>
