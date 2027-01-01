@@ -1,4 +1,5 @@
 using System.IO;
+using CRS.Plugins.XueqiuWatch.Core;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
@@ -20,6 +21,90 @@ internal static class WatchPaneChecks
         thread.Start();
         thread.Join();
         if (failure != null) throw new InvalidOperationException("侧栏验收失败", failure);
+    }
+
+    private static void InspectSettings(Assembly assembly, object client, string directory)
+    {
+        var type = assembly.GetType("CRS.Xueqiu.Settings.WatchSettingsWindow", true)!;
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var settings = (Window)Activator.CreateInstance(type,flags,null,
+            [null,client,new CancellationToken(true),"港股",true],null)!;
+        ((Panel)settings.Content).Background = (Brush)settings.FindResource("BrandCanvasBrush");
+        settings.Opacity=0;
+        settings.ShowActivated=false;
+        settings.Show();
+        settings.UpdateLayout();
+        var list=(DataGrid)settings.FindName("ManageList");
+        var manage=(FrameworkElement)settings.FindName("PortfolioManager");
+        if(!manage.IsVisible) throw new Exception("组合管理未显示");
+        var testRows=Enumerable.Range(0,1000).Select(i=>new PortfolioHeader($"ZH{i:D6}",Guid.NewGuid(),
+            $"合成组合 {i}","示例主理人","已暂停",Group:"分组")).ToArray();
+        var field=type.GetField("managed",flags)!;
+        var filter=type.GetMethod("FilterManaged",flags)!;
+        foreach(var n in new[]{10,100,1000})
+        {
+            field.SetValue(settings,testRows[..n]);
+            filter.Invoke(settings,null);
+            settings.UpdateLayout();
+            if(list.Items.Count!=n || !list.EnableRowVirtualization || list.ActualHeight<=207 ||
+                list.ItemContainerGenerator.ContainerFromIndex(999)!=null)
+                throw new Exception($"组合表格滚动与高度异常 {list.Items.Count} {list.ActualHeight}");
+        }
+        list.SelectedItems.Add(testRows[0]);
+        list.SelectedItems.Add(testRows[1]);
+        type.GetMethod("MergeManaged",flags)!.Invoke(settings,[testRows[1] with{Group="新分组"}]);
+        if(list.SelectedItems.Count!=2 || ((PortfolioHeader)list.Items[1]).Group!="新分组")
+            throw new Exception("合并单条回执丢失多选或更改");
+        var normal=list.ActualHeight;
+        Console.WriteLine($"默认表格高度 {normal}");
+        foreach(var height in new[]{540,900})
+        {
+            settings.Height=height;
+            settings.Width=height==540?780:1200;
+            settings.Dispatcher.Invoke(()=>{}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            settings.UpdateLayout();
+            if(list.Columns.Any(c=>c.ActualWidth<78) || list.ActualHeight<150 ||
+                list.ItemContainerGenerator.ContainerFromIndex(3) is not DataGridRow)
+                throw new Exception("最小窗口表格列或可见行不足");
+            var image=new RenderTargetBitmap((int)settings.ActualWidth,(int)settings.ActualHeight,96,96,PixelFormats.Pbgra32);
+            image.Render((Visual)settings.Content);
+            var png=new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(image));
+            using var file=File.Create(Path.Combine(directory,$"manage-{height}.png"));
+            png.Save(file);
+            Console.WriteLine($"组合管理 {height} 表格高度 {list.ActualHeight}");
+            if(height==900 && list.ActualHeight<=normal) throw new Exception("组合列表未随窗体拉伸");
+        }
+        list.ScrollIntoView(testRows[^1]);
+        settings.UpdateLayout();
+        if(list.ItemContainerGenerator.ContainerFromIndex(999) is not DataGridRow)
+            throw new Exception("未能滚动到第 1000 个组合");
+        CheckEditor(assembly,settings,testRows[0]);
+        settings.Close();
+    }
+
+    private static void CheckEditor(Assembly assembly, Window owner, PortfolioHeader source)
+    {
+        var type=assembly.GetType("CRS.Plugins.XueqiuWatch.Wpf.PortfolioSettingsEditor",true)!;
+        foreach(var state in new[]{"已暂停","已归档"})
+        {
+            var row=source with{State=state};
+            var editor=(Window)Activator.CreateInstance(type,BindingFlags.Instance|BindingFlags.NonPublic,
+                null,[owner,"编辑组合",new[]{"分组"},row,false,"保存"],null)!;
+            editor.Opacity=0;
+            editor.ShowActivated=false;
+            editor.Show();
+            var fields=(StackPanel)((ScrollViewer)editor.Content).Content;
+            var text=fields.Children.OfType<TextBox>().ToArray();
+            var editable=fields.Children.OfType<ComboBox>().Single().IsEnabled;
+            var pin=fields.Children.OfType<CheckBox>().Single();
+            var buttons=fields.Children.OfType<WrapPanel>().Single().Children.OfType<Button>().ToList();
+            if(text.Length!=4 || text.Any(x=>!x.IsReadOnly) || text[0].Text!=source.Symbol ||
+                editable!=(state!="已归档") || pin.IsEnabled!=editable || buttons.Count!=(editable?2:1) ||
+                !buttons[0].IsCancel)
+                throw new Exception("组合编辑身份字段、归档只读状态或取消操作错误");
+            editor.Close();
+        }
     }
 
     private static void Inspect(string assemblyPath, string directory)
@@ -83,6 +168,7 @@ internal static class WatchPaneChecks
             window.Width=1100;
             window.UpdateLayout();
         }
+        InspectSettings(assembly, client!, directory);
         window.Close();
         Console.WriteLine("PASS 两个侧栏展开、收起、宽度、筛选和可访问名称");
     }

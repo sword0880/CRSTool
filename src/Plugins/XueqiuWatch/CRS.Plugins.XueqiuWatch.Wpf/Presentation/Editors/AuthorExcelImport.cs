@@ -3,7 +3,7 @@ using CRS.Plugins.XueqiuWatch.Core;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
 
-internal sealed record AuthorExcelPreview(string Sheet,Author[] Authors,int Duplicates,int InvalidRows,string[] Issues);
+internal sealed record AuthorExcelPreview(string Sheet,Author[] Authors,int Duplicates,int InvalidRows,string[] Issues, string[] UnnamedAccounts);
 
 internal static class AuthorExcelImport
 {
@@ -23,13 +23,15 @@ internal static class AuthorExcelImport
     private static AuthorExcelPreview ReadData(string sheet,IEnumerator<ExcelRow> rows,IReadOnlySet<string> existing,CancellationToken token)
     {
         var header=rows.Current.Cells;
-        var accountColumn=FindColumn(header,"雪球账号ID","雪球账号","账号ID","账号","主页链接","雪球主页链接","account");
+        var accountColumn=FindColumn(header,"ID","雪球账号ID","雪球账号","账号ID","账号","主页链接","雪球主页链接","account");
         if(accountColumn<0)throw new ArgumentException("首个工作表的表头需要有「雪球账号 ID」或「主页链接」一列。");
         var nameColumn=FindColumn(header,"显示名称","作者名称","作者","昵称","名称","name");
         var groupColumn=FindColumn(header,"分组","group");
         var noteColumn=FindColumn(header,"备注","note");
         var seen=new HashSet<string>(existing,StringComparer.Ordinal);
         var authors=new List<Author>();
+        // 明确记录缺名行，禁止按“名称恰好等于 ID”猜测是否为自动占位。
+        var unnamed=new List<string>();
         var issues=new List<string>();
         var duplicates=0;
         var invalid=0;
@@ -55,6 +57,7 @@ internal static class AuthorExcelImport
                     {Group=WatchInput.Text(ReadText(group),WatchProtocol.AuthorGroupMaxLength)};
                 seen.Add(id);
                 authors.Add(author);
+                if(display.Length==0) unnamed.Add(id);
             }
             catch(ArgumentException error)
             {
@@ -62,7 +65,7 @@ internal static class AuthorExcelImport
                 if(issues.Count<8)issues.Add($"第 {row.Number} 行：{error.Message}");
             }
         }
-        return new(sheet,authors.ToArray(),duplicates,invalid,issues.ToArray());
+        return new(sheet,authors.ToArray(),duplicates,invalid,issues.ToArray(),unnamed.ToArray());
     }
 
     internal static int FindColumn(IReadOnlyList<ExcelCell> header,params string[] aliases)

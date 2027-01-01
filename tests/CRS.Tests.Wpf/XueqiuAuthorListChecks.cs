@@ -232,10 +232,33 @@ internal static class XueqiuAuthorListChecks
                 workbook.Write(stream);
             }
             var preview = AuthorExcelImport.Read(path, new HashSet<string> { "9000000002" }, CancellationToken.None);
+            if (preview.UnnamedAccounts.Length != count-1 || preview.UnnamedAccounts.Contains("9000000002"))
+                throw new Exception("仅 ID 的名单未正确识别缺名项或重复账号。");
             if (preview.Authors.Length != count - 1 || preview.Duplicates != 2 || preview.InvalidRows != 1 ||
                 preview.Authors[^1].Account != (9000000000L + count).ToString())
                 throw new Exception("Excel large author preview lost rows or changed deduplication.");
             Console.WriteLine("PASS 2101-row Excel author preview with duplicates and invalid rows.");
+        }
+        finally { File.Delete(path); }
+        try
+        {
+            using(var workbook=new XSSFWorkbook())
+            {
+                var sheet=workbook.CreateSheet("authors");
+                var headers=sheet.CreateRow(0);
+                headers.CreateCell(0).SetCellValue("ID");
+                headers.CreateCell(1).SetCellValue("显示名称");
+                var manual=sheet.CreateRow(1);
+                manual.CreateCell(0).SetCellValue("9000000001");
+                manual.CreateCell(1).SetCellValue("9000000001");
+                sheet.CreateRow(2).CreateCell(0).SetCellValue("https://xueqiu.com/u/9000000002");
+                sheet.CreateRow(3).CreateCell(0).SetCellFormula("1+2");
+                using var stream=File.Create(path);
+                workbook.Write(stream);
+            }
+            var mixed=AuthorExcelImport.Read(path,new HashSet<string>(),default);
+            if(mixed.UnnamedAccounts is not ["9000000002"] || mixed.Authors.Length!=2 || mixed.InvalidRows!=1)
+                throw new Exception("手填同名 ID、缺名链接或公式未正确区分。");
         }
         finally { File.Delete(path); }
     }

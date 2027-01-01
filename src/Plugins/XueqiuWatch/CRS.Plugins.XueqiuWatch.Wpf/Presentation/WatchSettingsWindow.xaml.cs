@@ -131,6 +131,7 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
         Card.Visibility = Visible(!diagnostic && !logs);
         CollectionLogs.Visibility = Visible(logs);
         PortfolioDiagnostic.Visibility = Visible(diagnostic);
+        SectionScroll.Visibility = Visible(current != "组合管理");
         PortfolioManager.Visibility = Visible(current == "组合管理");
         FormHost.Content = null;
         UpdateActions();
@@ -210,9 +211,7 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
         managed = [];
         LocateSymbol = null;
         ManageList.ItemsSource = null;
-        PortfolioCode.Clear();
-        DestinationGroup.ItemsSource = null;
-        DestinationGroup.Text = "";
+        locateOnce = null;
         ManageSearch.Clear();
         FilterManaged();
         UpdateActions();
@@ -245,6 +244,13 @@ internal partial class WatchSettingsWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or IOException
             or UnauthorizedAccessException or BackgroundServiceException or System.Text.Json.JsonException)
         {
+            if (current == "组合管理" && error is WatchAccessException { Code: "Forbidden" })
+            {
+                managed = [];
+                ManageList.ItemsSource = null;
+                ManageCount.Text = "无权读取";
+                ResetPortfolioImport();
+            }
             Feedback.Text = error switch
             {
                 ArgumentException invalid => invalid.Message,

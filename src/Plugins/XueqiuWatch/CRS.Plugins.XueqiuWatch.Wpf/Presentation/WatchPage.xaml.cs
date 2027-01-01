@@ -533,14 +533,17 @@ public partial class WatchPage : UserControl
         if (dialog.AuthorsChanged || dialog.StocksChanged) await RefreshStocksAsync();
         if (dialog.PortfoliosChanged || dialog.SessionChanged)
         {
-            rebuilding = true;
-            portfolioMarkets.Clear();
-            PortfolioMarkets.SelectedIndex = 0;
-            PortfolioGroup.SelectedIndex = 0;
-            rebuilding = false;
-            PortfolioSearch.Text = filterText = dialog.LocateSymbol ?? "";
-            portfolioOffset = 0;
-            preferred = dialog.LocateSymbol;
+            if (dialog.SessionChanged || dialog.LocateSymbol != null)
+            {
+                rebuilding = true;
+                portfolioMarkets.Clear();
+                PortfolioMarkets.SelectedIndex = 0;
+                PortfolioGroup.SelectedIndex = 0;
+                rebuilding = false;
+                PortfolioSearch.Text = filterText = dialog.LocateSymbol ?? "";
+                portfolioOffset = 0;
+                preferred = dialog.LocateSymbol;
+            }
             if (PortfolioView.IsVisible) await RefreshPortfolioWorkspaceAsync();
         }
         if (write != null && dialog.NavigationCollapsed != collapsed)

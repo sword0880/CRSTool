@@ -282,7 +282,7 @@ internal sealed class AuthorEditor : DirectoryPanel
         if (author?.Archived == true) return;
         var groups = allAuthors.Where(row => !row.Archived).Select(row => row.Group).OfType<string>()
             .Distinct(StringComparer.Ordinal).Order(StringComparer.CurrentCulture).ToArray();
-        var dialog = new AuthorDetailsEditor(owner, author, groups, client, lifetime);
+        var dialog = new AuthorDetailsEditor(owner, author, groups, client, lifetime, allAuthors);
         if (dialog.ShowDialog() == true)
             await WithFeedbackAsync(async () =>
             {
@@ -374,6 +374,8 @@ internal sealed class AuthorEditor : DirectoryPanel
         try {preview=await Task.Run(()=>AuthorExcelImport.Read(path,existing,lifetime),lifetime);}
         catch(InvalidDataException error){throw new ArgumentException(error.Message,error);}
         var summary=$"工作表「{preview.Sheet}」\n可导入 {preview.Authors.Length} 位，重复 {preview.Duplicates} 行，无效 {preview.InvalidRows} 行。";
+        if(preview.UnnamedAccounts.Length>0)
+            summary+=$"\n其中 {preview.UnnamedAccounts.Length} 位未填写显示名称，暂用账号 ID。后台尚未提供昵称核验，可在导入前补填。";
         if(preview.Issues.Length>0)summary+="\n\n"+string.Join("\n",preview.Issues);
         if(preview.Authors.Length==0){MessageBox.Show(owner,summary,"导入观察名单");return;}
         if(MessageBox.Show(owner,summary+"\n\n导入后启用跟踪，已有作者保留。是否继续？","导入观察名单",
