@@ -56,6 +56,7 @@ function Resolve-CrsPluginHostBaselines([object[]]$Catalog) {
         throw "Latest stable host release lacks a supported asset: Desktop $($desktop.Tag), Worker $($worker.Tag). Restore/publish the host asset; do not silently target an older version."
     }
     [pscustomobject]@{ Desktop=$desktop.Version.ToString(); Worker=$worker.Version.ToString();
+        DesktopDigest=$desktopAsset.digest; WorkerDigest=$workerAsset.digest;
         DesktopAsset=$desktopAsset.name; WorkerAsset=$workerAsset.name }
 }
 
@@ -78,11 +79,38 @@ function Find-CrsCompanionWorkerDeltas([object[]]$Catalog, [string]$PluginId, [s
             $name = "CRS.$($profile.Name).Worker-$($release.Version)-worker-$WorkerVersion-$shortHash-win-x64.zip"
             $asset = Find-CrsVerifiedAsset $release @($name)
             if ($asset) {
-                [pscustomobject]@{ PluginId=$id; Version=$release.Version.ToString(); Tag=$release.Tag; Asset=$asset.name }
+                [pscustomobject]@{ PluginId=$id; Version=$release.Version.ToString(); Tag=$release.Tag; Asset=$asset.name; Digest=$asset.digest }
                 break
             }
         }
     }
 }
 
-Export-ModuleMember -Function Get-CrsPublishedReleaseCatalog,Resolve-CrsPluginHostBaselines,Find-CrsCompanionWorkerDeltas
+function Assert-CrsPinnedAsset($Release, [string]$Tag, [string]$Name, [string]$Digest) {
+    if ($Release.tag_name -cne $Tag -or $Release.draft -isnot [bool] -or $Release.draft -or
+        $Release.prerelease -isnot [bool] -or $Release.prerelease -or
+        $Digest -cnotmatch '^sha256:[0-9a-f]{64}$') { throw "Invalid baseline release $Tag." }
+    $asset = Find-CrsVerifiedAsset $Release @($Name)
+    if (!$asset -or $asset.digest -cne $Digest) { throw "Baseline asset changed: $Tag/$Name." }
+}
+
+# Check the published source tag before preparing a version commit. The build still
+# compiles against the verified archive and tests the resulting plugin separately.
+function Assert-CrsRoutedReadHost([string]$Revision) {
+    $requirements = @{
+        'Abstractions/Contracts.cs' = 'interface IRoutedPrivateReadSession'
+        'PluginHost/BackgroundPluginCatalog.cs' = 'ReadViaJobRouteAsync'
+        'PluginHost/IsolatedPluginSession.cs' = 'ReadViaJobRouteAsync'
+        'PluginRunner/SupervisedRunner.cs' = 'RoutedPrivateRead'
+        'Service/Runtime/Queries/BackgroundRuntime.Queries.cs' = 'ReadViaJobRouteAsync'
+    }
+    foreach ($entry in $requirements.GetEnumerator()) {
+        git grep -q -F -e $entry.Value $Revision -- "src/Worker/CRS.Worker.$($entry.Key)"
+        if ($LASTEXITCODE -eq 1) {
+            throw "Xueqiu requires IRoutedPrivateReadSession and routed reads in the full Worker. Incompatible baseline: $Revision ($($entry.Key)). No plugin version prepared."
+        }
+        if ($LASTEXITCODE) { throw "Cannot inspect Worker source at $Revision." }
+    }
+}
+
+Export-ModuleMember -Function Assert-CrsRoutedReadHost,Assert-CrsPinnedAsset,Get-CrsPublishedReleaseCatalog,Resolve-CrsPluginHostBaselines,Find-CrsCompanionWorkerDeltas

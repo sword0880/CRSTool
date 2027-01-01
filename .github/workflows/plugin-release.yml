@@ -31,6 +31,10 @@ jobs:
       version: ${{ steps.prepare.outputs.version }}
       desktop: ${{ steps.baselines.outputs.desktop }}
       worker: ${{ steps.baselines.outputs.worker }}
+      desktopasset: ${{ steps.baselines.outputs.desktopasset }}
+      desktopdigest: ${{ steps.baselines.outputs.desktopdigest }}
+      workerasset: ${{ steps.baselines.outputs.workerasset }}
+      workerdigest: ${{ steps.baselines.outputs.workerdigest }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -47,6 +51,9 @@ jobs:
         run: |
           Import-Module ./tools/release/PluginReleaseBaselines.psm1 -Force
           $baselines = Resolve-CrsPluginHostBaselines @(Get-CrsPublishedReleaseCatalog $env:GITHUB_REPOSITORY)
+          if ($env:PLUGIN_ID -eq 'crs.xueqiu-watch') {
+            Assert-CrsRoutedReadHost "refs/tags/worker-v$($baselines.Worker)"
+          }
           if ($env:PLUGIN_ID -eq 'crs.equity-research') {
             # 首次发布需要两个已登记通道的正式宿主。在改动插件版本之前一次列出所有阻塞项。
             $missing = @()
@@ -71,6 +78,10 @@ jobs:
               throw "$reason See the run summary for the required full releases. Dispatch a new plugin run afterwards."
             }
           }
+          "desktopasset=$($baselines.DesktopAsset)" >> $env:GITHUB_OUTPUT
+          "desktopdigest=$($baselines.DesktopDigest)" >> $env:GITHUB_OUTPUT
+          "workerasset=$($baselines.WorkerAsset)" >> $env:GITHUB_OUTPUT
+          "workerdigest=$($baselines.WorkerDigest)" >> $env:GITHUB_OUTPUT
           "desktop=$($baselines.Desktop)" >> $env:GITHUB_OUTPUT
           "worker=$($baselines.Worker)" >> $env:GITHUB_OUTPUT
           "Plugin host baselines: Desktop $($baselines.Desktop), Worker $($baselines.Worker)" >> $env:GITHUB_STEP_SUMMARY
@@ -96,6 +107,10 @@ jobs:
       REQUESTED_PLUGIN_VERSION: ${{ needs.preflight.outputs.version }}
       DESKTOP_VERSION: ${{ needs.preflight.outputs.desktop }}
       WORKER_VERSION: ${{ needs.preflight.outputs.worker }}
+      DESKTOPASSET: ${{ needs.preflight.outputs.desktopasset }}
+      DESKTOPDIGEST: ${{ needs.preflight.outputs.desktopdigest }}
+      WORKERASSET: ${{ needs.preflight.outputs.workerasset }}
+      WORKERDIGEST: ${{ needs.preflight.outputs.workerdigest }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -136,7 +151,7 @@ jobs:
           $null = [IO.Directory]::CreateDirectory($root)
           $outputs = @()
 
-          function Get-VerifiedReleaseAsset([string]$Tag, [string[]]$PreferredAssets) {
+          function Get-VerifiedReleaseAsset([string]$Tag, [string]$name, [string]$PinnedDigest) {
             $deadline = [DateTimeOffset]::UtcNow.AddMinutes(8)
             do {
               $response = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$Tag" 2>&1
@@ -148,22 +163,16 @@ jobs:
               Start-Sleep -Seconds 20
             } while ($true)
             $release = ($response -join "`n") | ConvertFrom-Json
-            if ($release.draft -or $release.prerelease) { throw "Invalid baseline release $Tag." }
-            foreach ($name in $PreferredAssets) {
-              $asset = $release.assets | Where-Object { $_.name -ceq $name } | Select-Object -First 1
-              if (!$asset) { continue }
-              if ($asset.digest -cnotmatch '^sha256:([0-9a-f]{64})$') { throw "Missing GitHub SHA-256 for $name." }
-              $digest = $Matches[1]
-              $path = Join-Path $root $name
-              gh release download $Tag --repo $env:GITHUB_REPOSITORY --pattern $name --output $path
-              if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $path).Hash -ne $digest) { throw "Baseline download verification failed for $name." }
-              return $path
-            }
-            throw "No supported baseline asset in $Tag."
+            Assert-CrsPinnedAsset $release $Tag $name $PinnedDigest
+            $path = Join-Path $root $name
+            gh release download $Tag --repo $env:GITHUB_REPOSITORY --pattern $name --output $path
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $path).Hash -ne $PinnedDigest.Substring(7)) { throw "Baseline download verification failed for $name." }
+            "Verified $Tag / $name / $PinnedDigest" >> $env:GITHUB_STEP_SUMMARY
+            return $path
           }
 
           if ($env:DESKTOP_VERSION) {
-            $zip = Get-VerifiedReleaseAsset "desktop-v$env:DESKTOP_VERSION" @("CRS.Desktop.Wpf-$env:DESKTOP_VERSION-win-x64.zip")
+            $zip = Get-VerifiedReleaseAsset "desktop-v$env:DESKTOP_VERSION" $env:DESKTOPASSET $env:DESKTOPDIGEST
             $desktop = Join-Path $root 'desktop'
             Expand-VerifiedArchive $zip $desktop (Get-FileHash -LiteralPath $zip).Hash
             $actualDesktopVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $desktop 'CRS.Desktop.Wpf.dll')).ProductVersion.Split('+')[0]
@@ -190,7 +199,7 @@ jobs:
               git restore --source=ac8f9cf0e11497267589194f86d159e7d8d0380a --worktree -- src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Jobs src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Core
               if ($LASTEXITCODE -ne 0) { throw 'Cannot restore the Xueqiu v22 compatibility source.' }
             }
-            $zip = Get-VerifiedReleaseAsset "worker-v$env:WORKER_VERSION" @('CRS.Worker.Service-win-x64-unsigned.zip','CRS-Worker-Windows-Deploy.zip')
+            $zip = Get-VerifiedReleaseAsset "worker-v$env:WORKER_VERSION" $env:WORKERASSET $env:WORKERDIGEST
             if ((Split-Path $zip -Leaf) -eq 'CRS-Worker-Windows-Deploy.zip') {
               $kit = Join-Path $root 'worker-kit'
               Expand-VerifiedArchive $zip $kit (Get-FileHash -LiteralPath $zip).Hash
@@ -224,7 +233,7 @@ jobs:
             foreach ($companion in $companions) {
               $peer = Join-Path $root $companion.PluginId
               $null = [IO.Directory]::CreateDirectory($peer)
-              $archive = Get-VerifiedReleaseAsset $companion.Tag @($companion.Asset)
+              $archive = Get-VerifiedReleaseAsset $companion.Tag $companion.Asset $companion.Digest
               $companionDelta = Join-Path $peer 'companion-delta'
               Expand-VerifiedArchive $archive $companionDelta (Get-FileHash -LiteralPath $archive).Hash
               $combined = Join-Path $peer 'worker-with-companion'
@@ -281,6 +290,13 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $root = Join-Path $env:RUNNER_TEMP 'plugin-release'
           ./tools/release/Test-ReleaseAvailability.ps1 -Component $env:PLUGIN_ID -RequestedVersion $env:PLUGIN_VERSION -Mode publish -Repository $env:GITHUB_REPOSITORY
+          Import-Module ./tools/release/PluginReleaseBaselines.psm1 -Force
+          $current = Resolve-CrsPluginHostBaselines @(Get-CrsPublishedReleaseCatalog $env:GITHUB_REPOSITORY)
+          if ($current.Desktop -cne $env:DESKTOP_VERSION -or $current.Worker -cne $env:WORKER_VERSION -or
+              $current.DesktopAsset -cne $env:DESKTOPASSET -or $current.DesktopDigest -cne $env:DESKTOPDIGEST -or
+              $current.WorkerAsset -cne $env:WORKERASSET -or $current.WorkerDigest -cne $env:WORKERDIGEST) {
+            throw 'Published host baselines changed during build. Start a new plugin run.'
+          }
           $notes = Get-Content -LiteralPath (Join-Path $root 'release-notes.txt') -Raw -Encoding utf8
           ./tools/background/Publish-VerifiedGitHubRelease.ps1 -ReleaseDirectory (Join-Path $root 'distribution') `
             -Tag $env:PLUGIN_RELEASE_TAG -Repository $env:GITHUB_REPOSITORY -Commit (git rev-parse HEAD) `

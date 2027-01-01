@@ -51,6 +51,98 @@ Assert-True ($only.Count -eq 1 -and $only[0].PluginId -ceq 'crs.equity-research'
 Assert-Rejected { Resolve-CrsPluginHostBaselines @($d10) } 'Missing Worker must fail before build.'
 Assert-Rejected { Resolve-CrsPluginHostBaselines @($d10,$w10,(New-Release 'worker-v2.0.12' @())) } 'Missing latest asset must not silently downgrade.'
 Assert-Rejected { Resolve-CrsPluginHostBaselines @($d10,(New-Release 'worker-v2.0.12' @((New-Asset 'CRS.Worker.Service-win-x64-unsigned.zip' 'invalid')))) } 'Missing SHA-256 must fail closed.'
+Assert-CrsPinnedAsset $d10 $d10.tag_name $hosts.DesktopAsset $hosts.DesktopDigest
+Assert-CrsPinnedAsset $w11 $w11.tag_name $hosts.WorkerAsset $hosts.WorkerDigest
+Assert-CrsPinnedAsset $nt $companion.Tag $companion.Asset $companion.Digest
+foreach ($changed in @(
+    (New-Release $d10.tag_name @((New-Asset $hosts.DesktopAsset ('sha256:' + 'b' * 64)))),
+    (New-Release $d10.tag_name @($d10.assets[0],$d10.assets[0])),
+    (New-Release $d10.tag_name @()),
+    (New-Release $d10.tag_name $d10.assets $true),
+    (New-Release 'desktop-v1.0.11' $d10.assets)
+)) {
+    Assert-Rejected { Assert-CrsPinnedAsset $changed $d10.tag_name $hosts.DesktopAsset $hosts.DesktopDigest } 'Changed baseline must be rejected.'
+}
 $state.Fail = $true
 Assert-Rejected { Get-CrsPublishedReleaseCatalog 'example/test' -InvokeApi $invokeApi } 'API failure must block release.'
 Write-Host 'PASS automatic plugin release host discovery, fingerprint matching and fail-closed validation.'
+
+# Exercise the actual workflow download function with an isolated CLI and temporary files.
+& {
+    $workflow = Get-Content "$PSScriptRoot/../.github/workflows/plugin-release.yml" -Raw
+    $body = [regex]::Match($workflow, '(?ms)^          function Get-VerifiedReleaseAsset\(.*?^          \}').Value
+    if (!$body) { throw 'Missing workflow baseline verification.' }
+    . ([scriptblock]::Create($body))
+    $root = [IO.Directory]::CreateTempSubdirectory().FullName
+
+    $previous = $env:GITHUB_STEP_SUMMARY
+    $env:GITHUB_STEP_SUMMARY = Join-Path $root 'summary.md'
+    $name = 'host.zip'
+    $path = Join-Path $root $name
+    $bytes = [byte[]](1,2,3)
+    $pin = 'sha256:' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+    $publication = New-Release 'desktop-v1.0.10' @((New-Asset $name $pin))
+    function gh {
+        $global:LASTEXITCODE = 0
+        if ($args[0] -eq 'api') { return ($publication | ConvertTo-Json -Depth 6 -Compress) }
+        if ($args[0] -ne 'release' -or $args[1] -ne 'download') { throw 'Unexpected CLI invocation.' }
+        [IO.File]::WriteAllBytes($args[-1], $bytes)
+    }
+    try {
+        $actual = Get-VerifiedReleaseAsset $publication.tag_name $name $pin
+        Assert-True ($actual -eq $path) 'Pinned download failed.'
+        $bytes = [byte[]](3,2,1)
+        Assert-Rejected { Get-VerifiedReleaseAsset $publication.tag_name $name $pin } 'Corrupt download accepted.'
+        $publication.assets[0].digest = 'sha256:' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        Assert-Rejected { Get-VerifiedReleaseAsset $publication.tag_name $name $pin } 'Replacement accepted.'
+    } finally {
+        Remove-Item -LiteralPath $path, $env:GITHUB_STEP_SUMMARY -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $root
+        $env:GITHUB_STEP_SUMMARY = $previous
+    }
+}
+Write-Host 'PASS workflow download rejects changed bytes and same-tag replacements.'
+
+# Run only the final comparison, never the publish command.
+& {
+    $workflow = Get-Content "$PSScriptRoot/../.github/workflows/plugin-release.yml" -Raw
+    $gate = [regex]::Match($workflow, '(?ms)^          if \(\$current.Desktop -cne .*?^          \}').Value
+    if (!$gate) { throw 'Missing pre-publication baseline check.' }
+    $compare = [scriptblock]::Create($gate)
+    $current = $hosts.PSObject.Copy()
+    $saved = @{}
+    try {
+        foreach ($field in $hosts.PSObject.Properties.Name) {
+            $key = $field.ToUpperInvariant()
+            if ($key -in 'DESKTOP','WORKER') { $key += '_VERSION' }
+            $saved[$key] = [Environment]::GetEnvironmentVariable($key)
+            [Environment]::SetEnvironmentVariable($key, $hosts.$field)
+        }
+        & $compare
+        foreach ($field in $hosts.PSObject.Properties.Name) {
+            $current.$field = 'changed'
+            Assert-Rejected $compare "Changed $field must block publication."
+            $current.$field = $hosts.$field
+        }
+    } finally {
+        foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key]) }
+    }
+}
+Write-Host 'PASS pre-publication comparison of both host versions, assets and digests.'
+$module = Get-Module PluginReleaseBaselines
+foreach ($code in 1,128) {
+    $blocked = $false
+    try {
+        & $module {
+            param($exitCode)
+            function git { $global:LASTEXITCODE = $exitCode }
+            Assert-CrsRoutedReadHost 'refs/tags/synthetic'
+        } $code
+    } catch {
+        $blocked = if ($code -eq 1) { $_.Exception.Message.Contains('Incompatible baseline') }
+                   else { $_.Exception.Message.Contains('Cannot inspect Worker source') }
+    }
+    Assert-True $blocked "Worker source check must fail closed for git exit $code."
+}
+Assert-CrsRoutedReadHost HEAD
+Write-Host 'PASS Xueqiu routed read preflight and unavailable tag rejection.'
