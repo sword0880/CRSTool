@@ -56,18 +56,17 @@
             <Button Content="下载模板" Style="{DynamicResource UiGhostButton}" Click="SavePortfolioTemplate"/>
             <Button Content="Excel 导入" x:Name="ImportPortfolioFile" Style="{DynamicResource UiSecondaryButton}" Click="ImportPortfolio"/>
            </WrapPanel>
-           <TextBlock Text="我的组合" Style="{DynamicResource UiSectionTitle}" VerticalAlignment="Center"/>
+           <TextBlock x:Name="ManageCount" Style="{DynamicResource UiSectionTitle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" VerticalAlignment="Center"/>
           </DockPanel>
           <DockPanel Grid.Row="1" Margin="0,0,0,8">
            <Button DockPanel.Dock="Right" Content="刷新" Style="{DynamicResource UiGhostButton}" Click="RefreshManagedPortfolios"/>
-           <ui:TextBox DockPanel.Dock="Right" x:Name="ManageSearch" Width="200" PlaceholderText="搜索组合、分组或主理人"
-                       AutomationProperties.Name="搜索组合管理列表" TextChanged="SearchManagedPortfolios"/>
            <ComboBox x:Name="ManageScope" DockPanel.Dock="Left" Width="126" Margin="0,0,10,0" SelectedIndex="0"
                      AutomationProperties.Name="组合清单范围" SelectionChanged="ChangeManagedScope">
             <ComboBoxItem Content="当前组合"/>
             <ComboBoxItem Content="已归档"/>
            </ComboBox>
-           <TextBlock x:Name="ManageCount" Style="{DynamicResource UiSectionTitle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" VerticalAlignment="Center"/>
+           <ui:TextBox x:Name="ManageSearch" PlaceholderText="搜索组合、分组或主理人"
+                       AutomationProperties.Name="搜索组合管理列表" TextChanged="SearchManagedPortfolios"/>
           </DockPanel>
           <DataGrid Style="{DynamicResource UiDenseDataGrid}" x:Name="ManageList" SelectionChanged="OnManagedSelectionChanged" Grid.Row="2" EnableRowVirtualization="True" VirtualizingPanel.VirtualizationMode="Recycling"
                     MouseDoubleClick="EditManagedRow" PreviewKeyDown="ManagedKey" ScrollViewer.CanContentScroll="True" CanUserAddRows="False" CanUserDeleteRows="False"

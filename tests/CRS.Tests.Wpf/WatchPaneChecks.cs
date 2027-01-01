@@ -9,21 +9,7 @@ using System.Windows.Media.Imaging;
 
 internal static class WatchPaneChecks
 {
-    internal static void Run(string assemblyPath, string directory)
-    {
-        Exception? failure = null;
-        var thread = new Thread(() =>
-        {
-            try { Inspect(assemblyPath, directory); }
-            catch (Exception error) { failure = error; }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        if (failure != null) throw new InvalidOperationException("侧栏验收失败", failure);
-    }
-
-    private static void InspectSettings(Assembly assembly, object client, string directory)
+    private static async Task InspectSettings(Assembly assembly, object client, string directory)
     {
         var type = assembly.GetType("CRS.Xueqiu.Settings.WatchSettingsWindow", true)!;
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -58,6 +44,22 @@ internal static class WatchPaneChecks
         var confirm=(Button)settings.FindName("ConfirmSelected");
         var count=(TextBlock)settings.FindName("ManageCount");
         if(!confirm.IsEnabled || !count.Text.Contains("可跟踪 1")) throw new Exception("混合状态确认数错误");
+        var originalSize=new Size(settings.Width,settings.Height);
+        settings.Width=settings.MinWidth;
+        settings.Height=settings.MinHeight;
+        await WorkspaceWindowChecks.CheckCompactDpiAsync(settings,directory,"mixed-selection",()=>
+        {
+            var label=new TextBlock { Text=count.Text, FontFamily=count.FontFamily,
+                FontSize=count.FontSize, FontWeight=count.FontWeight };
+            label.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+            if(label.DesiredSize.Width>count.ActualWidth+1 || !count.Text.Contains("可跟踪 1") ||
+                list.SelectedItems.Count!=2 || !confirm.IsEnabled || list.ActualHeight<150)
+                throw new Exception($"组合选择摘要或列表异常，摘要需要 {label.DesiredSize.Width}，实际 {count.ActualWidth}");
+        });
+        settings.Width=originalSize.Width;
+        settings.Height=originalSize.Height;
+        await settings.Dispatcher.InvokeAsync(()=>{}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        settings.UpdateLayout();
         type.GetMethod("MergeManaged",flags)!.Invoke(settings,[testRows[1] with{State="跟踪中"},false]);
         filter.Invoke(settings,null);
         if(confirm.IsEnabled || list.SelectedItems.Count!=2) throw new Exception("回执后允许重复确认或丢失选择");
@@ -118,15 +120,8 @@ internal static class WatchPaneChecks
         }
     }
 
-    private static void Inspect(string assemblyPath, string directory)
+    internal static async Task RunAsync(string assemblyPath, string directory)
     {
-        var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        var resources = app.Resources.MergedDictionaries;
-        resources.Add(new Wpf.Ui.Markup.ThemesDictionary { Theme = Wpf.Ui.Appearance.ApplicationTheme.Light });
-        resources.Add(new Wpf.Ui.Markup.ControlsDictionary());
-        foreach (var name in new[] { "BrandPalette", "SharedStyles" })
-            resources.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/CRS.Desktop.Wpf;component/Styles/{name}.xaml") });
-
         // 使用真实的插件视图。预检窗口不加载业务，已取消的会话也不能发出任何请求。
         var assembly = Assembly.LoadFrom(Path.GetFullPath(assemblyPath));
         Type PluginType(string name) => assembly.GetType("CRS.Plugins.XueqiuWatch.Wpf." + name, true)!;
@@ -198,7 +193,7 @@ internal static class WatchPaneChecks
             window.Width=1100;
             window.UpdateLayout();
         }
-        InspectSettings(assembly, client!, directory);
+        await InspectSettings(assembly, client!, directory);
         window.Close();
         Console.WriteLine("PASS 两个侧栏展开、收起、宽度、筛选和可访问名称");
     }

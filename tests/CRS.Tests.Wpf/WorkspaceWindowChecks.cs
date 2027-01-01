@@ -387,7 +387,8 @@ internal static partial class WorkspaceWindowChecks
         var dpi = VisualTreeHelper.GetDpi(window);
         var image = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * dpi.DpiScaleX),
             (int)Math.Ceiling(window.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
-        image.Render(window);
+        // 透明测试宿主不抢占桌面，直接渲染其内容以免输出空白截图。
+        image.Render(window.Opacity == 0 && window.Content is Visual content ? content : window);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
         using var file = File.Create(path);

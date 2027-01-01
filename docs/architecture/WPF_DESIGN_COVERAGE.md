@@ -97,5 +97,5 @@
 | 雪球 | 待改或复核 | `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/MarketStockSection.xaml` |
 | 雪球 | 待改或复核 | `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/PostBrowser.cs` |
 | 雪球 | 待改或复核 | `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/PostList.xaml` |
-| 雪球 | 待改或复核 | `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/WatchPage.xaml` |
-| 雪球 | 待改或复核 | `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/WatchSettingsWindow.xaml` |
+| 雪球 | [侧栏或组合管理局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#雪球组合管理与侧栏) | `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/WatchPage.xaml` |
+| 雪球 | [侧栏或组合管理局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#雪球组合管理与侧栏) | `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/WatchSettingsWindow.xaml` |
