@@ -5,6 +5,14 @@ Windows Worker 升级前的重启文件冲突及插件运行程序缺失处置�
 > **公开产品验收为 No-Go / ReleaseApproved=false。**
 > 以下日期、具体版本与当时的工作流参数用于追溯。请按[自动版本准备与发布](../deployment/RELEASE_VERSION_MANAGEMENT.md)执行本次发行，并按[独立打包方案](../architecture/DESKTOP_PLUGIN_PACKAGING_PLAN.md)检查桌面宿主与插件。最近的[本机复测](CRS_LOCAL_VALIDATION_20261228.md)仅覆盖对应环境。
 
+## 雪球后台真实 Windows SCM 验收
+
+2027-01-01 使用一次性 Windows 虚机和合成记录。[复验步骤](../../tests/README.md#在隔离-windows-上复验真实-scm)使用只读工作流。旧版为已发布的 Worker 2.0.20 归档，SHA-256 为 `A9F9212014BC7410D5D3AC3EA0822AAC69130EC4DA96C674D462EF0E09BCD9C2`，由本次候选安装管理器部署。新宿主 2.0.21 与雪球 1.0.11 均仅供验收。
+
+- [首轮](https://github.com/sword0880/CRSTool/actions/runs/53137914356)通过停服改名后强退恢复和全新机修复，但两组各自构建，清单不同，升级组也未安装雪球增量。
+- [第二轮](https://github.com/sword0880/CRSTool/actions/runs/53139024093)改为一次构建并校验共享输入包。全新组通过，升级组完成宿主升级后，在插件预检打开 `Global\CRS.WorkerWindowsDeployment` 时被拒绝访问。日志未确认持锁者。
+- `029acac6` 将打开互斥锁和等待持锁者释放合用约 10 秒预算，仅打开对象被拒时每 200 毫秒重试。保留原有权限和互斥要求，事务本身不重试。本地安装器 184 项通过。另在临时测试中替换锁构造器注入短暂和持续拒绝，验证持续失败不进入事务，事务内部权限异常也不会重放。
+
 ## 雪球后台升级与恢复候选
 
 2027-01-01 在 `4bfa94bd` 上构建 Windows 本地隔离候选，版本只传入构建脚本。**正式宿主 2.0.20 仍不支持新版独立雪球插件。** 正式发行预检继续阻断，不跳过权限检查，不降级为直接联网。候选未签名，未发版，未覆盖安装目录。
