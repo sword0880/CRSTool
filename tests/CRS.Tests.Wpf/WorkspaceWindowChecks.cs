@@ -382,7 +382,7 @@ internal static partial class WorkspaceWindowChecks
             throw new Exception($"{route} 结果表布局、名称、只读、排序或筛选异常");
     }
 
-    private static void Capture(Window window, string path)
+    internal static void Capture(Window window, string path)
     {
         var dpi = VisualTreeHelper.GetDpi(window);
         var image = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * dpi.DpiScaleX),

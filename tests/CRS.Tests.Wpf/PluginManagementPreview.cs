@@ -81,7 +81,27 @@ internal static class PluginManagementPreview
                     var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(shot));
                     using var file=File.Create(Path.Combine(directory,$"github-plugins-{width}.png"));
                     png.Save(file);
-                    catalog.ScrollIntoView(rows[^1]);root.UpdateLayout();
+                    // 以真实窗口检查禁用原因和操作名称，不执行安装。
+                    var catalogHost = new Window { Width=width, Height=700, WindowStyle=WindowStyle.None, ResizeMode=ResizeMode.NoResize, Content=root, ShowActivated=false, ShowInTaskbar=false };
+                    try
+                    {
+                        catalogHost.Show();
+                        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                        catalogHost.UpdateLayout();
+                        for (int i = 0; i < 2; i++)
+                        {
+                            var presenter = (ContentPresenter)catalog.Columns[4].GetCellContent(rows[i]);
+                            presenter.ApplyTemplate();
+                            var action = (Button)VisualTreeHelper.GetChild(presenter, 0);
+                            if (action.IsEnabled != rows[i].CanAct || !ToolTipService.GetShowOnDisabled(action) ||
+                                !Equals(action.ToolTip, rows[i].State) ||
+                                System.Windows.Automation.AutomationProperties.GetName(action) != $"{rows[i].Action} {rows[i].Title}")
+                                throw new Exception("插件操作权限、禁用原因或可访问名称不符");
+                        }
+                        WorkspaceWindowChecks.Capture(catalogHost, Path.Combine(directory, $"catalog-window-{width}.png"));
+                        catalog.ScrollIntoView(rows[^1]);root.UpdateLayout();
+                    }
+                    finally { catalogHost.Close(); }
                     if(catalog.ItemContainerGenerator.ContainerFromIndex(79) is not DataGridRow)
                         throw new Exception("GitHub 目录无法滚动到最后一行");
                 }

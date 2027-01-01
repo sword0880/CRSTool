@@ -1,5 +1,9 @@
 # Desktop 界面验收
 
+## 插件管理实窗
+
+2027-01-02 以 `--plugin-management-preview artifacts/maint-plugin-management-preview` 检查 [1040×700 合成目录](desktop-ui/settings-tasks/catalog-window-1040.png)，同时覆盖 1280、1440 DIP 宽度。80 行合成目录模拟兼容与不兼容的 Worker，检查按钮可用性、禁用原因、包含动作和版本的可访问名称、行虚拟化和末行滚动。单独验证运行状态与恢复提示刷新。未调用真实安装，不涉及插件信任策略和发布流程。此轮目录实窗为 96 DPI，其他缩放和业务插件内部窗口待验。
+
 ## 设置和任务中心
 
 2027-01-02 使用隔离配置、模拟服务管道和合成任务。未更新本机软件或插件。
