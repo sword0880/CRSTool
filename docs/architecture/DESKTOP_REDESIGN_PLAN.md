@@ -2,21 +2,21 @@
 
 ## 方案 02 · 财务看板概念稿
 
-[WPF 原生窗口实测](../validation/DESKTOP_UI_ACCEPTANCE.md#原生概念稿与标题栏路径) · [全界面改造清单](WPF_DESIGN_COVERAGE.md) · [项目待办](../KNOWN_ISSUES.md#wpf-界面调整待办)
+[WPF 原生窗口实测](../validation/DESKTOP_UI_ACCEPTANCE.md#正式客户端三页验收) · [全界面改造清单](WPF_DESIGN_COVERAGE.md) · [项目待办](../KNOWN_ISSUES.md#wpf-界面调整待办)
 
 2027-01-01 参考 Yasir Noori 的 [unslop-dashboard 固定版本](https://github.com/yasirnoori/unslop-dashboard/tree/dfdefd48ee9116746b7d3be188c71133bb2d510d)和 [Fintrack 改版](https://dribbble.com/shots/28027421-Unslopping-a-Finance-Dashboard-Fintrack)。采用其先保全内容、再调整间距、色彩、图标、字级和图表的评审顺序。目标框架为 WPF。现有和新增主窗口、业务页、二级页、插件、独立窗口和动态弹窗均按以下规则评审。首轮从概览、投资绩效、交易记录开始。
 
-![投资绩效原生窗口概念验收](../validation/desktop-ui/wpf-concept/performance-1280.png)
+![投资绩效原生窗口验收](../validation/desktop-ui/finance-pages/performance-1280.png)
 
 | 阅读和操作任务 | WPF 对应实现与验收 |
 | --- | --- |
 | 知道当前位置 | 品牌右侧沿用 40 DIP 原生标题栏。菜单分组与当前页面同一行显示，不占内容区。标题栏不拦截拖动，插件自带菜单优先 |
-| 先读关键数字 | 绩效概念稿使用 12 DIP 标签、常用窗口 26 DIP 与紧凑窗口 19 DIP 指标，金额使用等宽数字。保留币种、正负号、质量及小数位。遮罩、未知值和零分别展示 |
+| 先读关键数字 | 绩效根据指标可用宽度使用 12 DIP 标签、常用窗口 26 DIP 与紧凑窗口 19 DIP 指标，金额使用等宽数字。保留币种、正负号、质量及小数位。遮罩、未知值和零分别展示 |
 | 明确下一步 | 一个任务区突出一个主要操作，其他动作保持克制。筛选、导出、取消、禁用原因、快捷键与原命令保持一致 |
 | 对照变化 | 组合实线、基准虚线，同时标明图例、区间及计算口径。复用 LiveCharts 绑定，不修改峰谷、不生成装饰性趋势。账户表保留滚动与冻结列 |
 | 快速复核 | 汇总与明细采用不同密度，交易详情跟随选择。买卖、现金流和业务盈亏分开表达。错误提示保留恢复入口。表头、列对齐、虚拟化和焦点按共享模板验收 |
 
-间距优先从 4、6、8、12、16、20、24、32 DIP 中选择。按任务密度调整，避免额外容器压缩数据区。蓝色主操作、选中页签底色和指标边框由[概念资源字典](../../tests/CRS.Tests.Wpf/FintrackConcept.xaml)试验，正式共享资源仍按[全局视觉规范](../implementation/BRAND_VISUAL_SYSTEM.md)管理。仅标题栏路径已进入主窗口实现。
+间距优先从 4、6、8、12、16、20、24、32 DIP 中选择。按任务密度调整，避免额外容器压缩数据区。概览、投资绩效与交易记录使用[正式共享样式](../../src/Desktop/CRS.Desktop.Wpf/Styles/SharedStyles.xaml)和[统一画刷](../../src/Desktop/CRS.Desktop.Wpf/Styles/BrandPalette.xaml)。字号随指标实际宽度调整，长金额单行等比缩小。概览按日期和币种分组，将账户数放在标签旁，遮罩时模板只接收脱敏文本。交易方向同时使用文字与色标。后续页面按[全局视觉规范](../implementation/BRAND_VISUAL_SYSTEM.md)逐项复核。
 
 早期[浏览器对照稿](desktop-preview/fintrack.html)仅保留为排版研究材料。实际控件、数据状态和验收均以 WPF 为准。
 

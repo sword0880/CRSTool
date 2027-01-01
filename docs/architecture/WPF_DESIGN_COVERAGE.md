@@ -14,8 +14,8 @@
 | --- | --- | --- |
 | 主框架与资源 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/App.xaml` |
 | 主框架与资源 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Controls/ResultTabs.xaml` |
-| 主框架与资源 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Styles/BrandPalette.xaml` |
-| 主框架与资源 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Styles/SharedStyles.xaml` |
+| 主框架与资源 | 三页已用，其他待复核 | `src/Desktop/CRS.Desktop.Wpf/Styles/BrandPalette.xaml` |
+| 主框架与资源 | 三页已用，其他待复核 | `src/Desktop/CRS.Desktop.Wpf/Styles/SharedStyles.xaml` |
 | 助手 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/AI/AiAssistantPanel.xaml` |
 | 助手 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/AI/AiChatTranscript.xaml` |
 | 助手 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/AI/ScreenshotCropWindow.xaml` |
@@ -28,7 +28,7 @@
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/MaintenancePlanWindow.xaml` |
 | 助手 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/AI/AiChatHistoryPage.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/BackgroundServicePage.xaml` |
-| 账户与绩效 | 概念已验，正式待改 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/DashboardPage.xaml` |
+| 账户与绩效 | 正式实现，合成实窗已验 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/DashboardPage.xaml` |
 | 资料与税务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/ExchangeRatesPage.xaml` |
 | 资料与税务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/FifoPage.xaml` |
 | 资料与税务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/HistoryPage.xaml` |
@@ -40,13 +40,13 @@
 | 账户与绩效 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/Performance/PerformanceFlowsView.xaml` |
 | 账户与绩效 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/Performance/PerformanceHistoryView.xaml` |
 | 账户与绩效 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/Performance/PerformanceManualEntryView.xaml` |
-| 账户与绩效 | 概念已验，正式待改 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/Performance/PerformanceWorkbenchView.xaml` |
-| 账户与绩效 | 概念已验，正式待改 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/PerformancePage.xaml` |
+| 账户与绩效 | 正式实现，合成实窗已验 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/Performance/PerformanceWorkbenchView.xaml` |
+| 账户与绩效 | 正式实现，合成实窗已验 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/PerformancePage.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/PluginManagementPage.xaml` |
 | 资料与税务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/ReconciliationPage.xaml` |
 | 资料与税务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/ReportsPage.xaml` |
 | 资料与税务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/TaxCalculationPage.xaml` |
-| 账户与绩效 | 概念已验，正式待改 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/TradesPage.xaml` |
+| 账户与绩效 | 正式实现，合成实窗已验 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/TradesPage.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/WorkerStatusPage.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/PluginPlanPickerWindow.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/ScheduleEditWindow.xaml` |

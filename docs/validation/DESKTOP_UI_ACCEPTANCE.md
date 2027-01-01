@@ -1,6 +1,29 @@
 # Desktop 界面验收
 
+## 正式客户端三页验收
+
+2027-01-02 使用正式 MainWindow、页面和资源字典，在测试进程内注入合成数据。未打开个人保险库，未连接实际 Worker，未安装或发布。标题栏在小财牛右侧显示当前路径。
+
+| 页面 | 实窗证据与检查 |
+| --- | --- |
+| [概览](desktop-ui/finance-pages/dashboard-1040.png) | 默认遮罩，主动显示后核对长金额，刷新后恢复遮罩。日期与币种独立成行，账户数跟随对应标签。 |
+| [投资绩效](desktop-ui/finance-pages/performance-1280.png) | 查看指标、曲线、图例和账户表。[长负金额](desktop-ui/finance-pages/performance-long.png)保留符号、币种和小数。 |
+| [交易记录](desktop-ui/finance-pages/trades-1040.png) | 32 行、12 列，核对冻结列、滚动与选中详情。按 SELL 筛选，等待控件处理后检查旧详情清除，重置后恢复全部行。 |
+
+三页覆盖 1040×700 和 1280×880，向测试窗口发送 120、144、96 DPI 消息。绩效与交易另检查系统画刷覆盖和侧栏 UI Automation。焦点和 Tab 属性检查不能覆盖完整键盘操作。真实跨屏、系统高对比度切换和读屏仍待验证。
+
+```powershell
+dotnet run --project tests/CRS.Tests.Wpf -c Release -- --finance-pages artifacts/maint-finance-pages
+foreach ($mode in 'workspace-ui','workspace-display','compact-navigation','dashboard-checks','performance-component-preview') {
+    dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- "--$mode" "artifacts/maint-$mode"
+    if ($LASTEXITCODE) { throw $mode }
+}
+dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build
+```
+
 ## 原生概念稿与标题栏路径
+
+以下为历史对照。原测试专用字典已经移除，旧参数 `--fintrack-concept` 现调用正式三页验收，复跑请使用上方命令。
 
 2027-01-01 使用真实 WPF 主窗口和合成模型，未连接个人保险库和后台服务。[绩效 1280×880](desktop-ui/wpf-concept/performance-1280.png) · [概览 1040×700](desktop-ui/wpf-concept/dashboard-1040.png) · [交易与当前路径 1040×700](desktop-ui/wpf-concept/trades-1040.png)。
 
@@ -9,7 +32,7 @@
 - 初版最小窗口曾把图表压到验收下限以下。调整指标字号和曲线行最小高度后通过。小窗账户表保留纵向滚动。物理多显示器、实际读屏、所有异常状态与其他页面仍按[清单](../architecture/WPF_DESIGN_COVERAGE.md)复核。
 
 ```powershell
-dotnet run --project tests/CRS.Tests.Wpf -c Release -- --fintrack-concept artifacts/wpf-concept
+dotnet build tests/CRS.Tests.Wpf -c Release
 dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --workspace-ui artifacts/wpf-priority/workspace-ui
 dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --compact-navigation artifacts/wpf-priority/compact-navigation
 pwsh -NoProfile -File tests/Test-WpfDesignCoverage.ps1
