@@ -81,6 +81,7 @@ internal partial class LeadCoverageDetails : Window
     private Task ResetAsync()
     {
         searchTimer.Stop();
+        NoticeScroll.ScrollToTop();
         previousOffsets.Clear(); offset = 0;
         return LoadAsync();
     }
@@ -125,26 +126,32 @@ internal partial class LeadCoverageDetails : Window
             {
                 previousOffsets.Clear(); offset = 0; await LoadAsync(); return;
             }
-            ShowPage(data.Rows.Select(row => new MonitorRow(row)).ToArray(), data.Total, data.SnapshotAt);
-            ShowSummary(data);
-            var active = data.Counts.Where(c => c.State != CollectionState.Paused).Sum(c => c.Count);
-            var normal = data.Counts.FirstOrDefault(c => c.State == CollectionState.Normal)?.Count ?? 0;
-            var coverage = active == 0 ? "—" : $"{(double)normal / active:P1}";
-            Snapshot.Text = $"北京时间 · {Time(data.SnapshotAt)} 更新 · 最近成功 {Time(data.LastSucceeded)} · 正常覆盖率 {coverage} · 每 60 秒自动刷新";
-            Notice.Text = (data.RestrictedUntil is { } until ? $"动态接口暂停至 {Time(until)}（{data.RestrictionReason}）；到期时间不代表实际执行时间。" :
-                data.PriorityScheduling ? "按异常、延迟优先排列。预计最早到期受任务状态、请求额度与退避影响。" : "当前名单沿用原任务计划；保存后台采集频率后可显示优先级到期时间。")
-                + Capacity(data);
+            ShowAuthors(data);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or IOException or InvalidDataException or UnauthorizedAccessException or JsonException or BackgroundServiceException)
         {
             if (!ready || sequence != version) return;
+            NoticeScroll.ScrollToTop();
             PortfolioSnapshot = null;
             Snapshot.Text = lastUpdate is null ? "采集状态暂不可用" : $"刷新失败 · 保留 {Time(lastUpdate)} 的数据";
             Notice.Text = error is ArgumentException { Message: "未知的观点追踪操作。" } ? "请升级后台雪球插件以使用采集监控。" : $"读取失败：{error.Message}";
             // Do not navigate based on stale pagination; retry or change filters.
         }
         finally { if (ReferenceEquals(request, cancellation)) request = null; }
+    }
+
+    private void ShowAuthors(CollectionMonitorPage data)
+    {
+        ShowPage(data.Rows.Select(row => new MonitorRow(row)).ToArray(), data.Total, data.SnapshotAt);
+        ShowSummary(data);
+        var active = data.Counts.Where(c => c.State != CollectionState.Paused).Sum(c => c.Count);
+        var normal = data.Counts.FirstOrDefault(c => c.State == CollectionState.Normal)?.Count ?? 0;
+        var coverage = active == 0 ? "—" : $"{(double)normal / active:P1}";
+        Snapshot.Text = $"北京时间 · {Time(data.SnapshotAt)} 更新 · 最近成功 {Time(data.LastSucceeded)} · 正常覆盖率 {coverage} · 每 60 秒自动刷新";
+        Notice.Text = (data.RestrictedUntil is { } until ? $"动态接口暂停至 {Time(until)}（{data.RestrictionReason}）；到期时间不代表实际执行时间。" :
+            data.PriorityScheduling ? "按异常、延迟优先排列。预计最早到期受任务状态、请求额度与退避影响。" : "当前名单沿用原任务计划；保存后台采集频率后可显示优先级到期时间。")
+            + Capacity(data);
     }
 
     private void ShowPage(Array rows, int total, DateTimeOffset snapshotAt)
@@ -194,7 +201,7 @@ internal partial class LeadCoverageDetails : Window
         else if (state is CollectionState.Normal or PortfolioState.Normal)
             number.SetResourceReference(TextBlock.ForegroundProperty, "BrandStatusSuccessBrush");
         var caption = new TextBlock { Text = label, FontSize = 12 };
-        var button = new Button { MinWidth = 100, Padding = new(12, 4, 12, 4), Margin = new(0, 0, 4, 3),
+        var button = new Button { MinWidth = 0, Padding = new(2), HorizontalAlignment = HorizontalAlignment.Stretch,
             Content = new StackPanel { Children = { caption, number } } };
         button.SetResourceReference(StyleProperty, "UiGhostButton");
         button.ToolTip = $"筛选{label}";
@@ -205,6 +212,7 @@ internal partial class LeadCoverageDetails : Window
 
     private void EntrySelected(object sender, SelectionChangedEventArgs e)
     {
+        DetailsScroll.ScrollToTop();
         if (Entries.SelectedItem is PortfolioMonitorRow portfolio) { Details.Text = portfolio.Details; return; }
         if (Entries.SelectedItem is not MonitorRow item) return;
         var row = item.Row;
