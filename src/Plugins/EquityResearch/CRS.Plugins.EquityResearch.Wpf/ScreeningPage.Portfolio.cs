@@ -39,7 +39,9 @@ internal partial class ScreeningPage
         if (data is null || data.Holdings.Length == 0)
         {
             Portfolio.Text = "暂未建立";
-            if (HongKong) PortfolioHint.Text = "港股初筛通过至少 20 只时，按 TTM 股息率排名选取前 30 只等权建仓。";
+            PortfolioHint.Text = HongKong
+                ? "港股初筛通过至少 20 只时，按 TTM 股息率排名选取前 30 只等权建仓。"
+                : "暂无 A 股影子组合。";
             return;
         }
         var count = data.Holdings.Count(h => h.Exit is null);

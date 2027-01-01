@@ -186,7 +186,7 @@ internal partial class ScreeningPage : UserControl
         portfolio = null;
         Holdings.ItemsSource = null;
         PortfolioTitle.Text = PortfolioName;
-        PortfolioHint.Text = $"暂无{PortfolioName}。";
+        PortfolioHint.Text = $"{PortfolioName}尚未读取，请在筛选结果可用后刷新。";
         ExportChecks.IsEnabled = false;
         AsOf.Text = HongKong ? "港股 · 港元柜台    ·    仅供研究" : "沪深 A 股    ·    仅供研究";
         Total.Text = Eligible.Text = Missing.Text = "—";
@@ -211,6 +211,7 @@ internal partial class ScreeningPage : UserControl
         }
         else
         {
+            PortfolioHint.Text = "暂无 A 股筛选记录，尚未读取影子组合。";
             Empty.Text = "暂无筛选记录，请先在任务中心完成数据同步和筛选。";
             Message("尚未生成清单，可在“数据覆盖”查看同步进度。");
         }

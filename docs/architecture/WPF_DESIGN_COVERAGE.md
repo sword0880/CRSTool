@@ -66,7 +66,7 @@
 | 插件公共组件与示例 | 待改或复核 | `src/PluginHost/CRS.Plugin.Wpf/PluginSectionNavigation.cs` |
 | 插件公共组件与示例 | 待改或复核 | `src/PluginHost/CRS.Plugin.Wpf/Themes/PluginNavigation.xaml` |
 | 插件公共组件与示例 | 待改或复核 | `src/Plugins/CRS.Plugins.Demo/DemoPage.xaml` |
-| 选股 | 待改或复核 | `src/Plugins/EquityResearch/CRS.Plugins.EquityResearch.Wpf/ScreeningPage.xaml` |
+| 选股 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#选股读取失败与恢复) | `src/Plugins/EquityResearch/CRS.Plugins.EquityResearch.Wpf/ScreeningPage.xaml` |
 | 市场研究 | 待改或复核 | `src/Plugins/NationalTeam/CRS.Plugins.NationalTeamWatch/Presentation/Equity/EquityDirectionView.xaml` |
 | 市场研究 | 待改或复核 | `src/Plugins/NationalTeam/CRS.Plugins.NationalTeamWatch/Presentation/Equity/EquityPage.xaml` |
 | 市场研究 | 待改或复核 | `src/Plugins/NationalTeam/CRS.Plugins.NationalTeamWatch/Presentation/Etf/EtfPage.xaml` |

@@ -1,5 +1,12 @@
 # Desktop 界面验收
 
+## 选股读取失败与恢复
+
+2027-01-02 用 Release 版 CRS.Tests.Wpf 运行 `--screening-window <CRS.Plugins.EquityResearch.Wpf.dll 路径> <截图目录>`。独立加载正式选股插件，注入只读合成回复。
+
+- [后台维护](desktop-ui/screening/maintenance-dpi-96.png)时原先会误报暂无影子组合。现在提示尚未读取，保留刷新，禁用筛选和导出。1040×640 实窗发送 120、144、96 DPI 消息。
+- 恢复后[确认为空](desktop-ui/screening/empty.png)的 A 股筛选记录另行提示。1280×800 保留组合页签切换港股，重测维护和恢复。仅收到 5 次 QueryPlugin 读取。未提交筛选、导出或修改持仓，有数据的批次、实际后台与证据卡待验。
+
 ## 雪球编辑器与作者选择
 
 2027-01-02 使用 Release 版 CRS.Tests.Wpf 的 `--watch-editors <CRS.Plugins.XueqiuWatch.Wpf.dll 路径> <截图目录>`。正式编辑器在独立 STA 窗口加载，合成数据、已取消会话，未提交业务写入。较高表单压缩至 420 DIP，发送 120、144、96 DPI 消息。

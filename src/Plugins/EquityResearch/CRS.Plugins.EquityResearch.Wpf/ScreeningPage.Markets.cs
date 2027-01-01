@@ -130,6 +130,7 @@ internal partial class ScreeningPage
         }
         if (state?.Run is not { } summary)
         {
+            PortfolioHint.Text = "当前没有可用的港股筛选批次，尚未读取影子组合。";
             Empty.Text = message;
             Message(message, state != null);
             return;

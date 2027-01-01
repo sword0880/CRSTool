@@ -129,6 +129,7 @@ if(args is ["--task-button-checks"]){await TaskCenterButtonChecks.RunAsync();ret
 if(args is ["--worker-status-preview",var workerDirectory]){WorkerStatusPreview.Run(workerDirectory);return;}
 if(args is ["--performance-component-preview",var componentDirectory]){PerformanceComponentPreview.Run(componentDirectory);return;}
 if(args is ["--date-picker-style"]){DatePickerStyleChecks.Run();return;}
+if(args is ["--screening-window",var screeningAssembly,var screeningOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>ScreeningWindowChecks.RunAsync(screeningAssembly,screeningOutput));return;}
 if(args is ["--watch-editors",var editorAssembly,var editorOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>WatchEditorChecks.RunAsync(editorAssembly,editorOutput));return;}
 if(args is ["--watch-coverage",var coverageAssembly,var coverageOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>WatchCoverageChecks.RunAsync(coverageAssembly,coverageOutput));return;}
 if(args is ["--watch-panes",var watchAssembly,var paneOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>WatchPaneChecks.RunAsync(watchAssembly,paneOutput));return;}
