@@ -295,6 +295,34 @@ if ($ManagedDeployKit) {
     if ((Get-FileHash -LiteralPath $installedManager).Hash -ne (Get-FileHash -LiteralPath $ManagerPath).Hash) {
         throw '向导安装的共享管理器与构建载荷不一致。'
     }
+    if ($env:PINNED_SCM -eq 'true') {
+        # 仅在通过空机检查的一次性验收环境中，调用真实卸载入口并重装同一发行。
+        $retained = Invoke-Acceptance @('--isolated-fact-create', 'CRS.Worker.Service.v2') | Select-Object -Last 1
+        if ($retained -notmatch '^[a-f0-9]{32}$') { throw 'Missing pre-uninstall record.' }
+        & $installedManager uninstall
+        if ($LASTEXITCODE -ne 0) { throw 'Worker uninstall failed.' }
+        $deadline = [DateTimeOffset]::UtcNow.AddSeconds(30)
+        do {
+            $removed = (Get-TestScmState) -eq 'Missing' -and
+                !(Get-CimInstance Win32_Service -Filter "Name='CRSUpdateAgent'" -ErrorAction Stop)
+            if ($removed) { break }
+            Start-Sleep -Milliseconds 500
+        } while ([DateTimeOffset]::UtcNow -lt $deadline)
+        if (!$removed -or (Test-Path -LiteralPath $program) -or
+            !(Test-Path -LiteralPath (Join-Path $data 'scheduler-config.db') -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash) {
+            throw 'Uninstall did not remove both services and program while retaining data and key.'
+        }
+        $null = Invoke-TestSetup $SetupPath 'worker-reinstall.log' 0
+        Assert-InstalledWorker $Version
+        if ((Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash -or
+            (Get-Service -Name CRSUpdateAgent).Status -ne 'Running') {
+            throw 'Reinstall replaced the service key or failed to restore the agent.'
+        }
+        Invoke-Acceptance @('--isolated-fact-read', 'CRS.Worker.Service.v2', $retained)
+        if ($PreviousArchive) { Invoke-Acceptance @('--isolated-fact-read', $pipe, $fact) }
+        Write-Host 'PASS SCM uninstall and same-manifest reinstall retained encrypted records and key.'
+    }
     $kit = Join-Path $env:RUNNER_TEMP 'managed-deploy-kit'
     [IO.Compression.ZipFile]::ExtractToDirectory($ManagedDeployKit, $kit)
     $kitManager = Join-Path $kit 'installer/CRS.Installer.Windows.exe'
