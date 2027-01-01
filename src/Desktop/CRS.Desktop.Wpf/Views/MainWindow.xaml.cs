@@ -57,8 +57,15 @@ public partial class MainWindow : FluentWindow
         ["review"] = typeof(ReconciliationPage), ["reports"] = typeof(ReportsPage), ["history"] = typeof(HistoryPage),
         ["accounts"] = typeof(InvestmentAccountsPage), ["performance"] = typeof(PerformancePage), ["ai-history"] = typeof(AiChatHistoryPage)
     };
+    private readonly Action<bool> saveNavigationPreference;
+
     public MainWindow(ShellViewModel shell,bool startWorkspace=true)
+        : this(shell, startWorkspace, ReadNavigationPreference, SaveNavigationPreference) { }
+
+    // 合成窗口使用独立的偏好存储，避免读取或覆盖当前 Windows 用户的真实选择。
+    internal MainWindow(ShellViewModel shell, bool startWorkspace, Func<bool?> readPane, Action<bool> savePane)
     {
+        saveNavigationPreference = savePane;
         InitializeComponent(); StartupWindowSizing.Attach(this); DataContext = shell;
         pageProvider = new(shell);
         Navigation.SetPageProviderService(pageProvider);
@@ -69,7 +76,7 @@ public partial class MainWindow : FluentWindow
         foreach(var item in NavigationEntries().Where(x=>x.TargetPageType is not null)) item.Click+=(_,_)=>HidePlugin();
         foreach(var item in Navigation.FooterMenuItems.OfType<NavigationViewItem>().Where(x=>x.TargetPageType is not null)) item.Click+=(_,_)=>HidePlugin();
         InitializeCompactNavigation();
-        RestoreNavigationPreference();
+        if (readPane() is bool expanded) IsNavigationExpanded = expanded;
         // 首次测量前尚无选中页面，折叠侧栏不能为内联子菜单预留高度。
         RecordsGroup.IsExpanded = Navigation.IsPaneOpen;
         if(startWorkspace)Loaded+=(_,_)=>{shell.StatusBar.Start(taskPageLifetime.Token);shell.Settings?.Cleanup.StartTaskMonitoring(taskPageLifetime.Token);pluginStartup=StartPluginsAsync();};
@@ -378,10 +385,15 @@ public partial class MainWindow : FluentWindow
         CloseCompactNavigation();
         IsNavigationExpanded = !IsNavigationExpanded;
         // 只记录用户主动切换，窗口缩放和锁屏不覆盖偏好。
+        saveNavigationPreference(IsNavigationExpanded);
+    }
+
+    private static void SaveNavigationPreference(bool expanded)
+    {
         try
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(NavigationPreferenceKey);
-            key.SetValue("PaneOpen", Navigation.IsPaneOpen ? 1 : 0);
+            key.SetValue("PaneOpen", expanded ? 1 : 0);
         }
         catch (Exception ex) when (IsPreferenceAccessError(ex))
         {
@@ -394,18 +406,19 @@ public partial class MainWindow : FluentWindow
     private static bool IsPreferenceAccessError(Exception ex) =>
         ex is UnauthorizedAccessException or System.IO.IOException or System.Security.SecurityException;
 
-    private void RestoreNavigationPreference()
+    private static bool? ReadNavigationPreference()
     {
         try
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(NavigationPreferenceKey);
             if (key?.GetValue("PaneOpen") is int value && value is 0 or 1)
-                IsNavigationExpanded = value == 1;
+                return value == 1;
         }
         catch (Exception ex) when (IsPreferenceAccessError(ex))
         {
             System.Diagnostics.Trace.TraceWarning("无法读取导航偏好：{0}", ex.Message);
         }
+        return null;
     }
     private void OnSettings(object sender, System.Windows.RoutedEventArgs e) => OpenSettings(null);
     internal void OpenSettings(string? broker)

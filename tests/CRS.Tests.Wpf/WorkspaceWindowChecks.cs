@@ -35,7 +35,7 @@ internal static partial class WorkspaceWindowChecks
         Application.Current.Resources.MergedDictionaries.Add(palette);
         var cases = new PerformanceInteractionChecks.Cases();
         var shell = new ShellViewModel(new WorkspaceCases(), new SilentInteraction(), performance: cases);
-        var window = new MainWindow(shell, startWorkspace: false) { ShowActivated = false };
+        var window = new MainWindow(shell, startWorkspace: false, readPane:()=>null, savePane:_=>{}) { ShowActivated = false };
         if (checkDisplay) { window.Width = 1040; window.Height = 700; }
         window.Show();
         window.IsNavigationExpanded = true;

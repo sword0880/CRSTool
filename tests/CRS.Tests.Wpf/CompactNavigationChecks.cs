@@ -31,7 +31,7 @@ internal static class CompactNavigationChecks
             foreach(var name in new[]{"BrandPalette","SharedStyles"})
                 app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri($"pack://application:,,,/CRS.Desktop.Wpf;component/Styles/{name}.xaml")});
             Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(((SolidColorBrush)app.FindResource("BrandAccentBrush")).Color,Wpf.Ui.Appearance.ApplicationTheme.Light);
-            var shell=new MainWindow(new ShellViewModel(new FakeUseCases(),new SilentInteraction()), startWorkspace:false);
+            var shell=new MainWindow(new ShellViewModel(new FakeUseCases(),new SilentInteraction()), startWorkspace:false, readPane:()=>null, savePane:_=>{});
             shell.IsNavigationExpanded=false;
             var layout=(FrameworkElement)shell.Content;
             var host=shell;
