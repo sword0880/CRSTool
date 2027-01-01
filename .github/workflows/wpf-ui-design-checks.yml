@@ -182,6 +182,10 @@ jobs:
       - name: Render compact cycle study (synthetic, no production predictions)
         shell: pwsh
         run: dotnet run --project tests/Plugin/CRS.Tests.PluginRecovery -c Release --no-build -- --market-cycle-visual-preview "$env:GITHUB_WORKSPACE/artifacts/market-cycle-study" "$env:GITHUB_WORKSPACE/artifacts/ui-preview/market-cycle"
+      - name: Verify scoped storage inventory and preservation
+        run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --storage-inventory
+      - name: Verify maintenance reservation and cleanup submission recovery
+        run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --cleanup-task-model
       - name: Verify cleanup preview, option invalidation and unknown result recovery
         shell: pwsh
         run: dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --data-cleanup-model

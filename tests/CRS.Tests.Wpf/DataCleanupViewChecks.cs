@@ -67,7 +67,7 @@ internal static class DataCleanupViewChecks
         check(model.Summary.Contains("已扫描")&&model.Summary.Contains(1234.ToString("N0"))&&model.VerificationText.Contains("1.0 MB")&&model.ProgressIndeterminate,"扫描和大文件校验持续呈现后台实际计数与当前文件，不虚构百分比");
         gateway.Complete(ProgressGateway.Ready(gateway.Id));await scan;
         gateway.Report(scanning);await Task.Delay(30);
-        check(!model.Busy&&model.Summary.Contains("本次将清理")&&model.CurrentItem.Length==0,"结束后收起活动状态，迟到进度不能覆盖最终预览");
+        check(!model.Busy&&model.Summary.Contains("后台预览可清理（逻辑大小）")&&model.CurrentItem.Length==0,"结束后收起活动状态，迟到进度不能覆盖最终预览");
         scan=model.ScanCommand.ExecuteAsync(null);gateway.Complete(scanning with{OperationId=gateway.Id});await scan;
         check(!model.Busy&&model.CheckResultCommand.CanExecute(null)&&!model.ScanCommand.CanExecute(null),"扫描超出单次等待后保留操作编号，允许续查并阻止重复扫描");
         await model.CheckResultCommand.ExecuteAsync(null);

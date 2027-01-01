@@ -7,6 +7,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using CRS.Application.Abstractions;
 using CRS.DesktopClient.ViewModels;
+using CRS.DesktopClient.Services;
 using CRS.DesktopClient.Views;
 using CRS.DesktopClient.Views.Settings;
 using CRS.DesktopClient.Views.Pages;
@@ -162,12 +163,31 @@ internal static class CleanupTaskViewChecks
         if(notice.Visibility!=Visibility.Visible||!model.HasTaskNotification)throw new Exception("设置窗口关闭时主窗口没有完成提醒。");
         window.Width=1040;Capture(window,Path.Combine(directory,"main-notification-1040.png"));
         var page=new DataCleanupSettingsView{DataContext=shell.Settings,Margin=new Thickness(24)};
-        var host=new Window{Content=page,Width=640,Height=340,Background=(Brush)Application.Current.Resources["BrandCanvasBrush"]};host.Show();
+        var host=new Window{Content=new ScrollViewer{Content=page},Width=640,Height=720,Background=(Brush)Application.Current.Resources["BrandCanvasBrush"]};host.Show();
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         var content=(StackPanel)page.Content;
         if(content.Children.OfType<Button>().Count()!=1||content.Children.OfType<ProgressBar>().Any()||content.Children.OfType<ItemsControl>().Any())throw new Exception("设置窗体仍显示清理进度或结果控件。");
         if(content.Children.OfType<TextBlock>().Any(x=>x.Text.Contains("17 个文件")))throw new Exception("后台完成结果出现在设置窗体。");
-        Capture(host,Path.Combine(directory,"settings-submit-only-640.png"));host.Close();
+        Capture(host,Path.Combine(directory,"storage-initial-640.png"));
+        var requests=gateway.Requests.Count;
+        var fixture=new DataCleanupViewModel(gateway)
+        {
+            ReadInventory=_=>Task.FromResult(new StorageInventory(DateTimeOffset.Now,
+                [new("版本安装包","%LOCALAPPDATA%/CRSTool","需要核对安装和回滚引用。",true,12345678,3),
+                 new("恢复缓存","%ProgramFiles%/CRS","保护最近两代恢复文件。",false,56789012,9)],1,0,"安装事务待核对。"))
+        };
+        page.DataContext=new { Cleanup=fixture };
+        await fixture.RefreshTasksAsync(default);
+        await fixture.InspectStorageCommand.ExecuteAsync(null);
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        if(!fixture.HasStorageRows || !fixture.InventorySummary.Contains("未完整统计") ||
+            gateway.Requests.Count!=requests || page.FindName("InspectStorageButton") is not Button { IsEnabled:true } ||
+            page.FindName("StorageRowsList") is not ItemsControl { Items.Count:2,IsVisible:true })
+            throw new Exception("只读盘点必须显示保留项和未完整统计提示，不触发后台清理。");
+        // 等待展开动画和布局结束，截图应包含两个分类。
+        await Task.Delay(450);
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Capture(host,Path.Combine(directory,"storage-preview-640.png"));host.Close();
         var surface=(FrameworkElement)window.FindName("PluginSurface");
         if(Grid.GetRow(notice)<=Grid.GetRow(surface)||Grid.GetRow(notice)>=Grid.GetRow((FrameworkElement)window.FindName("ShellFooter")))
             throw new Exception("清理完成提醒必须独占工作区与底栏之间的一行。");

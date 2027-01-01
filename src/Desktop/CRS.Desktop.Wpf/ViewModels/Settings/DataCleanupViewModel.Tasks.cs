@@ -19,8 +19,8 @@ public sealed partial class DataCleanupViewModel
     [ObservableProperty]private string taskNotificationMessage="";
     [ObservableProperty]private DataCleanupTask? currentTask;
     [ObservableProperty]private DataCleanupTask? latestTaskResult;
-    [ObservableProperty,NotifyPropertyChangedFor(nameof(AutomaticPlanStatus))]private bool taskStatusKnown;
-    [ObservableProperty,NotifyPropertyChangedFor(nameof(AutomaticPlanStatus)),NotifyPropertyChangedFor(nameof(AutomaticPlanPolicy))]
+    [ObservableProperty,NotifyPropertyChangedFor(nameof(AutomaticPlanStatus)),NotifyPropertyChangedFor(nameof(PlanDue))]private bool taskStatusKnown;
+    [ObservableProperty,NotifyPropertyChangedFor(nameof(AutomaticPlanStatus)),NotifyPropertyChangedFor(nameof(AutomaticPlanPolicy)),NotifyPropertyChangedFor(nameof(PlanDue))]
     private DataCleanupAutomaticPlan? automaticCleanupPlan;
     public string AutomaticPlanPolicy=>AutomaticCleanupPlan is {} plan
         ?(plan.Cron is null?$"成功后 {TimeSpan.FromSeconds(plan.SuccessIntervalSeconds).TotalHours:N0} 小时再次到期。":"")
@@ -31,8 +31,16 @@ public sealed partial class DataCleanupViewModel
     {"Running"=>"清理执行中","Waiting"=>"已启用，等待到期","Due"=>"已到期，等待可用时机","Paused"=>"维护暂停中，到期后恢复","NotStarted"=>"自动清理循环尚未启动","Unavailable"=>"计划状态不可用，请检查后台",_=>"当前后台未提供维护计划摘要，请更新配套后台。"};
     public bool TasksAvailable=>Tasks?.CanExecute==true;
     public string TaskAccessMessage=>TasksAvailable?"后台按服务计划清理旧日志和已核验的旧升级副本；当前数据库、密钥和插件原件保留。":"需要管理员权限及支持后台清理任务的配套服务。";
-    private bool CanSubmitTask()=>TasksAvailable&&!TaskRequestBusy;
-    private bool CanDismissTaskNotification()=>CanSubmitTask()&&HasTaskNotification;
+    // 查询和已读确认不受预览占用影响。重试只能沿用响应丢失前的同一提交编号。
+    private bool canStartCleanup=true;
+    private bool CanRequestTask()=>TasksAvailable&&!TaskRequestBusy;
+    private bool CanSubmitTask()=>CanRequestTask() && !Busy && pendingOperationId is null &&
+        (taskSubmission!=null || canStartCleanup && CurrentTask is null && !HasPreviewLease);
+    private bool HasPreviewLease=>preview is {CanExecute:true,ExpiresAt:{} expiry} && expiry>=CRS.Timing.BeijingClock.Now;
+    public string PreviewLeaseHint=>HasPreviewLease
+        ? $"后台预览有效至北京时间 {preview!.ExpiresAt!.Value.ToOffset(TimeSpan.FromHours(8)):HH:mm:ss}，期间暂不能提交独立清理任务。"
+        : !canStartCleanup && CurrentTask is null ? "后台维护窗口不可用，等待刷新。" : "";
+    private bool CanDismissTaskNotification()=>CanRequestTask()&&HasTaskNotification;
     [RelayCommand(CanExecute=nameof(CanSubmitTask))]
     private async Task SubmitTaskAsync()
     {
@@ -45,7 +53,7 @@ public sealed partial class DataCleanupViewModel
             return overview;
         },CancellationToken.None,TimeSpan.FromSeconds(35));
     }
-    [RelayCommand(CanExecute=nameof(CanSubmitTask))]
+    [RelayCommand(CanExecute=nameof(CanRequestTask))]
     private Task RefreshTaskAsync()=>RefreshTasksAsync(CancellationToken.None);
     internal Task RefreshTasksAsync(CancellationToken token)=>TaskRequestAsync(cancellation=>Tasks!.LatestAsync(cancellation),token,TimeSpan.FromSeconds(6));
     [RelayCommand(CanExecute=nameof(CanDismissTaskNotification))]
@@ -56,7 +64,7 @@ public sealed partial class DataCleanupViewModel
     }
     private async Task TaskRequestAsync(Func<CancellationToken,Task<DataCleanupTaskOverview>> request,CancellationToken token,TimeSpan timeout)
     {
-        if(!CanSubmitTask())return;
+        if(!CanRequestTask())return;
         TaskRequestBusy=true;
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);deadline.CancelAfter(timeout);
         try{var overview=await request(deadline.Token);deadline.Token.ThrowIfCancellationRequested();ApplyTaskOverview(overview);}
@@ -67,6 +75,17 @@ public sealed partial class DataCleanupViewModel
     internal void ApplyTaskOverview(DataCleanupTaskOverview overview)
     {
         CurrentTask=overview.Current;LatestTaskResult=overview.LatestResult;AutomaticCleanupPlan=overview.AutomaticPlan;TaskStatusKnown=true;
+        canStartCleanup=overview.CanSubmit;
+        if(!Busy && preview is { ExpiresAt:{} expires } && expires<CRS.Timing.BeijingClock.Now)
+        {
+            preview=null;
+            Entries.Clear();
+            Summary="预览已过期，请重新扫描。";
+            ExecuteCommand.NotifyCanExecuteChanged();
+        }
+        OnPropertyChanged(nameof(PreviewLeaseHint));
+        SubmitTaskCommand.NotifyCanExecuteChanged();
+        ScanCommand.NotifyCanExecuteChanged();
         notification=overview.Notification;HasTaskNotification=notification is not null;
         if(notification is null){TaskNotificationTitle="";TaskNotificationMessage="";return;}
         TaskNotificationTitle=notification.State=="Completed"&&notification.CountsComplete?"后台资料清理完成":"后台资料清理未全部完成";

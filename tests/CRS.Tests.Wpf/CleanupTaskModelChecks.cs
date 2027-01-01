@@ -56,6 +56,15 @@ internal static class CleanupTaskModelChecks
     internal static async Task RunAsync()
     {
         var passed=0;void Check(bool value,string text){if(!value)throw new Exception(text);passed++;Console.WriteLine("PASS 前台后台清理任务："+text);}
+        var reserved=new Gateway {Overview=new(null,null,null,false)};
+        var protectedModel=new DataCleanupViewModel(reserved);
+        await protectedModel.RefreshTaskCommand.ExecuteAsync(null);
+        await protectedModel.SubmitTaskCommand.ExecuteAsync(null);
+        Check(reserved.Requests.Count==0 && !protectedModel.SubmitTaskCommand.CanExecute(null) &&
+            protectedModel.RefreshTaskCommand.CanExecute(null),"维护占用时允许刷新且不可提交清理");
+        reserved.Overview=reserved.Overview with{CanSubmit=true};
+        await protectedModel.RefreshTaskCommand.ExecuteAsync(null);
+        Check(protectedModel.SubmitTaskCommand.CanExecute(null),"后台确认释放后恢复提交能力");
         var gateway=new Gateway();var model=new DataCleanupViewModel(gateway);
         await model.SubmitTaskCommand.ExecuteAsync(null);
         Check(!model.TaskRequestBusy&&!model.Busy&&gateway.Created==1&&model.TaskMessage.Contains("关闭设置"),"提交后立即返回，前台不等待完整清理");

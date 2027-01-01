@@ -29,7 +29,7 @@ public partial class SettingsViewModel
     public IReadOnlyList<SettingsSection> Sections {get;} =
     [
         new("storage","数据管理","数据库与备份","管理工作区数据库、本机保险库、备份与恢复。","数据 存储 目录 路径 加密 备份 恢复 SQLite PostgreSQL 连接"),
-        new("cleanup","数据管理","运行资料清理","查看后台资料用途，清理过期日志和旧升级副本。","清理 缓存 垃圾 空间 ProgramData 维护 快照 备份"),
+        new("cleanup","数据管理","存储维护中心","盘点用户资料、程序与后台存储，核对保留策略和清理范围。","运行资料清理 缓存 垃圾 空间 ProgramData 维护 快照 备份"),
         new("security","安全","登录与验证","管理当前保险库的登录验证方式。","安全 手机 Windows Hello PIN 指纹 人脸 主密码 验证码"),
         new("documents","安全","文档加密","统一管理文档导出与解密所用的密码。","文档 导出 密码 解密"),
         new("financial-data","网络","金融数据源","配置行情数据源和投资账户只读连接。","IBKR 盈透证券 Flex 服务令牌 Query ID 账户 同花顺 富途 Futu AppKey 港股 美股 行情 Financial API Key ETF 指数"),

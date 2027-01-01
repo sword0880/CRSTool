@@ -10,7 +10,7 @@ namespace CRS.DesktopClient.ViewModels;
 public sealed record CleanupEntryView(DataCleanupEntry Entry,string State="Ready")
 {
     public string Name=>Entry.Name;
-    public string Disposition=>Entry.Selected?State switch{"Ready"=>"将清理","Completed"=>"已清理","Running"=>"清理范围",_=>"待核对"}:Entry.Eligible?"未选中":"保留";
+    public string Disposition=>Entry.Selected?State switch{"Ready"=>"预览可清理","Completed"=>"已清理","Running"=>"清理范围",_=>"待核对"}:Entry.Eligible?"未选中":"保留";
     public string Size=>Entry.Bytes is {} bytes?DataCleanupViewModel.FormatBytes(bytes):"未统计";
     public string Detail=>Entry.RelativePath+"\n"+Entry.Reason;
 }
@@ -20,7 +20,7 @@ public sealed partial class DataCleanupViewModel(IDataCleanupGateway? gateway):O
     private DataCleanupStatus? preview;private DataCleanupStatus? lastStatus;private Guid? pendingOperationId;private CancellationTokenSource? waiting;
     private int waitingGeneration;
     public bool Available=>gateway?.CanExecute==true;
-    [ObservableProperty,NotifyCanExecuteChangedFor(nameof(ScanCommand)),NotifyCanExecuteChangedFor(nameof(ExecuteCommand)),NotifyCanExecuteChangedFor(nameof(CheckResultCommand)),NotifyCanExecuteChangedFor(nameof(StopWaitingCommand)),NotifyPropertyChangedFor(nameof(CanEdit))]private bool busy;
+    [ObservableProperty,NotifyCanExecuteChangedFor(nameof(SubmitTaskCommand)),NotifyCanExecuteChangedFor(nameof(ScanCommand)),NotifyCanExecuteChangedFor(nameof(ExecuteCommand)),NotifyCanExecuteChangedFor(nameof(CheckResultCommand)),NotifyCanExecuteChangedFor(nameof(StopWaitingCommand)),NotifyPropertyChangedFor(nameof(CanEdit))]private bool busy;
     [ObservableProperty]private int logRetentionDays=14;
     [ObservableProperty]private int backupsToKeep=new DataCleanupOptions().HistoricalBackupsToKeep;
     [ObservableProperty]private bool includeBackups=true;
@@ -38,11 +38,12 @@ public sealed partial class DataCleanupViewModel(IDataCleanupGateway? gateway):O
     partial void OnBackupsToKeepChanged(int value)=>Invalidate();
     partial void OnIncludeBackupsChanged(bool value)=>Invalidate();
     private void Invalidate(){preview=null;Entries.Clear();Summary="选项已更改，请重新扫描";ExecuteCommand.NotifyCanExecuteChanged();}
-    private bool CanScan()=>CanEdit;
+    private bool CanScan()=>CanEdit && CurrentTask is null && taskSubmission is null;
     private bool CanExecute()=>CanEdit&&preview is{State:"Ready",CanExecute:true};
     private bool CanCheckResult()=>Available&&!Busy&&pendingOperationId is not null;
     [RelayCommand(CanExecute=nameof(CanScan))]private async Task ScanAsync()
     {
+        if (!CanScan()) return;
         preview=null;Entries.Clear();
         await RunAsync(progress=>gateway!.PreviewAsync(new(LogRetentionDays,BackupsToKeep,IncludeBackups),progress,waiting!.Token),false,"正在扫描");
     }
@@ -77,7 +78,7 @@ public sealed partial class DataCleanupViewModel(IDataCleanupGateway? gateway):O
         preview=status.State=="Ready"?status:null;
         Summary=status.State switch
         {
-            "Ready"=>"本次将清理 "+FormatBytes(status.Entries.Where(x=>x.Selected).Sum(x=>x.Bytes??0))+" · "+status.Entries.Count(x=>x.Selected)+" 项",
+            "Ready"=>"后台预览可清理（逻辑大小） "+FormatBytes(status.Entries.Where(x=>x.Selected).Sum(x=>x.Bytes??0))+" · "+status.Entries.Count(x=>x.Selected)+" 项",
             "Scanning"=>status.Progress is {} progress?$"正在扫描 · 已扫描 {progress.ScannedFiles:N0} 个文件 / {FormatBytes(progress.ScannedBytes)}":"正在扫描",
             _=>status.CountsComplete?$"{StateText(status.State)} · 已清理 {FormatBytes(status.DeletedBytes)} / {status.DeletedFiles:N0} 个文件":$"{StateText(status.State)} · 删除数量未完整记录，请重新扫描"
         };
@@ -96,9 +97,13 @@ public sealed partial class DataCleanupViewModel(IDataCleanupGateway? gateway):O
         ProgressPercent=totalFiles>0?Math.Clamp(100d*status.DeletedFiles/totalFiles,0,100):0;
         if(status.State=="Running"&&totalFiles>0)Summary+=$" / 共 {totalFiles:N0} 个文件";
     }
-    private void NotifyCommands(){OnPropertyChanged(nameof(CanEdit));ScanCommand.NotifyCanExecuteChanged();ExecuteCommand.NotifyCanExecuteChanged();CheckResultCommand.NotifyCanExecuteChanged();StopWaitingCommand.NotifyCanExecuteChanged();}
+    private void NotifyCommands(){OnPropertyChanged(nameof(PreviewLeaseHint));SubmitTaskCommand.NotifyCanExecuteChanged();OnPropertyChanged(nameof(CanEdit));ScanCommand.NotifyCanExecuteChanged();ExecuteCommand.NotifyCanExecuteChanged();CheckResultCommand.NotifyCanExecuteChanged();StopWaitingCommand.NotifyCanExecuteChanged();}
     private bool CanStopWaiting()=>Busy&&pendingOperationId is not null;
-    [RelayCommand(CanExecute=nameof(CanStopWaiting))]public void StopWaiting()=>waiting?.Cancel();
+    [RelayCommand(CanExecute=nameof(CanStopWaiting))]public void StopWaiting()
+    {
+        InspectStorageCommand.Cancel();
+        waiting?.Cancel();
+    }
     private static string StateText(string state)=>state switch{"Scanning"=>"正在扫描","Running"=>"正在清理","Completed"=>"清理完成","Interrupted"=>"未全部完成","Unavailable"=>"扫描不可用","Expired"=>"预览已过期",_=>"结果未知"};
     internal static string FormatBytes(long bytes)=>bytes>=1024L*1024*1024?$"{bytes/(1024d*1024*1024):N2} GB":bytes>=1024*1024?$"{bytes/(1024d*1024):N1} MB":$"{bytes/1024d:N1} KB";
 }
