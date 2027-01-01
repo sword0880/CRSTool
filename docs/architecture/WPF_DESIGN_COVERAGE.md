@@ -27,7 +27,7 @@
 | 主框架与资源 | 路径已实现，其他待验 | `src/Desktop/CRS.Desktop.Wpf/Views/MainWindow.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/MaintenancePlanWindow.xaml` |
 | 助手 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/AI/AiChatHistoryPage.xaml` |
-| 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/BackgroundServicePage.xaml` |
+| 设置、安全与服务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#设置和任务中心)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/BackgroundServicePage.xaml` |
 | 账户与绩效 | 正式实现，合成实窗已验 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/DashboardPage.xaml` |
 | 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/ExchangeRatesPage.xaml` |
 | 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/FifoPage.xaml` |
@@ -47,7 +47,7 @@
 | 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#导入历史和报表)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/ReportsPage.xaml` |
 | 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/TaxCalculationPage.xaml` |
 | 账户与绩效 | 正式实现，合成实窗已验 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/TradesPage.xaml` |
-| 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/WorkerStatusPage.xaml` |
+| 设置、安全与服务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#设置和任务中心)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/WorkerStatusPage.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/PluginPlanPickerWindow.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/ScheduleEditWindow.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Settings/AI/AiModelSettingsView.xaml` |
@@ -61,7 +61,7 @@
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Settings/StorageSettingsView.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Settings/VpnSettingsView.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/Settings/WeChatSettingsView.xaml` |
-| 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/SettingsWindow.xaml` |
+| 设置、安全与服务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#设置和任务中心)  | `src/Desktop/CRS.Desktop.Wpf/Views/SettingsWindow.xaml` |
 | 设置、安全与服务 | 待改或复核 | `src/Desktop/CRS.Desktop.Wpf/Views/VaultWindow.xaml` |
 | 插件公共组件与示例 | 待改或复核 | `src/PluginHost/CRS.Plugin.Wpf/PluginSectionNavigation.cs` |
 | 插件公共组件与示例 | 待改或复核 | `src/PluginHost/CRS.Plugin.Wpf/Themes/PluginNavigation.xaml` |

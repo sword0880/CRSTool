@@ -63,6 +63,26 @@ internal static partial class WorkspaceWindowChecks
         }
     }
 
+    // 在隔离窗口复用工作区的 DPI 通知，保留各窗口自己的最小尺寸。
+    internal static async Task CheckCompactDpiAsync(Window window, string directory, string route, Action verify)
+    {
+        System.IO.Directory.CreateDirectory(directory);
+        var source = (HwndSource)PresentationSource.FromVisual(window);
+        int initial = (int)Math.Round(VisualTreeHelper.GetDpi(window).PixelsPerInchX);
+        double width = window.ActualWidth, height = window.ActualHeight;
+        foreach (int dpi in new[] { 120, 144, initial })
+        {
+            var bounds = new RECT { Right = (int)Math.Round(width * dpi / 96), Bottom = (int)Math.Round(height * dpi / 96) };
+            SendDpiMessage(source.Handle, 0x02E0, (dpi << 16) | dpi, ref bounds);
+            await Settle(window);
+            if (source.CompositionTarget.TransformToDevice.M11 != dpi / 96d ||
+                Math.Abs(window.ActualWidth - width) > 1 || Math.Abs(window.ActualHeight - height) > 1)
+                throw new Exception($"{route} 窗口缩放与预期不符");
+            verify();
+            Capture(window, System.IO.Path.Combine(directory, $"{route}-dpi-{dpi}.png"));
+        }
+    }
+
     private static async Task CheckDisplayAsync(MainWindow window, HighContrastPalette palette, string directory, string route)
     {
         if (route == "performance") CheckMenuAccessibility();
@@ -89,7 +109,7 @@ internal static partial class WorkspaceWindowChecks
                     throw new InvalidOperationException("切换 DPI 后交易详情不可见");
             }
             CheckTaxTable(window, route);
-            Capture(window, Path.Combine(directory, $"{route}-dpi-{dpi}.png"));
+            Capture(window, System.IO.Path.Combine(directory, $"{route}-dpi-{dpi}.png"));
         }
 
         if (route is not ("trades" or "performance")) return;

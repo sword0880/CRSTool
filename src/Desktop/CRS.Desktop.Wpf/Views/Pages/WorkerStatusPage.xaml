@@ -37,7 +37,7 @@
   </Style>
  </UserControl.Resources>
  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-  <StackPanel Margin="0,8,0,10" HorizontalAlignment="Stretch">
+  <StackPanel Margin="0,8,12,10" HorizontalAlignment="Stretch">
    <Border Style="{DynamicResource UiSurfaceCard}" Padding="18" Margin="0,0,0,12">
     <StackPanel>
      <DockPanel>
@@ -125,7 +125,7 @@
      <ProgressBar Height="3" IsIndeterminate="True" Margin="0,0,0,8"
                   Visibility="{Binding IsLoadingInstallationDiagnostics, Converter={StaticResource WorkerBooleanVisibility}}"/>
      <TextBlock Text="事务记录" FontWeight="SemiBold" Margin="0,4,0,6"/>
-     <DataGrid Style="{DynamicResource UiReadOnlyDataGrid}" MinColumnWidth="100" FrozenColumnCount="1" ItemsSource="{Binding InstallationTransactions}" AutoGenerateColumns="False" IsReadOnly="True"
+     <DataGrid RowStyle="{StaticResource UiFinanceRow}" CellStyle="{StaticResource UiFinanceCell}" Style="{DynamicResource UiReadOnlyDataGrid}" MinColumnWidth="100" FrozenColumnCount="1" ItemsSource="{Binding InstallationTransactions}" AutoGenerateColumns="False" IsReadOnly="True"
                CanUserAddRows="False" MaxHeight="220" MinHeight="55" HeadersVisibility="Column">
       <DataGrid.Columns>
        <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="产品" Binding="{Binding Product}" Width="1.2*" MinWidth="148"/>
@@ -150,7 +150,7 @@
       </DataGrid.Columns>
      </DataGrid>
      <TextBlock Text="最近安装错误" FontWeight="SemiBold" Margin="0,12,0,6"/>
-     <DataGrid Style="{DynamicResource UiReadOnlyDataGrid}" MinColumnWidth="100" ItemsSource="{Binding InstallationErrors}" AutoGenerateColumns="False" IsReadOnly="True"
+     <DataGrid RowStyle="{StaticResource UiFinanceRow}" CellStyle="{StaticResource UiFinanceCell}" Style="{DynamicResource UiReadOnlyDataGrid}" MinColumnWidth="100" ItemsSource="{Binding InstallationErrors}" AutoGenerateColumns="False" IsReadOnly="True"
                CanUserAddRows="False" MaxHeight="150" MinHeight="45" HeadersVisibility="Column">
       <DataGrid.Columns>
        <DataGridTextColumn ElementStyle="{DynamicResource UiGridText}" Header="来源" Binding="{Binding Source}" Width="*"/>

@@ -1,5 +1,27 @@
 # Desktop 界面验收
 
+## 设置和任务中心
+
+2027-01-02 使用隔离配置、模拟服务管道和合成任务。未更新本机软件或插件。
+
+- [设置 860×640](desktop-ui/settings-tasks/settings-dpi-96.png)核对正文滚动条与卡片间距，固定保存按钮在 120、144、96 DPI 消息后均可见。搜索零匹配、切换分类保留草稿、锁定清理凭证和 32 轮登录方式切换通过。子页仍逐项登记。
+- [执行记录 1040×700](desktop-ui/settings-tasks/history-dpi-96.png)从异常入口打开，在相同缩放序列检查异常筛选、首列冻结和可见高度。隔离管道模拟服务计划读取失败，确认保留快照提示、独立健康查询和刷新恢复。另测权限拒绝反馈、重新确认及防止自动查询执行历史。服务状态实窗含本机安装诊断，截图只留本机。
+- [服务存储故障合成布局](desktop-ui/settings-tasks/worker-status-storage-fault-760.png)来自独立控件渲染。另检查 960、1180 DIP 及运行、不可用状态，核对恢复入口与更新进度。该图不代表真实服务故障。物理跨屏、系统高对比度、完整键盘和实际读屏待核。
+
+```powershell
+$test = 'tests/CRS.Tests.Wpf/bin/Release/net10.0-windows10.0.19041.0/CRS.Tests.Wpf.exe'
+foreach ($mode in 'settings-ui','task-window','worker-status-preview') {
+    & $test "--$mode" "artifacts/maint-$mode"
+    if ($LASTEXITCODE) { throw $mode }
+}
+foreach ($mode in 'task-center-deeplink-checks','task-center-refresh-checks','task-activity-checks','task-button-checks') {
+    & $test "--$mode"
+    if ($LASTEXITCODE) { throw $mode }
+}
+```
+
+2027-01-02 插件顶栏复验未通过。独立运行 `--plugin-menu-focus` 返回 2，报告 FocusVerification=Unavailable。`--plugin-header-native` 在 1040 DIP 命中客户区后，第一菜单未保持展开。前台可用时需重验 1040 与 1280 DIP 的展开、分类切换、方向键与 Esc。历史通过记录仅对应当时版本。
+
 ## 导入历史和报表
 
 2027-01-02 复用下方 `--workspace-ui` 和 `--workspace-display`，在正式主窗口使用隔离用例。分别检查 1280×880、1040×700 及 120、144、96 DPI 消息。交互在最小窗口进行。

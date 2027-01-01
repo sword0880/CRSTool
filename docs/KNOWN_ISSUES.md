@@ -14,6 +14,7 @@
 - [x] 第二阶段核心三页及共享样式已落到正式 WPF 工程，见[合成数据实窗验收](validation/DESKTOP_UI_ACCEPTANCE.md#正式客户端三页验收)。
 - [ ] 补验真实多屏切换、系统高对比度、键盘全流程与读屏。
 - [x] 第三阶段首批已完成[投资账户与税务结果实窗首轮](validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果)，修复结果从空状态恢复时缺少选中页签的问题。
+- [x] [导入、历史与报表](validation/DESKTOP_UI_ACCEPTANCE.md#导入历史和报表)及[设置主窗、任务中心和服务状态](validation/DESKTOP_UI_ACCEPTANCE.md#设置和任务中心)首轮完成。仍需逐个复核设置子页、业务插件、独立窗口与动态弹窗。
 - [ ] 第三阶段按[全界面清单](architecture/WPF_DESIGN_COVERAGE.md)逐页调整所有现有和新增 WPF 页面、控件、插件、独立窗口、弹窗和向导，覆盖动态创建的子页与各状态。保留命令、权限、遮罩、错误恢复和数据口径，逐项记录真实窗口证据。网页效果图不能作为桌面验收依据。
 
 ### 前五批执行记录（2026-12-31）
@@ -31,7 +32,7 @@
 
 | 顺序 / 编号 | 优先级 | 当前可执行工作及验收条件 |
 | --- | --- | --- |
-| 首项 / WPF-UI-02 | 用户指定优先 | [原生界面调整待办](#wpf-界面调整待办) · 核心三页、投资账户与税务结果已首轮复核，接续导入、历史、报表、设置和服务。 |
+| 首项 / WPF-UI-02 | 用户指定优先 | [原生界面调整待办](#wpf-界面调整待办) · 核心业务页、设置主窗与任务中心已首轮复核，继续子页、插件和弹窗。 |
 | 0 / DEV-CRS-09 | P0（用户新增，发布阻断） | [2027-01-01 候选构建及双平台回归通过](validation/CRS_BATCH1_20270101.md) · Desktop 发布在全解决方案 Release Build 失败：`WorkerUpgradeJournal.cs:122` `CS0234 CRS.Update.RunnerRestartGuard`（Linux Service）。已确认 Desktop workflow 执行 `dotnet build CRS.sln -c Release --no-restore -m:1`；Linux csproj 链入 `Deployment/*.cs`，而 Windows Service csproj 专属链接 `RunnerRestartGuard.cs`，该实现只读取 Windows `PendingFileRenameOperations` 注册表路径。正确修复是把 Windows 专属检查保持在 Windows 条件编译或清晰平台边界内（如确认 `WINDOWS` 编译符号适用后用 `#if WINDOWS`），Linux 不能直接调用注册表，也不应添加假的安全检查、放宽门禁或移除 Windows 检查。保持在 Windows 打开存储/标记新事实前失败即阻断、可安全回滚；验证 Windows 与 Linux Worker 独立 Release Build、完整 CRS.sln Release build、升级/回滚及平台专项测试与 CI，核实精确候选提交。优先修复此编译阻断再继续其他开发；不触发额外正式发布。失败[原始注解](https://github.com/sword0880/CRSTool/commit/aa07d1971a6bda1ea0bf1241cf7c9875effcc118#annotation_125647103051)。 |
 | 1 / DEV-CRS-01 | P1（原中断项） | [2027-01-01 已验收](validation/CRS_BATCH1_20270101.md) · 价值红利选股的雪球观点批量汇总与按需原文。只展示有提及的股票，保留作者去重、截止日及异常/零提及区别；验证港股 205 只规模的请求数、筛选和完整导出，不重复已完成代码。 |
 | 2 / DEV-CRS-07 | P1（用户新增，隐私优先） | [2027-01-01 已验收](validation/CRS_BATCH1_20270101.md) · 投资账户页面每次进入时，金额可见性默认为关闭（小眼睛闭合）；只在用户主动点击眼睛时显示，再点击立即全部隐藏。复用统一的金额遮罩状态，覆盖账户总资产、净值、现金余额、市值、买入成本、盈亏、费用、金额表格、图表标签及提示等所有实际货币金额，避免加载或切换时瞬间暴露原值；名称、日期等非敏感字段保留正常展示；按现有投资账户规范继续遮罩已有受保护的数量、占比、提示、辅助功能文本和复制内容，不因本需求缩小隐私保护范围。隐藏用统一占位符而非伪造为零。离开再进入默认关闭，不持久化上次显示金额的状态；不改变原始数据、计算、权限或既有导出规则。验收首次进入、主动切换、离开重入、刷新、账户切换与数据异步加载、空值等场景，实际检查界面。 |

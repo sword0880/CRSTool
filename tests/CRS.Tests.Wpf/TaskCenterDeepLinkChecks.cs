@@ -11,7 +11,7 @@ using CRS.Worker.Ipc;
 /// <summary>在隔离管道上验证主窗体任务中心入口、深链接和独立健康查询。</summary>
 internal static class TaskCenterDeepLinkChecks
 {
-    public static void Run()
+    public static void Run(string? directory = null)
     {
         Exception? error=null;
         using var stop=new CancellationTokenSource();var control=new Control();
@@ -24,11 +24,11 @@ internal static class TaskCenterDeepLinkChecks
             app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
             foreach (var name in new[] { "BrandPalette", "SharedStyles" })
                 app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/CRS.Desktop.Wpf;component/Styles/{name}.xaml") });
-            var window = new MainWindow(new ShellViewModel(new FakeUseCases(), new SilentInteraction(), workerClient: new(pipe)), startWorkspace: false)
+            var window = new MainWindow(new ShellViewModel(new FakeUseCases(), new SilentInteraction(), workerClient: new(pipe)), startWorkspace: false, readPane:()=>null, savePane:_=>{})
                 { Width = 1040, Height = 700, ShowActivated = false, ShowInTaskbar = false };
             window.Loaded += async (_, _) =>
             {
-                try { await CheckWindowAsync(window, control); }
+                try { await CheckWindowAsync(window, control, directory); }
                 catch (Exception failure) { error = failure; }
                 finally { control.ReleasePlans.TrySetResult(); window.Close(); }
             };
@@ -39,7 +39,7 @@ internal static class TaskCenterDeepLinkChecks
         if(error is not null)throw error;
     }
 
-    private static async Task CheckWindowAsync(MainWindow window, Control control)
+    private static async Task CheckWindowAsync(MainWindow window, Control control, string? directory)
     {
         await window.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         var entry = (Wpf.Ui.Controls.NavigationViewItem)window.FindName("TaskCenterItem");
@@ -88,6 +88,12 @@ internal static class TaskCenterDeepLinkChecks
         await WaitForAsync(() => !model.Busy);
         if (model.HealthTone != "Error") throw new InvalidOperationException("计划读取失败覆盖了已经确认的服务状态。");
         if (!model.Status.Contains("列表保留上次快照")) throw new InvalidOperationException("计划读取失败缺少操作反馈。");
+        if (directory != null)
+            await WorkspaceWindowChecks.CheckCompactDpiAsync(window, directory, "service", () =>
+            {
+                if (SelectedTab() != "服务状态" || model.HealthTone != "Error")
+                    throw new Exception("缩放后服务故障提示丢失");
+            });
         control.HealthState = "Running";
         await model.RefreshCommand.ExecuteAsync(null);
         if (model.Status != "") throw new InvalidOperationException("计划刷新成功后重复显示了服务健康提示。");
@@ -105,6 +111,13 @@ internal static class TaskCenterDeepLinkChecks
         if (SelectedTab() != "执行记录" || !model.OnlyIssues || !ReferenceEquals(host.Content, page))
             throw new InvalidOperationException("底栏异常提示未直达执行记录和异常筛选。");
 
+        if (directory != null)
+            await WorkspaceWindowChecks.CheckCompactDpiAsync(window, directory, "history", () =>
+            {
+                var grid = (DataGrid)page.FindName("HistoryGrid");
+                if (!grid.IsVisible || grid.ActualHeight < 100 || grid.FrozenColumnCount != 1 || !model.OnlyIssues)
+                    throw new Exception("缩放后执行记录异常筛选、冻结列或视口失效");
+            });
         var plans = (DataGrid)page.FindName("PlansGrid");
         if (!plans.Columns.OfType<DataGridTextColumn>().Any(x => x.Header?.ToString() == "任务编号（英文）" && x.Binding is System.Windows.Data.Binding { Path.Path: "JobId" }))
             throw new InvalidOperationException("服务计划缺少英文任务编号。");

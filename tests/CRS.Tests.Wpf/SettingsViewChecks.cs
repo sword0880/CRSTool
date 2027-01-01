@@ -177,6 +177,11 @@ internal static class SettingsViewChecks
                     var viewport=(ScrollViewer)window.FindName("SectionContentScroll");
                     if(save.TranslatePoint(new Point(0,save.ActualHeight),window).Y>window.ActualHeight||viewport.ActualHeight<150)throw new Exception("最小设置窗口遮挡操作或正文。");
                     Capture(window,Path.Combine(directory,"compact.png"));
+                    await WorkspaceWindowChecks.CheckCompactDpiAsync(window, directory, "settings", () =>
+                    {
+                        if (!save.IsVisible || save.TranslatePoint(new Point(0,save.ActualHeight),window).Y > window.ActualHeight ||
+                            viewport.ActualHeight < 150) throw new Exception("缩放后设置按钮或内容被遮挡");
+                    });
                     var security=(SecuritySettingsView)window.FindName("SecuritySection");
                     var securityPassword=(PasswordBox)security.FindName("SecurityPasswordInput");securityPassword.Password="synthetic-master";
                     var securityCode=(PasswordBox)security.FindName("SecurityCodeInput");securityCode.Password="123456";

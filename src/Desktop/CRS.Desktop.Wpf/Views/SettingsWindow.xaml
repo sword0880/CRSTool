@@ -34,8 +34,8 @@
     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoSectionMatches,Converter={StaticResource BooleanVisibility}}"><TextBlock Text="没有匹配的设置分类" FontSize="20" FontWeight="SemiBold"/><TextBlock Text="试试“邮件”“备份”或“日志”，也可以清空搜索。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" Margin="0,12,0,0"/></StackPanel>
     <Grid Visibility="{Binding HasSelectedSection,Converter={StaticResource BooleanVisibility}}"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <StackPanel Margin="0,0,0,10"><TextBlock Text="{Binding SelectedSection.Breadcrumb}" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" Margin="0,0,0,6"/><TextBlock Text="{Binding SelectedSection.Title}" Style="{DynamicResource UiPageTitle}" Margin="0"/><TextBlock Text="{Binding SelectedSection.Description}" Foreground="{DynamicResource BrandTextHintBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel>
-     <ScrollViewer x:Name="SectionContentScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,8,0">
-      <Border Style="{DynamicResource UiDivider}" BorderThickness="0,1,0,0" Padding="0,12,0,0" VerticalAlignment="Top"><Grid IsEnabled="{Binding State.IsIdle}">
+     <ScrollViewer x:Name="SectionContentScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <Border Margin="0,0,12,0" Style="{DynamicResource UiDivider}" BorderThickness="0,1,0,0" Padding="0,12,0,0" VerticalAlignment="Top"><Grid IsEnabled="{Binding State.IsIdle}">
 <settings:SettingsSectionHost SectionKey="storage" SelectedKey="{Binding SelectedSection.Key}">
  <settings:StorageSettingsView x:Name="StorageSection"/>
 </settings:SettingsSectionHost>
@@ -97,7 +97,7 @@
   <!-- 底部保存区常驻；保存继续处理跨分类改动，测试通知必须单独点击。 -->
   <Border Grid.Row="2" Padding="20,10" Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="0,1,0,0"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <StackPanel VerticalAlignment="Center" Margin="0,0,20,0"><TextBlock Text="{Binding Message}" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12"/><TextBlock Text="金融数据源、AI 模型、资料清理和测试通知在各自页面操作。" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel>
-   <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><ui:Button x:Name="SaveSettingsButton" Content="保存设置" Appearance="Primary" Command="{Binding SaveCommand}" Margin="0,0,10,0"/><ui:Button Content="关闭" Click="OnClose"/></StackPanel>
+   <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><ui:Button x:Name="SaveSettingsButton" Style="{StaticResource UiFinancePrimaryControl}" Content="保存设置" Appearance="Primary" Command="{Binding SaveCommand}" Margin="0,0,10,0"/><ui:Button Content="关闭" Click="OnClose"/></StackPanel>
   </Grid></Border>
  </Grid>
 </ui:FluentWindow>

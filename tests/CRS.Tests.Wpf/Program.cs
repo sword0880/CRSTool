@@ -120,6 +120,7 @@ static int RunHotSwapOnSta(Func<Task> run)
 if(args is ["--desktop-plugin-package-probe",var pluginPackageStorage,var pluginPackageSource,var pluginPackageZip,var pluginVersion])
 {await DesktopPluginUpdateChecks.VerifyPublishedPackageAsync(pluginPackageStorage,pluginPackageSource,pluginPackageZip,Version.Parse(pluginVersion));return;}
 if(args is ["--worker-release-live-check",var previewVersion]){await WorkerGitHubUpdateChecks.RunLiveAsync(previewVersion);return;}
+if(args is ["--task-window",var taskWindow]){TaskCenterDeepLinkChecks.Run(taskWindow);return;}
 if(args is ["--task-center-deeplink-checks"]){TaskCenterDeepLinkChecks.Run();return;}
 if(args is ["--task-center-refresh-checks"]){await TaskCenterRefreshChecks.RunAsync();return;}
 if(args is ["--task-activity-checks"]){await TaskActivityChecks.RunAsync();return;}
