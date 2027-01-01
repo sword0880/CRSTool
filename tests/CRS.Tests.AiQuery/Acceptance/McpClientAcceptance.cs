@@ -55,7 +55,10 @@ internal static class McpClientAcceptance
             host.Headers.Host = $"untrusted.example:{endpoint.Port}";
             using var rebound = await http.SendAsync(host, cancellation);
             Check(rebound.StatusCode == HttpStatusCode.Forbidden, "拒绝非本机 Host");
-            using var oversized = await http.PostAsync(endpoint,
+            // 413 可在请求体读完之前返回，服务端随后可能关闭连接。隔离该探针，避免后续握手复用它。
+            using var limitProbe = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+            limitProbe.DefaultRequestHeaders.Authorization = http.DefaultRequestHeaders.Authorization;
+            using var oversized = await limitProbe.PostAsync(endpoint,
                 new ByteArrayContent(new byte[LoopbackMcpSecurity.MaxRequestBytes + 1]), cancellation);
             Check(oversized.StatusCode == HttpStatusCode.RequestEntityTooLarge, "拒绝超限请求");
 
