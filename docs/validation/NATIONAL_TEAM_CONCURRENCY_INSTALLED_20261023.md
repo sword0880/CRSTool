@@ -1,5 +1,7 @@
 # NationalTeam 分组并发：本机 Worker 更新与现场验收
 
+> 历史记录。文中的 PowerShell 安装维护脚本已移除，现行操作见 [Worker 部署、升级与恢复](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)。
+
 2026-10-23，北京时间。用户在源码整改和隔离回归完成后要求继续，按正式维护入口更新既有 `CRSBackgroundService`。未清空数据、替换密钥、修改计划或手动触发业务任务。
 
 ## 已完成的更新

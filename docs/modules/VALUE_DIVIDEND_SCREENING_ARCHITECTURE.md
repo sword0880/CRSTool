@@ -209,50 +209,7 @@ CSV 由桌面分页拉取后在本地生成。
 
 ## 5. Core 规则引擎接口
 
-这一节给出接口概要。逐条规则的计算式、原因文字、测试数据和预期值以[Core 任务说明](VALUE_DIVIDEND_CORE_TASK.md)为准。两处有出入时，以任务说明为准。
-
-```csharp
-namespace CRS.Plugins.EquityResearch.Core;
-
-public sealed record SecurityFact(string Code, string Name, DateOnly? ListDate, bool IsFinancial, string? Industry);
-public sealed record DailyBar(DateOnly Date, decimal Close, decimal Turnover);          // 成交额单位元
-public sealed record CashEvent(DateOnly ExDate, decimal DividendPerShare, decimal BonusPerShare);
-public sealed record AnnualReport(int FiscalYear, decimal? ParentNetProfit, decimal? BasicEps,
-    decimal? OperatingIncome, decimal? AccountsReceivable, decimal? OperatingCashFlow,
-    decimal? CapitalExpenditure, decimal? Cash, decimal? TotalDebt, decimal? DeductedRoePercent);
-public sealed record ValuationFact(decimal? PeTtm, decimal? PbMrq);
-public sealed record SecurityInput(SecurityFact Security, ValuationFact Valuation,
-    IReadOnlyList<DailyBar> Bars, IReadOnlyList<CashEvent> Events, IReadOnlyList<AnnualReport> Reports);
-
-public sealed record ScreeningParameters(
-    decimal MinMarketCap = 5_000_000_000m, decimal MinTurnover = 30_000_000m,
-    decimal MaxPe = 15m, decimal MaxPb = 1.5m, decimal MinYield = 0.04m,
-    decimal MinPayout = 0.50m, decimal MinPayoutFinancial = 0.30m, decimal MaxReceivableGap = 0.20m,
-    decimal TroughYieldFlag = 0.03m, decimal RoeCap = 0.25m,
-    int PortfolioSize = 30, int MinPortfolioSize = 20, int MaxPerIndustry = 6,
-    int KeepRank = 45, decimal SwapGap = 0.15m);
-
-public sealed record ScreeningInput(DateOnly AsOf, string RuleVersion, ScreeningParameters Parameters,
-    IReadOnlyList<DateOnly> TradingDays, IReadOnlyList<SecurityInput> Securities,
-    IReadOnlyList<string> CurrentHoldings);
-
-public enum RuleOutcome { Pass, Fail, Missing, Flag, NotApplicable }
-public sealed record RuleResult(string RuleId, RuleOutcome Outcome, decimal? Value, string? Reason);
-public sealed record SecurityResult(string Code, IReadOnlyList<RuleResult> Rules, bool Eligible,
-    decimal? Discount, decimal? DividendYield, int? Rank, bool CycleReview);
-public sealed record PortfolioChange(string Code, string Action, string Reason);   // Keep / Add / Replace / Remove
-public sealed record ScreeningResult(DateOnly AsOf, string RuleVersion, string InputSha256,
-    IReadOnlyList<SecurityResult> Securities, IReadOnlyList<string> Portfolio,
-    IReadOnlyList<PortfolioChange> Changes, bool PortfolioBuilt);
-
-public static class ValueDividendScreen
-{
-    public const string RuleVersion = "value-dividend-cn-v1";
-    // 只用 R1、R2、R4、R5–R8 和已有数据，决定哪些股票需要拉年报和指标。
-    public static IReadOnlyList<string> Prefilter(ScreeningInput input);
-    public static ScreeningResult Run(ScreeningInput input);
-}
-```
+[输入与结果模型](../../src/Plugins/EquityResearch/CRS.Plugins.EquityResearch.Core/ScreeningModels.cs)定义字段和默认参数。[规则引擎](../../src/Plugins/EquityResearch/CRS.Plugins.EquityResearch.Core/ValueDividendScreen.cs)先用 `Prefilter` 筛出需要补充年报和指标的股票，再由 `Run` 执行完整计算。规则定义及预期值以 [W3 任务说明](VALUE_DIVIDEND_CORE_TASK.md#3-公开接口)为准。
 
 ### 5.1 计算约定
 
@@ -325,7 +282,7 @@ public static class ValueDividendScreen
 
 ### 9.1 任务一：Core 规则引擎（W3）
 
-完整说明见 [Core 任务说明](VALUE_DIVIDEND_CORE_TASK.md)。说明里写死了每条规则的计算式、结论顺序、原因文字，给出了基准样本、23 个单项用例和 8 个组合用例的预期值。可以直接整份交给 GPT。
+W3 已通过合成回归。变更规则时对照[基准样本和回归用例](VALUE_DIVIDEND_CORE_TASK.md#5-测试数据)复核预期值。
 
 ### 9.2 任务二：Parquet 导入器（已作废）
 

@@ -6,6 +6,8 @@
 - [Windows 安装维护](WINDOWS_INSTALLER_REFACTOR.md)由 C# 管理器执行安装、事务升级和恢复。桌面插件使用[独立打包与发布流程](DESKTOP_PLUGIN_PACKAGING_PLAN.md)。后台插件维护及恢复按[部署指南](../deployment/WORKER_UPGRADE_AND_RECOVERY.md)执行。
 - [本机验收记录](../validation/CRS_LOCAL_VALIDATION_20261228.md)区分 Worker 实装与桌面开发预览。设置目录、组合市场筛选、富途只读权限和[双库试用](DATABASE_PORTABILITY.md)有独立验证范围。公开产品放行仍以[发布验收](../validation/RELEASE_ACCEPTANCE.md)为准。
 
+- [2027-01-01 分批验收](../validation/README.md#2027-01-01-分批验收)汇总跨平台回归和本机开发安装。下文 PR 和运行数据按各自日期留存。
+
 ### 历史快照与合并证据
 
 以下 PR、CI、发行和待办记录保留当时的验证环境与结论。2026-12-15 源码基线为 `03aeeb8fa8d1f06ccabb747edaf96747162395d4`，对应历史发行包括 [Desktop](https://github.com/sword0880/CRSTool/releases/tag/desktop-v1.0.1)（`f129825`）、[Windows Worker](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.3)（`43b0ce8`）和 [Linux Worker](https://github.com/sword0880/CRSTool/releases/tag/worker-v2.0.1)（`7b91ff0`）。
@@ -34,9 +36,9 @@
 
 附件具体规则、命令和测试见 [AI 双入口与附件实现](../implementation/AI_DUAL_ENTRY_POC.md#ai-附件处理)。
 
-### 最近 CI 证据
+### PR #46 的 CI 证据
 
-PR #46 已于 2026-11-27 合并。最新 Windows 工作流针对 PR head `1088ae428312ac9f5601f7a6e4cb9c35d7633069` 运行；该 head 与 main 合并提交的 Git Tree SHA 相同。
+PR #46 已于 2026-11-27 合并。当时的 Windows 工作流针对 PR head `1088ae428312ac9f5601f7a6e4cb9c35d7633069` 运行；该 head 与 main 合并提交的 Git Tree SHA 相同。
 
 - WPF UI 完整工作流 [run 45927491641](https://github.com/sword0880/CRSTool/actions/runs/45927491641)：**79/79 步骤通过**，包含 Release Build、Worker 更新发现与下载完整性、税务/绩效原子导入、雪球 API/回补/原帖/迁移、官方年度汇率读取与旧 JSON 迁移、AI/MCP 附件、架构依赖及 Worker 插件监督等检查。
 - Worker 更新专项覆盖统一状态、发行跨页排序、403/429 Atom 信息回退但不授予安装权限、SHA-256 校验、环境门禁、取消、超时、安装失败分类和临时 ZIP 清理。

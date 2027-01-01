@@ -5,7 +5,7 @@ $root = [IO.Path]::GetFullPath($RepositoryRoot)
 $fixture = Join-Path $root ('.test_tmp-arch-20261016/graph-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $root 'CRS.sln') -Destination $fixture
-foreach ($file in Get-ChildItem -LiteralPath (Join-Path $root 'src'),(Join-Path $root 'tests') -Recurse -Filter '*.csproj' |
+foreach ($file in Get-ChildItem -LiteralPath (Join-Path $root 'src'),(Join-Path $root 'tests'),(Join-Path $root 'tools') -Recurse -Filter '*.csproj' |
     Where-Object FullName -NotMatch '[\\/](bin|obj)[\\/]') {
     $target = Join-Path $fixture ([IO.Path]::GetRelativePath($root, $file.FullName))
     New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
@@ -34,7 +34,9 @@ Assert-Rejected '循环依赖'
 Set-Content -LiteralPath $domain -Value $originalProject
 Set-Content -LiteralPath $document -Value ($originalDocument.Replace('| CRS.Tests.Background |', '| CRS.Tests.Removed |'))
 Assert-Rejected '项目不一致'
-Set-Content -LiteralPath $document -Value ($originalDocument.Replace('| CRS.Application | CRS.Common, CRS.Domain |', '| CRS.Application | 无 |'))
+$driftedDocument = $originalDocument -creplace '(?m)^\| CRS\.Application \| [^|\r\n]+\|', '| CRS.Application | 无 |'
+if ($driftedDocument -ceq $originalDocument) { throw '未能构造 CRS.Application 依赖漂移负例。' }
+Set-Content -LiteralPath $document -Value $driftedDocument
 Assert-Rejected '直接依赖已漂移'
 Set-Content -LiteralPath $document -Value $originalDocument
 $extra = Join-Path $fixture 'src/Core/CRS.Unregistered/CRS.Unregistered.csproj'

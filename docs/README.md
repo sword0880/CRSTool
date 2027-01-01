@@ -20,7 +20,7 @@
 | Linux 迁移 | [Linux 兼容性审计与迁移计划](architecture/DEBIAN_MIGRATION_PLAN.md) | 代码复用边界、迁移顺序与验证门槛 |
 | AI 目标架构 | [AI Gateway / MCP 架构](architecture/AI_GATEWAY_MCP_ARCHITECTURE.md) | 双入口、安全域、外部连接与目标边界 |
 | AI 当前实现 | [AI 双入口与附件实现](implementation/AI_DUAL_ENTRY_POC.md) | 当前工具映射、Gateway、MCP、模型适配、附件与测试 |
-| 存储及界面验收 | [第三批存储维护](validation/CRS_BATCH3_20270101.md) · [第四批界面与跨模块回归](validation/CRS_BATCH4_20270101.md) | 开发候选、安装范围、只读观察及待核项 |
+| 分批验收 | [第一至第五批索引](validation/README.md#2027-01-01-分批验收) | 开发候选、安装范围、只读观察、文档整理及待核项 |
 | A 股只读同步 | [券商与同花顺调研](validation/A_SHARE_READONLY_SYNC_20261231.md) | 可用渠道与实盘授权缺口 |
 | 投资账户中心 | [只读账户中心设计方案](modules/INVESTMENT_ACCOUNT_CENTER_DESIGN.md) | 富途、IBKR、雪球组合与作者观点的联合复盘，拟实施范围及验收条件 |
 | 国家队研究 | [国家队模块文档](modules/national-team/README.md) | ETF、直接持股、披露证据、NAV、市场研究与南向 |
