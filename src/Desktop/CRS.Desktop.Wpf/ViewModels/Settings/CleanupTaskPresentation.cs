@@ -31,6 +31,7 @@ internal static class CleanupTaskPresentation
     }
     internal static TaskActivityItem Activity(DataCleanupTask task,bool verified)=>new(
         new BackgroundTaskActivityRow(DataCleanupTask.ServiceId,DataCleanupTask.JobId,task.Origin=="Automatic"?"后台资料清理（自动）":"后台资料清理（手动）",
-            task.State=="Queued"?"Waiting":"Running","DataCleanup",RequestId:task.Id,QueuePosition:task.State=="Queued"?1:null),
-        (verified?"":"上次状态：")+Detail(task),task.SubmittedAt);
+            task.State=="Queued"?"Waiting":"Running","DataCleanup",RequestId:task.Id,StartedAt:task.StartedAt,
+            QueuePosition:task.State=="Queued"?1:null) { LastProgressAt=task.UpdatedAt },
+        (verified?"":"上次状态：")+Detail(task),task.SubmittedAt) { ObservedAt=verified ? CRS.Timing.BeijingClock.Now : null };
 }

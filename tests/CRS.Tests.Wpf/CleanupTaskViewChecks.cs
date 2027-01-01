@@ -28,12 +28,12 @@ internal static class CleanupTaskViewChecks
             app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("pack://application:,,,/CRS.Desktop.Wpf;component/Styles/BrandPalette.xaml")});
             app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("pack://application:,,,/CRS.Desktop.Wpf;component/Styles/SharedStyles.xaml")});
             using var stop=new CancellationTokenSource();var pipe="CRS.CleanupTaskView."+Guid.NewGuid().ToString("N");
-            var server=new BackgroundPipeServer(new Control(),pipe).RunAsync(stop.Token);
+            var control=new Control();var server=new BackgroundPipeServer(control,pipe).RunAsync(stop.Token);
             var gateway=new CleanupTaskModelChecks.Gateway();var shell=new ShellViewModel(new FakeUseCases(),new SilentInteraction(),new Settings(),cleanup:gateway,workerClient:new(pipe));
             var window=new MainWindow(shell,false);Directory.CreateDirectory(directory);
             window.Loaded+=async(_,_)=>
             {
-                try{shell.StatusBar.Start(stop.Token);await VerifyAsync(window,shell,gateway,directory,pipe);}
+                try{shell.StatusBar.Start(stop.Token);await VerifyAsync(window,shell,gateway,directory,pipe,control);}
                 catch(Exception error){failure=error;}
                 finally{window.Close();}
             };
@@ -44,15 +44,15 @@ internal static class CleanupTaskViewChecks
         if(failure is not null)throw new InvalidOperationException("后台清理任务界面验收失败。",failure);
         Console.WriteLine("PASS 底栏仅显示运行/等待总数，清理计入对应数量；任务中心显示清理核验及实际扫描量；完成提醒、确认收起及640/1040 DIP布局通过，未连接正式后台。");
     }
-    private static async Task VerifyAsync(MainWindow window,ShellViewModel shell,CleanupTaskModelChecks.Gateway gateway,string directory,string pipe)
+    private static async Task VerifyAsync(MainWindow window,ShellViewModel shell,CleanupTaskModelChecks.Gateway gateway,string directory,string pipe,Control control)
     {
         var model=shell.Settings!.Cleanup;await model.SubmitTaskCommand.ExecuteAsync(null);
         var until=DateTimeOffset.UtcNow.AddSeconds(10);
         while(shell.StatusBar.TaskLabel!="运行 0 · 等待 1")
         {if(DateTimeOffset.UtcNow>until)throw new Exception("排队中的清理被误算为运行中，或底栏未取得状态。");await Task.Delay(20);}
         window.Width=1040;Capture(window,Path.Combine(directory,"main-cleanup-queued-1040.png"));
-        var cleanupStarted=new DateTimeOffset(2026,11,9,15,10,48,TimeSpan.FromHours(8));
-        gateway.Overview=gateway.Overview with{Current=gateway.Overview.Current! with{State="Scanning",StartedAt=cleanupStarted,Progress=new("VerifyingBackups",null,859,119382731,VerifiedBytes:4096)}};
+        var cleanupStarted=CRS.Timing.BeijingClock.Now.AddMinutes(-2);
+        gateway.Overview=gateway.Overview with{Current=gateway.Overview.Current! with{State="Scanning",SubmittedAt=cleanupStarted.AddSeconds(-5),StartedAt=cleanupStarted,Progress=new("VerifyingBackups",null,859,119382731,VerifiedBytes:4096)}};
         await model.RefreshTaskCommand.ExecuteAsync(null);await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         var footer=(Wpf.Ui.Controls.Button)window.FindName("FooterTasksButton");
         if(footer.Content?.ToString()!="运行 1 · 等待 0"||shell.StatusBar.TaskLabel!="运行 1 · 等待 0")throw new Exception("扫描清理没有立即计入底栏总运行数，或额外显示了清理名称与阶段。");
@@ -75,6 +75,28 @@ internal static class CleanupTaskViewChecks
                 if(((DataGrid)tasks.FindName("WaitingTasksGrid")).IsVisible||!((TextBlock)tasks.FindName("EmptyWaiting")).IsVisible)
                     throw new Exception("空队列应收起表头并显示提示。");
                 Capture(taskWindow,Path.Combine(directory,"task-center-cleanup-verifying-1040.png"));
+                var observed=CRS.Timing.BeijingClock.Now;
+                control.Running=new("crs.equity-research","verify-filings","年报核验（合成）",
+                    "Running","Executing",StartedAt:observed.AddMinutes(-6))
+                {
+                    LastProgressAt=observed.AddMinutes(-4),RunnerContactAt=observed,
+                    LatestProgress=new("RequestStarted"){Work=new(CRS.Worker.Abstractions.WorkPhase.Download,2,10,1)}
+                };
+                await activity.RefreshTaskActivityAsync();
+                grid.UpdateLayout();
+                var sample=activity.RunningTasks.Single(x=>x.Row.JobId=="verify-filings");
+                if(!activity.ActivityStatus.Contains("执行中 2") ||
+                    !activity.RunningTasks.Single(x=>x.Row.JobId==DataCleanupTask.JobId).TimeSummary.StartsWith("00:02:",StringComparison.Ordinal))
+                    throw new Exception("未合并清理时长与运行计数。");
+                if (grid.Columns[1].GetCellContent(sample) is not TextBlock stage ||
+                    !stage.Text.Contains("下载") || !stage.Text.Contains("2/10") || !stage.Text.Contains("失败 1") ||
+                    grid.Columns[2].GetCellContent(sample) is not TextBlock timing ||
+                    !timing.Text.Contains("00:06:00") || !timing.Text.Contains("插件通信") ||
+                    !timing.Text.Contains("4 分钟无新回报") || timing.ActualHeight<30)
+                    throw new Exception("窄窗口缺少阶段、计数或独立的进程通信和停滞提示。");
+                Capture(taskWindow,Path.Combine(directory,"task-center-progress-1040.png"));
+                control.Running=null;
+                await activity.RefreshTaskActivityAsync();
                 grid.Items.Filter=_=>false;
                 taskWindow.UpdateLayout();
                 if(!grid.IsVisible||grid.HasItems)throw new Exception("列筛选无匹配时必须保留用于重置筛选的表头。");
@@ -102,7 +124,7 @@ internal static class CleanupTaskViewChecks
                     detail.Show();await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                     var cron=(TextBox)detail.FindName("PlanCron");
                     if(detail.Title!="任务详情"||!cron.IsReadOnly||cron.Text!="0 0 3 * * ?"
-                        ||((TextBlock)detail.FindName("PlanLastStarted")).Text!="2026-11-09 15:10:48"
+                        ||((TextBlock)detail.FindName("PlanLastStarted")).Text!=cleanupStarted.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture)
                         ||((TextBlock)detail.FindName("PlanNextDue")).Text!=maintenance.NextDueText
                         ||!((TextBlock)detail.FindName("PlanRetention")).Text.Contains("日志保留 14 天"))
                         throw new Exception("清理详情没有按任务详情布局显示只读 Cron、执行时间和清理规则。");
@@ -155,11 +177,12 @@ internal static class CleanupTaskViewChecks
     }
     private sealed class Control:IBackgroundControl
     {
+        public volatile BackgroundTaskActivityRow? Running;
         public Task<BackgroundResponse> HandleAsync(BackgroundRequest request,BackgroundCaller caller,CancellationToken token)
         {
             var now=CRS.Timing.BeijingClock.Now;
             return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version,request.RequestId,"Ok",
-                Health:new("Running",now,now,123,new(4,0,0,12,0,0),[]),History:[],Plugins:[],TaskActivity:new(now,[],0,0,0)));
+                Health:new("Running",now,now,123,new(4,0,0,12,0,0),[]),History:[],Plugins:[],TaskActivity:Running is {} row ? new(now,[row],1,0,0) : new(now,[],0,0,0)));
         }
     }
     private static void Capture(Window window,string path)
