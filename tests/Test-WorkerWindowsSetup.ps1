@@ -7,6 +7,7 @@ param(
     [string]$PreviousArchive,
     [string]$PreviousVersion,
     [string]$PreviousArchiveSha256,
+    [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$PreviousManifestSha256,
     [string]$PreviousSetupPath,
     [switch]$SkipLegacyMigration,
     [string]$CandidateManifestSha256,
@@ -69,6 +70,8 @@ function Assert-InstalledWorker([string]$ExpectedVersion) {
     $manifest = Get-WorkerChild $program 'release.json'
     $expectedHash = if ($ExpectedVersion -eq $Version -and $CandidateManifestSha256) {
         $CandidateManifestSha256
+    } elseif ($ExpectedVersion -eq $PreviousVersion -and $PreviousManifestSha256) {
+        $PreviousManifestSha256
     } else { (Get-FileHash -LiteralPath $manifest).Hash }
     $release = Test-WorkerPackage $program -ExpectedManifestSha256 $expectedHash
     if ($release.version -ne $ExpectedVersion -or (Get-TestServiceSnapshot).Status -ne 'Running') {
@@ -406,6 +409,7 @@ if ($ManagedDeployKit) {
         }
         & (Get-WorkerChild $program 'CRS.Worker.Service.exe') --health-probe
         if ($LASTEXITCODE -ne 0) { throw '插件增量升级后 Worker 健康检查失败。' }
+        $pluginManifestHash = (Get-FileHash -LiteralPath (Join-Path $program 'release.json')).Hash
         $pluginJournal = Read-WorkerUpgrade $data
         $pluginScope = Get-Content -LiteralPath (Join-Path $data ("maintenance/plugin-" + $pluginJournal.Id + ".json")) -Raw | ConvertFrom-Json
         if ($pluginScope.PluginId -ne 'crs.xueqiu-watch' -or $pluginScope.CandidatePluginVersion -ne $ExpectedPluginVersion) {
@@ -420,6 +424,12 @@ if ($ManagedDeployKit) {
             (Get-FileHash -LiteralPath $key).Hash -ne $installedKeyHash -or (Get-TestServiceSnapshot).Status -ne 'Running') {
             throw 'Dedicated plugin recovery failed to resume the confirmed generation.'
         }
+        $confirmed = Test-WorkerPackage $program -ExpectedManifestSha256 $pluginManifestHash
+        if ($confirmed.version -ne $Version -or $confirmed.xueqiuPluginUpgradeFromSha256 -ne $CandidateManifestSha256) {
+            throw 'Recovered plugin is not bound to the candidate Worker.'
+        }
+        if ($PreviousArchive) { Invoke-Acceptance @('--isolated-fact-read', $pipe, $fact) }
+        Write-Host "PASS SCM Worker $Version Xueqiu $ExpectedPluginVersion manifest SHA256 $pluginManifestHash"
         Assert-WorkerNoDeploymentScripts $program
         'PASS 共享管理器完成独立插件更新和按插件身份恢复。'
     }
