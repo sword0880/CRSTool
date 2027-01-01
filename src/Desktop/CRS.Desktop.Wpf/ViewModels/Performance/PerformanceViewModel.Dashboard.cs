@@ -1,5 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CRS.Domain.Performance;
+using CRS.Application.Performance;
 
 namespace CRS.DesktopClient.ViewModels;
 
@@ -17,6 +19,27 @@ public partial class PerformanceViewModel
             $"{t.Date:yyyy-MM-dd}  {t.Currency}  " + (dashboardRevealed
                 ? $"净资产 {t.NetAssetsDisplay}   现金 {t.CashDisplay}"
                 : "净资产 ••••••   现金 ••••••")));
+
+    private bool DashboardIsCurrent(int read, CancellationToken cancellation) =>
+        !closed && !cancellation.IsCancellationRequested && read == dashboardRead;
+
+    private void ApplyDashboard(PerformanceData data, IReadOnlyDictionary<string, PerformanceAccountValuation> latest)
+    {
+        var rows = latest.Values.Select(v => new PerformanceAccountOverviewRow("", "", v.Date, v.Currency, v.NetAssets, v.Cash)
+        {
+            CashByCurrency = v.CashByCurrency, NetAssetsByCurrency = v.NetAssetsByCurrency
+        }).ToArray();
+        dashboardTotals = PerformanceAccountOverviewTotal.FromAccounts(rows);
+        var covered = rows.Count(r => r.HasAmounts);
+        DashboardCoverage = $"有金额快照 {covered}/{data.Accounts.Length} 个账户 · 按日期和币种分列" +
+            (dashboardTotals.Length > 3 ? $" · 仅列最近 3 组，共 {dashboardTotals.Length} 组" : "");
+        NotifyDashboard();
+        var brokers = data.Accounts.GroupBy(a => BrokerName(a.Broker))
+            .OrderBy(g => g.Key, StringComparer.CurrentCulture)
+            .Select(g => $"{g.Key} {g.Count()} 个");
+        AccountBrokerSummary = data.Accounts.Length == 0 ? "暂无证券账户，导入券商资料后会显示在这里。"
+            : $"共 {data.Accounts.Length} 个账户 · {string.Join(" · ", brokers)}";
+    }
 
     private bool HasDashboardFigures() => !closed && dashboardTotals.Length > 0;
 

@@ -55,6 +55,15 @@
     </Setter.Value>
    </Setter>
   </Style>
+  <DataTemplate x:Key="VoiceNameLink">
+   <Button Content="{Binding Stock.Name}" Click="OpenSelectedVoice" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandPortfolioBrush}" ToolTip="{Binding Stock.Name}"/>
+  </DataTemplate>
+  <DataTemplate x:Key="VoiceCountLink">
+   <Button Content="{Binding People}" Click="OpenSelectedVoice" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandPortfolioBrush}" AutomationProperties.Name="按提及作者数查看观点"/>
+  </DataTemplate>
+  <DataTemplate x:Key="VoiceDetailLink">
+   <Button Content="查看观点" Click="OpenSelectedVoice" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandPortfolioBrush}"/>
+  </DataTemplate>
   <DataTemplate x:Key="VoiceButton">
    <Button Content="{Binding Voice}" Click="StockVoiceClick" Padding="5,1" Margin="2,0"
            VerticalAlignment="Center" HorizontalAlignment="Left" MinHeight="24" FontSize="12"
@@ -226,26 +235,15 @@
          <ComboBoxItem Content="近 30 天"/><ComboBoxItem Content="近 90 天"/><ComboBoxItem Content="近 365 天"/>
         </ComboBox>
         <Button x:Name="VoiceBatch" Content="刷新有提及的入选股" Click="VoiceReadClick" Margin="8,0,0,0" IsEnabled="{Binding IsEnabled,ElementName=ExportChecks}"/>
-        <Button x:Name="VoiceSingle" Content="刷新所选股" Click="VoiceReadClick" Margin="8,0,0,0"/>
+        <Button x:Name="VoiceSingle" Content="查看所选股观点" Click="OpenSelectedVoice" IsEnabled="False" Margin="8,0,0,0"/>
         <Button x:Name="VoiceExport" Content="导出观点明细" Click="VoiceExportClick" Margin="8,0,0,0" IsEnabled="False"/>
-        <Button x:Name="VoiceOpen" Content="打开雪球原帖" Click="VoiceOriginalClick" Margin="8,0,0,0"/>
+
        </WrapPanel>
        <TextBlock x:Name="VoiceHint" DockPanel.Dock="Top" TextWrapping="Wrap" Style="{DynamicResource UiBodyText}" Margin="0,0,0,6"/>
        <TextBlock DockPanel.Dock="Bottom" Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,5,0,0"
           Text="按发表时间从新到旧显示原文摘录。提及不代表推荐，已有立场标注见个股明细。"/>
-       <Grid>
-        <Grid.ColumnDefinitions><ColumnDefinition Width="46*"/><ColumnDefinition Width="54*"/></Grid.ColumnDefinitions>
-        <DataGrid x:Name="VoiceStocks" Style="{DynamicResource UiDenseDataGrid}" SelectionMode="Single" Margin="0,0,8,0"
-                  AutomationProperties.Name="雪球观点按股汇总" SelectionChanged="VoiceStockSelected"/>
-        <DockPanel Grid.Column="1">
-         <TextBlock DockPanel.Dock="Top" x:Name="VoiceNames" TextWrapping="Wrap" MaxHeight="63" TextTrimming="CharacterEllipsis"
-                    Style="{DynamicResource UiBodyText}" Margin="0,0,0,4" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
-         <TextBox DockPanel.Dock="Bottom" Height="92" Margin="0,5,0,0" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" IsReadOnly="True"
-                  Text="{Binding SelectedItem.Source,ElementName=VoicePosts,Mode=OneWay}" AutomationProperties.Name="雪球原文摘录及链接"/>
-         <DataGrid x:Name="VoicePosts" Style="{DynamicResource UiDenseDataGrid}" SelectionMode="Single"
-                   AutomationProperties.Name="雪球观点与提及明细" SelectionChanged="VoicePostSelected"/>
-        </DockPanel>
-       </Grid>
+       <DataGrid x:Name="VoiceStocks" Style="{DynamicResource UiDenseDataGrid}" SelectionMode="Single"
+                 AutomationProperties.Name="雪球观点按股汇总" SelectionChanged="VoiceStockSelected" PreviewKeyDown="VoiceStockKey"/>
       </DockPanel>
      </TabItem>
      <TabItem Header="规则与参数" Style="{DynamicResource UiWorkspaceTab}">
@@ -376,6 +374,24 @@
     </TabControl>
    </DockPanel>
   </Grid>
+  <Border x:Name="VoiceOverlay" Grid.RowSpan="2" Visibility="Collapsed" Background="{DynamicResource BrandSurfaceBrush}"
+          BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="1" Padding="14" PreviewKeyDown="VoiceOverlayKey"
+          KeyboardNavigation.TabNavigation="Cycle">
+   <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+     <Button x:Name="VoiceBack" DockPanel.Dock="Left" Content="返回" Click="VoiceBackClick" ToolTip="返回原页面 (Esc)" Padding="12,4"/>
+     <Button x:Name="VoiceOpen" DockPanel.Dock="Right" Content="在浏览器打开原帖" Click="VoiceOriginalClick" Margin="8,0,0,0" IsEnabled="False"/>
+     <TextBlock x:Name="VoiceHeading" Margin="12,0" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+    </DockPanel>
+    <TextBlock DockPanel.Dock="Top" x:Name="VoiceScope" Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+         <TextBlock DockPanel.Dock="Top" x:Name="VoiceNames" TextWrapping="Wrap" MaxHeight="63" TextTrimming="CharacterEllipsis"
+                    Style="{DynamicResource UiBodyText}" Margin="0,0,0,4" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+         <TextBox DockPanel.Dock="Bottom" Height="92" Margin="0,5,0,0" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" IsReadOnly="True"
+                  Text="{Binding SelectedItem.Source,ElementName=VoicePosts,Mode=OneWay}" AutomationProperties.Name="雪球原文摘录及链接"/>
+         <DataGrid x:Name="VoicePosts" Style="{DynamicResource UiDenseDataGrid}" SelectionMode="Single"
+                   AutomationProperties.Name="雪球观点与提及明细" SelectionChanged="VoicePostSelected"/>
+   </DockPanel>
+  </Border>
   <DockPanel x:Name="StatusBar" Grid.Row="1" Margin="0,8,0,0">
    <Button x:Name="Cancel" Content="取消导出" Visibility="Collapsed" DockPanel.Dock="Right" Click="CancelClick"/>
    <TextBlock x:Name="Status" Style="{DynamicResource UiStatusText}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>

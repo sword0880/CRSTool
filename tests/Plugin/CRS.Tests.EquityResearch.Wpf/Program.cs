@@ -302,7 +302,7 @@ internal static class Program
                 host.Content = page;
                 host.UpdateLayout();
                 Check(page.VoiceStocks.Columns.Select(x=>x.Header.ToString()).SequenceEqual(
-                    ["代码","名称","作者数","提及作者","最近提及（北京）"]) &&
+                    ["代码","名称","作者数","提及作者","最近提及（北京）","操作"]) &&
                     page.VoicePosts.Columns[2].Header.ToString()=="原文摘录","提及优先，立场留在明细");
                 async Task Until(Func<bool> condition)
                 {
@@ -325,11 +325,27 @@ internal static class Program
                 page.VoiceDays.SelectedIndex = 1;
                 await Until(() => Row().Voice == "1 人提及");
                 page.VoiceTab.IsSelected = true;
-                await Until(() => page.VoicePosts.Items.Count == 2 && page.Workspace.IsEnabled);
-                Check(page.VoiceStocks.Items.Count == 1 && page.VoicePosts.SelectedIndex == 0,
-                    "实际 WPF 选择首只有提及股票后加载并选中最新原帖");
+                await Until(() => page.VoiceStocks.Items.Count == 1 && page.Workspace.IsEnabled);
+                Check(page.VoiceStocks.SelectedItem==null && !page.VoiceOverlay.IsVisible,
+                    "汇总不自动选择或弹出个股详情");
+                page.VoiceStocks.SelectedIndex=0;
+                await Task.Delay(200);
+                Check(page.VoicePosts.Items.Count==0 && !page.VoiceOverlay.IsVisible,"只选择汇总行不拉原文");
+                Click(page.VoiceSingle);
+                Check(page.VoiceOverlay.IsVisible && !page.Workspace.IsEnabled,"显式查看打开覆盖层");
+                Click(page.VoiceBack);
+                await Task.Delay(160);
+                Check(!page.VoiceOverlay.IsVisible && page.VoicePosts.Items.Count==0 && page.Workspace.IsEnabled,
+                    "关闭后取消请求，迟到结果不可覆盖");
+                Click(page.VoiceSingle);
+                await Until(() => page.VoicePosts.Items.Count == 2);
+                Check(page.VoicePosts.SelectedIndex == 0 && page.VoiceHeading.Text.Contains("HK.00700") &&
+                    page.VoiceScope.Text.Contains("90 天"),"原文按时间排序，显示证券和历史范围");
+                Click(page.VoiceBack);
+                Check(page.VoiceStocks.SelectedIndex==0 && page.VoiceExport.IsEnabled && page.VoicePosts.Items.Count==0,
+                    "返回保留汇总选择与完整导出入口");
                 page.VoiceDays.SelectedIndex = 0;
-                await Until(() => page.Workspace.IsEnabled && page.VoiceNames.Text.Contains("未见追踪作者提及"));
+                await Until(() => page.Workspace.IsEnabled && page.VoiceHint.Text.Contains("未见追踪作者提及"));
                 Check(page.VoiceStocks.Items.Count == 0 && page.VoicePosts.Items.Count == 0 && !page.VoiceExport.IsEnabled,
                     "零提及不展示空股票，不残留上一时段明细");
                 fail = true;

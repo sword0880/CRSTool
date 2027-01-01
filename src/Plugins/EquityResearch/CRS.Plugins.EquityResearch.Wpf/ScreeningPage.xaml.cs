@@ -42,7 +42,7 @@ internal partial class ScreeningPage : UserControl
         Unloaded += (_, _) =>
         {
             StopVoiceCounts();
-            detailRequest?.Cancel();
+            CloseVoiceOverlay(false);
             active?.Cancel();
             active = null;
         };
@@ -73,6 +73,16 @@ internal partial class ScreeningPage : UserControl
         explanation.Setters.Add(new Setter(MarginProperty, new Thickness(8, 5, 8, 5)));
         foreach (var (title, field) in columns)
         {
+            if (grid == VoiceStocks && field is "Stock.Name" or "People" or "Open")
+            {
+                var template = field switch { "Stock.Name" => "VoiceNameLink", "People" => "VoiceCountLink", _ => "VoiceDetailLink" };
+                grid.Columns.Add(new DataGridTemplateColumn
+                {
+                    Header = title, CellTemplate = (DataTemplate)Resources[template], MinWidth = field=="People" ? 72 : 104,
+                    Width = DataGridLength.Auto, MaxWidth = 240
+                });
+                continue;
+            }
             if (field == "Badge")
             {
                 grid.Columns.Add(new DataGridTemplateColumn

@@ -307,31 +307,18 @@ public partial class PerformanceViewModel : ObservableObject
         try
         {
             var snapshot = await useCases.LoadAsync(cancellation);
-            if (closed || cancellation.IsCancellationRequested || read != dashboardRead) return;
+            if (!DashboardIsCurrent(read, cancellation)) return;
             var data = snapshot.AccountOverviewValuations is { } values
                 ? snapshot.Data with { Valuations = values } : snapshot.Data;
             var today = DateOnly.FromDateTime(CRS.Timing.BeijingClock.Today);
             var latest = await Task.Run(() => PerformanceAccountValuations.Latest(data, today, cancellation), cancellation);
-            if (closed || cancellation.IsCancellationRequested || read != dashboardRead) return;
-            var rows = latest.Values.Select(v => new PerformanceAccountOverviewRow("", "", v.Date, v.Currency, v.NetAssets, v.Cash)
-            {
-                CashByCurrency = v.CashByCurrency, NetAssetsByCurrency = v.NetAssetsByCurrency
-            }).ToArray();
-            dashboardTotals = PerformanceAccountOverviewTotal.FromAccounts(rows);
-            var covered = rows.Count(r => r.HasAmounts);
-            DashboardCoverage = $"有金额快照 {covered}/{data.Accounts.Length} 个账户 · 按日期和币种分列" +
-                (dashboardTotals.Length > 3 ? $" · 仅列最近 3 组，共 {dashboardTotals.Length} 组" : "");
-            NotifyDashboard();
-            var brokers = data.Accounts.GroupBy(a => BrokerName(a.Broker))
-                .OrderBy(g => g.Key, StringComparer.CurrentCulture)
-                .Select(g => $"{g.Key} {g.Count()} 个");
-            AccountBrokerSummary = data.Accounts.Length == 0 ? "暂无证券账户，导入券商资料后会显示在这里。"
-                : $"共 {data.Accounts.Length} 个账户 · {string.Join(" · ", brokers)}";
+            if (!DashboardIsCurrent(read, cancellation)) return;
+            ApplyDashboard(data, latest);
         }
         catch (OperationCanceledException) { }
         catch (Exception error)
         {
-            if (closed || cancellation.IsCancellationRequested || read != dashboardRead) return;
+            if (!DashboardIsCurrent(read, cancellation)) return;
             ResetDashboard();
             state.UseCases.LogFailure(error.GetType().Name);
             AccountBrokerSummary = "账户资料暂不可用，可在投资绩效中刷新资料。";
