@@ -1,5 +1,20 @@
 # Desktop 界面验收
 
+## 投资账户与税务结果
+
+2027-01-02 在测试进程加载正式 WPF 主窗口。使用合成报表、模拟保险库与用例，未访问个人账户或实际券商。
+
+- [投资账户 1280×800](desktop-ui/accounts-tax/accounts.png)及 [1040×700 历史成交](desktop-ui/accounts-tax/trades.png)和[折叠导航](desktop-ui/accounts-tax/accounts-compact.png)。最小尺寸轮换 9 个页签，检查表格可见高度、只读、禁用剪贴板、默认遮罩和冻结列。成交对账、数量核对冻结两列，其余冻结首列。另测切换账户重新遮罩、历史筛选、局部同步失败回滚和锁定清理。
+- [税务核算](desktop-ui/accounts-tax/tax-1040.png)保留冻结结果和资料不全提示，图表按剩余高度分配空间。[核对底稿](desktop-ui/accounts-tax/review-1040.png)和[年度汇率](desktop-ui/accounts-tax/rates-1040.png)检查表格可见性、名称、只读及筛选排序配置。未提交人工依据。
+- FIFO 从[空状态](desktop-ui/accounts-tax/fifo-empty.png)异步补入第一张表时，曾出现已有一张表但选中索引仍为 -1 的空白页。共享控件在集合变化后再次确认没有选中项才选择首表。[合成明细](desktop-ui/accounts-tax/fifo-1040.png)按批次降序，筛选后 18 行变为 9 行，重置恢复 18 行。该检查只验证展示，不验证成本算法。
+- 工作区另测 1280×880、1040×700。账户历史成交及工作区向测试窗口发送 120、144、96 DPI 消息。其他页签的逐项高 DPI 检查、真实跨屏、系统对比度切换、完整键盘操作与读屏待验。导入、历史、导出和其他独立弹窗仍按清单推进。
+
+```powershell
+dotnet run --project tests/CRS.Tests.Wpf -c Release -- --investment-accounts artifacts/maint-investment-accounts
+dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --workspace-ui artifacts/maint-workspace-ui
+dotnet run --project tests/CRS.Tests.Wpf -c Release --no-build -- --workspace-display artifacts/maint-workspace-display
+```
+
 ## 正式客户端三页验收
 
 2027-01-02 使用正式 MainWindow、页面和资源字典，在测试进程内注入合成数据。未打开个人保险库，未连接实际 Worker，未安装或发布。标题栏在小财牛右侧显示当前路径。
