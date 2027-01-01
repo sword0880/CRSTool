@@ -625,6 +625,10 @@ dotnet run --project tests/CRS.Tests.Verification -c Release --no-build -- --ver
 正式签认另用 `--accept-real`。在私有目录复制[模板](templates/real-sample.example.json)，由独立复核人提供全年范围、授权说明、Expected 和 Details。OpeningZero、OpeningPath、CarryPath 三选一，非零期初须关闭 OpeningZero。Details 按 [RealAmountDetails](CRS.Tests.Verification/RealAmountDetails.cs) 填写 Trades、Matches、Lots、Withholding、Income、Rates 六组明细及 IncomeTax、GainTax、Credit、Estimated、CanCarry。明细忽略顺序，精确比较数值、空值及重复次数。禁止从待验结果反填基准。缺少独立依据时保持待签认。
 
 
+签认清单还须填写 Review。Reviewer 为复核人标识，SignedOff 和 IndependentRates 仅在签认及独立汇率核验后设为 true。WorkpaperPath 指向私有独立底稿，WorkpaperSha256 为其 SHA-256。SourceSha256 按 Files 顺序列出原件摘要，最后追加期初或结转文件摘要。Accounts 填写账户集合，Cash、Pnl 按[对账记录](../src/Core/CRS.Domain/Trades/TradingRecords.cs)填写，Cash 的 File 统一留空字符串。旧清单缺证据时须补齐，不自动升级。程序核对声明、文件摘要及逐行结果，不能认证复核人身份或判断底稿独立性。
+
+运行 `python tests/CRS.Tests.Verification/test_private_amounts.py` 可用合成文本复核收入 PDF 的分列与合并行。发布验收脚本的技术复算回执分别保存在本次新建的 local 和 ibkr 前缀子目录中，目录名见 acceptance.json。
+
 ## 第六阶段跨模块回归
 
 ```powershell

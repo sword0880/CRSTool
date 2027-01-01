@@ -178,8 +178,10 @@ class Statement:
         else:
             # 2025 PDF 三种语言重复同一表格。按英文列名定位并与其他页核对，年度和账户仍待确认。
             pages = [p.extract_text() for p in PdfReader(path).pages]
-            tables = [re.findall(r"(?m)^(HKD|USD|CNY) ([\d,.-]+)\s*$", text) for text in pages]
-            if len(tables[-1]) != 5 or any(t != tables[-1] for t in tables) or not re.search(
+            # pypdf 也可能把五列提取在同一行。拒绝缺页、额外金额及不同语言之间的差异。
+            tables = [re.findall(r"(?<!\S)(HKD|USD|CNY)\s+(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?!\S)", text)
+                      for text in pages]
+            if len(tables) != 3 or len(tables[-1]) != 5 or any(t != tables[-1] for t in tables) or not re.search(
                     r"Balance.*Dividends.*Interest.*Gross proceeds.*Other income", pages[-1], re.S):
                 raise ValueError("收入 PDF 表格不兼容")
             dividend, interest = tables[-1][1:3]

@@ -33,7 +33,7 @@ internal sealed record RealAmountDetails(RealTrade[] Trades, RealMatch[] Matches
             throw new InvalidDataException("税款、预计金额或结转资格与独立底稿不一致。");
     }
 
-    private static void Compare<T>(T[] expected, T[] actual, string field) where T : notnull
+    internal static void Compare<T>(T[] expected, T[] actual, string field) where T : notnull
     {
         var counts = actual.CountBy(row => row).ToDictionary();
         if (expected.Length != actual.Length)

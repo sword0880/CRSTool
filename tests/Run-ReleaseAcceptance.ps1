@@ -71,14 +71,26 @@ try {
     } else { $checks.RealSample = 'independent_expected_values_not_provided' }
     # 技术往返与独立金额签认分开，真实原件不会因缺少人工基准而被误标成未提供。
     if ($LocalRealDirectory) {
-        & dotnet $verificationBinary --verify-local-real $LocalRealDirectory (Join-Path $repository 'src/Desktop/CRS.Desktop.Wpf/config') $output *> (Join-Path $output 'local-real-samples.log')
-        if ($LASTEXITCODE -ne 0) { throw '真实样本技术往返验收失败，请查看 local-real-samples.log。' }
+        $run = Join-Path $output ('local-' + [Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $run | Out-Null
+        & dotnet $verificationBinary --verify-local-real $LocalRealDirectory $run *> (Join-Path $run 'local-real-samples.log')
+        if ($LASTEXITCODE -ne 0) { throw 'FUTU 真实样本技术验收失败。' }
+        $receipt = Get-Content -LiteralPath (Join-Path $run 'local-real-samples.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($receipt.broker -cne 'FUTU' -or $receipt.originalsUnchanged -isnot [bool] -or
+            !$receipt.originalsUnchanged -or @($receipt.rows).Count -ne 5) { throw 'FUTU 验收回执不完整。' }
+        $checks.LocalReceipt = Split-Path $run -Leaf
         $checks.RealSampleTechnical = 'futu_2021_2025_persistence_replay_passed_originals_unchanged'
     } else { $checks.RealSampleTechnical = 'not_run' }
     # 新开户年度与单日报告仅用于真实资料技术验证，不提升为全年金额验收。
     if ($IbkrRealDirectory) {
-        & dotnet $verificationBinary --verify-ibkr-real $IbkrRealDirectory (Join-Path $repository 'src/Desktop/CRS.Desktop.Wpf/config') $output *> (Join-Path $output 'ibkr-real-samples.log')
-        if ($LASTEXITCODE -ne 0) { throw 'IBKR 真实样本技术验收失败，请查看 ibkr-real-samples.log。' }
+        $run = Join-Path $output ('ibkr-' + [Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $run | Out-Null
+        & dotnet $verificationBinary --verify-ibkr-real $IbkrRealDirectory $run *> (Join-Path $run 'ibkr-real-samples.log')
+        if ($LASTEXITCODE -ne 0) { throw 'IBKR 真实样本技术验收失败。' }
+        $receipt = Get-Content -LiteralPath (Join-Path $run 'ibkr-real-samples.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($receipt.broker -cne 'IBKR' -or $receipt.originalsUnchanged -isnot [bool] -or
+            !$receipt.originalsUnchanged -or @($receipt.rows).Count -ne 5) { throw 'IBKR 验收回执不完整。' }
+        $checks.IbkrReceipt = Split-Path $run -Leaf
         $checks.IbkrRealSampleTechnical = 'persistence_replay_passed_originals_unchanged_incomplete_period_review_pending'
     } else { $checks.IbkrRealSampleTechnical = 'not_run' }
     if ($Smoke) {

@@ -16,6 +16,12 @@ if (args.Length == 3 && args[0] == "--accept-real") { RealSampleAcceptance.Run(a
 if (args.Length == 3 && args[0] == "--verify-local-real") { LocalRealSampleChecks.Run(args[1],args[2],workspace); return; }
 // IBKR 使用正文期间及真实历史组合验证，不凭文件名认定年度覆盖完整。
 if (args.Length == 3 && args[0] == "--verify-ibkr-real") { IbkrRealSampleChecks.Run(args[1],args[2],workspace); return; }
+if (args is ["--verify-local-real" or "--verify-ibkr-real" or "--accept-real" or "--private-real-pipe", ..])
+{
+    Console.Error.WriteLine("真实样本验收参数不匹配，未执行验收。");
+    Environment.ExitCode = 2;
+    return;
+}
 if (args.Length >= 2 && args[0] == "--analyze")
 {
     if (args.Length > 2)
@@ -35,6 +41,28 @@ void Check(string name, Action test) { try { test(); passed++; Console.WriteLine
 void Assert(bool condition) { if (!condition) throw new Exception("断言不满足"); }
 // 检查无效资料明确产生业务异常，而非被静默接受。
 void Reject(Action action) { try { action(); } catch (CrsException) { return; } throw new Exception("预期拒绝但被接受"); }
+Check("REAL-REVIEW-001 原件、底稿、汇率、账户及现金损益签认", () =>
+{
+    var cash = new CashReconciliation("A","USD",new(2025,1,1),new(2025,12,31),0,10,10,10,0,"Matched","","");
+    var pnl = new PnlReconciliation("A","ABC","USD","T",1,1,0,"Matched");
+    var review = new IndependentReview("DEMO",true,true,"fixture","abc",["def"],["A"],[cash],[pnl]);
+    review.VerifySources(["DEF"],"ABC");
+    review.VerifyRows(["A"],[cash],[pnl]);
+    Action[] invalid = [
+        () => review.VerifySources(["xyz"],"abc"),
+        () => review.VerifySources(["def"],"xyz"),
+        () => (review with { SignedOff=false }).VerifySources(["def"],"abc"),
+        () => (review with { IndependentRates=false }).VerifySources(["def"],"abc"),
+        () => review.VerifyRows(["B"],[cash],[pnl]),
+        () => review.VerifyRows(["A"],[cash with { Movement=11 }],[pnl]),
+        () => review.VerifyRows(["A"],[cash],[pnl with { Reported=2 }])
+    ];
+    foreach (var check in invalid)
+    {
+        try { check(); } catch (InvalidDataException) { continue; }
+        throw new Exception("错误的独立复核依据被接受");
+    }
+});
 Check("REAL-DETAIL-001 独立核对忽略行序但拒绝重复、费用、预扣税、库存与预计金额差异", () =>
 {
     var a = new RealTrade("A","DEMO","USD","BUY",1,10,1,-11);

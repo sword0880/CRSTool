@@ -29,6 +29,11 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Independent decimal reference failed' }
         Invoke-CoreCheck Domain
         Invoke-CoreCheck Application
+        # Old callers passed an obsolete config directory and silently ran synthetic tests.
+        foreach ($mode in '--verify-local-real','--verify-ibkr-real','--accept-real') {
+            dotnet tests/CRS.Tests.Verification/bin/Release/net10.0-windows/CRS.Tests.Verification.dll $mode invalid obsolete invalid
+            if ($LASTEXITCODE -ne 2) { throw "Malformed $mode invocation did not fail closed." }
+        }
         Invoke-CoreCheck Verification
     }
     if ($Stage -in 'All','Trust') {

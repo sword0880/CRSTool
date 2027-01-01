@@ -10,9 +10,10 @@ internal static class RealSampleAcceptance
     {
         // 人工基准必须完整填写，不能让遗漏字段自动成为零值期望。
         var options=new JsonSerializerOptions { PropertyNameCaseInsensitive=true,RespectRequiredConstructorParameters=true,
-            RespectNullableAnnotations=true, UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow };
+            AllowDuplicateProperties=false, RespectNullableAnnotations=true, UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow };
         var manifest=JsonSerializer.Deserialize<Manifest>(File.ReadAllBytes(manifestPath),options) ?? throw new Exception("真实验收清单为空。");
         if (manifest.SourceKind is not ("real-anonymized" or "real-private") || string.IsNullOrWhiteSpace(manifest.OwnerAttestation)
+            || manifest.OwnerAttestation.TrimStart().StartsWith("请替换", StringComparison.Ordinal)
             || manifest.Broker is not ("IBKR" or "FUTU") || manifest.Files is null || manifest.Files.Length==0 || manifest.Expected is null || manifest.Details is null
             || !manifest.ScopeConfirmed || new[] { manifest.OpeningZero, !string.IsNullOrWhiteSpace(manifest.OpeningPath),
                 !string.IsNullOrWhiteSpace(manifest.CarryPath) }.Count(selected => selected) != 1)
@@ -24,11 +25,19 @@ internal static class RealSampleAcceptance
         var carryPath = string.IsNullOrWhiteSpace(manifest.CarryPath) ? null : Resolve(manifest.CarryPath);
         var originals = files.Concat(new[] { opening, carryPath }.OfType<string>()).ToArray();
         var before = originals.Select(Hash).ToArray();
+        var review = manifest.Review;
+        var evidence = Resolve(review.WorkpaperPath);
+        var evidenceDigest = Hash(evidence);
+        review.VerifySources(before, evidenceDigest);
         var result=CalculationServices.Create(WorkerExchangeRateLoader.Load(manifest.Year),manifest.Broker,manifest.Year)
             .Calculate(files,manifest.Year,manifest.OpeningZero,manifest.ScopeConfirmed,
                 opening, carryPath is null ? null : CarryFiles.Read(carryPath));
-        if (!before.SequenceEqual(originals.Select(Hash))) throw new InvalidDataException("核验期间原件发生变化。");
+        if (!before.SequenceEqual(originals.Select(Hash)) || evidenceDigest != Hash(evidence)) throw new InvalidDataException("核验期间原件发生变化。");
         if (result.Issues.Any(i=>i.Code=="INCOMPLETE_PERIOD")) throw new Exception("真实样本未覆盖全年。");
+        if (!result.Complete || result.Rates.Any(r => !r.SourceConfirmed || r.Provisional))
+            throw new InvalidDataException("资料或汇率未核实，不能签认全年结果。");
+        review.VerifyRows(result.CoveredAccounts.ToArray(), result.CashChecks.Select(c => c with { File = "" }).ToArray(),
+            result.PnlChecks.ToArray());
         manifest.Details.Verify(RealAmountDetails.From(result));
         var actual=new Expected(result.ImportedTradeCount??-1,result.Matches.Count,result.CoveredAccounts.Count,
             result.Summary.DividendCny,result.Summary.InterestCny,result.Summary.GainCny,result.Summary.SupplementTax,
@@ -44,13 +53,13 @@ internal static class RealSampleAcceptance
             // 文件名可能含账户号码，只记录索引及摘要。
             originals=before.Take(files.Length).Select((sha256,index)=>new { index,sha256 }),
             openingSha256=opening is null ? null : before[^1],
-            carrySha256=carryPath is null ? null : before[^1], detailsVerified=true
+            carrySha256=carryPath is null ? null : before[^1], detailsVerified=true, workpaperSha256=evidenceDigest, releaseApproved=false
         },new JsonSerializerOptions { WriteIndented=true }));
         Console.WriteLine("真实全年样本金额、账户数量和对账状态与人工期望值一致；来源真实性仍由样本提供方核实。");
         static string Hash(string path) { using var stream=File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(stream)); }
     }
     private sealed record Manifest(string SourceKind,string OwnerAttestation,int Year,string Broker,string[] Files,
-        bool OpeningZero,bool ScopeConfirmed,string? OpeningPath,Expected Expected, RealAmountDetails Details)
+        bool OpeningZero,bool ScopeConfirmed,string? OpeningPath,Expected Expected, RealAmountDetails Details, IndependentReview Review)
     {
         public string? CarryPath { get; init; }
         // 兼容旧验收清单字段，但不再读取其 JSON 汇率目录。
@@ -58,4 +67,27 @@ internal static class RealSampleAcceptance
     }
     private sealed record Expected(int TradeCount,int MatchCount,int AccountCount,decimal DividendCny,decimal InterestCny,
         decimal GainCny,decimal SupplementTax,int CashCheckCount,int PnlCheckCount,string ReconciliationStatus,string[] IssueCodes);
+}
+
+internal sealed record IndependentReview(string Reviewer, bool SignedOff, bool IndependentRates,
+    string WorkpaperPath, string WorkpaperSha256, string[] SourceSha256,
+    string[] Accounts, CashReconciliation[] Cash, PnlReconciliation[] Pnl)
+{
+    internal void VerifySources(string[] sources, string workpaper)
+    {
+        var comparer = StringComparer.OrdinalIgnoreCase;
+        if (!SignedOff || !IndependentRates || string.IsNullOrWhiteSpace(Reviewer) ||
+            !comparer.Equals(WorkpaperSha256, workpaper) || sources.Contains(workpaper, comparer) ||
+            sources.Distinct(comparer).Count() != sources.Length || !sources.SequenceEqual(SourceSha256, comparer))
+            throw new InvalidDataException("缺少独立签认、汇率依据，或底稿与原件摘要不符。");
+    }
+
+    internal void VerifyRows(string[] accounts, CashReconciliation[] cash, PnlReconciliation[] pnl)
+    {
+        if (Accounts.Length == 0 || Accounts.Any(string.IsNullOrWhiteSpace))
+            throw new InvalidDataException("缺少复核账户。");
+        RealAmountDetails.Compare(Accounts, accounts, "账户范围");
+        RealAmountDetails.Compare(Cash, cash, "现金对账");
+        RealAmountDetails.Compare(Pnl, pnl, "损益对账");
+    }
 }

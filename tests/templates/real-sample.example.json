@@ -9,6 +9,17 @@
   "OpeningZero": true,
   "ScopeConfirmed": true,
   "OpeningPath": null,
+  "Review": {
+    "Reviewer": "",
+    "SignedOff": false,
+    "IndependentRates": false,
+    "WorkpaperPath": "",
+    "WorkpaperSha256": "",
+    "SourceSha256": [],
+    "Accounts": [],
+    "Cash": [],
+    "Pnl": []
+  },
   "Expected": {
     "TradeCount": 0,
     "MatchCount": 0,
