@@ -86,7 +86,8 @@ internal static partial class WindowsActivationChecks
         Path.Combine(Path.GetTempPath(), "CRS.Activation-" + id.ToString("N")));
 
     internal static async Task PrepareAsync(string verified, string root, Approval expected, Approval? consent,
-        byte[] key, byte[] secret, bool console, CancellationToken token, bool full = false, Guid? cutId = null)
+        byte[] key, byte[] secret, bool console, CancellationToken token, bool full = false, Guid? cutId = null,
+        bool deferJointProof = false)
     {
         if (consent != expected || expected.Request == Guid.Empty) throw new UnauthorizedAccessException();
         StorageSecurity.Validate(root, console, token);
@@ -119,10 +120,19 @@ internal static partial class WindowsActivationChecks
         }
         Suspend(data, key, token, full);
         if (expected.DesktopArchive is not null)
+        {
             await RestoreDesktopAsync(root, expected, token);
-        var digest = await BindingAsync(pending, expected, key, token);
-        Write(Path.Combine(pending, "proof.bin"), ServiceKeyRecoveryEnvelope.Seal(key, secret, expected.Bundle, digest));
+            if (deferJointProof) return; // 另一个验收进程单独持锁写回执，模拟写入中断。
+        }
+        Write(Path.Combine(pending, "proof.bin"), await CreateProofAsync(pending, expected, key, secret, token));
         StorageSecurity.Validate(root, console, token);
+    }
+
+    private static async Task<byte[]> CreateProofAsync(string pending, Approval expected, byte[] key, byte[] secret,
+        CancellationToken token)
+    {
+        var digest = await BindingAsync(pending, expected, key, token);
+        return ServiceKeyRecoveryEnvelope.Seal(key, secret, expected.Bundle, digest);
     }
 
     internal static async Task PromoteAsync(string root, Approval expected, byte[] secret, bool console, CancellationToken token)
@@ -282,7 +292,7 @@ internal static partial class WindowsActivationChecks
         var root = Path.Combine(TestRoot(id), "cut");
         StorageSecurity.Validate(root, true);
         var pending = Path.Combine(root, "pending");
-        if (point == "promoted")
+        if (point is "promoted" or "joint-proof")
         {
             using var input = Console.OpenStandardInput();
             var secret = new byte[32];
@@ -290,6 +300,12 @@ internal static partial class WindowsActivationChecks
             {
                 input.ReadExactly(secret);
                 var expected = JsonSerializer.Deserialize<Approval>(input) ?? throw new InvalidDataException();
+                if (point == "joint-proof")
+                {
+                    Require(expected.Request == id && expected.DesktopArchive is not null);
+                    InterruptJointProof(root, pending, expected, secret);
+                    throw new InvalidOperationException("联合回执写入未中断。");
+                }
                 PromoteAsync(root, expected, secret, true, CancellationToken.None).GetAwaiter().GetResult();
             }
             finally { CryptographicOperations.ZeroMemory(secret); }

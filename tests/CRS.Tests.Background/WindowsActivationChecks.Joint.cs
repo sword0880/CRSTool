@@ -22,9 +22,24 @@ internal static partial class WindowsActivationChecks
             {
                 DesktopArchive = await ArchiveHashAsync(id, token)
             };
-            await PrepareAsync(extracted, output, approval, approval, key, secret, true, token);
             var pending = Path.Combine(output, "pending");
             var active = Path.Combine(output, "active");
+            // 两侧已恢复，回执写了一部分就退出。原目录既不能切换也不能直接覆盖。
+            await PrepareAsync(extracted, output, approval, approval, key, secret, true, token, deferJointProof: true);
+            await CrashAsync(id, "joint-proof", 79, token, approval, secret);
+            var partial = Path.Combine(pending, "proof.bin");
+            var length = new FileInfo(partial).Length;
+            Require(length > 0 && !Path.Exists(active));
+            var hash = await HashFileAsync(partial, token);
+            await Reject<CryptographicException>(() => PromoteAsync(output, approval, secret, true, token));
+            await Reject<IOException>(() => PrepareAsync(extracted, output, approval, approval, key, secret, true, token));
+            Require(!Path.Exists(active) && await ArchiveHashAsync(id, token) == approval.DesktopArchive);
+            var failed = Path.Combine(root, "interrupted");
+            Directory.Move(output, failed);
+            StorageSecurity.Prepare(output, true);
+            await PrepareAsync(extracted, output, approval, approval, key, secret, true, token);
+            Require(new FileInfo(partial).Length == length * 2);
+            Console.WriteLine("PASS 联合回执：持锁半写退出、拒绝切换与覆盖、保留失败目录后从原备份重试。");
             // 各自缺件时都不得切换。再模拟同名桌面文件内容变化，避免只检查存在性。
             foreach (var path in new[] { Path.Combine(pending, "desktop", "vault.json"), Path.Combine(pending, "service-key.dpapi") })
             {
@@ -50,9 +65,24 @@ internal static partial class WindowsActivationChecks
             await VaultProcessAsync(id, "source", token);
             Require(await ArchiveHashAsync(id, token) == approval.DesktopArchive);
             Require(!Directory.Exists(pending) && Directory.Exists(Path.Combine(active, "desktop")));
+            var retained = await HashFileAsync(Path.Combine(failed, "pending", "proof.bin"), token);
+            Require(!Path.Exists(Path.Combine(failed, "active")) && hash.SequenceEqual(retained));
             Console.WriteLine("PASS 联合恢复：桌面备份故障重试、恢复后强退、两侧缺件及替换拒绝、同卷切换后强退、五库复验和绩效冻结重放。");
         }
         finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static void InterruptJointProof(string root, string pending, Approval approval, byte[] secret)
+    {
+        using var lease = new FileStream(Path.Combine(root, "activation.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var key = ServiceKey.OpenExisting(pending);
+        byte[] proof;
+        try { proof = CreateProofAsync(pending, approval, key, secret, CancellationToken.None).GetAwaiter().GetResult(); }
+        finally { CryptographicOperations.ZeroMemory(key); }
+        using var stream = new FileStream(Path.Combine(pending, "proof.bin"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        stream.Write(proof, 0, proof.Length / 2);
+        stream.Flush(true);
+        Environment.Exit(79);
     }
 
     private static async Task RestoreDesktopAsync(string output, Approval approval, CancellationToken token)
