@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Xml.Linq;
 using CRS.Domain;
 using CRS.Infrastructure;
+using CRS.Worker.Ipc;
 
 // 使用独立控制台验证金额与状态，不需要启动桌面窗口。
 var workspace = Path.Combine(Path.GetTempPath(), "CRS-Verification-" + Guid.NewGuid().ToString("N"));
@@ -41,6 +42,24 @@ void Check(string name, Action test) { try { test(); passed++; Console.WriteLine
 void Assert(bool condition) { if (!condition) throw new Exception("断言不满足"); }
 // 检查无效资料明确产生业务异常，而非被静默接受。
 void Reject(Action action) { try { action(); } catch (CrsException) { return; } throw new Exception("预期拒绝但被接受"); }
+Check("REAL-RATES-001 缺少年度汇率时只查询既存记录，不刷新或导入", () =>
+{
+    var queries = new List<string>();
+    try
+    {
+        WorkerExchangeRateLoader.Load(2025, (request, token) =>
+        {
+            queries.Add(request.Command);
+            return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version, request.RequestId, "NotAvailable"));
+        });
+        throw new Exception("缺汇率仍返回可用资料");
+    }
+    catch (CrsException)
+    {
+        Assert(queries.SequenceEqual(new[] { WorkerProtocol.GetLegacyAnnualExchangeRateSnapshot,
+            WorkerProtocol.GetAnnualExchangeRates, WorkerProtocol.GetLegacyAnnualExchangeRates }));
+    }
+});
 Check("REAL-REVIEW-001 原件、底稿、汇率、账户及现金损益签认", () =>
 {
     var cash = new CashReconciliation("A","USD",new(2025,1,1),new(2025,12,31),0,10,10,10,0,"Matched","","");
@@ -97,10 +116,11 @@ Check("REAL-REVIEW-002 签认拒绝摘要匹配的空底稿、空原件及重复
 });
 Check("REAL-DETAIL-001 独立核对忽略行序但拒绝重复、费用、预扣税、库存与预计金额差异", () =>
 {
-    var a = new RealTrade("A","DEMO","USD","BUY",1,10,1,-11);
-    var b = new RealTrade("B","DEMO","USD","SELL",1,15,1,14);
-    var row = new RealMatch("A","B","DEMO","USD",1,11,1,15,1,3,21);
-    var expected = new RealAmountDetails([a,b], [row], [], [new("DEMO",2025,"USD",1)],
+    var a = new RealTrade("A","DEMO","USD","ABC","US","BUY",1,10,1,-11);
+    var b = new RealTrade("B","DEMO","USD","ABC","US","SELL",1,15,1,14);
+    var row = new RealMatch("A","B","DEMO","USD","ABC","US",1,11,1,15,1,3,21);
+    var lot = new RealLot("C","DEMO","USD","XYZ","US",1,10,1);
+    var expected = new RealAmountDetails([a,b], [row], [lot], [new("DEMO",2025,"USD",1)],
         [new("DEMO",2025,"USD",10,0)], [new("USD",7,true,false)], 14,4.2m,7,null,false);
     expected.Verify(expected with { Trades = [b, a] });
     foreach (var changed in new[]
@@ -108,7 +128,13 @@ Check("REAL-DETAIL-001 独立核对忽略行序但拒绝重复、费用、预扣
         expected with { Trades = [a, a] },
         expected with { Matches = [row with { BuyFee = 0 }] },
         expected with { Matches = [row with { Cost = 10 }] },
-        expected with { Lots = [new("A","DEMO","USD",1,10,1)] },
+        expected with { Lots = [] },
+        expected with { Trades = [a with { Instrument = "XYZ" },b] },
+        expected with { Trades = [a,b with { Market = "HK" }] },
+        expected with { Matches = [row with { Instrument = "XYZ" }] },
+        expected with { Matches = [row with { Market = "HK" }] },
+        expected with { Lots = [lot with { Instrument = "ABC" }] },
+        expected with { Lots = [lot with { Market = "HK" }] },
         expected with { Withholding = [] },
         expected with { Rates = [new("USD",7,true,true)] },
         expected with { Estimated = 0 },

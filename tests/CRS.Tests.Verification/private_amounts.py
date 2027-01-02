@@ -44,7 +44,7 @@ class Trade:
     net: D
 
     def fields(self):
-        return self.id, self.key[0], self.key[1], self.side, self.qty, self.gross, self.fee, self.net
+        return self.id, *self.key, self.side, self.qty, self.gross, self.fee, self.net
 
 
 def label(text):
@@ -165,7 +165,7 @@ class Statement:
         if year == self.year:
             self.account_labels = [label(r[3]) for r in accounts]
         for r in rows(1, "持仓总览"):
-            key = "FUTU:" + str(r[4]), r[7], str(r[5]).upper(), r[6]
+            key = "FUTU:" + str(r[4]), r[7], str(r[5]).strip().upper(), r[6].strip().upper()
             if r[0] == "期初":
                 self.begin[year][key] += money(r[8])
             if r[0] == "期末":
@@ -176,7 +176,7 @@ class Statement:
                 self.closing[key] += money(r[8])
         prefix = digest(path).upper() + ":" + book.worksheets[3].title + ":"
         for i, r in enumerate(rows(3, "交易流水"), 2):
-            key = "FUTU:" + str(r[2]), r[8], str(r[4]).upper(), r[5]
+            key = "FUTU:" + str(r[2]), r[8], str(r[4]).strip().upper(), r[5].strip().upper()
             side = {"买入开仓": "BUY", "申购": "BUY", "卖出平仓": "SELL", "赎回": "SELL"}[r[6]]
             quantity, gross = abs(money(r[9])), abs(money(r[11]))
             if abs(cents(quantity * money(r[10])) - gross) > D(".01"):
@@ -184,7 +184,7 @@ class Statement:
             self.trades.append(Trade(prefix + str(i), key, str(r[0]), i, side, quantity,
                                      gross, abs(money(r[12])), money(r[13])))
         for r in rows(4, "资产进出"):
-            key = "FUTU:" + str(r[2]), r[8], str(r[4]).upper(), r[5]
+            key = "FUTU:" + str(r[2]), r[8], str(r[4]).strip().upper(), r[5].strip().upper()
             self.movements.append((str(r[0]).replace("-", "")[:8], key, r[6], r[7], abs(money(r[9]))))
         if year == self.year:
             for r in rows(5, "资金进出"):
@@ -313,7 +313,7 @@ def fifo(raw, rates):
             cny = cents((accumulated_gain + gain) * rate) - cents(accumulated_gain * rate)
             accumulated_gain += gain
             cross += int(int(buy.time[:4]) < raw.year)
-            matches.append((buy.id, trade.id, *key[:2], qty, *costs, revenue, fee, gain, cny))
+            matches.append((buy.id, trade.id, *key, qty, *costs, revenue, fee, gain, cny))
     move("99999999")
     lots = []
     for key, queue in positions.items():
@@ -321,7 +321,7 @@ def fifo(raw, rates):
             continue
         for buy, used in queue:
             qty = buy.qty - used
-            lots.append((buy.id, *key[:2], qty, buy.gross * qty / buy.qty, buy.fee * qty / buy.qty))
+            lots.append((buy.id, *key, qty, buy.gross * qty / buy.qty, buy.fee * qty / buy.qty))
     qty_difference = sum(sum(t.qty - u for t, u in positions[k]) != raw.closing[k]
                          for k in set(raw.closing) | set(positions) if k not in blocked)
     return matches, lots, cross, missing, qty_difference, boundary_gaps
@@ -339,18 +339,19 @@ def compare(raw, actual):
 
     trades = [t for t in raw.trades if int(t.time[:4]) == raw.year]
     check("trades", [t.fields() for t in trades + raw.fx],
-          [tuple(row[k] for k in ("Id", "Account", "Currency", "Side", "Quantity", "Gross", "Fee", "Net"))
+          [tuple(row[k] for k in ("Id", "Account", "Currency", "Instrument", "Market", "Side", "Quantity", "Gross", "Fee", "Net"))
            for row in data["Trades"]])
     if actual["Broker"] == "IBKR" and (not raw.balances or raw.cash.keys() != raw.balances.keys()
             or any(abs(raw.cash[cur] - balance) > D(".02") for cur, balance in raw.balances.items())):
         diffs["cash"] = True
     check("matches", matches, [tuple(row[k] for k in (
-        "Buy", "Sell", "Account", "Currency", "Quantity", "Cost", "BuyFee", "Revenue", "SellFee", "Gain", "GainCny"))
+        "Buy", "Sell", "Account", "Currency", "Instrument", "Market", "Quantity", "Cost", "BuyFee", "Revenue", "SellFee", "Gain", "GainCny"))
         for row in data["Matches"]])
     # 期末剩余本金及买费保留至小数点后 12 位比较，分位金额严格相等。
     def lot_key(row):
-        return *row[:4], round(row[4], 12), round(row[5], 12)
-    check("lots", [lot_key(row) for row in lots], [lot_key(tuple(row[k] for k in ("Buy", "Account", "Currency", "Quantity", "Cost", "Fee"))) for row in data["Lots"]])
+        return *row[:-2], round(row[-2], 12), round(row[-1], 12)
+    check("lots", [lot_key(row) for row in lots], [lot_key(tuple(row[k] for k in (
+        "Buy", "Account", "Currency", "Instrument", "Market", "Quantity", "Cost", "Fee"))) for row in data["Lots"]])
     income = [(cur, div, interest) for cur, div, interest in raw.income if div or interest]
     check("income", income, [(r["Currency"], r["Dividend"], r["Interest"]) for r in data["Income"]])
     check("withholding", [(*k, v) for k, v in raw.paid.items()],

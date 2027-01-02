@@ -11,23 +11,28 @@ internal static class WorkerExchangeRateLoader
 {
     private static readonly BackgroundPipeClient Client = new();
 
-    internal static IExchangeRateProvider Load(int year)
+    internal static IExchangeRateProvider Load(int year) => Load(year, (request, token) => Client.SendAsync(request, token));
+
+    internal static IExchangeRateProvider Load(int year, Func<BackgroundRequest, CancellationToken, Task<BackgroundResponse>> read)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var provider = new OfficialAnnualExchangeRates(
-            (value, token) => ReadSnapshotAsync(WorkerProtocol.GetAnnualExchangeRates, value, token),
-            (value, token) => ReadSnapshotAsync(WorkerProtocol.RefreshAnnualExchangeRates, value, token),
-            (value, token) => ReadSnapshotAsync(WorkerProtocol.GetLegacyAnnualExchangeRateSnapshot, value, token),
-            ReadLegacyAsync,
-            ImportLegacyAsync);
+            (value, token) => ReadSnapshotAsync(read, WorkerProtocol.GetAnnualExchangeRates, value, token),
+            // 缺失时只允许回退至 Worker 已存历史记录，禁止验收过程中刷新、迁移或归档用户缓存。
+            (_, _) => Task.FromResult<CentralParitySnapshot?>(null),
+            (value, token) => ReadSnapshotAsync(read, WorkerProtocol.GetLegacyAnnualExchangeRateSnapshot, value, token),
+            (value, token) => ReadLegacyAsync(read, value, token),
+            (_, _) => Task.FromResult(false),
+            legacyCacheDirectory: Path.Combine(Path.GetTempPath(), "CRS-NoLegacy-" + Guid.NewGuid().ToString("N")));
         return provider.LoadAsync(year, deadline.Token).GetAwaiter().GetResult();
     }
 
-    private static async Task<CentralParitySnapshot?> ReadSnapshotAsync(string command, int year, CancellationToken token)
+    private static async Task<CentralParitySnapshot?> ReadSnapshotAsync(
+        Func<BackgroundRequest, CancellationToken, Task<BackgroundResponse>> read, string command, int year, CancellationToken token)
     {
         try
         {
-            var reply = await Client.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(), command,
+            var reply = await read(new(WorkerProtocol.Version, Guid.NewGuid(), command,
                 Payload: year.ToString(CultureInfo.InvariantCulture)), token).ConfigureAwait(false);
             if (reply.Code == "NotAvailable") return null;
             if (reply.Code != "Ok" || reply.Payload is not { } payload)
@@ -41,11 +46,12 @@ internal static class WorkerExchangeRateLoader
         }
     }
 
-    private static async Task<LegacyAnnualExchangeRateRecord[]> ReadLegacyAsync(int year, CancellationToken token)
+    private static async Task<LegacyAnnualExchangeRateRecord[]> ReadLegacyAsync(
+        Func<BackgroundRequest, CancellationToken, Task<BackgroundResponse>> read, int year, CancellationToken token)
     {
         try
         {
-            var reply = await Client.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(),
+            var reply = await read(new(WorkerProtocol.Version, Guid.NewGuid(),
                 WorkerProtocol.GetLegacyAnnualExchangeRates, Payload: year.ToString(CultureInfo.InvariantCulture)), token)
                 .ConfigureAwait(false);
             if (reply.Code == "NotAvailable") return [];
@@ -57,17 +63,5 @@ internal static class WorkerExchangeRateLoader
         {
             throw new IOException("无法连接 Worker 历史汇率数据库，请确认后台服务已启动。", error);
         }
-    }
-
-    private static async Task<bool> ImportLegacyAsync(CentralParitySnapshot snapshot, CancellationToken token)
-    {
-        try
-        {
-            var reply = await Client.SendAsync(new(WorkerProtocol.Version, Guid.NewGuid(),
-                WorkerProtocol.ImportAnnualExchangeRateSnapshot, Payload: JsonSerializer.Serialize(snapshot)), token)
-                .ConfigureAwait(false);
-            return reply.Code == "Ok";
-        }
-        catch (BackgroundServiceException) { return false; }
     }
 }
