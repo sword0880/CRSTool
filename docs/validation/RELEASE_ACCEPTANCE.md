@@ -11,6 +11,18 @@ Windows Worker 升级前的重启文件冲突及插件运行程序缺失处置�
 
 这里只注入可用字节数和硬链接失败，使用真实临时文件并复验清单。未填满实际活动卷，预留值是检查时的可用空间，不能消除并发写入风险。未触发生产安装、回退或清理。
 
+## ServiceKey 授权库写满验收
+
+2027-01-02，Release 版 CRS.Tests.Background 执行 `--recovery-export-persistence` 通过 63 项，`--service-key-recovery` 通过 345 项，`--recovery-export-authorization` 通过 126 项。使用临时目录和合成密钥，不操作已安装服务。测试仅在隔离 SQLCipher 连接上限制数据库页数，通过临时触发器在指定审计阶段请求额外空间。实际收到 SQLite 错误码 13（SQLITE_FULL）。
+
+| 空间耗尽阶段 | 失败后仅保留的审计记录 | 读钥结果 |
+|---|---|---|
+| Consumed | Prepared | 尚未读取 |
+| Authorized | Prepared、Consumed | 尚未读取 |
+| Sealed | Prepared、Consumed、Authorized | 已取副本清零 |
+
+三种故障均拒绝返回封装，只通知宿主一次，当前协调器停止新授权。释放连接并重新打开后未完成请求转为 Abandoned，分别验证旧准备编号与旧包编号被拒，使用全新授权成功封装并核对。此处是库容量限制与重新打开验证。既有子进程强退检查另行运行，均不代表物理断电、活动卷写满或生产跨机激活通过。
+
 ## 双机 Windows 灾备暂存
 
 2027-01-01 [只读验收工作流](https://github.com/sword0880/CRSTool/actions/runs/53154870005)在 `3d2047a7` 通过。手动选择 `worker-upgrade-recovery-checks.yml`，只启用 `windows_stage=true`。此模式跳过常规安装矩阵，不发布。禁止传入真实资料、真实密钥或线上恢复包。

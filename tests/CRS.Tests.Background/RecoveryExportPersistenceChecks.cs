@@ -18,6 +18,8 @@ internal static class RecoveryExportPersistenceChecks
             await RoundTripAndReplay(Path.Combine(root,"roundtrip"),key,secret);
             QuotasAndExpiry(Path.Combine(root,"quotas"),key);
             StorageFailure(Path.Combine(root,"fault"),key,secret);
+            foreach (var phase in new[] { "Consumed", "Authorized", "Sealed" })
+                FullAudit(Path.Combine(root, "full-" + phase), key, secret, phase);
             RejectedAttempts(Path.Combine(root,"rejected"),key,secret);
             foreach(var phase in new[]{"Prepared","Authorized","Sealed"})
                 await RestartAfterKill(Path.Combine(root,"restart-"+phase),key,secret,phase);
@@ -96,6 +98,88 @@ internal static class RecoveryExportPersistenceChecks
             Refuses(()=>coordinator.Confirm(Admin,prepare,Guid.NewGuid(),bundle,digest,challenge,secret,true),"审计写入锁超时不返回封装",typeof(SqliteException));
         Check(faults==1&&reads==0,"审计故障触发宿主故障回调，原钥尚未读取");
         Refuses(()=>coordinator.Prepare(Admin,Guid.NewGuid(),Guid.NewGuid(),digest,()=>key.ToArray()),"故障后拒绝新授权",typeof(InvalidDataException));
+    }
+
+    // 页数上限和临时触发器只对隔离测试连接生效。故障点由审计动作选择，不填充宿主磁盘。
+    private static void FullAudit(string directory, byte[] key, byte[] secret, string phase)
+    {
+        Directory.CreateDirectory(directory);
+        var prepare = Guid.NewGuid();
+        var bundle = Guid.NewGuid();
+        var confirm = Guid.NewGuid();
+        var digest = new byte[32];
+        var faults = 0;
+        byte[]? borrowed = null;
+        using (var coordinator = new DurableRecoveryExportCoordinator(directory, key, () => faults++))
+        {
+            var challenge = coordinator.Prepare(Admin, prepare, bundle, digest, () => borrowed = key.ToArray());
+            try
+            {
+                // 不为故障注入向生产授权协调器暴露数据库连接。
+                const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var journal = typeof(DurableRecoveryExportCoordinator).GetField("journal", flags)!.GetValue(coordinator);
+                var db = (SqliteConnection)typeof(RecoveryExportJournal).GetField("db", flags)!.GetValue(journal)!;
+                using var command = db.CreateCommand();
+                command.CommandText = "PRAGMA main.page_count";
+                var pages = Convert.ToInt32(command.ExecuteScalar());
+                command.CommandText = $"PRAGMA main.max_page_count={pages}";
+                Check(pages > 0 && Convert.ToInt32(command.ExecuteScalar()) == pages, phase + " 审计库页数限额生效");
+                // 触发真实 SQLITE_FULL；封装阶段失败时，拒绝记录也可能无法写入。
+                command.CommandText = $"""
+                    CREATE TEMP TRIGGER fill_on_audit AFTER INSERT ON main.recovery_audit
+                    WHEN NEW.phase IN ('{phase}', 'Rejected')
+                    BEGIN
+                        INSERT INTO recovery_audit(prepare,request,phase,reason,time)
+                        VALUES(NEW.prepare,NEW.request,'Pressure',zeroblob(262144),NEW.time);
+                    END;
+                    """;
+                command.ExecuteNonQuery();
+                try
+                {
+                    coordinator.Confirm(Admin, prepare, confirm, bundle, digest, challenge, secret, true);
+                    throw new Exception(phase + " 审计库满仍返回封装");
+                }
+                catch (SqliteException error) when (error.SqliteErrorCode == 13)
+                {
+                    Check(faults == 1, phase + " 库满拒绝导出并通知宿主一次");
+                }
+                Check(phase == "Sealed" ? borrowed is not null && borrowed.All(value => value == 0) : borrowed is null,
+                    phase == "Sealed" ? "封装审计失败，已取副本被清零" : phase + " 库满时尚未取钥");
+                var expected = phase switch
+                {
+                    "Consumed" => "Prepared",
+                    "Authorized" => "Prepared,Consumed",
+                    "Sealed" => "Prepared,Consumed,Authorized",
+                    _ => throw new ArgumentException("未知故障阶段")
+                };
+                command.CommandText = "SELECT group_concat(phase, ',') FROM (SELECT phase FROM recovery_audit ORDER BY seq)";
+                Check(Equals(command.ExecuteScalar(), expected), phase + " 仅保留故障前已提交的审计阶段");
+                Refuses(() => coordinator.Prepare(Admin, Guid.NewGuid(), Guid.NewGuid(), digest, () => key.ToArray()),
+                    phase + " 库满后停止新授权", typeof(InvalidDataException));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(challenge);
+                if (borrowed is not null) CryptographicOperations.ZeroMemory(borrowed);
+            }
+        }
+        using (var journal = new RecoveryExportJournal(directory, key))
+            Check(journal.State(prepare) == "Abandoned", phase + " 重启后未完成授权作废");
+        using var restarted = new DurableRecoveryExportCoordinator(directory, key, () => throw new Exception("重启后审计异常"));
+        Refuses(() => restarted.Prepare(Admin, prepare, Guid.NewGuid(), digest, () => key.ToArray()), phase + " 旧准备请求不可重放");
+        Refuses(() => restarted.Prepare(Admin, Guid.NewGuid(), bundle, digest, () => key.ToArray()), phase + " 旧包编号不可重用");
+        var next = Guid.NewGuid();
+        var nextBundle = Guid.NewGuid();
+        var fresh = restarted.Prepare(Admin, next, nextBundle, digest, () => key.ToArray());
+        try
+        {
+            var envelope = restarted.Confirm(Admin, next, Guid.NewGuid(), nextBundle, digest, fresh, secret, true);
+            using var proof = ServiceKeyRecoveryEnvelope.Open(envelope, secret, nextBundle, digest);
+            var copy = proof.Copy();
+            try { Check(copy.SequenceEqual(key), phase + " 解除库限额并重新授权后可恢复"); }
+            finally { CryptographicOperations.ZeroMemory(copy); }
+        }
+        finally { CryptographicOperations.ZeroMemory(fresh); }
     }
 
     private static void RejectedAttempts(string directory,byte[] key,byte[] secret)
