@@ -17,7 +17,10 @@ internal static class OfficialAnnualExchangeRatesChecks
             {
                 "?startDate=2025-12-18&endDate=2025-12-31&queryYN=true" => Table(
                     Row("2025-12-31", "702.88", "90.322") + Row("2025-12-30", "703.49", "90.394")),
-                "?startDate=2023-12-18&endDate=2023-12-31&queryYN=true" => Table(Row("2023-12-29", "708.27", "90.7")),
+                "?startDate=2023-12-18&endDate=2023-12-31&queryYN=true" => Table(
+                    Row("2023-12-28", "709.74", "90.861") + Row("2023-12-29", "708.27", "90.622")),
+                "?startDate=2022-12-18&endDate=2022-12-31&queryYN=true" => Table(
+                    Row("2022-12-30", "696.46", "89.327") + Row("2022-12-29", "697.93", "89.573")),
                 "?startDate=2026-01-01&endDate=2026-01-13&queryYN=true" => Table(
                     Row("2026-01-12", "702.4", "90.4") + Row("2026-01-05", "700", "90.1")),
                 "?startDate=2024-12-18&endDate=2024-12-31&queryYN=true" => Table(
@@ -151,7 +154,27 @@ internal static class OfficialAnnualExchangeRatesChecks
             "桌面优先读取 Worker 数据库中的同年度快照");
         await desktop.LoadAsync(2025, default);
         Check(scheduledLookups >= 2, "汇率页面重开后继续复用数据库快照");
-        Console.WriteLine("官方年度汇率验证通过：年末报价、当年均值、数据库缓存、旧值回退及历史估值隔离。");
+        // 单独走无旧快照的官方路径，避免将迁移种子当作年末中间价。
+        var yearEnd = await new OfficialAnnualExchangeRates(
+            (_, _) => Task.FromResult<CentralParitySnapshot?>(null),
+            (year, token) => SafeCentralParityFeed.ReadAsync(oldYearRange.From, oldYearRange.Through,
+                clock.GetUtcNow(), token, client)!,
+            (_, _) => Task.FromResult<CentralParitySnapshot?>(null), ReadLegacy, ImportLegacy, NewCachePath(), clock)
+            .LoadAsync(2022, default);
+        CheckLastQuote(yearEnd, new(2022, 12, 30), 6.9646m, .89327m);
+        CheckLastQuote(holiday, new(2023, 12, 29), 7.0827m, .90622m);
+        Console.WriteLine("官方年度汇率验证通过：2022/2023 年末双币种报价、当年均值、数据库缓存、旧值回退及历史估值隔离。");
+    }
+
+    private static void CheckLastQuote(CRS.Application.Abstractions.IExchangeRateProvider provider,
+        DateOnly date, decimal usd, decimal hkd)
+    {
+        foreach (var (currency, value) in new[] { ("USD", usd), ("HKD", hkd) })
+        {
+            var rate = provider.Get(date.Year, currency);
+            Check(rate.Value == value && rate.Start == date && rate.End == date && rate.Provisional && rate.SourceConfirmed,
+                $"{date.Year} 年 {currency} 末次报价、每单位折算或暂定标记不符");
+        }
     }
 
     internal static async Task CheckPublicSourceAsync()

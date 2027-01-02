@@ -11,6 +11,31 @@ internal static class WorkerExchangeRateLoader
 {
     private static readonly BackgroundPipeClient Client = new();
 
+    // 仅通过下方只读加载器核对技术取值。外汇局工作簿行号、单位及来源见 REAL_SAMPLE_PROGRESS.md。
+    internal static void CheckYearEndEvidence()
+    {
+        var matches = true;
+        foreach (var (date, usd, hkd) in new[]
+        {
+            (new DateOnly(2022, 12, 30), 6.9646m, 0.89327m),
+            (new DateOnly(2023, 12, 29), 7.0827m, 0.90622m)
+        })
+        {
+            var provider = Load(date.Year);
+            foreach (var (currency, expected) in new[] { ("USD", usd), ("HKD", hkd) })
+            {
+                var rate = provider.Get(date.Year, currency);
+                var sameDate = rate.Start == date && rate.End == date;
+                var sameQuote = rate.Value == expected;
+                var source = rate.SourceConfirmed && rate.Url == SafeCentralParityFeed.Url;
+                matches &= sameDate && sameQuote && source && rate.Provisional;
+                Console.WriteLine($"{date.Year} {currency} 日期匹配={sameDate} 单位报价匹配={sameQuote} 官方来源标记={source} 暂定={rate.Provisional}");
+            }
+        }
+        if (!matches) throw new InvalidDataException("年末报价证据与只读汇率不完全相符，保留原值，待核对。");
+        Console.WriteLine("四项符合末次报价暂估规则。未核验历史任务快照或签认税务适用性。");
+    }
+
     internal static IExchangeRateProvider Load(int year) => Load(year, (request, token) => Client.SendAsync(request, token));
 
     internal static IExchangeRateProvider Load(int year, Func<BackgroundRequest, CancellationToken, Task<BackgroundResponse>> read)

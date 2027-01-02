@@ -1,5 +1,18 @@
 # 真实样本验收进展
 
+## 2022 与 2023 年末双币种报价核对
+
+2027-01-03 按[当前年度取值规则](../guides/EXCHANGE_RATE_SOURCES.md)核对。取[国家外汇管理局历史数据](https://www.safe.gov.cn/safe/2020/1218/17833.html)中的[工作簿](https://www.safe.gov.cn/safe/file/file/20260106/0f147e5357eb4c12a6406fc575cc21e8.xlsx)，SHA-256 为 `FE54B082D65AE5ACC5E244F4FFB1402F4593102D1FDACBD7E7A9D3FBC50D4872`。按表头定位日期、美元和港元，用独立的 Python 标准库读取 XLSX 和查询页，按十进制比较。两年各有 242 个不同报价日。每年 12 月 18 日至 31 日的 10 行报价均与对应查询一致，两份材料同源于中国外汇交易中心。按[外汇局单位说明](https://www.safe.gov.cn/safe/rmbhlzjj/)，美元和港元均为每 100 单位外币折人民币，除以 100 后与客户端核对。
+
+| 查询期间 | Sheet0 行 | 最后报价日 | 每百美元 / 港元 | 每美元折人民币 | 每港元折人民币 |
+| --- | ---: | --- | --- | ---: | ---: |
+| [2022 年末](https://www.safe.gov.cn/AppStructured/hlw/RMBQuery.do?startDate=2022-12-18&endDate=2022-12-31&queryYN=true) | 730 | 2022-12-30 | 696.46 / 89.327 | 6.9646 | 0.89327 |
+| [2023 年末](https://www.safe.gov.cn/AppStructured/hlw/RMBQuery.do?startDate=2023-12-18&endDate=2023-12-31&queryYN=true) | 488 | 2023-12-29 | 708.27 / 90.622 | 7.0827 | 0.90622 |
+
+- `dotnet run --project tests/CRS.Tests.Infrastructure -c Release -- --official-rates` 离线回归通过。按两种行序检查报价解析、实际日期、每单位数值、来源和暂定标志，同时保留旧快照优先的独立用例。
+- `dotnet run --project tests/CRS.Tests.Verification -c Release -- --verify-year-end-rates` 通过。沿实账验收只读加载器读取本机 Worker，四项均匹配。没有调用刷新、迁移或导入命令，未打开账单或改写冻结任务。旧手工种子与这些报价不同，不能充作独立依据。
+- 两年的 12 月 31 日均无报价，继续标记暂定。按[税务机关外币折算问答](https://liaoning.chinatax.gov.cn/art/2021/5/12/art_99_60907.html)，申报和汇算情形、是否预缴影响折算依据。尚未确认周末替代日的税务适用性、各笔所得处理及历史任务逐项一致性。保留人工签认与发布阻断。
+
 ## 富途年度收入账户映射
 
 2027-01-02，独立脚本在本机读取交易表的当年账户信息，以年份、牛牛号和规范化的账户名称匹配收入表，要求唯一账户号码。名称里的四位尾号仅在交易表号码能证实时消去。逐行比对程序输出的账户、年度、币种、股息及利息。2021 至 2024 年每年 2 行非零收入，合计 8 行，含跨年重复场景共比对 14 次。2025 年 PDF 两组均核对收入保持独立及年度、账户两项未确认提示。

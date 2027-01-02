@@ -4,6 +4,12 @@ using CRS.Domain;
 using CRS.Infrastructure;
 using CRS.Worker.Ipc;
 
+if (args is ["--verify-year-end-rates"])
+{
+    WorkerExchangeRateLoader.CheckYearEndEvidence();
+    return;
+}
+
 if (args is ["--joint-vault-fixture", var fixtureId, var phase])
 {
     JointVaultFixture.RunAsync(Guid.ParseExact(fixtureId, "N"), phase).GetAwaiter().GetResult();
