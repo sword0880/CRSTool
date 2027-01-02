@@ -56,13 +56,13 @@
    </Setter>
   </Style>
   <DataTemplate x:Key="VoiceNameLink">
-   <Button Content="{Binding Stock.Name}" Click="OpenSelectedVoice" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandWorkspaceActionBrush}" ToolTip="{Binding Stock.Name}"/>
+   <Button Content="{Binding Stock.Name}" Click="OpenSelectedVoice" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandWorkspaceActionBrush}" ToolTip="{Binding OpenLabel}" AutomationProperties.Name="{Binding OpenLabel}"/>
   </DataTemplate>
   <DataTemplate x:Key="VoiceCountLink">
-   <Button Content="{Binding People}" Click="OpenSelectedVoice" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandWorkspaceActionBrush}" AutomationProperties.Name="按提及作者数查看观点"/>
+   <Button Content="{Binding People}" Click="OpenSelectedVoice" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandWorkspaceActionBrush}" ToolTip="{Binding PeopleLabel}" AutomationProperties.Name="{Binding PeopleLabel}"/>
   </DataTemplate>
   <DataTemplate x:Key="VoiceDetailLink">
-   <Button Content="查看观点" Click="OpenSelectedVoice" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandWorkspaceActionBrush}"/>
+   <Button Content="查看观点" Click="OpenSelectedVoice" ToolTip="{Binding OpenLabel}" AutomationProperties.Name="{Binding OpenLabel}" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandWorkspaceActionBrush}"/>
   </DataTemplate>
   <DataTemplate x:Key="VoiceButton">
    <Button Content="{Binding Voice}" Click="StockVoiceClick" Padding="5,1" Margin="2,0"
@@ -258,7 +258,7 @@
        <TextBlock x:Name="VoiceHelp" DockPanel.Dock="Top" Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,0,0,6"
                   Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
                   Text="按发表时间从新到旧显示原文摘录。提及不代表推荐，已有立场标注见个股明细。只读取本机已收录的内容。未见记录可能源于采集缺口，不能据此判断作者态度。"/>
-       <DataGrid x:Name="VoiceStocks" Style="{DynamicResource UiDenseDataGrid}" SelectionMode="Single"
+       <DataGrid x:Name="VoiceStocks" Style="{DynamicResource UiDenseDataGrid}" SelectionMode="Single" RowHeight="NaN" MinRowHeight="36"
                  AutomationProperties.Name="雪球观点按股汇总" SelectionChanged="VoiceStockSelected" PreviewKeyDown="VoiceStockKey"/>
       </DockPanel>
      </TabItem>

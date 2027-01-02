@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Automation;
+using System.Windows.Input;
 using CRS.Worker.Ipc;
 
 internal static class ScreeningWindowChecks
@@ -16,7 +17,7 @@ internal static class ScreeningWindowChecks
         var available = false;
         var requests = new List<string>();
         int? size = null;
-        bool hk = false, denied = false;
+        bool hk = false, denied = false, withMentions = false;
         object? Fixture(string operation, JsonElement request, int total)
         {
             var runId = hk ? "HK-test" : "CN-test";
@@ -56,7 +57,14 @@ internal static class ScreeningWindowChecks
             if (size is int total)
             {
                 var voice = operation == "mention-index";
-                var payload = voice ? """{"mentionIndex":[]}""" :
+                var payload = voice ? JsonSerializer.Serialize(new
+                {
+                    mentionIndex = json.RootElement.GetProperty("filter").GetProperty("stockKeys").EnumerateArray()
+                        .Select(key => key.GetString())
+                        .Where(key => withMentions && (key == "港股:00001" || key == "港股:00002"))
+                        .Select(key => new { key, people = 1, names = new[] { "合成作者" },
+                            latest = key == "港股:00001" ? "2026-12-30T01:00:00Z" : "2026-12-29T01:00:00Z" })
+                }) :
                     JsonSerializer.Serialize(new { version = 1, data = Fixture(operation, json.RootElement, total) });
                 return Task.FromResult(new BackgroundResponse(WorkerProtocol.Version, request.RequestId,
                     voice && denied ? "Forbidden" : "Ok", Payload: payload));
@@ -208,6 +216,57 @@ internal static class ScreeningWindowChecks
         if (help.IsVisible || status.IsVisible || !View<TextBlock>("VoiceHint").Text.Contains("未见追踪作者提及"))
             throw new Exception("观点恢复失败 " + status.Text);
         WorkspaceWindowChecks.Capture(window,Path.Combine(directory,"voice.png"));
+        withMentions = true;
+        Click("VoiceBatch");
+        var voices = View<DataGrid>("VoiceStocks");
+        if (voices.Items.Count != 2) throw new Exception("合成观点行缺失 " + status.Text);
+        voices.SelectedIndex = 0;
+        window.UpdateLayout();
+        var second = (DataGridRow)voices.ItemContainerGenerator.ContainerFromIndex(1);
+        var links = DatePickerStyleChecks.Descendants(second).OfType<Button>().ToArray();
+        var detail = links.Single(b => Equals(b.Content, "查看观点"));
+        void PreviewKey(UIElement source, Key key)
+        {
+            var args = new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(window)!,Environment.TickCount,key)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            source.RaiseEvent(args);
+            if (!args.Handled) throw new Exception($"按键未处理 {key}");
+        }
+        // 第一行仍选中时，从第二行操作按钮发出 Enter，不移动桌面键盘焦点。
+        PreviewKey(detail, Key.Enter);
+        window.UpdateLayout();
+        var heading = View<TextBlock>("VoiceHeading");
+        if (!heading.Text.Contains("HK.00002") || voices.SelectedIndex != 1 || !View<Border>("VoiceOverlay").IsVisible)
+            throw new Exception($"键盘打开了错误证券 {heading.Text}");
+        PreviewKey(View<Button>("VoiceBack"),Key.Escape);
+        window.UpdateLayout();
+        if (View<Border>("VoiceOverlay").IsVisible || !voices.IsEnabled || voices.SelectedIndex != 1)
+            throw new Exception("Esc 未关闭详情或丢失选中行");
+        if (links.Length != 3 || links.Any(b => !b.IsTabStop || !b.Focusable ||
+            !AutomationProperties.GetName(b).Contains("HK.00002") || !Equals(b.ToolTip,AutomationProperties.GetName(b))) ||
+            !links.Any(b => AutomationProperties.GetName(b).Contains("1 人提及")))
+            throw new Exception("观点行操作缺少证券或人数说明");
+        // 如果按键来自表格本身，沿用已选行。
+        voices.SelectedIndex = 0;
+        PreviewKey(voices, Key.Enter);
+        if (!heading.Text.Contains("HK.00001")) throw new Exception("选中行回车未打开当前证券");
+        PreviewKey(View<Button>("VoiceBack"),Key.Escape);
+        await Task.Delay(150);
+        if (requests.Any(r => r.EndsWith("/author-directory"))) throw new Exception("快速返回仍读取详情");
+        window.UpdateLayout();
+        await WorkspaceWindowChecks.CheckCompactDpiAsync(window,directory,"voice-return",() =>
+        {
+            var row = (DataGridRow)voices.ItemContainerGenerator.ContainerFromIndex(1);
+            var actions = DatePickerStyleChecks.Descendants(row).OfType<Button>().ToArray();
+            if (actions.Length != 3) throw new Exception("观点操作缺失");
+            foreach (var button in actions)
+            {
+                var top = button.TranslatePoint(new Point(),row).Y;
+                if (top < -0.5 || button.ActualHeight < 32 || top + button.ActualHeight > row.ActualHeight + 0.5)
+                    throw new Exception($"观点操作越界 Top={top} Height={button.ActualHeight} Row={row.ActualHeight}");
+            }
+        });
+        Console.WriteLine("PASS 雪球观点 Enter 按来源行打开、按选择回退、Esc 取消与行操作名称");
         size = 205;
         tabs.SelectedIndex = 0;
         window.UpdateLayout();

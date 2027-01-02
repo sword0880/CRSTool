@@ -218,6 +218,8 @@ internal sealed record VoiceStock(StockRow Stock, VoiceLine[] Lines, VoiceIndex?
         ? string.Join("、", info.Names) + (info.People > info.Names.Length ? "等" : "")
         : string.Join("、", Lines.DistinctBy(x => x.Account).Select(x => x.Author));
     public int People => Index?.People ?? Lines.DistinctBy(x => x.Account).Count();
+    public string OpenLabel => $"查看{Stock.Name}（{Stock.Code}）的雪球观点";
+    public string PeopleLabel => $"{Stock.Name}（{Stock.Code}）有 {People} 人提及，查看雪球观点";
     public DateTimeOffset? Latest => Index?.Latest ?? Lines.FirstOrDefault()?.Time;
     public string LatestTime => Latest?.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm") ?? "—";
     public string DetailHeading

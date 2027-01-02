@@ -161,8 +161,13 @@ internal partial class ScreeningPage
 
     private async void VoiceStockKey(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || VoiceStocks.SelectedItem is not VoiceStock stock) return;
+        if (e.Key != Key.Enter) return;
+        // Tab 可先到另一行的按钮，此时 SelectedItem 仍是上一行。以触发按键的实际行优先。
+        var row = e.OriginalSource is DependencyObject source
+            ? ItemsControl.ContainerFromElement(VoiceStocks, source) as DataGridRow : null;
+        if ((row?.Item ?? VoiceStocks.SelectedItem) is not VoiceStock stock) return;
         e.Handled = true;
+        VoiceStocks.SelectedItem = stock;
         await ShowVoiceAsync(stock.Stock);
     }
 
@@ -187,7 +192,8 @@ internal partial class ScreeningPage
         VoiceNames.Text = VoiceScope.Text = VoiceHeading.Text = "";
         VoiceOpen.IsEnabled = false;
         Workspace.IsEnabled = active == null;
-        if (restoreFocus && voiceFocus != null) Keyboard.Focus(voiceFocus);
+        if (restoreFocus && voiceFocus != null && Window.GetWindow(this)?.IsActive == true)
+            Keyboard.Focus(voiceFocus);
         voiceFocus = null;
     }
 
@@ -196,10 +202,10 @@ internal partial class ScreeningPage
         if (active != null || run is not { } current || lifetime.IsCancellationRequested) return;
         if (VoiceOverlay.Visibility == Visibility.Visible) return;
         var days = SelectedVoiceDays;
-        voiceFocus = Keyboard.FocusedElement;
+        voiceFocus = Workspace.IsKeyboardFocusWithin ? Keyboard.FocusedElement : null;
         Workspace.IsEnabled = false;
         VoiceOverlay.Visibility = Visibility.Visible;
-        VoiceBack.Focus();
+        if (Window.GetWindow(this)?.IsActive == true) VoiceBack.Focus();
         VoiceHeading.Text = $"{(HongKong ? "港股" : "A股")} · {row.Code} · {row.Name}";
         VoiceScope.Text = $"筛选批次 {current.RunId} · 近 {days} 天 · {current.AsOf.AddDays(1-days):yyyy-MM-dd} 至 {current.AsOf:yyyy-MM-dd}（北京） · 本机只读明细，提及不代表推荐";
         var stock = voiceReport?.Rows.FirstOrDefault(v => v.Stock.Code == row.Code);

@@ -73,7 +73,9 @@
 - 1280×800 [205 只单页](desktop-ui/screening/feedback-single.png)只保留计数。820×540 [A 股多页](desktop-ui/screening/feedback-pages-dpi-96.png)和[港股](desktop-ui/screening/feedback-hk.png)的说明在左，计数及导航在右。两市场覆盖 0、205、501 只，A 股走到第 501 只后返回中间页。核对首尾禁用、按钮 32 DIP、名称、提示、可聚焦属性及表格边界。蓝色文字主操作分别提交原有的 A 股筛选和港股同步筛选任务，市场选择与入选数取消橙红强调。
 - [规则与参数](desktop-ui/screening/feedback-rules-dpi-96.png)默认折叠，展开后原单位及阈值仍用原格式化函数。未知参数保留键值。切换市场验证重新折叠、版本和港股说明。窄窗分页和规则表发送 96、120、144 DPI 消息，展开参数后规则表仍至少 84 DIP 高。
 - [观点说明与权限拒绝](desktop-ui/screening/feedback-voice-denied.png)同时可见，信息按钮含完整提示和 UIA 帮助文字，点击可收起。[恢复为空](desktop-ui/screening/feedback-voice.png)保留查询区间和未见提及提示。另运行 CRS.Tests.EquityResearch.Wpf 的 68 项检查，含任务路由与权限、旧清单保留、导出和取消。
-- 本轮按钮触发使用 WPF 路由事件。完整前台键盘与读屏、物理跨屏、高对比度、真实后台和证据卡实窗仍待核。
+- 追加[观点表格与 Esc 返回](desktop-ui/screening/voice-return-dpi-96.png)。两只合成港股中先选第一行，从第二行的「查看观点」按钮触发 Enter，原先会误开第一行。现优先按键来源行，表格本身收到 Enter 时仍使用选中项。Esc 返回保留选中项，快速返回取消明细读取。窗口未激活时不主动请求焦点。名称、作者数与操作三个按钮的提示和可访问名称标明证券，人数按钮同时读出人数。
+- 120 DPI 下实测原行高 30.4 DIP，按钮从 0.8 DIP 开始，高 32 DIP，底部越界。现自动行高且至少 36 DIP。820×540 窗口发送 96、120、144 DPI 消息，逐项核对三个按钮未越界。复跑选股插件 68 项检查通过。
+- 本轮按键使用 WPF 路由事件。真实前台 Tab 顺序与 Esc 回焦、系统读屏、物理跨屏、高对比度、真实后台和证据卡实窗仍待核。
 
 ## 雪球编辑器与作者选择
 
