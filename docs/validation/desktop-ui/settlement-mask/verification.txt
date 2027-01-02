@@ -1,0 +1,5 @@
+settlement-hidden-1040.png 1040x700 DPI=144
+PASS 1040 DIP 核对明细：UIA 显示和隐藏后保持第二行，金额、费用、依据和提示同步。
+settlement-hidden-1280.png 1280x800 DPI=144
+PASS 1280 DIP 核对明细：UIA 显示和隐藏后保持第二行，金额、费用、依据和提示同步。
+PASS 筛选清除旧依据，离开投资账户自动恢复遮罩。

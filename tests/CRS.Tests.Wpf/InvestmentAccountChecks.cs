@@ -26,6 +26,70 @@ internal static partial class WorkspaceWindowChecks
         }
     }
 
+    internal static async Task SettlementMaskAsync(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        var shell = new ShellViewModel(new YearCases(),new SilentInteraction(),new SettingsViewChecks.Settings());
+        var window = new MainWindow(shell,false,()=>true,_=>{})
+            { Width=1040, Height=700, ShowActivated=false, ShowInTaskbar=false, Opacity=0 };
+        async Task Settle() => await window.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        try
+        {
+            window.Show();
+            await Settle();
+            if (!window.Navigate("accounts")) throw new Exception("账户导航失败");
+            await Settle();
+            var page = Find<InvestmentAccountsPage>(window)!;
+            var vm = shell.Accounts;
+            vm.Display(await AccountReports.FileAsync("tests/fixtures/ibkr_activity.xml",default));
+            var tabs = (TabControl)page.FindName("Details");
+            tabs.SelectedItem = page.FindName("SettlementTab");
+            var grid = (DataGrid)page.FindName("SettlementGrid");
+            var eye = (ToggleButton)page.FindName("AmountVisibility");
+            var peer = UIElementAutomationPeer.CreatePeerForElement(eye)!;
+            var toggle = (IToggleProvider)peer.GetPattern(PatternInterface.Toggle)!;
+            await Settle();
+            if (!vm.Hidden || grid.Items.Count!=2 || grid.FrozenColumnCount!=2 ||
+                grid.ClipboardCopyMode!=DataGridClipboardCopyMode.None)
+                throw new Exception("对账明细默认遮罩或表格保护异常");
+            foreach (var width in new[]{1040,1280})
+            {
+                window.Width=width;
+                window.Height=width==1040?700:800;
+                grid.SelectedIndex=1;
+                await Settle();
+                var picked = vm.SelectedSettlement ?? throw new Exception("对账行选择失败");
+                foreach (var hidden in new[]{false,true})
+                {
+                    toggle.Toggle();
+                    await Settle();
+                    var selected = vm.SelectedSettlement;
+                    if (selected is null || selected.Time!=picked.Time || selected.Side!=picked.Side ||
+                        grid.SelectedIndex!=1 || !ReferenceEquals(grid.SelectedItem,selected))
+                        throw new Exception("切换金额遮罩丢失原核对行");
+                    var evidence=DatePickerStyleChecks.Descendants(page).OfType<TextBlock>()
+                        .Single(t=>t.IsVisible && t.GetBindingExpression(TextBlock.TextProperty)?.ParentBinding.Path.Path=="SelectedSettlement.Evidence");
+                    if (vm.Hidden!=hidden || peer.GetName()!=(hidden?"显示金额和数量":"隐藏金额和数量") ||
+                        evidence.Text!=selected.Evidence || string.IsNullOrEmpty(evidence.Text) ||
+                        evidence.Text.Contains("••••")!=hidden || vm.SettlementRows.Any(r=>
+                            new[]{r.Expected,r.Gross,r.Actual,r.Fee,r.Evidence}.Any(t=>t.Contains("••••")!=hidden)))
+                        throw new Exception("核对依据、金额列或金额开关状态不一致");
+                }
+                Capture(window,Path.Combine(directory,$"settlement-hidden-{width}.png"));
+                Console.WriteLine($"PASS {width} DIP 核对明细：UIA 显示和隐藏后保持第二行，金额、费用、依据和提示同步。");
+            }
+            vm.SettlementSearch="NO_MATCH";
+            await Settle();
+            if (vm.SelectedSettlement!=null || grid.Items.Count!=0) throw new Exception("筛选后仍显示旧依据");
+            vm.Hidden=false;
+            if (!window.Navigate("history")) throw new Exception("离开账户页失败");
+            await Settle();
+            if (!vm.Hidden || page.IsLoaded) throw new Exception("离开时未重新遮罩");
+            Console.WriteLine("PASS 筛选清除旧依据，离开投资账户自动恢复遮罩。");
+        }
+        finally { window.Close(); }
+    }
+
     internal static async Task AccountsAsync(string directory)
     {
         Directory.CreateDirectory(directory);

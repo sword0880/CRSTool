@@ -44,7 +44,15 @@ public partial class InvestmentAccountsViewModel(WorkspaceState state, IVaultSer
     public string ConfirmText => authorized.Length>0 ? "读取明细" : "确认更新";
     private static int Rows(AccountSnapshot a,string section) => a.Lines.Count(x=>x.Section==section);
     partial void OnBusyChanged(bool value) { OnPropertyChanged(nameof(Ready)); QueryFeeCommand.NotifyCanExecuteChanged(); }
-    partial void OnHiddenChanged(bool value) => Refresh();
+    partial void OnHiddenChanged(bool value)
+    {
+        // 仅切换遮罩时数据源和筛选不变。按源集合的位置找新行，不能把旧明文对象放回明细区。
+        var selected = SelectedSettlement;
+        var index = selected is null ? -1 : Array.FindIndex(SettlementRows, row => ReferenceEquals(row, selected));
+        Refresh();
+        if (index >= 0 && index < SettlementRows.Length && !closed)
+            SelectedSettlement = SettlementRows[index];
+    }
     partial void OnScopeChanged(AccountChoice? value) { focusedOrder=null; OnPropertyChanged(nameof(HasAccount)); Refresh(); }
     partial void OnChoiceChanged(AccountChoice? value) => OnPropertyChanged(nameof(Preview));
     partial void OnChoicesChanged(AccountChoice[] value)

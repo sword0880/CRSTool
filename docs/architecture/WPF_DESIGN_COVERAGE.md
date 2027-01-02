@@ -33,7 +33,7 @@
 | 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/FifoPage.xaml` |
 | 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#导入历史和报表)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/HistoryPage.xaml` |
 | 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#导入历史和报表)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/ImportPage.xaml` |
-| 账户与绩效 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/InvestmentAccountsPage.xaml` |
+| 账户与绩效 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果) · [成交对账遮罩](../validation/DESKTOP_UI_ACCEPTANCE.md#成交对账切换遮罩) | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/InvestmentAccountsPage.xaml` |
 | 账户与绩效 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#绩效子页与明细) | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/Performance/PerformanceAccountsView.xaml` |
 | 账户与绩效 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#绩效子页与明细) | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/Performance/PerformanceChartsView.xaml` |
 | 账户与绩效 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#绩效子页与明细) | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/Performance/PerformanceExposureView.xaml` |

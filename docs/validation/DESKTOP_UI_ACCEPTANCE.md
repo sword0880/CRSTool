@@ -1,5 +1,11 @@
 # Desktop 界面验收
 
+## 成交对账切换遮罩
+
+2027-01-02，隔离应用数据和临时目录，运行 Release `CRS.Tests.Wpf --settlement-mask <输出目录>`。从主窗口进入投资账户，读取仓库合成 IBKR 样例的两笔成交，选中成交对账第二行。修复前通过 UIA 切换金额显示即丢失选择。现在仅在切换遮罩时按源集合位置选回重新格式化的新行，账户或筛选变化不沿用原明细。
+
+[1040×700 实窗](desktop-ui/settlement-mask/settlement-hidden-1040.png)及 1280×800 均为 144 DPI。[记录](desktop-ui/settlement-mask/verification.txt)覆盖冻结两列、禁用表格复制、先显示再隐藏金额和费用、核对依据同步遮罩、入口名称、筛选为空时清除依据和离页重新遮罩。未连接真实券商、导入私人原件或写入保险库。
+
 ## 当前任务刷新与等待时间
 
 2027-01-02，Release `CRS.Tests.Wpf --task-activity-window <输出目录>`，以合成命名管道加载正式任务中心，窗口不主动激活。[1040×700](desktop-ui/task-refresh/tasks-1040.png) 和 [1280×800](desktop-ui/task-refresh/tasks-1280.png) 均为 144 DPI。[实窗记录](desktop-ui/task-refresh/verification.txt)核对共享刷新图标、原命令、Tab 可达属性、UIA 名称与调用、32 DIP 命中范围及忙碌禁用提示。失败保留上次快照，通过同一按钮重试，空结果清除旧记录。
