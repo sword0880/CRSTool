@@ -292,7 +292,7 @@ internal static partial class WindowsActivationChecks
         var root = Path.Combine(TestRoot(id), "cut");
         StorageSecurity.Validate(root, true);
         var pending = Path.Combine(root, "pending");
-        if (point is "promoted" or "joint-proof")
+        if (point is "promoted" or "joint-proof" or "joint-committed")
         {
             using var input = Console.OpenStandardInput();
             var secret = new byte[32];
@@ -300,6 +300,13 @@ internal static partial class WindowsActivationChecks
             {
                 input.ReadExactly(secret);
                 var expected = JsonSerializer.Deserialize<Approval>(input) ?? throw new InvalidDataException();
+                if (point == "joint-committed")
+                {
+                    Require(expected.Request == id && expected.DesktopArchive is not null);
+                    VerifyAsync(root, expected, secret, true, CancellationToken.None).GetAwaiter().GetResult();
+                    CommitAndExit(root, id);
+                    throw new InvalidOperationException("提交后未中断。");
+                }
                 if (point == "joint-proof")
                 {
                     Require(expected.Request == id && expected.DesktopArchive is not null);

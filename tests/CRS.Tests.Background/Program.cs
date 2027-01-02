@@ -93,6 +93,7 @@ if(args is ["--activation-fixture-child", var activationId, var cutPoint])
     return;
 }
 if(args is ["--joint-recovery"]){await ColdSnapshotExportChecks.RunAsync(joint: true);return;}
+if(args is ["--joint-post-commit"]){await ColdSnapshotExportChecks.RunAsync(joint: true, postCommit: true);return;}
 if(args is ["--joint-recovery-volume", var scratchVolume])
 {
     await ColdSnapshotExportChecks.RunAsync(joint: true, scratchVolume: Guid.ParseExact(scratchVolume, "N"));

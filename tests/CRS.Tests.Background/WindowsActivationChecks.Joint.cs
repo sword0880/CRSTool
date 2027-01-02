@@ -8,7 +8,7 @@ using static CRS.Worker.Service.WindowsSnapshotFormat;
 internal static partial class WindowsActivationChecks
 {
     internal static async Task RunJointAsync(string extracted, Guid bundle, string source, byte[] key, byte[] secret,
-        WindowsSnapshotFacts before, CancellationToken token, Guid? scratchVolume)
+        WindowsSnapshotFacts before, CancellationToken token, Guid? scratchVolume, bool postCommit)
     {
         var id = Guid.NewGuid();
         var root = TestRoot(id);
@@ -23,6 +23,12 @@ internal static partial class WindowsActivationChecks
             {
                 DesktopArchive = await ArchiveHashAsync(id, token)
             };
+            if (postCommit)
+            {
+                Require(scratchVolume is null);
+                await CheckCommittedChangeAsync(extracted, output, approval, key, secret, token);
+                return;
+            }
             var pending = Path.Combine(output, "pending");
             var active = Path.Combine(output, "active");
             // 两侧已恢复，回执写了一部分就退出。原目录既不能切换也不能直接覆盖。
