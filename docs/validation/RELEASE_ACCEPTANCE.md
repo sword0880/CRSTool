@@ -5,6 +5,12 @@ Windows Worker 升级前的重启文件冲突及插件运行程序缺失处置�
 > **公开产品验收为 No-Go / ReleaseApproved=false。**
 > 以下日期、具体版本与当时的工作流参数用于追溯。请按[自动版本准备与发布](../deployment/RELEASE_VERSION_MANAGEMENT.md)执行本次发行，并按[独立打包方案](../architecture/DESKTOP_PLUGIN_PACKAGING_PLAN.md)检查桌面宿主与插件。最近的[本机复测](CRS_LOCAL_VALIDATION_20261228.md)仅覆盖对应环境。
 
+## Worker 恢复缓存空间保护
+
+2027-01-02，`dotnet run --project tests/CRS.Tests.Installer -c Release -- --recovery-cache-checks` 通过 13 组。新场景先存上代，再让两项硬链接均失败，模拟复制后会差 1 字节侵入 1 GiB 预留。修复前测试失败。现在累计扣减回退复制开销，复制前复核可用空间，暂存校验后再检查剩余空间。另在提交前模拟可用空间骤降。两条失败路径均保留可用上代，没有残留暂存或提交新代。恢复到足额后重试成功。
+
+这里只注入可用字节数和硬链接失败，使用真实临时文件并复验清单。未填满实际活动卷，预留值是检查时的可用空间，不能消除并发写入风险。未触发生产安装、回退或清理。
+
 ## 双机 Windows 灾备暂存
 
 2027-01-01 [只读验收工作流](https://github.com/sword0880/CRSTool/actions/runs/53154870005)在 `3d2047a7` 通过。手动选择 `worker-upgrade-recovery-checks.yml`，只启用 `windows_stage=true`。此模式跳过常规安装矩阵，不发布。禁止传入真实资料、真实密钥或线上恢复包。

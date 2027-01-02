@@ -66,6 +66,32 @@ internal static class RecoveryCacheChecks
             !Directory.EnumerateDirectories(cacheRoot, ".staging-*").Any(), "Interrupted staging was not discarded.");
         passed++;
 
+        // 预检时共享文件可硬链接，实施时文件系统拒绝创建链接，复制不能透支预留空间。
+        var fallbackRoot = Path.Combine(dir, "link-fallback");
+        var free = long.MaxValue;
+        var attempts = 0;
+        var fallback = new WorkerRecoveryCache(fallbackRoot,
+            (_, _) => { attempts++; return false; }, _ => free);
+        Check(await fallback.StoreAsync(oldPackage.Directory, oldPackage.Digest), "旧版恢复缓存未就绪");
+        var payloadBytes = Directory.EnumerateFiles(newPackage.Directory, "*", SearchOption.AllDirectories)
+            .Sum(path => new FileInfo(path).Length);
+        free = 1024L * 1024 * 1024 + payloadBytes - 1;
+        Check(!await fallback.StoreAsync(newPackage.Directory, newPackage.Digest) && attempts > 0,
+            "硬链接失败后转为复制，占用了预留空间");
+        Check(await fallback.FindAsync("2.0.4", oldPackage.Digest) is not null &&
+            await fallback.FindAsync("2.0.5", newPackage.Digest) is null &&
+            !Directory.EnumerateDirectories(fallbackRoot, ".staging-*").Any(), "空间不足后恢复缓存未保留旧版或残留暂存");
+        // 预检和回退复制期间空间足够，但在提交暂存前其他写入消耗了剩余空间。
+        var drained = new WorkerRecoveryCache(fallbackRoot, availableBytes: path =>
+            Directory.EnumerateDirectories(path, ".staging-*").Any() ? 0 : long.MaxValue);
+        Check(!await drained.StoreAsync(newPackage.Directory, newPackage.Digest) &&
+            await drained.FindAsync("2.0.4", oldPackage.Digest) is not null &&
+            !Directory.EnumerateDirectories(fallbackRoot, ".staging-*").Any(), "暂存期间空间下降仍提交缓存");
+        free++;
+        Check(await fallback.StoreAsync(newPackage.Directory, newPackage.Digest) &&
+            await fallback.FindAsync("2.0.5", newPackage.Digest) is not null, "空间恢复后复制重试未成功");
+        passed++;
+
         passed += await RefreshAsync(dir, oldPackage, newPackage);
         passed += await ResolveAsync(dir, oldPackage);
         passed += await RepairAsync(dir);

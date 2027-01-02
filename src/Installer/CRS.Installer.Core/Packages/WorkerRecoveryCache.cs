@@ -64,7 +64,9 @@ public sealed class WorkerRecoveryCache(string root, Func<string, string, bool>?
         var donors = Donors(name);
         var needed = Payload(package).Sum(relative => link is null || Donor(donors, package, relative) is null
             ? new FileInfo(UpgradeFiles.Child(package.PackageDirectory, relative)).Length : 0);
-        if (available(Root) < checked(needed + Reserve)) return false;
+        var initialSpace = available(Root);
+        if (initialSpace < checked(needed + Reserve)) return false;
+        var spareForFallback = initialSpace - Reserve - needed;
         // A damaged donor only fails verification. Rebuild once by copying from the verified source.
         foreach (var useLinks in link is null ? [false] : new[] { true, false })
         {
@@ -80,8 +82,14 @@ public sealed class WorkerRecoveryCache(string root, Func<string, string, bool>?
                     ct.ThrowIfCancellationRequested();
                     var destination = UpgradeFiles.Child(staging, relative);
                     Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                    if (useLinks && Donor(donors, package, relative) is { } donor &&
-                        link!(UpgradeFiles.Child(donor, relative), destination)) continue;
+                    if (useLinks && Donor(donors, package, relative) is { } donor)
+                    {
+                        if (link!(UpgradeFiles.Child(donor, relative), destination)) continue;
+                        // 预检仅为不能复用的文件留了复制空间。累计扣减回退开销，并复查卷上剩余空间。
+                        var extra = new FileInfo(UpgradeFiles.Child(package.PackageDirectory, relative)).Length;
+                        if (extra > spareForFallback || available(Root) < checked(Reserve + extra)) return false;
+                        spareForFallback -= extra;
+                    }
                     await using var input = new FileStream(UpgradeFiles.Child(package.PackageDirectory, relative),
                         FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
                     await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write,
@@ -90,6 +98,8 @@ public sealed class WorkerRecoveryCache(string root, Func<string, string, bool>?
                     output.Flush(flushToDisk: true);
                 }
                 if (await VerifyAsync(staging, name, ct) is null) continue;
+                ct.ThrowIfCancellationRequested();
+                if (available(Root) < Reserve) return false;
                 Directory.Move(staging, target);
                 return true;
             }
