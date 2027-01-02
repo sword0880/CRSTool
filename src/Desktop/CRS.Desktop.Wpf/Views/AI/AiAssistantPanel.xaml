@@ -3,7 +3,10 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
  xmlns:local="clr-namespace:CRS.DesktopClient.Views.AI">
- <UserControl.Resources><local:ScreenshotPreviewConverter x:Key="ScreenshotPreview"/></UserControl.Resources>
+ <UserControl.Resources>
+  <local:ScreenshotPreviewConverter x:Key="ScreenshotPreview"/>
+  <local:AttachmentActionLabelConverter x:Key="AttachmentActionLabel"/>
+ </UserControl.Resources>
  <Grid Background="{DynamicResource BrandSurfaceBrush}" Margin="14">
   <Grid.RowDefinitions>
    <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
@@ -62,7 +65,7 @@
           Visibility="{Binding HasAttachments, Converter={StaticResource BooleanVisibility}}">
       <StackPanel>
        <TextBlock Text="当前会话附件（连续追问会继续引用）" FontWeight="SemiBold" Margin="0,0,0,5"/>
-        <ItemsControl ItemsSource="{Binding Attachments}">
+        <ItemsControl ItemsSource="{Binding Attachments}" AlternationCount="2147483647">
          <ItemsControl.ItemTemplate>
           <DataTemplate>
            <Border Padding="7" Margin="0,0,0,5" CornerRadius="4"
@@ -77,11 +80,18 @@
                       Foreground="{DynamicResource BrandTextHintBrush}"/>
              </StackPanel>
              <ui:Button Grid.Column="1" Icon="{ui:SymbolIcon DismissCircle20}" Appearance="Transparent"
-                     Width="30" Height="30" Padding="0" VerticalAlignment="Top"
+                     Width="32" Height="32" Padding="0" VerticalAlignment="Top"
                      Command="{Binding DataContext.RemoveAttachmentCommand, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
                      CommandParameter="{Binding Id}"
                      IsEnabled="{Binding DataContext.CanEditDraft, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
-                     ToolTip="移除此附件" AutomationProperties.Name="移除此附件"/>
+                     ToolTip="{Binding Path=(AutomationProperties.Name), RelativeSource={RelativeSource Self}}">
+              <AutomationProperties.Name>
+               <MultiBinding Converter="{StaticResource AttachmentActionLabel}">
+                <Binding Path="(ItemsControl.AlternationIndex)" RelativeSource="{RelativeSource AncestorType=ContentPresenter}"/>
+                <Binding Path="FileName"/>
+               </MultiBinding>
+              </AutomationProperties.Name>
+             </ui:Button>
             </Grid>
            </Border>
           </DataTemplate>

@@ -61,7 +61,7 @@ internal static class DatePickerStyleChecks
                 panel.Arrange(new Rect(0, 0, 440, 640));
                 panel.UpdateLayout();
                 var remove = Descendants(panel).OfType<Wpf.Ui.Controls.Button>()
-                    .Single(item => Equals(item.ToolTip, "移除此附件"));
+                    .Single(item => Equals(item.ToolTip, "移除第 1 个附件，sample.txt"));
                 VerifyPressedForeground(remove, trace);
                 remove.Command.Execute(remove.CommandParameter);
                 if (model.HasAttachments)
@@ -109,7 +109,7 @@ internal static class DatePickerStyleChecks
         element.SetValue(key!, value);
     }
 
-    private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+    internal static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
     {
         for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
         {

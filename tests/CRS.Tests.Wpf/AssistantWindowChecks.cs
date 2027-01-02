@@ -105,7 +105,8 @@ internal static class AssistantWindowChecks
         floating.ShowActivated = false;
         floating.Show();
         var files = Enumerable.Range(1, 5).Select(i => Path.Combine(directory, $"合成附件-{i}.txt")).ToArray();
-        foreach (var file in files) await File.WriteAllTextAsync(file, "模拟内容 " + Path.GetFileName(file));
+        files[1] = Path.Combine(Directory.CreateDirectory(Path.Combine(directory, "同名")).FullName, Path.GetFileName(files[0]));
+        for (var i = 0; i < files.Length; i++) await File.WriteAllTextAsync(files[i], $"模拟内容 {i} " + Path.GetFileName(files[i]));
         await model.AddAttachmentsAsync(files);
         var jpeg = new JpegBitmapEncoder();
         jpeg.Frames.Add(BitmapFrame.Create(new RenderTargetBitmap(64, 32, 96, 96, PixelFormats.Pbgra32)));
@@ -123,6 +124,24 @@ internal static class AssistantWindowChecks
         var send = WatchEditorChecks.Elements<UiButton>(panel).Single(b => AutomationProperties.GetName(b) == "发送消息");
         var preview = (ScrollViewer)panel.FindName("PreviewScroll");
         var summary = (TextBlock)panel.FindName("AttachmentSummary");
+        UiButton[] CheckRemovers(bool editable)
+        {
+            var buttons = DatePickerStyleChecks.Descendants(panel).OfType<UiButton>()
+                .Where(b => ReferenceEquals(b.Command, model.RemoveAttachmentCommand)).ToArray();
+            if (buttons.Length != model.Attachments.Count) throw new Exception("附件按钮数量不符");
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                var button = buttons[i];
+                var item = model.Attachments[i];
+                var expected = $"移除第 {i + 1} 个附件，{item.FileName}";
+                var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(button);
+                if (peer?.GetName() != expected || !Equals(button.ToolTip, expected) || !Equals(button.CommandParameter, item.Id)
+                    || button.IsEnabled != editable || !button.IsTabStop || !button.Focusable ||
+                    button.ActualHeight < 32 || button.ActualWidth < 32)
+                    throw new Exception($"附件按钮 {i + 1} 名称、提示、命令或状态异常，命中区域 {button.ActualWidth}×{button.ActualHeight}");
+            }
+            return buttons;
+        }
         void CheckVisible(FrameworkElement element)
         {
             var point = element.TranslatePoint(new Point(), panel);
@@ -132,6 +151,7 @@ internal static class AssistantWindowChecks
         }
         await WorkspaceWindowChecks.CheckCompactDpiAsync(floating, directory, "draft", () =>
         {
+            CheckRemovers(true);
             CheckVisible(send);
             CheckVisible(summary);
             CheckVisible((TextBox)panel.FindName("PromptInput"));
@@ -148,6 +168,7 @@ internal static class AssistantWindowChecks
         await Settle();
         if (!model.Busy || send.IsEnabled || !model.CancelCommand.CanExecute(null)) throw new Exception("请求中仍可重复发送");
         var cancel = WatchEditorChecks.Elements<UiButton>(panel).Single(b => ReferenceEquals(b.Command, model.CancelCommand));
+        CheckRemovers(false);
         CheckVisible(cancel);
         if (!cancel.IsEnabled || preview.VerticalOffset > 1 ||
             cancel.Appearance == Wpf.Ui.Controls.ControlAppearance.Primary)
@@ -164,6 +185,16 @@ internal static class AssistantWindowChecks
         owner.OpenAiAssistant();
         await Settle();
         if (model.Attachments.Count != 5 || !panel.IsVisible) throw new Exception("重新停靠丢失附件");
+        var before = model.Attachments.Select(file => file.Id).ToArray();
+        var second = CheckRemovers(true)[1];
+        var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(second)!;
+        var invoke = (System.Windows.Automation.Provider.IInvokeProvider)peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)!;
+        invoke.Invoke();
+        await Settle();
+        if (!model.Attachments.Select(file => file.Id).SequenceEqual(before.Where(id => id != before[1])) ||
+            summary.Text != "附件 4") throw new Exception("同名附件移除目标错误或计数未更新");
+        CheckRemovers(true);
+        Console.WriteLine("PASS 助手同名附件、UIA 调用、忙碌禁用与移除后重新编号");
         owner.PrepareLock();
         if (model.HasScreenshot || model.Attachments.Count != 0 || model.Entries.Count != 0 ||
             model.Prompt != "" || shell.AiHistory.Items.Count != 0 || dock.IsVisible) throw new Exception("锁定未清空助手");
