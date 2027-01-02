@@ -21,7 +21,31 @@ internal sealed class VerifiedPluginLoad : IDisposable
     private readonly bool usesDefaultResolvingHandlers;
     public ICrsPluginEntry Entry { get; }
 
-    public VerifiedPluginLoad(string releaseRoot, TrustedPackage package, PluginManifest manifest, bool sideBySide = false)
+    // 热切换代次不会卸载。解锁重建宿主时，只复用本进程已提交的同目录、同清单入口；
+    // 不保存会话、页面或用户数据，不因重复解锁创建新的不可回收加载上下文。
+    private sealed record CommittedAssembly(Assembly Entry, Dictionary<string, string> Files);
+    private static readonly Dictionary<string, CommittedAssembly> Committed = new(StringComparer.Ordinal);
+
+    internal void RememberCommittedGeneration()
+    {
+        if (generationContext is null) return;
+        lock (Committed)
+            Committed[directory] = new(Entry.GetType().Assembly, new(package.Sha256, StringComparer.Ordinal));
+    }
+
+    internal static Assembly? FindCommittedGeneration(string root, TrustedPackage candidate)
+    {
+        var path = PackageVerifier.Resolve(root, candidate.Directory);
+        lock (Committed)
+        {
+            if (!Committed.TryGetValue(path, out var saved) || saved.Files.Count != candidate.Sha256.Count) return null;
+            return candidate.Sha256.All(file => saved.Files.TryGetValue(file.Key, out var hash) && hash == file.Value)
+                ? saved.Entry : null;
+        }
+    }
+
+    public VerifiedPluginLoad(string releaseRoot, TrustedPackage package, PluginManifest manifest, bool sideBySide = false,
+        Assembly? committed = null)
     {
         this.package = package;
         directory = PackageVerifier.Resolve(releaseRoot, package.Directory);
@@ -29,7 +53,16 @@ internal sealed class VerifiedPluginLoad : IDisposable
         resolver = new AssemblyDependencyResolver(entryPath);
 
         Assembly assembly;
-        if (sideBySide)
+        if (committed is not null)
+        {
+            if (sideBySide || manifest.HotSwapMode != "side-by-side-v1" ||
+                !ReferenceEquals(FindCommittedGeneration(releaseRoot, package), committed) ||
+                AssemblyLoadContext.GetLoadContext(committed) is not PluginGenerationLoadContext ||
+                !string.Equals(committed.Location, entryPath, StringComparison.Ordinal))
+                throw new InvalidDataException("热切换代次与当前插件清单不符。");
+            assembly = committed;
+        }
+        else if (sideBySide)
         {
             generationContext = new PluginGenerationLoadContext(resolver, directory, package);
             assembly = generationContext.LoadFromAssemblyPath(entryPath);

@@ -126,6 +126,7 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
         var layout=new PluginStorageLayout(storageRoot,id);var coordinator=layout.Coordinator;var candidateStarting=false;
         var desktopUpdate=desktopUpdates?.GetValueOrDefault(id);
         TrustedPackage? desktopPackage=null;
+        System.Reflection.Assembly? committedGeneration=null;
         try
         {
             if(versions.Select(x=>x.Manifest.Version).Distinct().Count()!=versions.Count)throw new InvalidDataException("同一插件版本重复登记。");
@@ -161,9 +162,13 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
                     timer.Next("校验独立包");
                     try
                     {
-                        var manifest=await Task.Run(()=>desktopUpdate.VerifySelected(update),token);
+                        // 已提交的隔离代次无需加载进默认上下文，但必须重新核对文件、宿主和撤销清单。
+                        var resident=VerifiedPluginLoad.FindCommittedGeneration(desktopUpdate.PackageRoot,update);
+                        var manifest=await Task.Run(()=>resident is null ? desktopUpdate.VerifySelected(update)
+                            : desktopUpdate.VerifyPendingForHotSwap(update),token);
                         if (Version.Parse(manifest.Version)<=bundledVersion) break;
                         desktopPackage=update;
+                        committedGeneration=resident;
                         selected=(update,manifest);
                         packageRoot=desktopUpdate.PackageRoot;
                         break;
@@ -193,7 +198,7 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
                 await Task.Run(()=>PackageVerifier.Verify(packageRoot,selected.Package,currentHostVersion),token);
             }
             timer.Next("加载程序集");
-            load=new(packageRoot,selected.Package,selected.Manifest);status.State=PluginState.Loaded;
+            load=new(packageRoot,selected.Package,selected.Manifest,committed:committedGeneration);status.State=PluginState.Loaded;
             timer.Next("准备会话资源");
             lifetime=CancellationTokenSource.CreateLinkedTokenSource(token);http=new();var paths=layout.Paths(selected.Manifest.Version,generation,lifetime.Token);
             PluginUpgradeService.MaintenanceParticipant? participant=null;
@@ -226,7 +231,7 @@ public sealed partial class PluginRuntime(string releaseRoot,string storageRoot,
             // 存储核验、会话启动和导航注册全部成功，才允许确认候选版本。
             timer.Next("提交版本");
             if(candidateStarting && await coordinator.RecoverAsync(participant!,true,token)!=UpgradeStage.Committed)throw new InvalidDataException("候选启动确认失败。");
-            if(desktopPackage is not null)desktopUpdate!.Confirm(desktopPackage);
+            if(desktopPackage is not null)desktopUpdate!.Confirm(desktopPackage,sideBySide:committedGeneration is not null);
             sessions.Add(new(session,lifetime,http,status,load,lease,selected.Package,selected.Manifest,packageRoot));status.State=PluginState.Started;
             session=null;lifetime=null;http=null;load=null;lease=null;
             timer.Next("");

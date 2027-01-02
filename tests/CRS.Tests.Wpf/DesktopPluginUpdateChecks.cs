@@ -13,7 +13,7 @@ using CRS.PluginHost;
 using CRS.Worker.Ipc;
 using CRS.Installer.Core.Transactions;
 
-internal static class DesktopPluginUpdateChecks
+internal static partial class DesktopPluginUpdateChecks
 {
     private static readonly Version Host = DesktopUpdateService.CurrentVersion;
     private static readonly Guid HostBuild = typeof(CRS.DesktopClient.App).Module.ModuleVersionId;
@@ -909,14 +909,16 @@ internal static class DesktopPluginUpdateChecks
             foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
             {
                 var name = Path.GetRelativePath(source, file).Replace('\\', '/');
-                                if (changedEntry && name == (channel ?? DesktopPluginChannel.Xueqiu).EntryAssembly)
+                // 本地预装包也可能带宿主清单。下方会按测试宿主重新生成两份清单，避免重复 ZIP 条目。
+                if (name is "plugin.json" or "desktop-host.json") continue;
+                if (changedEntry && name == (channel ?? DesktopPluginChannel.Xueqiu).EntryAssembly)
                 {
                     using var entry = zip.CreateEntry(name).Open();
                     using var sourceFile = File.OpenRead(file);
                     sourceFile.CopyTo(entry);
                     entry.WriteByte(overlayByte); // valid PE overlay changes bytes but not assembly identity
                 }
-                else if (name != "plugin.json") zip.CreateEntryFromFile(file, name);
+                else zip.CreateEntryFromFile(file, name);
             }
             var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(source, "plugin.json")))!.AsObject();
             manifest["version"] = version.ToString(3);
@@ -947,6 +949,7 @@ internal static class DesktopPluginUpdateChecks
         internal bool RateLimited { get; init; }
         internal bool FailTagQuery { get; init; }
         internal Version? NewerVersion { get; init; }
+        internal byte[]? CandidateMetadata { get; init; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -957,7 +960,7 @@ internal static class DesktopPluginUpdateChecks
                 return Task.FromResult(!FailTagQuery && (PublicOnly || DesktopRelease) ? GitHubPublicUpdateChecks.Refs(tag) : new HttpResponseMessage(HttpStatusCode.NotFound));
             var name = $"CRS.{releaseChannel.AssetName}.Desktop-{Version}-wpf-{Host}-win-x64.zip";
             var digest = "sha256:" + Convert.ToHexString(SHA256.HashData(Bytes)).ToLowerInvariant();
-            var metadata = JsonSerializer.SerializeToUtf8Bytes(new { minimumWorkerVersion = "2.0.6", packageBytes = Bytes.Length });
+            var metadata = CandidateMetadata ?? JsonSerializer.SerializeToUtf8Bytes(new { minimumWorkerVersion = "2.0.6", packageBytes = Bytes.Length });
             var metadataHash = Convert.ToHexString(SHA256.HashData(metadata));
             var newerName = $"CRS.{releaseChannel.AssetName}.Desktop-{NewerVersion}-wpf-{Host}-win-x64.zip";
             var newerMetadata = JsonSerializer.SerializeToUtf8Bytes(new { minimumWorkerVersion = "2.0.15", packageBytes = Bytes.Length });

@@ -86,6 +86,12 @@ if(args is ["--desktop-plugin-crash-checkpoint",var crashStorage,var crashBundle
 {await DesktopPluginUpdateChecks.RunCrashCheckpointAsync(crashStorage,crashBundled,crashArchive,crashMarker,crashPhase);return;}
 if(args is ["--desktop-plugin-hot-swap-failure-probe",var hotSwapStorage,var hotSwapSource,var hotSwapArchive,var stopFault])
 {Environment.ExitCode=RunHotSwapOnSta(()=>DesktopPluginUpdateChecks.RunHotSwapFailureAsync(hotSwapStorage,hotSwapSource,hotSwapArchive,stopFault));return;}
+if(args is ["--research-swap-checks",var researchRoot,var watchZip,var equityZip])
+{await DesktopPluginUpdateChecks.RunInChildAsync("--research-swap-probe",researchRoot,watchZip,equityZip);return;}
+if(args is ["--research-swap-reopen",var reopenStorage,var reopenRoot,var watchVersion,var equityVersion])
+{Environment.ExitCode=RunHotSwapOnSta(()=>DesktopPluginUpdateChecks.CheckResearchRestartAsync(reopenStorage,reopenRoot,watchVersion,equityVersion));return;}
+if(args is ["--research-swap-probe",var swapStorage,var swapRoot,var watchCandidate,var equityCandidate])
+{Environment.ExitCode=RunHotSwapOnSta(()=>DesktopPluginUpdateChecks.ResearchSwapAsync(swapStorage,swapRoot,watchCandidate,equityCandidate));return;}
 if(args is ["--desktop-plugin-hot-swap-integration-checks",var bundledPlugins,var xueqiuFirst,var xueqiuSecond,var nationalFirst,var nationalSecond])
 {
  await DesktopPluginUpdateChecks.RunRealHotSwapSuiteAsync(bundledPlugins,xueqiuFirst,xueqiuSecond,nationalFirst,nationalSecond);return;
