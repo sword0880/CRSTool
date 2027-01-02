@@ -50,7 +50,8 @@ internal sealed class WindowsStageProbe : ServiceBase
             "wrong" => Path.Combine(home, "wrong"),
             "full" => @"R:\CRS-Stage",
             "retry" or "verify-retry" => @"R:\CRS-Retry",
-            "committed-cut" or "missing-key" or "missing-receipt" or "verify" => Path.Combine(home, "restore"),
+            "committed-cut" or "missing-key" or "missing-receipt" or "verify" or
+            "activation-full" or "activation-prepare" or "activation-cut" or "activation-verify" => Path.Combine(home, "restore"),
             _ => throw new ArgumentException()
         };
         try
@@ -59,6 +60,37 @@ internal sealed class WindowsStageProbe : ServiceBase
                 info.SourceReleaseSha256, release, secret, token);
             Task<WindowsSnapshotFacts> Stage() => WindowsRecoveryStaging.StageAsync(input, root, info.BundleId,
                 info.SourceReleaseSha256, target, secret, token, mode == "cut" ? () => Environment.Exit(73) : null);
+            if (mode.StartsWith("activation-", StringComparison.Ordinal))
+            {
+                // 真实服务身份先复验原暂存。激活副本仅允许写到本次验收的独立虚拟盘。
+                var before = await Verify(target);
+                var verified = Path.Combine(root, "verified");
+                var output = mode == "activation-full" ? @"R:\ActivationFull" : @"R:\ActivationRetry";
+                var request = Guid.ParseExact(File.ReadAllText(Path.Combine(home, "activation-request.txt")).Trim(), "N");
+                var digest = await WindowsSnapshotFormat.HashFileAsync(Path.Combine(verified, WindowsSnapshotFormat.Manifest), token);
+                var approval = new WindowsActivationChecks.Approval(request, info.BundleId, info.SourceReleaseSha256,
+                    target, Convert.ToHexString(digest), before);
+                if (mode == "activation-verify")
+                {
+                    await WindowsActivationChecks.VerifyAsync(output, approval, secret, false, token);
+                    return;
+                }
+                if (mode == "activation-cut")
+                {
+                    await WindowsActivationChecks.PromoteAsync(output, approval, secret, false, token);
+                    Environment.Exit(77);
+                }
+                var local = ServiceKey.OpenExisting(Path.Combine(verified, "target-key"));
+                try
+                {
+                    await WindowsActivationChecks.PrepareAsync(verified, output, approval, approval, local, secret, false, token);
+                    if (mode == "activation-full") throw new Exception("未触发激活副本写满。");
+                }
+                catch (IOException ex) when (mode == "activation-full" && (ex.HResult & 65535) is 39 or 112) { }
+                finally { CryptographicOperations.ZeroMemory(local); }
+                if (Path.Exists(Path.Combine(output, "active"))) throw new Exception("授权切换前副本已生效。");
+                return;
+            }
             if (mode == "wrong") secret[0] ^= 1;
             try
             {

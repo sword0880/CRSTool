@@ -28,6 +28,12 @@ function Invoke-StageProbe([string]$Mode) {
     try { $s.WaitForStatus('Stopped',[TimeSpan]::FromMinutes(3)) } finally { $s.Dispose() }
     if($Mode -eq 'cut'){
         if((Test-Path $result) -or !(Test-Path "$homeDir\cut\pending\target-key\service-key.dpapi") -or (Test-Path "$homeDir\cut\verified")){throw 'Wrong crash boundary.'}
+    }elseif($Mode -eq 'activation-cut'){
+        if((Test-Path $result) -or (Test-Path 'R:\ActivationRetry\pending') -or
+            !(Test-Path 'R:\ActivationRetry\active\proof.bin' -PathType Leaf) -or
+            !(Test-Path 'R:\ActivationRetry\active\service-key.dpapi' -PathType Leaf)){
+            throw 'Wrong activation commit boundary.'
+        }
     }elseif($Mode -eq 'committed-cut'){
         $ready=Join-Path $homeDir 'restore\verified'
         if((Test-Path $result) -or (Test-Path "$homeDir\restore\pending") -or
@@ -78,6 +84,8 @@ try {
         $vol=Get-DiskImage -ImagePath $disk | Get-Disk | Get-Partition | Get-Volume | Where-Object DriveLetter -eq 'R'
         if(!$vol -or $vol.FileSystemLabel -ne 'CRSProbe' -or $vol.Size -gt 96MB){throw 'Unverified test disk.'}
         Protect-StageDirectory 'R:\CRS-Stage'
+        Protect-StageDirectory 'R:\ActivationFull'
+        [guid]::NewGuid().ToString('N') | Set-Content "$homeDir\activation-request.txt" -Encoding ascii
         $file=[IO.File]::Open('R:\filler','CreateNew','Write','None')
         try {
             $block=[byte[]]::new(4096)
@@ -85,11 +93,17 @@ try {
         } catch {if(($_.Exception.GetBaseException().HResult -band 65535) -notin 39,112){throw}}
         finally {$file.Dispose()}
         Invoke-StageProbe full
+        Invoke-StageProbe activation-full
         # 保留失败目录，在同一虚拟卷释放合成占位文件后，换空目录重试。
         Remove-Item -LiteralPath 'R:\filler'
         Protect-StageDirectory 'R:\CRS-Retry'
         Invoke-StageProbe retry
         Invoke-StageProbe verify-retry
+        Protect-StageDirectory 'R:\ActivationRetry'
+        Invoke-StageProbe activation-prepare
+        Invoke-StageProbe activation-cut
+        Invoke-StageProbe activation-verify
+        if(Test-Path 'R:\ActivationFull\active'){throw 'Failed activation became usable.'}
         if(Test-Path 'R:\CRS-Stage\verified'){throw 'Failed stage became usable.'}
         Invoke-StageProbe verify
     } finally {Dismount-DiskImage -ImagePath $disk}

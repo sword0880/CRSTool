@@ -87,6 +87,11 @@ if(args is ["--storage-scan-budget"]){await StorageScanBudgetChecks.RunAsync(Pat
 if(args is ["--storage-security",var securityPackage]){await StorageSecurityChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.StorageSecurity",Guid.NewGuid().ToString("N")),Path.GetFullPath(securityPackage));return;}
 if(args is ["--cancellation-boundaries"]){await WorkerCancellationChecks.RunAsync(Path.Combine(Path.GetTempPath(),"CRS.Cancellation",Guid.NewGuid().ToString("N")));return;}
 if(args is ["--recovery-export-authorization"]){await RecoveryExportAuthorizationChecks.RunAsync();return;}
+if(args is ["--activation-fixture-child", var activationId, var cutPoint])
+{
+    WindowsActivationChecks.CrashChild(Guid.ParseExact(activationId, "N"), cutPoint);
+    return;
+}
 if(args is ["--cold-snapshot-export"]){await ColdSnapshotExportChecks.RunAsync();return;}
 if(args is ["--cold-recovery-package", var coldRecoveryPackage]){await ColdSnapshotExportChecks.RunAsync(coldRecoveryPackage);return;}
 if (args is ["--windows-stage-fixture", var fixtureDirectory, var fixtureHash])

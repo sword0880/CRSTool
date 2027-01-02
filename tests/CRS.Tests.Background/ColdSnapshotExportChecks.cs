@@ -133,6 +133,7 @@ internal static class ColdSnapshotExportChecks
                 var facts = WindowsSnapshotDatabaseChecks.Read(data, files, recoveredKey, token);
                 Require(facts == export.Facts && facts is { TaskPlans: 1, EnabledPlans: 1, BudgetRows: 1, PostLeads: 1,
                     MarketFetches: 1, UnresolvedEvidenceHashes: 0, MarketSourcePolicyRows: 1 }, $"合成冷备业务对账不符。{facts}");
+                await WindowsActivationChecks.RunAsync(extracted, bundleId, release, recoveredKey, secret, facts, token);
             }
             finally { CryptographicOperations.ZeroMemory(recoveredKey); }
 
@@ -320,7 +321,6 @@ internal static class ColdSnapshotExportChecks
         using (var schedule = new EncryptedTaskRepository(Path.Combine(root, Scheduler), key))
         {
             schedule.RegisterDefault("crs.national-team", new BackgroundJobDescriptor("evidence-integrity", "Fixture", "0 * * * * ?", "China Standard Time", true));
-            if (nativeMarket)
             {
                 var request = new BackgroundRequest(WorkerProtocol.Version, Guid.NewGuid(), "RunNow", "crs.national-team", "evidence-integrity");
                 // 先生成真实的终态通知，再保留另一条运行中记录供目标端验证停写接管。
