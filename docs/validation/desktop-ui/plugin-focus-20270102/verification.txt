@@ -1,0 +1,29 @@
+WM_NCHITTEST width=1040 result=1
+PASS 顶栏菜单：1040DIP菜单属于客户区，点击不被窗口拖动截走
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：首次展开焦点保留在第一菜单
+PASS 顶栏菜单：向下键进入第一菜单的目的地
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:行业与估值菜单 role=TopLevelHeader
+PASS 顶栏菜单：切换第二菜单后只保留当前弹层
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：切回第一菜单不打开相邻分类
+PASS 顶栏菜单：选择目的地同步到插件正文
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：Esc关闭后焦点回到本次打开分类
+PASS 顶栏菜单：快速连续切换只保留最后菜单
+WM_NCHITTEST width=1280 result=1
+PASS 顶栏菜单：1280DIP菜单属于客户区，点击不被窗口拖动截走
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：首次展开焦点保留在第一菜单
+PASS 顶栏菜单：向下键进入第一菜单的目的地
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:行业与估值菜单 role=TopLevelHeader
+PASS 顶栏菜单：切换第二菜单后只保留当前弹层
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：切回第一菜单不打开相邻分类
+PASS 顶栏菜单：选择目的地同步到插件正文
+EXPAND focusable=True enabled=True visible=True focused=True actual=MenuItem:资金与持仓菜单 role=TopLevelHeader
+PASS 顶栏菜单：Esc关闭后焦点回到本次打开分类
+PASS 顶栏菜单：快速连续切换只保留最后菜单
+PASS 顶栏菜单：剩余标题栏支持拖动窗口
+PASS 顶栏菜单：离开插件后清理菜单及焦点引用
+顶栏命中及菜单操作18项通过；FocusVerification=Verified，不连接正式后台。

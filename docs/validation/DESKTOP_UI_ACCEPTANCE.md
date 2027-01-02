@@ -1,5 +1,12 @@
 # Desktop 界面验收
 
+## 顶栏插件菜单前台复验
+
+2027-01-02 晚，基于 `149a25c5` 的 Release 测试宿主，使用独立的应用数据目录、临时目录和合成插件，不连接正式后台。在可取得焦点的 Windows 前台运行一次 `--plugin-menu-focus <输出目录>`，退出码 0，[18 项记录](desktop-ui/plugin-focus-20270102/verification.txt)均通过，`FocusVerification=Verified`。此前同日未保持展开的现象在本次未复现，未修改产品代码或断言。
+
+- [1040 DIP](desktop-ui/plugin-focus-20270102/header-native-1040.png) 和 [1280 DIP](desktop-ui/plugin-focus-20270102/header-native-1280.png) 均检查客户区命中、首次展开、向下键、分类切换、目的地、Esc 回焦及快速切换，另检查拖动区和离开页面后的清理。截图记录收起后的焦点，展开过程见日志。
+- 展开走自动化接口，按键走 WPF 路由事件。现场单屏，Narrator 未运行。物理键鼠全流程、读屏、系统高对比度和物理跨屏仍待验。
+
 ## 1.0.54 本机预览
 
 2027-01-02，安装前为 1.0.53。以 `003d0ed6` 工作树构建，含本轮已在本机回归的安装器核心日志读取改动。使用 `New-LocalDesktopCandidate.ps1` 重建已有三个前端插件并校验宿主、协议及摘要。未变更源码发行版本、Worker 服务或后台插件。

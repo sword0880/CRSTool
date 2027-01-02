@@ -10,7 +10,7 @@
 
 | 顺序 | 维护事项（关联原编号） | 当前状态与已完成证据 | 剩余工作／关闭条件 |
 | --- | --- | --- | --- |
-| 1 | WPF 界面收尾（WPF-UI-02、DEV-CRS-05/06/08/10/14/16） | 部分验收：本机预览 1.0.54 已安装并验证登录窗；概览最新同日币种快照、默认金额遮罩、选股分页单行、规则分组折叠、雪球说明按需显示、助手与绩效窄窗、观点 Enter 目标及按钮裁切均已修复并做合成实窗回归。[桌面验收](validation/DESKTOP_UI_ACCEPTANCE.md) | 完成共享按钮主次及选择性图标化的动态状态核查；真实前台插件菜单焦点（1040/1280 DIP）、键盘、读屏、系统高对比度和物理多屏；真实有数据的明细、遮罩和现有交互。已通过的局部回归不重复开发。 |
+| 1 | WPF 界面收尾（WPF-UI-02、DEV-CRS-05/06/08/10/14/16） | 部分验收：本机预览 1.0.54 已安装并验证登录窗；概览最新同日币种快照、默认金额遮罩、选股分页单行、规则分组折叠、雪球说明按需显示、助手与绩效窄窗、观点 Enter 目标及按钮裁切均已修复并做合成实窗回归。[桌面验收](validation/DESKTOP_UI_ACCEPTANCE.md) | 完成共享按钮主次及选择性图标化的动态状态核查；物理键盘全流程、读屏、系统高对比度和物理多屏；真实有数据的明细、遮罩和现有交互。已通过的局部回归不重复开发。 |
 | 2 | P0 税务与绩效准确性（ARCH-104、P1-03/08） | 部分验收：12 份原件、11 组技术复算；IBKR 两期现金、14 行卖出损益、11 条期末成本和未实现损益核对；空证据拒绝；Verification 75 项、Python 12 项通过。[实账核验](validation/REAL_SAMPLE_PROGRESS.md) | IBKR 2026-10-09 后至年末及开户/账户范围与期初依据（不能拼接不同账户）；富途基金持仓差异、收入归属、2022/2023 独立汇率；完整现金流及净值基础上的 TWR/XIRR、独立人工金额签认。缺件待正式账单，不把技术一致当全年税额正确。 |
 | 3 | P0 安装、升级与灾备（ARCH-101/102/206/207/301/302） | 部分验收：[双机隔离激活](validation/RELEASE_ACCEPTANCE.md#windows-隔离激活副本与故障复验)已核对目标身份重封装、临时 VHD 写满重试、切换后强退复验；本机计划库 SQLITE_FULL 回滚及[同卷联合恢复](validation/RELEASE_ACCEPTANCE.md#同卷联合恢复演练)已验。ServiceKey 345、授权 126、持久化 63 项通过。 | 生产授权、物理断电、活动卷写满、跨机联合恢复与实际服务接管；正式 Desktop/Worker/独立插件精确包及旧版升级、数据和用户选择保全。不得将暂存或隔离验收视为生产放行。 |
 | 4 | 统一存储维护中心（DEV-CRS-11/12） | 部分验收：用户安装包隔离、中断恢复及跨目录引用保护已验；本机 17:35 只读看到 1.0.46/1.0.53/1.0.54 和 maintenance，原 1.0.52 已不在列表（删除原因尚未核实）。[目录清理](architecture/INSTALLATION_DIRECTORY_CLEANUP_PLAN.md) | 核实真实启动回执、计划维护执行及保留版本是否符合已确认策略；AppData 缓存、历史安装包、机器级备份与后台安全回收，避免占用及误删。保留现有保护机制，不手工删未知或回退资料。 |
@@ -30,14 +30,14 @@
 
 - [x] **概览投资账户卡（DEV-CRS-08 补充）** [合成实窗](validation/DESKTOP_UI_ACCEPTANCE.md#概览最新币种快照)：只显示每币种最近有效资产快照及实际日期、覆盖情况；不随税务年度切换，不再罗列历史金额，默认遮罩。与当前界面维护一起验收。详细关闭条件见下方 DEV-CRS-08。
 
-- [ ] [全界面按钮语义统一](validation/DESKTOP_UI_ACCEPTANCE.md#按钮语义与市场研究)优先。已统一共享操作色、ETF 两页签及部分动态按钮。[市场研究与插件导航](validation/DESKTOP_UI_ACCEPTANCE.md#市场研究页面与查询取消)、[雪球市场分区与原帖](validation/DESKTOP_UI_ACCEPTANCE.md#雪球市场分区与原帖)和[六个独立窗口](validation/DESKTOP_UI_ACCEPTANCE.md#导入与工具弹窗)已做合成实窗局部复核。[绩效六个子页](validation/DESKTOP_UI_ACCEPTANCE.md#绩效子页与明细)和[助手及动态菜单](validation/DESKTOP_UI_ACCEPTANCE.md#助手与动态菜单)已做合成实窗首轮。继续核验有数据的图表与明细、原帖实际导航中的会话中断（已验模拟撤销与迟到回调）、保险库维护、实际前台菜单及动态弹窗，重点核对同屏多主按钮、键盘焦点、危险操作和禁用状态。2027-01-02 用户确认：同批按[工具栏图标与文字规范](implementation/BRAND_VISUAL_SYSTEM.md#工具栏图标与文字2027-01-02-用户确认)选择性图标化高频次要操作，主操作与危险操作保留明确文字；验证提示、可访问名称、命中区域、键盘、最小窗口和现有命令行为。
+- [ ] [全界面按钮语义统一](validation/DESKTOP_UI_ACCEPTANCE.md#按钮语义与市场研究)优先。已统一共享操作色、ETF 两页签及部分动态按钮。[市场研究与插件导航](validation/DESKTOP_UI_ACCEPTANCE.md#市场研究页面与查询取消)、[雪球市场分区与原帖](validation/DESKTOP_UI_ACCEPTANCE.md#雪球市场分区与原帖)和[六个独立窗口](validation/DESKTOP_UI_ACCEPTANCE.md#导入与工具弹窗)已做合成实窗局部复核。[绩效六个子页](validation/DESKTOP_UI_ACCEPTANCE.md#绩效子页与明细)和[助手及动态菜单](validation/DESKTOP_UI_ACCEPTANCE.md#助手与动态菜单)已做合成实窗首轮。继续核验有数据的图表与明细、原帖实际导航中的会话中断（已验模拟撤销与迟到回调）、保险库维护、其他菜单及动态弹窗，重点核对同屏多主按钮、键盘焦点、危险操作和禁用状态。2027-01-02 用户确认：同批按[工具栏图标与文字规范](implementation/BRAND_VISUAL_SYSTEM.md#工具栏图标与文字2027-01-02-用户确认)选择性图标化高频次要操作，主操作与危险操作保留明确文字；验证提示、可访问名称、命中区域、键盘、最小窗口和现有命令行为。
 
 - [x] 第一阶段用真实 MainWindow、绩效工作台、概览和交易记录验证原生概念稿。小财牛右侧显示当前路径，复用标题栏并让出插件菜单位置。[实窗证据与限制](validation/DESKTOP_UI_ACCEPTANCE.md#原生概念稿与标题栏路径)。
 - [x] 第二阶段核心三页及共享样式已落到正式 WPF 工程，见[合成数据实窗验收](validation/DESKTOP_UI_ACCEPTANCE.md#正式客户端三页验收)。
 - [ ] 补验真实多屏切换、系统高对比度、键盘全流程与读屏。
 - [x] 第三阶段首批已完成[投资账户与税务结果实窗首轮](validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果)，修复结果从空状态恢复时缺少选中页签的问题。
 - [x] [导入、历史与报表](validation/DESKTOP_UI_ACCEPTANCE.md#导入历史和报表)及[设置主窗、任务中心和服务状态](validation/DESKTOP_UI_ACCEPTANCE.md#设置和任务中心)首轮完成。[邮件、钉钉和个人微信子页](validation/DESKTOP_UI_ACCEPTANCE.md#通知渠道设置)已完成合成实窗首轮。[文档加密设置](validation/DESKTOP_UI_ACCEPTANCE.md#文档加密设置)已修复新草稿仍显示上次保存成功的问题。[其余设置子页](validation/DESKTOP_UI_ACCEPTANCE.md#存储验证日志和模型设置)、[金融数据源与 VPN](validation/DESKTOP_UI_ACCEPTANCE.md#金融数据源和订阅设置)及[三个计划窗口](validation/DESKTOP_UI_ACCEPTANCE.md#计划窗口)已做合成实窗首轮。[雪球组合管理与侧栏](validation/DESKTOP_UI_ACCEPTANCE.md#雪球组合管理与侧栏)已修复多选摘要截断并复核收放。[雪球采集状态和最近消息](validation/DESKTOP_UI_ACCEPTANCE.md#雪球采集状态和最近消息)已修复最小窗口表格消失并复核长消息。[雪球编辑器与作者选择](validation/DESKTOP_UI_ACCEPTANCE.md#雪球编辑器与作者选择)已固定操作区并修复分组按键误选。[选股读取失败与恢复](validation/DESKTOP_UI_ACCEPTANCE.md#选股读取失败与恢复)已区分读取失败和空记录。[雪球分类设置](validation/DESKTOP_UI_ACCEPTANCE.md#雪球分类设置)已修复跨日状态和草稿反馈。其余插件页面、独立窗口和动态弹窗继续逐项复核。
-- [ ] [插件管理目录](validation/DESKTOP_UI_ACCEPTANCE.md#插件管理实窗)已测三种宽度，补测其他缩放。顶栏插件菜单尚需在可取得前台焦点的桌面复核，当前 1040 DIP 首个菜单未保持展开。
+- [ ] [插件管理目录](validation/DESKTOP_UI_ACCEPTANCE.md#插件管理实窗)已测三种宽度，补测其他缩放。[顶栏插件菜单前台复验](validation/DESKTOP_UI_ACCEPTANCE.md#顶栏插件菜单前台复验)已通过 1040/1280 DIP 首次展开、切换、向下键与 Esc 回焦。
 - [ ] 第三阶段按[全界面清单](architecture/WPF_DESIGN_COVERAGE.md)逐页调整所有现有和新增 WPF 页面、控件、插件、独立窗口、弹窗和向导，覆盖动态创建的子页与各状态。保留命令、权限、遮罩、错误恢复和数据口径，逐项记录真实窗口证据。网页效果图不能作为桌面验收依据。
 
 ### 前五批执行记录与原编号索引（2026-12-31，历史顺序）
