@@ -142,6 +142,7 @@ if(args is ["--research-pages",var researchAssembly,var researchOutput]){Environ
 if(args is ["--button-roles",var marketAssembly,var buttonOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>ButtonRoleChecks.RunAsync(marketAssembly,buttonOutput));return;}
 if(args is ["--watch-settings",var settingsAssembly,var settingsOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>WatchSettingsChecks.RunAsync(settingsAssembly,settingsOutput));return;}
 if(args is ["--watch-editors",var editorAssembly,var editorOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>WatchEditorChecks.RunAsync(editorAssembly,editorOutput));return;}
+if(args is ["--watch-nickname",var nicknameAssembly]){Environment.ExitCode=RunHotSwapOnSta(()=>WatchEditorChecks.NicknameAsync(nicknameAssembly));return;}
 if(args is ["--watch-coverage",var coverageAssembly,var coverageOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>WatchCoverageChecks.RunAsync(coverageAssembly,coverageOutput));return;}
 if(args is ["--watch-panes",var watchAssembly,var paneOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>WatchPaneChecks.RunAsync(watchAssembly,paneOutput));return;}
 if(args is ["--performance-interactions"]){await PerformanceInteractionChecks.RunAsync();return;}

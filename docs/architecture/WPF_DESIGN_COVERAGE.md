@@ -81,7 +81,7 @@
 | 市场研究 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#市场研究页面与查询取消) | `src/Plugins/NationalTeam/CRS.Plugins.NationalTeamWatch/Presentation/Navigation/NationalTeamWorkspacePage.cs` |
 | 市场研究 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#市场研究页面与查询取消) | `src/Plugins/NationalTeam/CRS.Plugins.NationalTeamWatch/Presentation/Southbound/SouthboundPage.xaml` |
 | 雪球 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#雪球编辑器与作者选择) | `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/AuthorSelector.cs` |
-| 雪球 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#雪球编辑器与作者选择) | `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/Editors/AuthorDetailsEditor.cs` |
+| 雪球 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#雪球作者查名请求合并) | `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/Editors/AuthorDetailsEditor.cs` |
 | 雪球 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#雪球编辑器与作者选择) | `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/Editors/AuthorEditor.cs` |
 | 雪球 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#雪球分类设置) | `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/Editors/BrowserSettingsEditor.cs` |
 | 雪球 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#雪球分类设置) | `src/Plugins/XueqiuWatch/CRS.Plugins.XueqiuWatch.Wpf/Presentation/Editors/CollectionFrequencyEditor.cs` |

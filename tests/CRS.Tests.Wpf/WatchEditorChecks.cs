@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using CRS.Plugins.XueqiuWatch.Core;
+using CRS.Worker.Ipc;
 
 internal static class WatchEditorChecks
 {
@@ -13,6 +14,113 @@ internal static class WatchEditorChecks
         {
             if (child is T match) yield return match;
             foreach (var item in Elements<T>(child)) yield return item;
+        }
+    }
+
+    private sealed class NicknameControl : IBackgroundControl
+    {
+        internal int Calls;
+        internal readonly TaskCompletionSource Late = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task<BackgroundResponse> HandleAsync(BackgroundRequest request,BackgroundCaller caller,CancellationToken token)
+        {
+            if(request.Command!=WorkerProtocol.PrivatePluginData || request.PluginId!=WatchProtocol.PluginId ||
+               request.JobId!=WatchProtocol.LeadJobId || request.Payload is null ||
+               WatchProtocol.Decode<WatchRequest>(request.Payload) is not {Operation:"author-nickname",Filter.Account:{ } id})
+                throw new Exception("查名实窗只允许隔离查询");
+            var call=Interlocked.Increment(ref Calls);
+            if(call==4) return new(WorkerProtocol.Version,request.RequestId,"JobUnavailable");
+            if(call==6) await Late.Task.WaitAsync(token);
+            await Release.Task.WaitAsync(token);
+            return new(WorkerProtocol.Version,request.RequestId,"Ok",
+                Payload:WatchProtocol.Encode(new WatchReply(Authors:[new(id,"合成昵称"+id,Active:false)])));
+        }
+    }
+
+    internal static async Task NicknameAsync(string path)
+    {
+        using var stop=new CancellationTokenSource();
+        var pipe="CRS.Nickname."+Guid.NewGuid().ToString("N");
+        var backend=new NicknameControl();
+        var server=new BackgroundPipeServer(backend,pipe).RunAsync(stop.Token);
+        var assembly=Assembly.LoadFrom(Path.GetFullPath(path));
+        object Create(string name, params object?[] args) => Activator.CreateInstance(
+            assembly.GetType("CRS.Plugins.XueqiuWatch.Wpf."+name,true)!,
+            BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public,null,args,null)!;
+        var client=Create("WorkerWatchClient",new BackgroundPipeClient(pipe));
+        var editor=(Window)Create("AuthorDetailsEditor",null,null,Array.Empty<string>(),client,stop.Token,
+            new[]{new Author("123456","已有作者")});
+        editor.ShowActivated=false;
+        editor.ShowInTaskbar=false;
+        editor.Opacity=0;
+        async Task Until(Func<bool> done)
+        {
+            var end=Environment.TickCount64+5000;
+            while(!done() && Environment.TickCount64<end) await Task.Delay(25);
+            if(!done()) throw new Exception($"查名等待超时，合成请求数 {backend.Calls}");
+        }
+        try
+        {
+            editor.Show();
+            await editor.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            TextBox Box(string field)=>(TextBox)editor.GetType().GetField(field,BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(editor)!;
+            var account=Box("account");
+            var name=Box("name");
+            var retry=Elements<Button>(editor).Single(b=>Equals(b.Content,"重新查询昵称"));
+            void Click()=>retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            account.Text="https://xueqiu.com/u/123456";
+            Click();
+            account.Text="无效";
+            Click();
+            if(backend.Calls!=0 || name.Text!="") throw new Exception("重复或无效账户触发网络");
+            account.Text="https://xueqiu.com/u/123457";
+            account.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice,0,account,retry)
+                {RoutedEvent=Keyboard.LostKeyboardFocusEvent});
+            await Until(()=>backend.Calls==1);
+            Click();
+            backend.Release.TrySetResult();
+            await Until(()=>name.Text=="合成昵称123457");
+            if(backend.Calls!=1) throw new Exception("失焦与重查重复发送请求，次数 "+backend.Calls);
+            Console.WriteLine("PASS 雪球添加作者：无效和重复账号不发送，失焦与紧接的重查只占一次查询。");
+            account.Text="123458";
+            if(name.Text!="") throw new Exception("新账号残留原自动昵称");
+            Click();
+            await Until(()=>name.Text=="合成昵称123458");
+            name.Text="手填名称";
+            Click();
+            if(name.Text!="手填名称" || backend.Calls!=2) throw new Exception("覆盖手填昵称或重复请求");
+            name.Clear();
+            Click();
+            await Until(()=>name.Text=="合成昵称123458");
+            if(backend.Calls!=3) throw new Exception("手动清空后不能重查");
+            Console.WriteLine("PASS 雪球添加作者：切换账号清除旧自动昵称，保留手填，清空后可再次查询。");
+            account.Text="123459";
+            Click();
+            await Until(()=>Elements<TextBlock>(editor).Any(b=>b.Text.Contains("未配置作者动态计划")));
+            if(backend.Calls!=4 || name.Text!="") throw new Exception("路线不可用时残留旧昵称或重复调用");
+            Click();
+            await Until(()=>name.Text=="合成昵称123459");
+            account.Text="123460";
+            Click();
+            await Until(()=>backend.Calls==6);
+            name.Text="手动填写";
+            backend.Late.TrySetResult();
+            await editor.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            if(name.Text!="手动填写") throw new Exception("延迟回包覆盖手填名称");
+            name.Clear();
+            account.Text="123461";
+            Click();
+            await Until(()=>name.Text=="合成昵称123461");
+            if(backend.Calls!=7) throw new Exception("新账号未能单独重试");
+            Console.WriteLine("PASS 雪球添加作者：计划不可用后允许重试，等待中手填取消旧请求，新账号独立查询。");
+        }
+        finally
+        {
+            backend.Release.TrySetResult();
+            backend.Late.TrySetResult();
+            editor.Close();
+            stop.Cancel();
+            try { await server; } catch(OperationCanceledException) {}
         }
     }
 

@@ -7,7 +7,9 @@ namespace CRS.Plugins.XueqiuWatch.Wpf;
 
 internal sealed partial class WorkerWatchClient
 {
-    private readonly BackgroundPipeClient pipe = new();
+    private readonly BackgroundPipeClient pipe;
+    public WorkerWatchClient() : this(new BackgroundPipeClient()) { }
+    internal WorkerWatchClient(BackgroundPipeClient pipe) => this.pipe = pipe;
     internal PageTrace Trace { get; init; } = new();
     /// <summary>可见行正文预读与用户操作共用 Worker 额度，预读让路，见 <see cref="BackgroundReadPacer"/>。</summary>
     internal BackgroundReadPacer Pacer { get; init; } = new();

@@ -51,6 +51,9 @@ internal sealed class AuthorDetailsEditor : WatchEditor
             Fields.Children.Add(Action("重新查询昵称",()=>Lookup(true)));
             async void Lookup(bool immediate)
             {
+                // 从账号框点击重查会先失焦、再 Click。已发出的同一次查询不能取消重发；
+                // 账号文本变更始终走非立即路径，仍会取消旧账号的查询。
+                if (immediate && request is not null && !delaying) return;
                 request?.Cancel();
                 request=null;
                 if(automatic)
@@ -74,6 +77,7 @@ internal sealed class AuthorDetailsEditor : WatchEditor
                 {
                     lookup.Text="正在核对作者…";
                     if (!immediate) await Task.Delay(650,read.Token);
+                    if (read.IsCancellationRequested || request!=read || manual) return;
                     delaying=false;
                     var reply=await client.AskAsync(new("author-nickname",new(Account:id)),read.Token);
                     if (read.IsCancellationRequested || request!=read || manual) return;
