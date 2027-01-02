@@ -28,6 +28,12 @@ function Invoke-StageProbe([string]$Mode) {
     try { $s.WaitForStatus('Stopped',[TimeSpan]::FromMinutes(3)) } finally { $s.Dispose() }
     if($Mode -eq 'cut'){
         if((Test-Path $result) -or !(Test-Path "$homeDir\cut\pending\target-key\service-key.dpapi") -or (Test-Path "$homeDir\cut\verified")){throw 'Wrong crash boundary.'}
+    }elseif($Mode -eq 'committed-cut'){
+        $ready=Join-Path $homeDir 'restore\verified'
+        if((Test-Path $result) -or (Test-Path "$homeDir\restore\pending") -or
+            !(Test-Path "$ready\receipt.bin" -PathType Leaf) -or !(Test-Path "$ready\target-key\service-key.dpapi" -PathType Leaf)){
+            throw 'Wrong post-commit crash boundary.'
+        }
     }else{
         $message=Get-Content -Raw -LiteralPath $result
         if($message -cne 'PASS'){throw "$Mode failed $message"}
@@ -50,7 +56,17 @@ try {
     Invoke-ScChecked sidtype $name unrestricted
     $serviceSid=([Security.Principal.NTAccount]::new('NT SERVICE',$name)).Translate([Security.Principal.SecurityIdentifier]).Value
     foreach($leaf in 'status','restore','cut','wrong'){Protect-StageDirectory (Join-Path $homeDir $leaf)}
-    foreach($mode in 'wrong','cut','interrupted','stage','verify'){Invoke-StageProbe $mode}
+    foreach($mode in 'wrong','cut','interrupted','committed-cut','verify'){Invoke-StageProbe $mode}
+    # 只移动隔离合成件。缺件时不得补发密钥或重新签发回执。
+    foreach($item in @{'missing-key'='target-key\service-key.dpapi';'missing-receipt'='receipt.bin'}.GetEnumerator()){
+        $path=Join-Path "$homeDir\restore\verified" $item.Value
+        [IO.File]::Move($path,"$path.held")
+        try {
+            Invoke-StageProbe $item.Key
+            if(Test-Path -LiteralPath $path){throw 'Missing recovery evidence was regenerated.'}
+        } finally {[IO.File]::Move("$path.held",$path)}
+    }
+    Invoke-StageProbe verify
 
     # 只在本次新建、独立挂载的 96 MiB 虚拟磁盘上制造空间不足。
     $disk=Join-Path $homeDir 'scratch.vhd'
@@ -69,6 +85,12 @@ try {
         } catch {if(($_.Exception.GetBaseException().HResult -band 65535) -notin 39,112){throw}}
         finally {$file.Dispose()}
         Invoke-StageProbe full
+        # 保留失败目录，在同一虚拟卷释放合成占位文件后，换空目录重试。
+        Remove-Item -LiteralPath 'R:\filler'
+        Protect-StageDirectory 'R:\CRS-Retry'
+        Invoke-StageProbe retry
+        Invoke-StageProbe verify-retry
+        if(Test-Path 'R:\CRS-Stage\verified'){throw 'Failed stage became usable.'}
         Invoke-StageProbe verify
     } finally {Dismount-DiskImage -ImagePath $disk}
 } finally {Invoke-ScChecked delete $name}

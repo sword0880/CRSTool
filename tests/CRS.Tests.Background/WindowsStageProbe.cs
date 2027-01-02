@@ -49,7 +49,8 @@ internal sealed class WindowsStageProbe : ServiceBase
             "cut" or "interrupted" => Path.Combine(home, "cut"),
             "wrong" => Path.Combine(home, "wrong"),
             "full" => @"R:\CRS-Stage",
-            "stage" or "verify" => Path.Combine(home, "restore"),
+            "retry" or "verify-retry" => @"R:\CRS-Retry",
+            "committed-cut" or "missing-key" or "missing-receipt" or "verify" => Path.Combine(home, "restore"),
             _ => throw new ArgumentException()
         };
         try
@@ -66,17 +67,28 @@ internal sealed class WindowsStageProbe : ServiceBase
                     await Verify(target);
                     throw new Exception("中断后错误接受暂存。");
                 }
-                if (mode == "verify")
+                if (mode is "missing-key" or "missing-receipt")
+                {
+                    var path = Path.Combine(root, "verified", mode == "missing-key" ? @"target-key\service-key.dpapi" : "receipt.bin");
+                    try { await Verify(target); }
+                    catch (FileNotFoundException e) when (string.Equals(e.FileName, path, StringComparison.OrdinalIgnoreCase) &&
+                        !Path.Exists(path) && File.Exists(path + ".held")) { return; }
+                    throw new Exception("缺少目标密钥或回执时仍接受暂存。");
+                }
+                var verifying = mode is "verify" or "verify-retry";
+                if (verifying)
                 {
                     try { await Verify(new string('0', 64)); throw new Exception("接受了错误目标版本。"); }
                     catch (CryptographicException) { }
                     try { await Stage(); throw new Exception("允许覆盖暂存。"); }
                     catch (IOException) when (Directory.Exists(Path.Combine(root, "verified"))) { }
                 }
-                var facts = mode == "verify" ? await Verify(target) : await Stage();
-                if (mode is not ("stage" or "verify") || facts is not { TaskPlans: 1, EnabledPlans: 1,
+                var facts = verifying ? await Verify(target) : await Stage();
+                if ((!verifying && mode is not ("committed-cut" or "retry")) || facts is not { TaskPlans: 1, EnabledPlans: 1,
                     BudgetRows: 1, PostLeads: 1, MarketFetches: 1, UnresolvedEvidenceHashes: 0, MarketSourcePolicyRows: 1 })
                     throw new InvalidDataException("合成业务对账不符。");
+                // 目录已提交、调用方还未收到结果。下一进程只能凭原暂存复验。
+                if (mode == "committed-cut") Environment.Exit(74);
             }
             catch (InvalidDataException) when (mode == "interrupted" && Directory.Exists(Path.Combine(root, "pending"))) { }
             catch (CryptographicException) when (mode == "wrong") { }
