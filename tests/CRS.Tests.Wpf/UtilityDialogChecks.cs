@@ -70,9 +70,14 @@ internal static class UtilityDialogChecks
                 vault.IsUnlocked || model.ContinueCommand.CanExecute(null))
                 throw new Exception(state + " 验证入口或敏感内容可见性异常");
             var blue = window.FindResource("BrandWorkspaceActionBrush");
-            if (!action.IsEnabled || !action.IsVisible || !Equals(action.Background, blue) ||
-                WatchEditorChecks.Elements<Button>(window).Count(b => b.IsVisible && b.IsEnabled && Equals(b.Background, blue)) != 1)
-                throw new Exception(state + " 身份验证主操作异常");
+            // 缩放时窗口可能移到鼠标下方。按实际交互状态精确验色，两种蓝色都计入主操作数。
+            var pressed = window.FindResource("BrandWorkspacePressedBrush");
+            var expected = action.IsMouseOver || action.IsPressed ? pressed : blue;
+            var primaryCount = WatchEditorChecks.Elements<Button>(window).Count(b => b.IsVisible && b.IsEnabled &&
+                (Equals(b.Background, blue) || Equals(b.Background, pressed)));
+            if (!action.IsEnabled || !action.IsVisible || !Equals(action.Background, expected) || primaryCount != 1)
+                throw new Exception($"{state} 身份验证主操作异常 Enabled={action.IsEnabled} Visible={action.IsVisible} Hover={action.IsMouseOver} " +
+                    $"Background={action.Background} Expected={expected} Count={primaryCount}");
         });
         if (state == "daily") code.Password = "123456";
         if (password.IsVisible) password.Password = "synthetic";

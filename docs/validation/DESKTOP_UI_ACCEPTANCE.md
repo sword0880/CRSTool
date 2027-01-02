@@ -39,7 +39,7 @@
 - 运行 `--import-dialogs <截图目录>`。用 8 个长文件名检查[重复报表](desktop-ui/research-dialogs/Identical-dpi-96.png)、部分相同和期间重叠三种默认操作、取消和按钮位置，先按内容测高再固定实测高度检查缩放。历史重算测试常用尺寸与 570×420 的[缺少原件](desktop-ui/research-dialogs/missing-dpi-96.png)和原件就绪状态。两窗均留出滚动条间隙。没有导入、重算或保存。
 - [同批对比](desktop-ui/research-dialogs/comparison-dpi-96.png)在 1020×500 和 660×350 打开 100 条合成记录。冻结首列任务编号并保留完整提示，金额前移、右对齐，检查长负数的两位小数、空金额占位、行虚拟化和[末行末列](desktop-ui/research-dialogs/comparison-end.png)的多行差异。
 - 运行 `--utility-dialogs <截图目录>`。[运行日志](desktop-ui/research-dialogs/log-dpi-96.png)使用独立测试管道和 90 条进度，720×500 检查只读、滚动、单一主操作、搜索与清空、取消会话自动关闭。关闭按钮支持取消语义。[截图选区](desktop-ui/research-dialogs/selection-dpi-96.png)使用生成色块，在 420×320 注入选区坐标，检查过小选区、反向越界、确认状态和尺寸变化清除选区。未捕获桌面或发送附件。
-- 保险库在 480×500 使用内存模拟服务测试首次设置、[日常验证码](desktop-ui/research-dialogs/vault-daily-dpi-96.png)、Windows Hello 和[主密码恢复](desktop-ui/research-dialogs/vault-recovery-dpi-96.png)四个入口。恢复主操作、提示与背景使用共享资源。首次创建前及等待主密码时隐藏未就绪的验证区，模拟创建后验证码入口出现且仍须完成验证。检查每种状态只有一个可用蓝色主操作、日常不显示目录或主密码、锁定清除临时输入。截图在模拟输入前生成。没有访问真实保险库、系统认证或备份。
+- 保险库在 480×500 使用内存模拟服务测试首次设置、[日常验证码](desktop-ui/research-dialogs/vault-daily-dpi-96.png)、Windows Hello 和[主密码恢复](desktop-ui/research-dialogs/vault-recovery-dpi-96.png)四个入口。恢复主操作、提示与背景使用共享资源。首次创建前及等待主密码时隐藏未就绪的验证区，模拟创建后验证码入口出现且仍须完成验证。检查每种状态只有一个可用蓝色主操作、日常不显示目录或主密码、锁定清除临时输入。缩放使窗口移至鼠标下方时，复现[日常验证按钮悬停](desktop-ui/research-dialogs/vault-daily-hover.png)被误判为零个主操作。现按交互状态匹配指定色，常态蓝和悬停深蓝合计必须恰好一个。截图在模拟输入前生成。没有访问真实保险库、系统认证或备份。
 - 默认 WPF 回归通过。真实多屏、系统高对比度、完整键盘、读屏、真实权限和插件带数据的子状态继续待核。
 
 ## 按钮语义与市场研究
