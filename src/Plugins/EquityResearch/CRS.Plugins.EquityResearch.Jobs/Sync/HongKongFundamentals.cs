@@ -88,7 +88,7 @@ internal static class HongKongFundamentals
 
     /// <summary>港股有结构化金额。只计已实施、港币或报告币种明确的现金分红；预案和日期缺失的不参与。</summary>
     public static (DateOnly Ex, decimal Cash, string Currency)[] Paid(FutuDividend[] rows, DateOnly asOf) =>
-        rows.Where(r => r.Process is null or "" or "Implementation" && r.PerShare is > 0 && r.Currency is { Length: > 0 })
+        rows.Where(r => r.Process == "Implementation" && r.PerShare is > 0 && !string.IsNullOrWhiteSpace(r.Currency))
             .Select(r => (Ex: Date(r.ExDate), Cash: r.PerShare!.Value, Currency: r.Currency!))
             .Where(r => r.Ex is { } ex && ex <= asOf).Select(r => (r.Ex!.Value, r.Cash, r.Currency))
             .DistinctBy(r => (r.Item1, r.Cash, r.Currency)).OrderByDescending(r => r.Item1).ToArray();

@@ -34,15 +34,27 @@ internal static class HongKongRules
 
         // H8 连续分红：近 3 个完整自然年每年至少一次已实施现金除息。
         var exYears = paid.Select(p => p.Ex.Year).ToHashSet();
-        var h8 = facts.Dividends.Length == 0 ? (bool?)null : Enumerable.Range(Y - 2, 3).All(exYears.Contains);
-        rules.Add(new("H8", Test(h8), exYears.Count(y => y >= Y - 2 && y <= Y),
-            h8 == false ? $"{Y - 2}–{Y} 年存在无现金除息的年份" : "近 3 个完整自然年每年均有现金除息"));
+        var incomplete = facts.Dividends.Length == 0 || facts.Dividends.Any(d =>
+        {
+            if (d.Process == "Plan" || d.PerShare == 0) return false;
+            if (HongKongFundamentals.Date(d.ExDate) is not { } date) return true;
+            return date.Year >= Y - 2 && date.Year <= Y &&
+                (d.Process != "Implementation" || d.PerShare is null or < 0 || string.IsNullOrWhiteSpace(d.Currency));
+        });
+        var count = exYears.Count(y => y >= Y - 2 && y <= Y);
+        bool? h8 = count == 3 ? true : incomplete ? null : false;
+        rules.Add(new("H8", Test(h8), h8 is null ? null : count, h8 switch
+        {
+            true => "近 3 个完整自然年每年均有现金除息",
+            false => $"{Y - 2}–{Y} 年存在无现金除息的年份",
+            null => "缺少完整的已实施现金除息记录，待核对"
+        }));
 
         // H9 盈利：最近年报 ROE > 0，缺 ROE 时用归母利润 > 0。
         var roe = last?.Roe;
         var h9 = roe is not null ? roe > 0 : last?.ParentProfit is { } p0 ? p0 > 0 : (bool?)null;
         rules.Add(new("H9", Test(h9), roe,
-            last is null ? "无截止日前年报" : roe is not null ? $"{last.Year} 年 ROE > 0" :
+            last is null ? "无截止日前年报" : roe is not null ? $"{last.Year} 年 ROE {(roe > 0 ? "为正" : "不为正")}" :
             h9 is null ? $"{last.Year} 年缺 ROE 和归母利润" : $"{last.Year} 年缺 ROE，按归母利润{(h9 == true ? "为正" : "不为正")}判断"));
         if (h9 is not null) automated.Add(CheckItem.Profitability);
 
@@ -52,7 +64,7 @@ internal static class HongKongRules
         else
         {
             var ok = three.All(y => y is { OperatingCashFlow: not null, Capex: not null, DividendsPaid: not null }) &&
-                three.Select(y => y!.Currency).Distinct().Count() == 1;
+                !string.IsNullOrWhiteSpace(three[0]!.Currency) && three.Select(y => y!.Currency).Distinct().Count() == 1;
             decimal? free = ok ? three.Sum(y => y!.OperatingCashFlow!.Value - y.Capex!.Value) : null;
             decimal? cash = ok ? three.Sum(y => y!.DividendsPaid!.Value) : null;
             rules.Add(new("H10", Test(free is null ? null : free >= cash), free is null ? null : free - cash,
@@ -67,8 +79,9 @@ internal static class HongKongRules
 
         // H12 应收增速 − 营收增速 ≤ 20 个百分点，非金融。
         var prev = last is null ? null : Of(last.Year - 1);
-        decimal? gap = !financial && last is { Receivables: { } r1, Revenue: { } v1 } && prev is { Receivables: > 0, Revenue: > 0 } &&
-            last.Currency == prev.Currency ? (r1 / prev.Receivables!.Value - 1) - (v1 / prev.Revenue!.Value - 1) : null;
+        var comparable = !string.IsNullOrWhiteSpace(last?.Currency) && last.Currency == prev?.Currency;
+        decimal? gap = !financial && comparable && last is { Receivables: { } r1, Revenue: { } v1 } && prev is { Receivables: > 0, Revenue: > 0 }
+            ? (r1 / prev.Receivables!.Value - 1) - (v1 / prev.Revenue!.Value - 1) : null;
         rules.Add(financial ? new("H12", Outcome.NotApplicable, null, "金融股不适用")
             : new("H12", Test(gap is null ? null : gap <= MaxReceivableGap), gap,
                 gap is null ? "缺少连续两年应收或营收" : "应收增速减营收增速 ≤ 20 个百分点"));
@@ -78,13 +91,15 @@ internal static class HongKongRules
         if (financial) rules.Add(new("H13", Outcome.NotApplicable, null, "金融股不适用"));
         else
         {
-            decimal? goodwill = last is { Equity: > 0 } ? (last.Goodwill ?? 0) / last.Equity!.Value : null;
-            // 富途只列有余额的科目，商誉缺省按 0；归母权益缺失时整项待核。
-            decimal? stock = last is { Inventory: { } i1, Revenue: { } v2 } && prev is { Inventory: > 0, Revenue: > 0 } && last.Currency == prev.Currency
+            decimal? goodwill = last is { Equity: > 0 } ? last.Goodwill / last.Equity : null;
+            decimal? stock = comparable && last is { Inventory: { } i1, Revenue: { } v2 } && prev is { Inventory: > 0, Revenue: > 0 }
                 ? (i1 / prev.Inventory!.Value - 1) - (v2 / prev.Revenue!.Value - 1) : null;
-            bool? ok = goodwill is null ? null : goodwill <= MaxGoodwill && (stock is null || stock <= MaxInventoryGap);
-            rules.Add(new("H13", Test(ok), goodwill, goodwill is null ? "缺少归母权益" :
-                $"商誉占归母权益 {goodwill:P1}" + (stock is null ? "，存货待核" : $"，存货增速差 {stock * 100:0.#} 个百分点")));
+            // 任一已有证据超限即可判失败。两项都有证据才允许通过，缺失项单独留给人工。
+            bool? ok = goodwill > MaxGoodwill || stock > MaxInventoryGap ? false :
+                goodwill is not null && stock is not null ? true : null;
+            var goodwillText = goodwill is null ? "商誉或归母权益待核" : $"商誉占归母权益 {goodwill:P1}";
+            rules.Add(new("H13", Test(ok), goodwill, goodwillText +
+                (stock is null ? "，存货增速差待核" : $"，存货增速差 {stock * 100:0.#} 个百分点")));
             if (goodwill is not null) automated.Add(CheckItem.Goodwill);
             if (stock is not null) automated.Add(CheckItem.Inventory);
         }
@@ -95,7 +110,7 @@ internal static class HongKongRules
         var currency = epsYears.FirstOrDefault()?.Currency;
         decimal? payout = null;
         string reason;
-        if (cashYears.Length == 0 || epsYears.Any(y => y?.Eps is null)) reason = "缺少三年分红或对应 EPS";
+        if (incomplete || cashYears.Length == 0 || epsYears.Any(y => y?.Eps is null)) reason = "缺少三年分红或对应 EPS";
         else if (cashYears.Any(p => p.Currency != currency) || epsYears.Any(y => y!.Currency != currency))
             reason = $"派息币种与报表币种（{currency}）不一致，未换算，人工核对";
         else
@@ -112,7 +127,8 @@ internal static class HongKongRules
         // 这样不需要把港币股价和人民币 EPS 换算到同一币种。仅标记周期复核，不淘汰。
         var five = years.Take(5).ToArray();
         decimal? trough = null;
-        if (five.Length == 5 && five.All(y => y.Eps is not null) && five.Select(y => y.Currency).Distinct().Count() == 1 &&
+        if (five.Length == 5 && five[0].Year - five[^1].Year == 4 && five.Select(y => y.Year).Distinct().Count() == 5 &&
+            five.All(y => y.Eps is not null) && !string.IsNullOrWhiteSpace(last?.Currency) && five.All(y => y.Currency == last.Currency) &&
             last?.Eps is > 0 && quoteYield is > 0)
             trough = Math.Max(0, five.Min(y => y.Eps!.Value)) / last.Eps!.Value * quoteYield.Value;
         var cycle = trough is null ? false : trough < TroughYieldFlag || five.Min(y => y.Eps!.Value) <= 0;

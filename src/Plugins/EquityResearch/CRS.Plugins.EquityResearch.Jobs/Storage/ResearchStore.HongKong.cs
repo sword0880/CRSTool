@@ -21,7 +21,7 @@ internal sealed partial class ResearchStore
     // 升级时仅为最近一次有效港股初筛补建组合。保留原始输入、证据、人工结论和批次编号。
     private void InitializeHongKongPortfolio()
     {
-        if (LatestPortfolio(true) is not null || ReadHongKong()?.Run is not { RuleVersion: "hk-value-v1" or HongKongRuleVersion,
+        if (LatestPortfolio(true) is not null || ReadHongKong()?.Run is not { RuleVersion: "hk-value-v1" or "hk-value-v2" or HongKongRuleVersion,
             PortfolioBuilt: false, PreviewReason: null } run) return;
         var ranked = ReadRows(run.RunId, new(RowScope.Eligible), 0, HongKongParameters.PortfolioSize);
         if (ranked.Total != run.Eligible || ranked.Rows.Where((row, index) => row.Rank != index + 1 ||
@@ -52,7 +52,7 @@ internal sealed partial class ResearchStore
         return built;
     }
 
-    internal const string HongKongRuleVersion = "hk-value-v2";
+    internal const string HongKongRuleVersion = "hk-value-v3";
 
     // ---- 港股年报与分红缓存 ----
 

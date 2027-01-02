@@ -343,6 +343,32 @@ internal static class Checks
         Check(Rule(HongKongRules.Evaluate(HongKongSample(receivableGap: 0.30m), asOf, 0.06m), "H12").Outcome == Outcome.Fail &&
             Rule(HongKongRules.Evaluate(HongKongSample(receivableGap: 0.15m), asOf, 0.06m), "H12").Outcome == Outcome.Pass, "应收增速差超过 20 个百分点才不通过");
         Check(Rule(HongKongRules.Evaluate(HongKongSample(goodwill: 200m), asOf, 0.06m), "H13").Outcome == Outcome.Fail, "商誉占权益 40% 不通过");
+        var sample = HongKongSample();
+        HongKongRules.Result EvaluateYears(Func<HongKongYear, HongKongYear> change) =>
+            HongKongRules.Evaluate(sample with { Years = sample.Years.Select(change).ToArray() }, asOf, 0.06m);
+        var unknownGoodwill = EvaluateYears(y => y with { Goodwill = null });
+        var unknownInventory = EvaluateYears(y => y with { Inventory = null });
+        Check(Rule(unknownGoodwill, "H13") is { Outcome: Outcome.Missing, Value: null } &&
+            !unknownGoodwill.Automated.Contains(CheckItem.Goodwill) && unknownGoodwill.Automated.Contains(CheckItem.Inventory),
+            "商誉缺失不能按零通过，保留商誉人工核对");
+        Check(Rule(unknownInventory, "H13").Outcome == Outcome.Missing &&
+            !unknownInventory.Automated.Contains(CheckItem.Inventory) && unknownInventory.Automated.Contains(CheckItem.Goodwill),
+            "存货缺失不能通过，保留存货人工核对");
+        Check(Rule(EvaluateYears(y => y with { Goodwill = 0 }), "H13").Outcome == Outcome.Pass &&
+            Rule(EvaluateYears(y => y with { Goodwill = 200m, Inventory = null }), "H13").Outcome == Outcome.Fail &&
+            Rule(EvaluateYears(y => y with { Goodwill = null, Inventory = y.Year == 2026 ? 1000 : 10 }), "H13").Outcome == Outcome.Fail,
+            "明确零商誉有效，已知任一超限不能被另一项缺失掩盖");
+        var noCurrency = EvaluateYears(y => y with { Currency = null });
+        Check(new[] { "H10", "H12", "H13", "H14", "H15" }.All(id => Rule(noCurrency, id).Outcome == Outcome.Missing),
+            "币种全部缺失不能当作同币种比较");
+        var discontinuous = sample with { Years = sample.Years.Where(y => y.Year != 2023).ToArray() };
+        Check(Rule(HongKongRules.Evaluate(discontinuous, asOf, 0.06m), "H15").Outcome == Outcome.Missing,
+            "五年 EPS 中间缺年不能向前拼接");
+        var partialDividend = sample with { Dividends = sample.Dividends.Select(d =>
+            d.ExDate == "2025/06/10" ? d with { PerShare = null } : d).ToArray() };
+        var partial = HongKongRules.Evaluate(partialDividend, asOf, 0.06m);
+        Check(Rule(partial, "H8").Outcome == Outcome.Missing && Rule(partial, "H14").Outcome == Outcome.Missing &&
+            !partial.Automated.Contains(CheckItem.Payout), "分红金额缺失不等于未分红，不能用残缺分子推算派息率");
         var cyclic = HongKongRules.Evaluate(HongKongSample(low: 0.4m), asOf, 0.06m);
         Check(Rule(cyclic, "H15").Outcome == Outcome.Flag && cyclic.Cycle && Rule(cyclic, "H15").Value == 0.024m, "最低 EPS 0.4 ÷ 1 × 6% = 2.4%，标记周期复核");
         var gap = HongKongSample() with { Dividends = HongKongSample().Dividends.Where(d => d.ExDate != "2025/06/10").ToArray() };
@@ -604,7 +630,7 @@ internal static class Checks
             is { Reviewed: 1, Concerns: 1 }, "检查进度随清单返回");
         Check(Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, hk.RunId,
             Filter: new(RowScope.All, Search: "样本1501"))), default)).Data is { Total: 1 }, "按港股名称跨页查询");
-        Check(hk.RuleVersion == "hk-value-v2" && first.Automated is null &&
+        Check(hk.RuleVersion == "hk-value-v3" && first.Automated is null &&
             Reply<Evidence>(await query.QueryAsync(Request(new(Operation.GetSecurity, hk.RunId, first.Code)), default)).Data!
                 .Rules.Where(r => r.RuleId.Length == 3 || r.RuleId[1] > '7').All(r => r.Outcome == Outcome.NotCollected),
             "未同步财报时 H8–H15 标为未采集，不影响行情初筛");
@@ -621,6 +647,13 @@ internal static class Checks
         var hkExcluded = Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, screened.RunId,
             Filter: new(RowScope.Excluded, FailedRule: "H14"))), default)).Data!;
         Check(hkExcluded.Total == 1 && hkExcluded.Rows[0].Code == "HK.00006" && hkExcluded.Rows[0].Reason!.Contains("H14"), "按 H 规则过滤淘汰股");
+        var missing = Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, screened.RunId,
+            Filter: new(RowScope.Eligible, Search: "HK.00007"))), default)).Data!.Rows.Single();
+        var missingCard = Reply<Evidence>(await query.QueryAsync(Request(new(Operation.GetSecurity, screened.RunId, missing.Code)), default)).Data!;
+        Check(missing.Reason!.Contains("财报缺 1 项") && missing.Automated is { } done &&
+            !done.Contains(CheckItem.Goodwill) && done.Contains(CheckItem.Inventory) &&
+            missingCard.Rules.Single(r => r.RuleId == "H13") is { Outcome: Outcome.Missing, Value: null },
+            "财报缺商誉时保留入选和人工复核，清单及证据卡均不得宣称通过");
         var passed = Reply<RowPage>(await query.QueryAsync(Request(new(Operation.GetRows, screened.RunId)), default)).Data!.Rows[0];
         Check(passed.Automated is { Length: > 0 } auto && auto.Contains(CheckItem.Payout) && passed.Payout == 0.6m, "入选股带回自动判定项和派息率");
         before = context.Calls.Count;
@@ -748,6 +781,11 @@ internal sealed class FakeGateway(string directory) : IBackgroundHostContext, IB
         {
             // HK.00006 每股派息 0.4，派息率 40%，其余 0.6。
             var (reports, dividends) = Checks.HongKongRaw(dps: request.Codes[0] == "HK.00006" ? 0.4m : 0.6m);
+            if (request.Codes[0] == "HK.00007" && request.Tag == "balance")
+                reports["balance"] = reports["balance"].Select(r => r with
+                {
+                    Items = r.Items.Where(item => item.Name != "Goodwill").ToArray()
+                }).ToArray();
             object body = request.Tag == "dividends" ? dividends : reports[request.Tag!];
             return Task.FromResult(new FinancialDataReply("Ok", JsonSerializer.SerializeToUtf8Bytes(body)));
         }

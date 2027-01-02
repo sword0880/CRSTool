@@ -474,7 +474,7 @@ Worker 2.0.56 事务已提交，发行清单和插件索引指纹与构建证据
 
 **Worker。** 新数据集 `hk-fundamentals`，只授权研究插件。每次请求一只 `HK.xxxxx`，`Tag` 取 `income`、`balance`、`cashflow`、`indicators` 或 `dividends`，分别对应[财务报表](https://open.futunn.com/zh-cn/api/quote/fundamentals/statements)的 `statement_type` 1–4（`financial_type=7` 年报，`limit=6`）和[分红派息](https://open.futunn.com/zh-cn/api/quote/fundamentals/dividends)。查询串参与签名。回复只投影财年、币种、准则、审计意见、报表结构、字段编号、英文名、数值和分红日期。富途返回 `-10 no_data` 或 `-7` 时回复空数组。共用 FUTU 来源预算和凭据版本保护。管理员可用 `CRS.Tests.Background --financial-dataset-worker hk-fundamentals HK.00700 income` 查看字段名和样本值，不回传整份数据。
 
-**插件。** 新任务 `sync-hk-fundamentals`（“同步港股年报与分红并复筛”），默认关闭。它读取最近一次港股行情批次，只对 H1–H5 全部通过的证券取数，每只 5 个请求，30 天内不重复请求。单轮满 10 分钟在证券之间让出任务槽；限流延后 30 分钟，无权限返回 `AccessBlocked`，旧 Worker 返回 `Rejected`。取完后用同一份行情重新生成批次，规则版本 `hk-value-v2`。事实缓存在加密表 `hk_fundamental`，随批次压缩冻结；之后 `screen-hk` 重新同步行情时直接沿用。
+**插件。** 新任务 `sync-hk-fundamentals`（“同步港股年报与分红并复筛”），默认关闭。它读取最近一次港股行情批次，只对 H1–H5 全部通过的证券取数，每只 5 个请求，30 天内不重复请求。单轮满 10 分钟在证券之间让出任务槽；限流延后 30 分钟，无权限返回 `AccessBlocked`，旧 Worker 返回 `Rejected`。取完后用同一份行情重新生成批次，新批次规则版本 `hk-value-v3`，原 v1/v2 批次保留原证据与版本。事实缓存在加密表 `hk_fundamental`，随批次压缩冻结；之后 `screen-hk` 重新同步行情时直接沿用。
 
 | 规则 | 口径 | 结论 |
 |---|---|---|
@@ -495,6 +495,12 @@ Worker 2.0.56 事务已提交，发行清单和插件索引指纹与构建证据
 - 顺带修复：港股模式可以按 H 规则过滤淘汰股；运行按钮遇到已在执行或等待重试的同名任务时，不再提示“已提交”。
 
 **测试。** `--financial-data` 覆盖新数据集的签名、参数校验、授权、投影和空数据。`CRS.Tests.EquityResearch.Jobs` 覆盖各规则的通过与不通过、金融股门槛、币种不一致、预案和未来除息、30 天缓存、复筛淘汰和 H 规则过滤。`CRS.Tests.EquityResearch.Wpf` 覆盖港股规则过滤、人工检查项的隐藏和重复运行时的提示。`Verify-ProjectGraph` 通过。
+
+### 港股字段缺口复核
+
+2027-01-02，`hk-value-v3` 修复非金融股 H13 将缺失商誉当作零、缺存货仍按通过处理的问题。商誉和存货各自需要证据，明确的零商誉有效。已知任一项超限仍不通过，两项均达标才通过。缺项单独留给人工核对。H8 与 H14 只使用实施状态明确的记录，窗口内现金除息资料不完整时不按零补齐。H10、H12、H13 存货增速及 H15 的同币种比较不能靠空币种相等成立。H15 使用连续五个财年，缺年不能用更早年份凑足。原有门槛、金融股适用范围及历史批次保持不变。
+
+本机 Release `CRS.Tests.EquityResearch.Jobs` 全套通过。合成网关缺商誉反例经年报投影、复筛、保存、清单和证据卡读回，仍入选，显示缺 1 项，商誉留人工，存货已有结论。覆盖单项超限、明确零、币种缺失、EPS 缺年、派息金额缺失及缓存复用。没有调用真实来源或更改安装版本。真实字段映射、实际披露时点与历史可得性仍待原件及授权来源核验。
 
 **部署由用户自行完成。** 需要发布新版 Worker（含新数据集和选股插件），然后：
 
