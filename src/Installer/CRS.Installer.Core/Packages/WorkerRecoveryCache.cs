@@ -53,7 +53,14 @@ public sealed class WorkerRecoveryCache(string root, Func<string, string, bool>?
         var name = digest.ToUpperInvariant();
         UpgradeFiles.RejectLinks(Root);
         if (!trusted(Root, true)) return false;
-        foreach (var staging in Directory.EnumerateDirectories(Root, StagingPrefix + "*")) Discard(staging);
+        foreach (var staging in Directory.EnumerateDirectories(Root, StagingPrefix + "*"))
+        {
+            // 仅回收本缓存使用的 GUID 暂存名，保留同前缀的未知目录。
+            var leaf = Path.GetFileName(staging);
+            if (leaf.Length == StagingPrefix.Length + 32 && leaf.StartsWith(StagingPrefix, StringComparison.Ordinal) &&
+                Guid.TryParseExact(leaf.AsSpan(StagingPrefix.Length), "N", out var id) && leaf == StagingPrefix + id.ToString("N"))
+                Discard(staging);
+        }
         var target = UpgradeFiles.Child(Root, name);
         // A verified entry is independent of the source, which may since have been damaged.
         if (Directory.Exists(target) && await VerifyAsync(target, name, ct) is not null) return true;

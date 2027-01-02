@@ -18,6 +18,11 @@ if (args.Length == 3 && args[0] == "--rollback-crash-child")
     await UpgradeExecutionChecks.RunRollbackCrashChildAsync(args[1], args[2]);
     return;
 }
+if (args is ["--cache-crash-child", var testId])
+{
+    await RecoveryCacheChecks.CrashBeforeCommitAsync(Guid.ParseExact(testId, "N"));
+    return;
+}
 if (args.Length == 2 && args[0] == "--lease-crash-child")
 {
     using var lease = OwnedStagingDirectory.Create(args[1]);

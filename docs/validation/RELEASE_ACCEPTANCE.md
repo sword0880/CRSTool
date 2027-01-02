@@ -5,6 +5,10 @@ Windows Worker 升级前的重启文件冲突及插件运行程序缺失处置�
 > **公开产品验收为 No-Go / ReleaseApproved=false。**
 > 以下日期、具体版本与当时的工作流参数用于追溯。请按[自动版本准备与发布](../deployment/RELEASE_VERSION_MANAGEMENT.md)执行本次发行，并按[独立打包方案](../architecture/DESKTOP_PLUGIN_PACKAGING_PLAN.md)检查桌面宿主与插件。最近的[本机复测](CRS_LOCAL_VALIDATION_20261228.md)仅覆盖对应环境。
 
+## Worker 恢复缓存提交前中断
+
+2027-01-02，本机 Release 安装器 `--recovery-cache-checks` 通过 14 组。新测试在合成包文件已刷盘且复验通过、目录改名之前令子进程退出（73）。重新打开缓存后，按版本或精确摘要均找不到未提交的新包，旧包可用。重试前插入同前缀的无关目录，修复前复现误删。清理现在只识别 `.staging-` 加 32 位小写 GUID 的暂存名。重试回收中断暂存、保留无关目录和文件，两代清单均通过。此测试不改变安装版保留策略，进程中断不能证明物理断电后磁盘写入顺序。
+
 ## Worker 恢复缓存空间保护
 
 2027-01-02，`dotnet run --project tests/CRS.Tests.Installer -c Release -- --recovery-cache-checks` 通过 13 组。新场景先存上代，再让两项硬链接均失败，模拟复制后会差 1 字节侵入 1 GiB 预留。修复前测试失败。现在累计扣减回退复制开销，复制前复核可用空间，暂存校验后再检查剩余空间。另在提交前模拟可用空间骤降。两条失败路径均保留可用上代，没有残留暂存或提交新代。恢复到足额后重试成功。

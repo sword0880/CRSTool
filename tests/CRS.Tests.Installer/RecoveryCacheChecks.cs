@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using CRS.Installer.Core.Diagnostics;
 using CRS.Installer.Core.Packages;
@@ -92,6 +93,8 @@ internal static class RecoveryCacheChecks
             await fallback.FindAsync("2.0.5", newPackage.Digest) is not null, "空间恢复后复制重试未成功");
         passed++;
 
+        await InterruptedStoreAsync(root, oldPackage, newPackage);
+        passed++;
         passed += await RefreshAsync(dir, oldPackage, newPackage);
         passed += await ResolveAsync(dir, oldPackage);
         passed += await RepairAsync(dir);
@@ -216,6 +219,53 @@ internal static class RecoveryCacheChecks
     {
         try { await action(); return false; }
         catch (HttpRequestException) { return true; }
+    }
+
+    public static async Task CrashBeforeCommitAsync(Guid testId)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "CRS-Installer-Tests-" + testId.ToString("N"), "crash-cache");
+        var source = Path.Combine(root, "new");
+        var cache = new WorkerRecoveryCache(Path.Combine(root, "cache"), availableBytes: path =>
+        {
+            // 第二次查询空间时所有文件已经刷盘且通过复验，目录还未改名。
+            if (Directory.EnumerateDirectories(path, ".staging-*").Any()) Environment.Exit(73);
+            return long.MaxValue;
+        });
+        await cache.StoreAsync(source, UpgradeFiles.Hash(Path.Combine(source, "release.json")));
+        throw new InvalidOperationException("未到达恢复缓存提交前断点。");
+    }
+
+    private static async Task InterruptedStoreAsync(string root, (string Directory, string Digest) oldPackage,
+        (string Directory, string Digest) newPackage)
+    {
+        var dir = Path.Combine(root, "crash-cache");
+        var cacheRoot = Path.Combine(dir, "cache");
+        Copy(newPackage.Directory, Path.Combine(dir, "new"));
+        Check(await new WorkerRecoveryCache(cacheRoot).StoreAsync(oldPackage.Directory, oldPackage.Digest),
+            "中断前未缓存旧版。");
+        var host = Environment.ProcessPath ?? throw new InvalidOperationException("找不到测试宿主。");
+        var start = new ProcessStartInfo(host) { UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(typeof(RecoveryCacheChecks).Assembly.Location);
+        start.ArgumentList.Add("--cache-crash-child");
+        start.ArgumentList.Add(Path.GetFileName(root)["CRS-Installer-Tests-".Length..]);
+        using var child = Process.Start(start) ?? throw new InvalidOperationException("无法启动中断测试。");
+        try { await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(45)); }
+        finally { if (!child.HasExited) { child.Kill(); await child.WaitForExitAsync(); } }
+        Check(child.ExitCode == 73, "子进程未在提交前退出。");
+        var pending = Directory.EnumerateDirectories(cacheRoot, ".staging-*").Single();
+        var reopened = new WorkerRecoveryCache(cacheRoot);
+        Check((await new WorkerPackageVerifier().VerifyAsync(pending, newPackage.Digest)).IsValid &&
+            await reopened.FindAsync("2.0.5", newPackage.Digest) is null && await reopened.FindAsync("2.0.5", null) is null &&
+            await reopened.FindAsync("2.0.4", oldPackage.Digest) is not null, "重启后误认暂存或丢失旧版。");
+
+        var unknown = Directory.CreateDirectory(Path.Combine(cacheRoot, ".staging-manual")).FullName;
+        var marker = Path.Combine(unknown, "keep.txt");
+        File.WriteAllText(marker, "keep");
+        Check(await reopened.StoreAsync(newPackage.Directory, newPackage.Digest) && !Directory.Exists(pending) &&
+            await reopened.FindAsync("2.0.5", newPackage.Digest) is not null &&
+            await reopened.FindAsync("2.0.4", oldPackage.Digest) is not null, "中断后重试失败。");
+        Check(File.Exists(marker) && File.ReadAllText(marker) == "keep", "重试误删了仅前缀相同的未知目录。");
     }
 
     private static (string Directory, string Digest) Package(string root, string version, string content, bool development = false)
