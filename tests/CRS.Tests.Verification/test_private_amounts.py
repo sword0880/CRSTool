@@ -8,6 +8,75 @@ from tempfile import TemporaryDirectory
 from private_amounts import D, Statement, Trade, fifo, futu_files, compare, ibkr_reconciliations, position_differences
 
 
+class FutuIncomeScope(unittest.TestCase):
+    def setUp(self):
+        self.raw = Statement(2024)
+        self.raw.periods = [["20240101", "20241231"]]
+        self.raw.income = [("USD", D(5), D(0))]
+        self.raw.income_sources = [("1", "证券")]
+        self.raw.current_accounts["1", "证券"].add("FUTU:12345")
+        self.row = dict(Account="FUTU:12345", Year=2024, Currency="USD", Dividend=5, Interest=0)
+        self.actual = dict(Broker="FUTU", Issues=[], Complete=False, splitMatches=0, EstimatedTopUpCny=None,
+                           Details=dict(Trades=[], Matches=[], Lots=[], Income=[self.row], Withholding=[],
+                                        Rates=[dict(Currency="USD", Value=1, SourceConfirmed=True, Provisional=False)],
+                                        Estimated=None, CanCarry=False),
+                           Summary=dict(DividendCny=5, InterestCny=0, GainCny=0, DividendInterestTax=1,
+                                        GainTax=0, ForeignCredit=0, SupplementTax=1, EstimatedTopUpCny=None))
+
+    def differences(self):
+        return compare(self.raw, self.actual)["differences"]
+
+    def test_equal_amount_wrong_account(self):
+        self.assertEqual(self.differences(), {})
+        self.row["Account"] = "FUTU:54321"
+        self.assertIn("income", self.differences())
+
+    def test_missing_different_owner_or_ambiguous(self):
+        self.raw.accounts.add("FUTU:12345")  # 历史账户集合不能代替本年证据
+        for source in [("2", "证券"), ("1", "其他")]:
+            with patch.object(self.raw, "income_sources", [source]), self.assertRaises(ValueError):
+                self.differences()
+        self.raw.current_accounts["1", "证券"].add("FUTU:54321")
+        with self.assertRaises(ValueError):
+            self.differences()
+
+    def test_workbook_owner_and_embedded_suffix(self):
+        raw = Statement(2024)
+        income = Mock()
+        income.worksheets = [None, Mock(values=[
+            ("牛牛号", "年份", "账户名称", "全年股息", "全年利息", "全年其他收入", "币种"),
+            ("1", 2024, "證券", 5, 0, 0, "USD")])]
+        with patch("private_amounts.openpyxl.load_workbook", return_value=income):
+            raw.income_report(Path("income.xlsx"))
+        for owner, suffix, valid in [(1, "2345", True), (2, "2345", False), (1, "9876", False)]:
+            book = Mock()
+            book.worksheets = [Mock(title=name, values=[()]) for name in
+                               ("账户信息", "持仓总览", "", "交易流水", "资产进出", "资金进出")]
+            book.worksheets[0].values = [("姓名", "牛牛号", "账户号码", "账户名称", "年份"),
+                                         ("示例", owner, "12345", f"证（{suffix}）券", 2024)]
+            sample = Statement(2024)
+            sample.income, sample.income_sources = raw.income, raw.income_sources
+            with patch("private_amounts.openpyxl.load_workbook", return_value=book), patch(
+                    "private_amounts.digest", return_value="synthetic"):
+                sample.futu(Path("2024.xlsx"))
+            if valid:
+                self.assertEqual(list(sample.futu_income_rows()), [(2024, "FUTU:12345", "USD", 5, 0)])
+            else:
+                with self.assertRaises(ValueError):
+                    list(sample.futu_income_rows())
+
+    def test_pdf_requires_both_warnings_and_separate_account(self):
+        self.raw.income_sources = [None]
+        warnings = ["INCOME_ACCOUNT_UNCONFIRMED", "INCOME_YEAR_UNCONFIRMED"]
+        self.actual["Issues"] = warnings
+        self.assertIn("incomeScope", self.differences())
+        self.row["Account"] = "FUTU:INCOME:1:DEMO"
+        self.assertEqual(self.differences(), {})
+        for warning in warnings:
+            self.actual["Issues"] = [warning]
+            self.assertIn("incomeScope", self.differences())
+
+
 class AnnualBoundary(unittest.TestCase):
     def setUp(self):
         self.old, self.current = Statement(2025), Statement(2026)

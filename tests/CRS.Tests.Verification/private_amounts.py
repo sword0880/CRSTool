@@ -53,9 +53,21 @@ class Trade:
         return self.id, self.day, *self.key, self.side, self.qty, self.gross, self.fee, self.net
 
 
-def label(text):
+def label(text, account=None):
     text = unicodedata.normalize("NFKC", text).upper().translate(str.maketrans("證綜帳戶資", "证综账户资"))
-    return re.sub(r"\s|\(\d{4}\)", "", text).replace("孖展", "融资").replace("A股通账户", "A股通融资账户")
+    text = re.sub(r"\s", "", text).replace("孖展", "融资")
+    # 只消去交易表账户号码能证实的尾号，收入表上不明的尾号不能忽略。
+    if account and re.search(r"[0-9]{4}$", account):
+        text = text.replace(f"({account[-4:]})", "", 1)
+    if not text:
+        raise ValueError("账户名称为空")
+    return "A股通融资账户" if text == "A股通账户" else text
+
+
+def owner_id(value):
+    if value is None or not str(value).strip():
+        raise ValueError("富途缺少客户标识")
+    return str(value).strip()
 
 
 class Statement:
@@ -73,6 +85,8 @@ class Statement:
         self.accounts = set()
         self.account_labels = []
         self.income_labels = set()
+        self.current_accounts = defaultdict(set)
+        self.income_sources = []
         self.begin = defaultdict(Counter)
         self.end = defaultdict(Counter)
         self.fx = []
@@ -171,6 +185,8 @@ class Statement:
                 raise ValueError("表头不兼容")
             return list(sheet.values)[1:]
 
+        if next(iter(book.worksheets[0].values))[1:5] != ("牛牛号", "账户号码", "账户名称", "年份"):
+            raise ValueError("账户表头变化")
         accounts = rows(0, "账户信息")
         years = {int(r[4]) for r in accounts}
         if len(years) != 1 or years != {int(path.name[:4])}:
@@ -180,7 +196,11 @@ class Statement:
         new = {"FUTU:" + str(r[2]) for r in accounts} - self.accounts
         self.accounts.update(new)
         if year == self.year:
-            self.account_labels = [label(r[3]) for r in accounts]
+            for r in accounts:
+                number = owner_id(r[2])
+                name = label(r[3], number)
+                self.account_labels.append(name)
+                self.current_accounts[owner_id(r[1]), name].add("FUTU:" + number)
         for r in rows(1, "持仓总览"):
             key = "FUTU:" + str(r[4]), r[7], str(r[5]).strip().upper(), r[6].strip().upper()
             if r[0] == "期初":
@@ -212,12 +232,14 @@ class Statement:
         if path.suffix.lower() == ".xlsx":
             book = openpyxl.load_workbook(path, data_only=True)
             rows = list(book.worksheets[1].values)
-            if rows[0][3:5] != ("全年股息", "全年利息"):
+            if rows[0] != ("牛牛号", "年份", "账户名称", "全年股息", "全年利息", "全年其他收入", "币种") or len(rows) < 2:
                 raise ValueError("收入表头变化")
             for row in rows[1:]:
                 if int(row[1]) != self.year:
                     raise ValueError("收入年度不符")
-                self.income_labels.add(label(row[2]))
+                name = label(row[2])
+                self.income_labels.add(name)
+                self.income_sources.append((owner_id(row[0]), name))
                 self.income.append((row[6], money(row[3]), money(row[4])))
         else:
             # 2025 PDF 三种语言重复同一表格。按英文列名定位并与其他页核对，年度和账户仍待确认。
@@ -231,7 +253,21 @@ class Statement:
             dividend, interest = tables[-1][1:3]
             if dividend[0] != interest[0]:
                 raise ValueError("收入币种不一致")
+            self.income_sources.append(None)
             self.income.append((dividend[0], money(dividend[1]), money(interest[1])))
+
+    def futu_income_rows(self):
+        # 仅核验同年同客户下标签唯一的映射。PDF 缺少归属依据，必须保持独立。
+        for source, amounts in zip(self.income_sources, self.income, strict=True):
+            if source is None:
+                account = None
+            else:
+                accounts = self.current_accounts.get(source, set())
+                if len(accounts) != 1:
+                    raise ValueError("富途收入无法唯一对应本年客户与交易账户")
+                account, = accounts
+            if amounts[1] or amounts[2]:
+                yield self.year, account, *amounts
 
 
 def fifo(raw, rates):
@@ -439,10 +475,15 @@ def compare(raw, actual):
     check("lots", [lot_key(row) for row in lots], [lot_key(tuple(row[k] for k in (
         "Buy", "BuyDate", "Account", "Currency", "Instrument", "Market", "Quantity", "Cost", "Fee"))) for row in data["Lots"]])
     income = [(cur, div, interest) for cur, div, interest in raw.income if div or interest]
-    # 富途年度收入表的账户映射仍需人工确认，不能把标签当成账户编号。
     ibkr = actual["Broker"] == "IBKR"
-    check("income", [(raw.year, raw.account if ibkr else None, *item) for item in income],
-          [(r["Year"], r["Account"] if ibkr else None, r["Currency"], r["Dividend"], r["Interest"])
+    expected_income = ([(raw.year, raw.account, *item) for item in income] if ibkr
+                       else list(raw.futu_income_rows()))
+    pdf = not ibkr and None in raw.income_sources
+    if pdf and (not {"INCOME_ACCOUNT_UNCONFIRMED", "INCOME_YEAR_UNCONFIRMED"}.issubset(actual["Issues"])
+                or any(not r["Account"].startswith("FUTU:INCOME:") for r in data["Income"])):
+        diffs["incomeScope"] = True
+    check("income", expected_income,
+          [(r["Year"], None if pdf else r["Account"], r["Currency"], r["Dividend"], r["Interest"])
            for r in data["Income"]])
     check("withholding", [(raw.year, *k, v) for k, v in raw.paid.items()],
           [(r["Year"], r["Account"], r["Currency"], r["Amount"]) for r in data["Withholding"]])
@@ -487,7 +528,8 @@ def compare(raw, actual):
         diffs["brokerAmounts"] = True
     return dict(periods=raw.periods, trades=len(trades), fx=len(raw.fx), cashCurrencies=sorted(raw.balances),
                 matches=len(matches), lots=len(lots), crossYear=cross,
-                incomeRows=len(income), taxGroups=len(raw.paid), inLieuRows=raw.in_lieu_count, currencies=sorted(rates),
+                incomeRows=len(income), futuMappedRows=0 if ibkr or pdf else len(expected_income),
+                taxGroups=len(raw.paid), inLieuRows=raw.in_lieu_count, currencies=sorted(rates),
                 splitMatches=actual["splitMatches"], boundaryGaps=gaps, unconfirmedRates=[r["Currency"] for r in data["Rates"] if not r["SourceConfirmed"]],
                 provisionalRates=[r["Currency"] for r in data["Rates"] if r["Provisional"]],
                 ratesConfirmed=all(r["SourceConfirmed"] and not r["Provisional"] for r in data["Rates"]),
