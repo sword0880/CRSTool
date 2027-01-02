@@ -104,6 +104,19 @@ internal static class ColdSnapshotExportChecks
 
             Require(Directory.EnumerateFileSystemEntries(work).Select(Path.GetFileName).SequenceEqual([fileName]),
                 "导出后应仅保留加密文件。");
+            // 合成包所有资料都已写完，但最后一个字节未到。残留文件不能代替完整传输。
+            var partial = Directory.CreateDirectory(Path.Combine(root, "partial")).FullName;
+            var bytes = await File.ReadAllBytesAsync(bundle, token);
+            using (var truncated = new MemoryStream(bytes, 0, bytes.Length - 1, writable: false))
+                Reject<EndOfStreamException>(() => WindowsSnapshotTransfer.Extract(truncated, partial, bundleId, release, secret, token));
+            Require(Directory.EnumerateFiles(Path.Combine(partial, "data"), "*", SearchOption.AllDirectories).Any() &&
+                !Path.Exists(Path.Combine(partial, Manifest)) && !Path.Exists(Path.Combine(partial, Envelope)),
+                "传输截断后不应发布清单或密钥封装。");
+            using (var retry = File.OpenRead(bundle))
+            {
+                Reject<InvalidDataException>(() => WindowsSnapshotTransfer.Extract(retry, partial, bundleId, release, secret, token));
+                Require(retry.Position == 0, "恢复不得覆盖上一次失败留下的资料。");
+            }
             var extracted = Directory.CreateDirectory(Path.Combine(root, "round-trip")).FullName;
             using (var transfer = File.OpenRead(bundle))
                 WindowsSnapshotTransfer.Extract(transfer, extracted, bundleId, release, secret, token);
@@ -130,7 +143,7 @@ internal static class ColdSnapshotExportChecks
             await RejectAsync<RecoveryExportRefusedException>(() => Prepare(prepareId, Guid.NewGuid()));
             await RejectAsync<IOException>(() => Prepare(Guid.NewGuid(), bundleId));
             if (package is not null) await CheckMaintenanceHostAsync(source, program, work, release, Guid.NewGuid(), secret, token);
-            Console.WriteLine("Windows 冷备导出验证通过，覆盖独占停写、源发行、原件与库完整性、登录配置清除、持久防重放和原子发布。");
+            Console.WriteLine("Windows 冷备导出验证通过，覆盖独占停写、源发行、原件与库完整性、登录配置清除、持久防重放、原子发布及传输截断后换目录重试。");
         }
         finally
         {
