@@ -3,6 +3,7 @@
 """
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal as D, ROUND_HALF_UP, getcontext
 from hashlib import sha256
 from pathlib import Path
@@ -43,8 +44,13 @@ class Trade:
     fee: D
     net: D
 
+    @property
+    def day(self):
+        # 保留原件当地交易日，不能按验收机时区换日。
+        return date.fromisoformat(self.time.replace("-", "")[:8]).isoformat()
+
     def fields(self):
-        return self.id, *self.key, self.side, self.qty, self.gross, self.fee, self.net
+        return self.id, self.day, *self.key, self.side, self.qty, self.gross, self.fee, self.net
 
 
 def label(text):
@@ -192,7 +198,7 @@ class Statement:
                     self.paid["FUTU:" + str(r[2]), r[5]] -= money(r[6])
 
     def income_report(self, path):
-        if path.suffix == ".xlsx":
+        if path.suffix.lower() == ".xlsx":
             book = openpyxl.load_workbook(path, data_only=True)
             rows = list(book.worksheets[1].values)
             if rows[0][3:5] != ("全年股息", "全年利息"):
@@ -324,7 +330,7 @@ def fifo(raw, rates):
             cny = cents((accumulated_gain + gain) * rate) - cents(accumulated_gain * rate)
             accumulated_gain += gain
             cross += int(int(buy.time[:4]) < raw.year)
-            matches.append((buy.id, trade.id, *key, qty, *costs, revenue, fee, gain, cny))
+            matches.append((buy.id, trade.id, buy.day, trade.day, *key, qty, *costs, revenue, fee, gain, cny))
     while prior < raw.year:
         boundary_gaps += reconcile(prior)
         prior += 1
@@ -335,7 +341,7 @@ def fifo(raw, rates):
             continue
         for buy, used in queue:
             qty = buy.qty - used
-            lots.append((buy.id, *key, qty, buy.gross * qty / buy.qty, buy.fee * qty / buy.qty))
+            lots.append((buy.id, buy.day, *key, qty, buy.gross * qty / buy.qty, buy.fee * qty / buy.qty))
     qty_difference = sum(sum(t.qty - u for t, u in positions[k]) != raw.closing[k]
                          for k in set(raw.closing) | set(positions) if k not in blocked)
     return matches, lots, cross, missing, qty_difference, boundary_gaps
@@ -353,23 +359,27 @@ def compare(raw, actual):
 
     trades = [t for t in raw.trades if int(t.time[:4]) == raw.year]
     check("trades", [t.fields() for t in trades + raw.fx],
-          [tuple(row[k] for k in ("Id", "Account", "Currency", "Instrument", "Market", "Side", "Quantity", "Gross", "Fee", "Net"))
+          [tuple(row[k] for k in ("Id", "TradeDate", "Account", "Currency", "Instrument", "Market", "Side", "Quantity", "Gross", "Fee", "Net"))
            for row in data["Trades"]])
     if actual["Broker"] == "IBKR" and (not raw.balances or raw.cash.keys() != raw.balances.keys()
             or any(abs(raw.cash[cur] - balance) > D(".02") for cur, balance in raw.balances.items())):
         diffs["cash"] = True
     check("matches", matches, [tuple(row[k] for k in (
-        "Buy", "Sell", "Account", "Currency", "Instrument", "Market", "Quantity", "Cost", "BuyFee", "Revenue", "SellFee", "Gain", "GainCny"))
+        "Buy", "Sell", "BuyDate", "SellDate", "Account", "Currency", "Instrument", "Market", "Quantity", "Cost", "BuyFee", "Revenue", "SellFee", "Gain", "GainCny"))
         for row in data["Matches"]])
     # 期末剩余本金及买费保留至小数点后 12 位比较，分位金额严格相等。
     def lot_key(row):
         return *row[:-2], round(row[-2], 12), round(row[-1], 12)
     check("lots", [lot_key(row) for row in lots], [lot_key(tuple(row[k] for k in (
-        "Buy", "Account", "Currency", "Instrument", "Market", "Quantity", "Cost", "Fee"))) for row in data["Lots"]])
+        "Buy", "BuyDate", "Account", "Currency", "Instrument", "Market", "Quantity", "Cost", "Fee"))) for row in data["Lots"]])
     income = [(cur, div, interest) for cur, div, interest in raw.income if div or interest]
-    check("income", income, [(r["Currency"], r["Dividend"], r["Interest"]) for r in data["Income"]])
-    check("withholding", [(*k, v) for k, v in raw.paid.items()],
-          [(r["Account"], r["Currency"], r["Amount"]) for r in data["Withholding"]])
+    # 富途年度收入表的账户映射仍需人工确认，不能把标签当成账户编号。
+    ibkr = actual["Broker"] == "IBKR"
+    check("income", [(raw.year, raw.account if ibkr else None, *item) for item in income],
+          [(r["Year"], r["Account"] if ibkr else None, r["Currency"], r["Dividend"], r["Interest"])
+           for r in data["Income"]])
+    check("withholding", [(raw.year, *k, v) for k, v in raw.paid.items()],
+          [(r["Year"], r["Account"], r["Currency"], r["Amount"]) for r in data["Withholding"]])
     paid = Counter()
     for (_, cur), value in raw.paid.items():
         paid[cur] += value
@@ -413,9 +423,19 @@ def compare(raw, actual):
                 positionDifferences=position_diff, missingInventory=missing, differences=diffs, issues=actual["Issues"])
 
 
+def futu_files(folder, year):
+    files = [f for f in folder.glob(f"{year}*") if f.is_file() and f.suffix.lower() in (".xlsx", ".pdf")]
+    activity = [f for f in files if f.name.startswith(f"{year}_") and f.suffix.lower() == ".xlsx"]
+    if len(activity) != 1 or len(files) != 2 or files[0].samefile(files[1]):
+        raise ValueError("年度活动与收入原件须分别唯一且不能重复")
+    return activity[0], next(f for f in files if f != activity[0])
+
+
 def main(root, dll, output, include_2026=False):
     futu = root / "FUTU"
-    activity = {y: next(futu.glob(f"{y}_*.xlsx")) for y in range(2021, 2026)}
+    activity, incomes = {}, {}
+    for year in range(2021, 2026):
+        activity[year], incomes[year] = futu_files(futu, year)
     requests, samples, fingerprints = [], [], {}
     for year in range(2021, 2026):
         for broker, start in [("FUTU", year)] + ([("FUTU", 2021)] if year > 2021 else []) + (
@@ -424,8 +444,7 @@ def main(root, dll, output, include_2026=False):
             if broker == "IBKR":
                 files = [root / "IBKR" / "IBKR_2025.xml"]
             else:
-                income = next(f for f in futu.glob(f"{year}*") if f != activity[year] and f.suffix in (".xlsx", ".pdf"))
-                files = [income] + [activity[y] for y in range(start, year + 1)]
+                files = [incomes[year]] + [activity[y] for y in range(start, year + 1)]
             for path in files:
                 fingerprints.setdefault(path, digest(path))
             if broker == "IBKR":

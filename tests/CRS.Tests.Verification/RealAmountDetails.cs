@@ -9,11 +9,12 @@ internal sealed record RealAmountDetails(RealTrade[] Trades, RealMatch[] Matches
 {
     internal static RealAmountDetails From(CalculationResult run) => new(
         run.SessionTrades.Select(t => new RealTrade(t.Id, t.Key.Account, t.Key.Currency, t.Key.Instrument, t.Key.Market, t.Side,
-            t.Quantity, t.Gross, t.Fee, t.Net)).ToArray(),
+            t.Quantity, t.Gross, t.Fee, t.Net, DateOnly.FromDateTime(t.Time.Date))).ToArray(),
         run.Matches.Select(m => new RealMatch(m.BuyId, m.SellId, m.Key.Account, m.Key.Currency,
-            m.Key.Instrument, m.Key.Market, m.Quantity, m.Cost, m.BuyFee, m.Revenue, m.SellFee, m.Gain, m.GainCny)).ToArray(),
+            m.Key.Instrument, m.Key.Market, m.Quantity, m.Cost, m.BuyFee, m.Revenue, m.SellFee, m.Gain, m.GainCny,
+            m.BuyDate, m.SellDate)).ToArray(),
         run.EndingLots.Select(l => new RealLot(l.RecordId, l.Key.Account, l.Key.Currency,
-            l.Key.Instrument, l.Key.Market, l.Quantity, l.Cost, l.Fee)).ToArray(),
+            l.Key.Instrument, l.Key.Market, l.Quantity, l.Cost, l.Fee, DateOnly.FromDateTime(l.BuyTime.Date))).ToArray(),
         run.TaxInputs!.ForeignTax.ToArray(), run.TaxInputs.Income.ToArray(),
         run.Rates.Select(r => new RealRate(r.Currency, r.Value, r.SourceConfirmed, r.Provisional)).ToArray(),
         run.Summary.DividendInterestTax, run.Summary.GainTax, run.Summary.ForeignCredit,
@@ -139,8 +140,9 @@ internal sealed record RealAmountDetails(RealTrade[] Trades, RealMatch[] Matches
 }
 
 internal sealed record RealTrade(string Id, string Account, string Currency, string Instrument, string Market, string Side,
-    decimal Quantity, decimal Gross, decimal Fee, decimal Net);
+    decimal Quantity, decimal Gross, decimal Fee, decimal Net, DateOnly TradeDate);
 internal sealed record RealMatch(string Buy, string Sell, string Account, string Currency, string Instrument, string Market, decimal Quantity,
-    decimal Cost, decimal BuyFee, decimal Revenue, decimal SellFee, decimal Gain, decimal GainCny);
-internal sealed record RealLot(string Buy, string Account, string Currency, string Instrument, string Market, decimal Quantity, decimal Cost, decimal Fee);
+    decimal Cost, decimal BuyFee, decimal Revenue, decimal SellFee, decimal Gain, decimal GainCny, DateOnly BuyDate, DateOnly SellDate);
+internal sealed record RealLot(string Buy, string Account, string Currency, string Instrument, string Market,
+    decimal Quantity, decimal Cost, decimal Fee, DateOnly BuyDate);
 internal sealed record RealRate(string Currency, decimal Value, bool SourceConfirmed, bool Provisional);

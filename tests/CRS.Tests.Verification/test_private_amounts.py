@@ -3,7 +3,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from private_amounts import D, Statement, Trade, fifo
+from tempfile import TemporaryDirectory
+
+from private_amounts import D, Statement, Trade, fifo, futu_files, compare
 
 
 class AnnualBoundary(unittest.TestCase):
@@ -78,9 +80,53 @@ class FutuInventory(unittest.TestCase):
         sell = Trade("B", self.new, "20250103", 2, "SELL", D(1), D(15), D(1), D(14))
         self.raw.trades.append(sell)
         matches = fifo(self.raw, {"USD": D(7)})[0]
-        self.assertEqual(matches, [("A", "B", *self.new, 1, 10, 1, 15, 1, 4, 28)])
+        self.assertEqual(matches, [("A", "B", "2023-12-01", "2025-01-03", *self.new, 1, 10, 1, 15, 1, 4, 28)])
         with patch.object(sell, "time", "20250102"):
             self.assertEqual(fifo(self.raw, {"USD": D(7)})[0], [])
+
+
+class EvidenceScope(unittest.TestCase):
+    def test_ambiguous_year(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            activity, income = folder / "2025_activity.xlsx", folder / "2025-income.pdf"
+            activity.touch()
+            with self.assertRaises(ValueError):
+                futu_files(folder, 2025)
+            income.touch()
+            self.assertEqual(futu_files(folder, 2025), (activity, income))
+            for extra in ("2025_copy.xlsx", "2025-income-copy.pdf"):
+                (folder / extra).touch()
+                with self.assertRaises(ValueError):
+                    futu_files(folder, 2025)
+                (folder / extra).unlink()
+
+    def test_wrong_dates_or_income_scope_with_identical_amounts(self):
+        raw = Statement(2025)
+        raw.account = "DEMO"
+        raw.periods = [["20250101", "20251231"]]
+        key = (raw.account, "USD", "1", "")
+        raw.trades = [Trade("A", key, "2025-01-01 23:52:00", 1, "BUY", D(1), D(9), D(1), D(-10))]
+        raw.closing[key] = D(1)
+        raw.income = [("USD", D(5), D(0))]
+        raw.paid[raw.account, "USD"] = D(1)
+        raw.cash["USD"] = raw.balances["USD"] = D(-6)
+        detail = dict(Trades=[dict(Id="A", TradeDate="2025-01-01", Account="DEMO", Currency="USD", Instrument="1",
+                                   Market="", Side="BUY", Quantity=1, Gross=9, Fee=1, Net=-10)],
+                      Matches=[], Lots=[dict(Buy="A", BuyDate="2025-01-01", Account="DEMO", Currency="USD",
+                                             Instrument="1", Market="", Quantity=1, Cost=9, Fee=1)],
+                      Income=[dict(Account="DEMO", Year=2025, Currency="USD", Dividend=5, Interest=0)],
+                      Withholding=[dict(Account="DEMO", Year=2025, Currency="USD", Amount=1)],
+                      Rates=[dict(Currency="USD", Value=7, SourceConfirmed=True, Provisional=False)],
+                      Estimated=None, CanCarry=False)
+        actual = dict(Broker="IBKR", Details=detail, Issues=[], splitMatches=0, Complete=False, EstimatedTopUpCny=None,
+                      Summary=dict(DividendCny=35, InterestCny=0, GainCny=0, DividendInterestTax=7, GainTax=0,
+                                   ForeignCredit=7, SupplementTax=0, EstimatedTopUpCny=None))
+        self.assertEqual(compare(raw, actual)["differences"], {})
+        for group, field, value in (("Trades", "TradeDate", "2025-01-02"), ("Lots", "BuyDate", "2024-12-31"),
+                                    ("Income", "Year", 2024), ("Income", "Account", "OTHER"), ("Withholding", "Year", 2024)):
+            with self.subTest(group=group, field=field), patch.dict(detail[group][0], {field: value}):
+                self.assertIn(group.lower(), compare(raw, actual)["differences"])
 
 
 class IncomeLayout(unittest.TestCase):

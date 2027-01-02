@@ -645,6 +645,8 @@ dotnet run --project tests/CRS.Tests.Wpf -c Release -- --tax-trust
 
 ## 第五阶段实账核验
 
+明细日期使用原件当地交易日（`yyyy-MM-dd`）。`Trades` 填 `TradeDate`，`Matches` 填 `BuyDate` 和 `SellDate`，`Lots` 填原始 `BuyDate`。跨年结转和账户升级保留原买入日。旧底稿缺日期须按原件补齐。私有脚本要求富途每年一份 `年份_*.xlsx` 活动原件及一份同年收入表，发现歧义即停止。
+
 成交、FIFO 匹配和期末库存的每条签认明细都须填写 `Instrument` 和 `Market`。IBKR 使用原件 conid 和空字符串市场，富途使用去除首尾空格并转大写的代码、市场。旧清单缺字段时须由复核人按原件补齐。同一金额不能用于推定证券归属。验收只查询 Worker 已有的年度汇率快照和历史记录，缺失时先核实汇率资料，验收不会替用户刷新或迁移。
 
 从仓库根目录执行，Python 环境需有 openpyxl 和 pypdf。独立脚本默认使用本机 Sample 截至 2025 年的 11 份原件。在私有报告路径后添加 `--ibkr-2026` 可核对 2025 与 2026 连续期间。另用 `dotnet run --project tests/CRS.Tests.Verification -c Release -- --verify-ibkr-real Sample/IBKR artifacts/phase5/IBKR` 验证五种组合的加密往返。仅在有授权的私有环境运行，勿将样本或输出提交到仓库。

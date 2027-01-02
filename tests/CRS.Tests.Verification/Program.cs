@@ -116,10 +116,12 @@ Check("REAL-REVIEW-002 签认拒绝摘要匹配的空底稿、空原件及重复
 });
 Check("REAL-DETAIL-001 独立核对忽略行序但拒绝重复、费用、预扣税、库存与预计金额差异", () =>
 {
-    var a = new RealTrade("A","DEMO","USD","ABC","US","BUY",1,10,1,-11);
-    var b = new RealTrade("B","DEMO","USD","ABC","US","SELL",1,15,1,14);
-    var row = new RealMatch("A","B","DEMO","USD","ABC","US",1,11,1,15,1,3,21);
-    var lot = new RealLot("C","DEMO","USD","XYZ","US",1,10,1);
+    var buyDate = new DateOnly(2024, 12, 31);
+    var sellDate = new DateOnly(2025, 1, 2);
+    var a = new RealTrade("A","DEMO","USD","ABC","US","BUY",1,10,1,-11,buyDate);
+    var b = new RealTrade("B","DEMO","USD","ABC","US","SELL",1,15,1,14,sellDate);
+    var row = new RealMatch("A","B","DEMO","USD","ABC","US",1,11,1,15,1,3,21,buyDate,sellDate);
+    var lot = new RealLot("C","DEMO","USD","XYZ","US",1,10,1,buyDate);
     var expected = new RealAmountDetails([a,b], [row], [lot], [new("DEMO",2025,"USD",1)],
         [new("DEMO",2025,"USD",10,0)], [new("USD",7,true,false)], 14,4.2m,7,null,false);
     expected.Verify(expected with { Trades = [b, a] });
@@ -129,6 +131,10 @@ Check("REAL-DETAIL-001 独立核对忽略行序但拒绝重复、费用、预扣
         expected with { Matches = [row with { BuyFee = 0 }] },
         expected with { Matches = [row with { Cost = 10 }] },
         expected with { Lots = [] },
+        expected with { Trades = [a with { TradeDate = buyDate.AddDays(1) },b] },
+        expected with { Matches = [row with { BuyDate = buyDate.AddDays(1) }] },
+        expected with { Matches = [row with { SellDate = sellDate.AddDays(-1) }] },
+        expected with { Lots = [lot with { BuyDate = default }] },
         expected with { Trades = [a with { Instrument = "XYZ" },b] },
         expected with { Trades = [a,b with { Market = "HK" }] },
         expected with { Matches = [row with { Instrument = "XYZ" }] },
