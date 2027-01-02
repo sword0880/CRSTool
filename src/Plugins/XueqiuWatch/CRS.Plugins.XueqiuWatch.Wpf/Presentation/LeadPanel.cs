@@ -167,14 +167,12 @@ internal sealed class LeadPanel : UserControl
         var toolbar = new DockPanel { Margin = new(0, 0, 0, 7) };
         var refresh = AsyncAction("刷新消息", () => run(RefreshAsync));
         refresh.Content = new SymbolIcon { Symbol = SymbolRegular.ArrowClockwise20, FontSize = 17 };
-        refresh.Width = 30;
-        refresh.Height = 30;
-        refresh.MinWidth = refresh.MinHeight = 0;
+        refresh.Width = refresh.Height = 32;
         refresh.Padding = new(0);
         refresh.Margin = new(0);
         refresh.ToolTip = "刷新消息";
         AutomationProperties.SetName(refresh, "刷新消息");
-        refresh.SetResourceReference(StyleProperty, "UiGhostButton");
+        refresh.SetResourceReference(StyleProperty, "UiToolbarIconButton");
         coverageToggle.Click += (_, _) => new LeadCoverageDetails(Window.GetWindow(this), client, lifetime).ShowDialog();
         DockPanel.SetDock(coverageToggle, Dock.Right);
         toolbar.Children.Add(coverageToggle);

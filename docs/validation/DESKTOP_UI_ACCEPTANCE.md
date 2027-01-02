@@ -32,7 +32,7 @@
 ## 雪球市场分区与原帖
 
 - 运行 `--watch-surfaces <CRS.Plugins.XueqiuWatch.Wpf.dll 路径> <截图目录>` 和已有 `--watch-panes` 回归。[股票分区](desktop-ui/research-dialogs/stocks-dpi-96.png)实测 460×480，100 个长名称、五位提及计数，检查虚拟化、可访问名称、追加去重、末页和空态。刷新后在隐藏能力撤销或原行已移除时，旧菜单点击不再发出隐藏事件。选中标识改蓝色，加载更多使用次要按钮。
-- [原帖窗口](desktop-ui/research-dialogs/cancelled-browser-dpi-96.png)实测 420×300，后退与刷新使用中性样式。会话已取消时显示明确提示并保持操作禁用，初始化过程增加取消检查。只复测进入时已取消的分支，未调用真实站点、会话凭据或 WebView2 导航。正常加载、中途失效及重试仍待验。
+- [原帖窗口](desktop-ui/research-dialogs/cancelled-browser-dpi-96.png)实测 420×300，后退与刷新使用中性样式。会话已取消时显示明确提示并保持操作禁用，初始化过程增加取消检查。追加 [32 DIP 导航图标](desktop-ui/research-dialogs/navigation-dpi-96.png)，核对禁用提示、可访问名称和 96、120、144 DPI 消息。另在未加载 WebView2 的窗口上模拟按钮已启用，从后台线程取消会话，核对浏览器隐藏、操作禁用、过期状态回调无法恢复旧提示。实际导航、加载过程中撤销和重试仍待验。未读取登录资料。
 
 ## 导入与工具弹窗
 

@@ -7,6 +7,8 @@ using System.Windows.Automation;
 using CRS.Plugins.XueqiuWatch.Core;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
+using SymbolIcon = Wpf.Ui.Controls.SymbolIcon;
+using SymbolRegular = Wpf.Ui.Controls.SymbolRegular;
 
 namespace CRS.Plugins.XueqiuWatch.Wpf;
 
@@ -39,6 +41,20 @@ internal sealed class PostBrowser : Window
     private readonly WebView2 browser = new();
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private bool closed;
+    private bool ended;
+
+    private static Button NavigationButton(string name, SymbolRegular symbol)
+    {
+        var button = new Button
+        {
+            Content = new SymbolIcon { Symbol = symbol, FontSize = 17 },
+            ToolTip = name, IsEnabled = false, Width = 32, Height = 32, Padding = new(0)
+        };
+        button.SetResourceReference(StyleProperty, "UiToolbarIconButton");
+        ToolTipService.SetShowOnDisabled(button, true);
+        AutomationProperties.SetName(button, name);
+        return button;
+    }
 
     private PostBrowser(Window? owner, string url, WorkerWatchClient client, string[] selectors, CancellationToken lifetime)
     {
@@ -50,12 +66,11 @@ internal sealed class PostBrowser : Window
         ShowInTaskbar = false;
         SetResourceReference(BackgroundProperty, "BrandCanvasBrush");
 
-        var back = new Button { Content = "后退", IsEnabled = false, Margin = new(0, 0, 8, 0) };
-        back.SetResourceReference(StyleProperty, "UiSecondaryButton");
-        back.Click += (_, _) => browser.GoBack();
-        var reload = new Button { Content = "刷新", IsEnabled = false };
-        reload.SetResourceReference(StyleProperty, "UiSecondaryButton");
-        reload.Click += (_, _) => browser.Reload();
+        var back = NavigationButton("后退", SymbolRegular.ArrowLeft20);
+        back.Margin = new(0, 0, 6, 0);
+        back.Click += (_, _) => { if (!lifetime.IsCancellationRequested && back.IsEnabled) browser.GoBack(); };
+        var reload = NavigationButton("刷新", SymbolRegular.ArrowClockwise20);
+        reload.Click += (_, _) => { if (!lifetime.IsCancellationRequested && reload.IsEnabled) browser.Reload(); };
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(10, 6, 10, 6) };
         toolbar.Children.Add(back);
         toolbar.Children.Add(reload);
@@ -71,11 +86,22 @@ internal sealed class PostBrowser : Window
         panel.Children.Add(browser);
         Content = panel;
 
+        // 会话可能在页面已打开后结束。只在窗口线程释放浏览器，避免导航回调恢复旧页面。
+        void EndSession()
+        {
+            if (closed || ended) return;
+            back.IsEnabled = reload.IsEnabled = false;
+            browser.Visibility = Visibility.Collapsed;
+            ShowStatus("会话已结束，请关闭窗口后重新打开原帖。");
+            ended = true;
+            browser.Dispose();
+        }
+        var registration = lifetime.Register(() => Dispatcher.InvokeAsync(EndSession));
         Loaded += async (_, _) =>
         {
             if (lifetime.IsCancellationRequested)
             {
-                ShowStatus("会话已结束，请关闭窗口后重新打开原帖。");
+                EndSession();
                 return;
             }
             ShowStatus("正在打开雪球原帖…");
@@ -103,16 +129,16 @@ internal sealed class PostBrowser : Window
                 if (closed) return;
                 lifetime.ThrowIfCancellationRequested();
 
-                core.HistoryChanged += (_, _) => back.IsEnabled = core.CanGoBack;
+                core.HistoryChanged += (_, _) => back.IsEnabled = !lifetime.IsCancellationRequested && core.CanGoBack;
                 core.NavigationStarting += (_, e) =>
                 {
-                    e.Cancel = !IsWebLink(e.Uri);
+                    e.Cancel = lifetime.IsCancellationRequested || !IsWebLink(e.Uri);
                     ShowStatus(e.Cancel ? "该链接无法在内置浏览器中打开。" : "正在加载页面…");
                 };
                 core.NewWindowRequested += (_, e) =>
                 {
                     e.Handled = true;
-                    if (e.IsUserInitiated && IsWebLink(e.Uri)) core.Navigate(e.Uri);
+                    if (!lifetime.IsCancellationRequested && e.IsUserInitiated && IsWebLink(e.Uri)) core.Navigate(e.Uri);
                 };
                 core.NavigationCompleted += (_, e) =>
                 {
@@ -124,7 +150,7 @@ internal sealed class PostBrowser : Window
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
             {
-                if (!closed) ShowStatus("会话已结束，请关闭窗口后重新打开原帖。");
+                EndSession();
             }
             catch (WebView2RuntimeNotFoundException)
             {
@@ -151,7 +177,8 @@ internal sealed class PostBrowser : Window
         Closed += (_, _) =>
         {
             closed = true;
-            browser.Dispose();
+            registration.Dispose();
+            if (!ended) browser.Dispose();
         };
     }
 
@@ -181,6 +208,7 @@ internal sealed class PostBrowser : Window
 
     private void ShowStatus(string text)
     {
+        if (closed || ended) return;
         status.Text = text;
         status.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }

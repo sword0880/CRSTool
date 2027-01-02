@@ -58,8 +58,9 @@ internal static class WatchSurfaceChecks
         window.Close();
 
         // 已取消会话必须在初始化 WebView2 环境和请求凭据之前停止。
-        var browser=(Window)Activator.CreateInstance(Plugin("PostBrowser"),flags,null,
-            [null,"https://xueqiu.com/123456/987654",Activator.CreateInstance(Plugin("WorkerWatchClient"),true),Array.Empty<string>(),new CancellationToken(true)],null)!;
+        Window CreateBrowser(CancellationToken token) => (Window)Activator.CreateInstance(Plugin("PostBrowser"),flags,null,
+            [null,"https://xueqiu.com/123456/987654",Activator.CreateInstance(Plugin("WorkerWatchClient"),true),Array.Empty<string>(),token],null)!;
+        var browser = CreateBrowser(new CancellationToken(true));
         browser.Opacity=0;
         browser.ShowActivated=false;
         browser.Width=420;
@@ -73,7 +74,27 @@ internal static class WatchSurfaceChecks
             var buttons=WatchEditorChecks.Elements<Button>(browser).ToArray();
             if (AutomationProperties.GetLiveSetting(status)!=AutomationLiveSetting.Polite ||
                 buttons.Length!=2 || buttons.Any(b=>b.IsEnabled)) throw new Exception("失效会话仍允许打开原帖");
+            if (!buttons.Select(AutomationProperties.GetName).SequenceEqual(new[]{"后退","刷新"}) ||
+                buttons.Any(b => !b.IsTabStop || !b.Focusable || b.ActualWidth < 32 || b.ActualHeight < 32 ||
+                    !ToolTipService.GetShowOnDisabled(b) || !Equals(b.ToolTip,AutomationProperties.GetName(b)) ||
+                    b.Style != browser.FindResource("UiToolbarIconButton") || b.Content is not Wpf.Ui.Controls.SymbolIcon))
+                throw new Exception("原帖导航图标、样式或可访问属性异常");
         });
         browser.Close();
+
+        // 仅模拟导航按钮已启用，不加载 WebView2 环境。取消来自后台线程，必须在 UI 线程生效。
+        using var session = new CancellationTokenSource();
+        var pending = CreateBrowser(session.Token);
+        var content = (DockPanel)pending.Content;
+        var actions = ((StackPanel)content.Children[0]).Children.OfType<Button>().ToArray();
+        foreach (var action in actions) action.IsEnabled = true;
+        await Task.Run(session.Cancel);
+        await pending.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+        Plugin("PostBrowser").GetMethod("ShowStatus",flags)!.Invoke(pending,["正在加载页面…"]);
+        if (actions.Length != 2 || actions.Any(b=>b.IsEnabled) || content.Children[2].Visibility != Visibility.Collapsed ||
+            !((TextBlock)content.Children[1]).Text.Contains("会话已结束"))
+            throw new Exception("后台撤销后仍可导航或过期回调覆盖状态");
+        pending.Close();
+        Console.WriteLine("PASS 原帖导航图标、预取消与跨线程撤销、过期反馈隔离");
     }
 }
