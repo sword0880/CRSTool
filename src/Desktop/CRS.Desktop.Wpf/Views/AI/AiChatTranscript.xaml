@@ -8,9 +8,9 @@
    <Setter Property="IsReadOnly" Value="True"/>
    <Setter Property="BorderThickness" Value="0"/>
    <Setter Property="Background" Value="Transparent"/>
-   <Setter Property="SelectionBrush" Value="{DynamicResource ControlAltFillColorQuarternaryBrush}"/>
+   <Setter Property="SelectionBrush" Value="{DynamicResource BrandWorkspaceSelectionBrush}"/>
    <Setter Property="SelectionOpacity" Value="1"/>
-   <Setter Property="SelectionTextBrush" Value="{DynamicResource BrandTextPrimaryBrush}"/>
+   <Setter Property="SelectionTextBrush" Value="{DynamicResource BrandSelectionTextBrush}"/>
    <Setter Property="TextWrapping" Value="Wrap"/>
   </Style>
  </UserControl.Resources>
@@ -20,7 +20,7 @@
           ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="聊天消息"
           HorizontalContentAlignment="Stretch" VirtualizingPanel.IsVirtualizing="True">
   <ListBox.Resources>
-   <StaticResource x:Key="ListBoxItemSelectedBackgroundThemeBrush" ResourceKey="ControlAltFillColorTertiaryBrush"/>
+   <StaticResource x:Key="ListBoxItemSelectedBackgroundThemeBrush" ResourceKey="BrandWorkspaceTagBrush"/>
    <StaticResource x:Key="ListBoxItemSelectedForegroundThemeBrush" ResourceKey="BrandTextPrimaryBrush"/>
   </ListBox.Resources>
   <ListBox.ItemTemplate>

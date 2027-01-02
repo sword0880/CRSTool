@@ -422,7 +422,7 @@ internal static class SettingsViewChecks
         Console.WriteLine("PASS AI 模型设置的真实 WPF 选择、测试、保存和凭证清理。");
     }
 
-    private sealed class ModelService : IAiModelService
+    internal sealed class ModelService : IAiModelService
     {
         private AiModelSettings settings = new(null, new Dictionary<string, AiProviderSetting>());
         public AiModelSettings LoadSettings() => settings;
@@ -540,10 +540,10 @@ internal static class SettingsViewChecks
             window.UpdateLayout();
             var selectedRow = (ListBoxItem)historyList.ItemContainerGenerator.ContainerFromIndex(0);
             var selectedSurface = (Border)selectedRow.Template.FindName("RowSurface", selectedRow);
-            if (!Equals(selectedSurface.Background, window.FindResource("ControlAltFillColorTertiaryBrush")) ||
+            if (!Equals(selectedSurface.Background, window.FindResource("BrandWorkspaceTagBrush")) ||
                 !Equals(selectedRow.Foreground, window.FindResource("BrandTextPrimaryBrush")) ||
                 shell.AiHistory.Conversation?.Id != history.Current?.Id)
-                throw new Exception("选中会话未使用中性背景、深色文字，或未加载聊天记录。");
+                throw new Exception("选中会话未使用工作区选中背景、深色文字，或未加载聊天记录。");
             var olderRow = (ListBoxItem)historyList.ItemContainerGenerator.ContainerFromIndex(1);
             var olderTitle = FindVisual<TextBlock>(olderRow);
             if (olderRow.ActualHeight > 38 || olderTitle?.TextTrimming != TextTrimming.CharacterEllipsis ||
@@ -608,7 +608,7 @@ internal static class SettingsViewChecks
         finally { window.Close(); }
     }
 
-    private static void VerifyTranscriptColors(FrameworkElement view)
+    internal static void VerifyTranscriptColors(FrameworkElement view)
     {
         var transcript = FindVisual<AiChatTranscript>(view) ?? throw new Exception("聊天消息控件缺失。");
         var messages = (ListBox)transcript.FindName("MessageList");
@@ -617,10 +617,10 @@ internal static class SettingsViewChecks
         var row = (ListBoxItem)messages.ItemContainerGenerator.ContainerFromIndex(0);
         var surface = (Border)row.Template.FindName("Border", row);
         var message = FindVisual<TextBox>(row) ?? throw new Exception("问答正文缺失。");
-        if (!Equals(surface.Background, view.FindResource("ControlAltFillColorTertiaryBrush")) ||
+        if (!Equals(surface.Background, view.FindResource("BrandWorkspaceTagBrush")) ||
             !Equals(row.Foreground, view.FindResource("BrandTextPrimaryBrush")) ||
-            !Equals(message.SelectionBrush, view.FindResource("ControlAltFillColorQuarternaryBrush")))
-            throw new Exception("聊天消息行和正文选中时应显示中性背景。");
+            !Equals(message.SelectionBrush, view.FindResource("BrandWorkspaceSelectionBrush")))
+            throw new Exception("聊天消息行和正文未使用工作区选中色。");
     }
 
     private static T? FindVisual<T>(DependencyObject parent) where T : DependencyObject
@@ -631,7 +631,7 @@ internal static class SettingsViewChecks
         return null;
     }
 
-    private sealed class ChatHistory : IAiChatHistory
+    internal sealed class ChatHistory : IAiChatHistory
     {
         public AiChatConversation? Current { get; private set; }
         public IReadOnlyList<AiChatSummary> Older { get; set; } = [];

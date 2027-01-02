@@ -23,7 +23,10 @@
     </StackPanel>
     <ComboBox Width="88" Height="32" MinHeight="32" FontSize="13" ItemsSource="{Binding Currencies}" SelectedItem="{Binding Currency}" Margin="0,0,8,5" AutomationProperties.Name="报告币种"/>
     <Button x:Name="CalculateButton" Content="联网更新 / 重算" Command="{Binding CalculateCommand}" Style="{StaticResource UiFinanceAction}" MinHeight="32" Height="32" FontSize="13" Padding="11,4" Margin="0,0,6,5"/>
-    <Button Content="刷新资料" Command="{Binding RefreshCommand}" MinHeight="32" Height="32" FontSize="13" Padding="10,4" Margin="0,0,0,5"/>
+    <Button Style="{StaticResource UiToolbarIconButton}" Command="{Binding RefreshCommand}" Margin="0,0,0,5"
+            AutomationProperties.Name="刷新资料" ToolTip="刷新资料（需要绩效服务可用且当前无操作）">
+     <ui:SymbolIcon Symbol="ArrowClockwise20" FontSize="17"/>
+    </Button>
    </WrapPanel>
    <Border MaxHeight="62"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <TextBlock x:Name="PerformanceSummary" Text="{Binding Summary}" Style="{StaticResource UiStatusText}" AutomationProperties.LiveSetting="Polite"/>

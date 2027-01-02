@@ -18,10 +18,12 @@
  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
  <StackPanel Margin="12">
   <Border x:Name="LatestAssetCard" Style="{DynamicResource UiSurfaceCard}"
-          Background="{DynamicResource BrandAccentSoftBrush}" Padding="14,10" Margin="0,0,0,14">
+          Background="{DynamicResource BrandWorkspaceTagBrush}" Padding="14,10" Margin="0,0,0,14">
    <DockPanel>
-    <Button DockPanel.Dock="Right" Content="刷新资料" Command="{Binding RefreshCommand}"
-            Margin="12,0,0,0" VerticalAlignment="Top"/>
+    <Button DockPanel.Dock="Right" Style="{StaticResource UiToolbarIconButton}" Command="{Binding RefreshCommand}" Margin="12,0,0,0" VerticalAlignment="Top"
+            AutomationProperties.Name="刷新资料" ToolTip="刷新资料（需要绩效服务可用且当前无操作）">
+     <ui:SymbolIcon Symbol="ArrowClockwise20" FontSize="17"/>
+    </Button>
     <StackPanel>
      <TextBlock Text="最新净资产" Style="{DynamicResource UiSectionTitle}"/>
      <StackPanel Orientation="Horizontal">
@@ -134,8 +136,8 @@
     <DataGrid.Columns>
      <DataGridTextColumn Header="估值日期" Binding="{Binding Date, StringFormat=yyyy-MM-dd}" Width="120"/>
      <DataGridTextColumn Header="币种" Binding="{Binding Currency}" Width="75"/>
-     <DataGridTextColumn Header="净资产合计" Binding="{Binding NetAssetsDisplay}" Width="*" MinWidth="175"/>
-     <DataGridTextColumn Header="现金合计" Binding="{Binding CashDisplay}" Width="*" MinWidth="175"/>
+     <DataGridTextColumn Header="净资产合计" Binding="{Binding NetAssetsDisplay}" Width="*" MinWidth="175" ElementStyle="{StaticResource UiNumericCell}"/>
+     <DataGridTextColumn Header="现金合计" Binding="{Binding CashDisplay}" Width="*" MinWidth="175" ElementStyle="{StaticResource UiNumericCell}"/>
     </DataGrid.Columns>
    </DataGrid>
    <TextBlock Text="暂无可合计金额" Foreground="{DynamicResource BrandTextSecondaryBrush}">
@@ -159,7 +161,7 @@
     <GroupStyle>
      <GroupStyle.HeaderTemplate>
       <DataTemplate>
-       <Border Background="{DynamicResource BrandAccentPaleBrush}" Padding="12,6">
+       <Border Background="{DynamicResource BrandWorkspaceTagBrush}" Padding="12,6">
         <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
        </Border>
       </DataTemplate>
@@ -167,11 +169,11 @@
     </GroupStyle>
    </DataGrid.GroupStyle>
    <DataGrid.Columns>
-    <DataGridTextColumn Header="账户" Binding="{Binding Alias}" Width="*" MinWidth="180"/>
+    <DataGridTextColumn Header="账户" Binding="{Binding Alias}" ElementStyle="{StaticResource UiEllipsisCell}" Width="*" MinWidth="180"/>
     <DataGridTextColumn Header="估值日期" Binding="{Binding Date, StringFormat=yyyy-MM-dd, TargetNullValue=—}" Width="120"/>
     <DataGridTextColumn Header="币种" Binding="{Binding Currency, TargetNullValue=—}" Width="75"/>
-    <DataGridTextColumn Header="净资产" Binding="{Binding NetAssetsDisplay}" Width="150"/>
-    <DataGridTextColumn Header="现金" Binding="{Binding CashDisplay}" Width="150"/>
+    <DataGridTextColumn Header="净资产" Binding="{Binding NetAssetsDisplay}" Width="Auto" MinWidth="170" ElementStyle="{StaticResource UiNumericCell}"/>
+    <DataGridTextColumn Header="现金" Binding="{Binding CashDisplay}" Width="Auto" MinWidth="170" ElementStyle="{StaticResource UiNumericCell}"/>
    </DataGrid.Columns>
   </DataGrid>
   <TextBlock Text="{Binding AccountOverviewEmptyMessage}"

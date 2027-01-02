@@ -396,7 +396,7 @@ internal static partial class WorkspaceWindowChecks
         Console.WriteLine($"{Path.GetFileName(path)} {window.ActualWidth}x{window.ActualHeight} DPI={dpi.PixelsPerInchX}");
     }
 
-    private static T? Find<T>(DependencyObject root) where T : FrameworkElement
+    internal static T? Find<T>(DependencyObject root) where T : FrameworkElement
     {
         if (root is T { IsVisible: true } target) return target;
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)

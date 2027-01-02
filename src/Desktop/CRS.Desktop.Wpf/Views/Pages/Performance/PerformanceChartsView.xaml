@@ -18,7 +18,7 @@
    <TextBlock Text="SSE 上证指数 / CSI300 沪深300 / SPX 标普500 / HSI 恒生 / IXIC 纳斯达克综合"
               Style="{StaticResource UiHintText}" VerticalAlignment="Center"/>
   </WrapPanel>
-  <TabControl Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+  <TabControl ItemContainerStyle="{StaticResource UiWorkspaceTab}" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
    <TabItem Header="净资产（报告币种）">
     <Grid>
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>

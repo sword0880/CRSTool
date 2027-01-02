@@ -17,7 +17,23 @@ public partial class AiAssistantPanel : UserControl
     public event EventHandler? DetachRequested;
     public event EventHandler? CaptureRequested;
 
-    public AiAssistantPanel() => InitializeComponent();
+    public AiAssistantPanel()
+    {
+        InitializeComponent();
+        // 小浮窗优先保留输入和发送操作，长草稿仍可在文本框内滚动。
+        SizeChanged += (_, e) => PromptInput.MaxHeight = Math.Clamp(e.NewSize.Height - 340, 50, 132);
+    }
+
+    private void OnConversationSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // 根据输入区折行后的剩余高度限制预览，给聊天记录留出阅读空间。
+        PreviewScroll.MaxHeight = Math.Min(320, e.NewSize.Height * .58);
+    }
+
+    private void OnStatusUpdated(object sender, System.Windows.Data.DataTransferEventArgs e)
+    {
+        if (sender is TextBlock { Text.Length: > 0 }) PreviewScroll.ScrollToTop();
+    }
 
     public void FocusPrompt() => Dispatcher.BeginInvoke(() => PromptInput.Focus());
     public void SetDetached(bool detached)

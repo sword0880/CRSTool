@@ -61,15 +61,21 @@ public partial class MainWindow
         CollapseAiAssistant();
         AiAssistantDockContent.Content = null;
         aiPanel.SetDetached(true);
-        aiFloating = new Window
-        {
-            Owner = this, Content = aiPanel, Title = "小财牛助手", Topmost = true,
-            Width = 470, Height = 650, MinWidth = 410, MinHeight = 380,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
-            Background = (System.Windows.Media.Brush)FindResource("BrandSurfaceBrush")
-        };
+        aiFloating = CreateAiFloatingWindow(aiPanel);
         aiFloating.Closing += OnAiFloatingClosing;
         OpenAiAssistant();
+    }
+
+    internal Window CreateAiFloatingWindow(AiAssistantPanel panel)
+    {
+        var window = new Window
+        {
+            Owner = this, Content = panel, Title = "小财牛助手", Topmost = true,
+            Width = 470, Height = 650, MinWidth = 410, MinHeight = 380,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false
+        };
+        window.SetResourceReference(BackgroundProperty, "BrandSurfaceBrush");
+        return window;
     }
 
     private void OnAiFloatingClosing(object? sender, CancelEventArgs e)

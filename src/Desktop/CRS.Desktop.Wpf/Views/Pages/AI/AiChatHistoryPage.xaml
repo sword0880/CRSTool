@@ -50,10 +50,10 @@
             <Setter TargetName="RowSurface" Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/>
            </Trigger>
            <Trigger Property="IsSelected" Value="True">
-            <Setter TargetName="RowSurface" Property="Background" Value="{DynamicResource ControlAltFillColorTertiaryBrush}"/>
+            <Setter TargetName="RowSurface" Property="Background" Value="{DynamicResource BrandWorkspaceTagBrush}"/>
            </Trigger>
            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-            <Setter TargetName="RowSurface" Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/>
+            <Setter TargetName="RowSurface" Property="BorderBrush" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
            </Trigger>
           </ControlTemplate.Triggers>
          </ControlTemplate>
@@ -85,7 +85,7 @@
           </ui:Button.Style>
           <ui:Button.ContextMenu>
            <ContextMenu Placement="Bottom" DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-            <MenuItem Header="删除会话" Click="OnDelete"/>
+            <MenuItem Header="删除会话" Foreground="{DynamicResource BrandStatusErrorBrush}" Click="OnDelete"/>
            </ContextMenu>
           </ui:Button.ContextMenu>
          </ui:Button>
@@ -111,7 +111,7 @@
         <Run Text="{Binding Selected.Model, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Selected.UpdatedAt.LocalDateTime, Mode=OneWay, StringFormat=yyyy-MM-dd HH:mm}"/>
        </TextBlock>
       </StackPanel>
-      <ui:Button x:Name="ContinueChatButton" Grid.Column="1" Content="继续对话" Click="OnContinue" VerticalAlignment="Center">
+      <ui:Button x:Name="ContinueChatButton" Grid.Column="1" Content="继续对话" Appearance="Primary" Click="OnContinue" VerticalAlignment="Center">
        <ui:Button.Style><Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}"><Style.Triggers>
         <DataTrigger Binding="{Binding Conversation}" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
        </Style.Triggers></Style></ui:Button.Style>

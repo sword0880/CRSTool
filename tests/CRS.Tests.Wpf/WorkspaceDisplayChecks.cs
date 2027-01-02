@@ -70,7 +70,7 @@ internal static partial class WorkspaceWindowChecks
         var source = (HwndSource)PresentationSource.FromVisual(window);
         int initial = (int)Math.Round(VisualTreeHelper.GetDpi(window).PixelsPerInchX);
         double width = window.ActualWidth, height = window.ActualHeight;
-        foreach (int dpi in new[] { 120, 144, initial })
+        foreach (int dpi in new[] { 120, 144, 96 }.Where(value => value != initial).Append(initial))
         {
             var bounds = new RECT { Right = (int)Math.Round(width * dpi / 96), Bottom = (int)Math.Round(height * dpi / 96) };
             SendDpiMessage(source.Handle, 0x02E0, (dpi << 16) | dpi, ref bounds);
@@ -88,7 +88,7 @@ internal static partial class WorkspaceWindowChecks
         if (route == "performance") CheckMenuAccessibility();
         var source = (HwndSource)PresentationSource.FromVisual(window);
         var initial = (int)Math.Round(VisualTreeHelper.GetDpi(window).PixelsPerInchX);
-        foreach (int dpi in new[] { 120, 144, initial })
+        foreach (int dpi in new[] { 120, 144, 96 }.Where(value => value != initial).Append(initial))
         {
             var bounds = new RECT { Right = 1040 * dpi / 96, Bottom = 700 * dpi / 96 };
             SendDpiMessage(source.Handle, 0x02E0, (dpi << 16) | dpi, ref bounds);

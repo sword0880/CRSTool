@@ -11,11 +11,13 @@
  <SolidColorBrush x:Key="BrandSurfaceAltBrush" Color="#F5F6F7"/>
  <SolidColorBrush x:Key="BrandMenuHoverBorderBrush" Color="Transparent"/>
  <SolidColorBrush x:Key="BrandHoverSurfaceBrush" Color="#EEF1F3"/>
- <SolidColorBrush x:Key="BrandPressedSurfaceBrush" Color="#FFE8DE"/>
+ <Color x:Key="WorkspaceSelectionColor">#E7EEFF</Color>
+ <Color x:Key="WorkspaceActionColor">#194AFB</Color>
+ <SolidColorBrush x:Key="BrandPressedSurfaceBrush" Color="{StaticResource WorkspaceSelectionColor}"/>
  <SolidColorBrush x:Key="StockPostHighlightBrush" Color="#E6E9EB"/>
  <SolidColorBrush x:Key="BrandBorderBrush" Color="#D9DEE1"/>
  <SolidColorBrush x:Key="BrandBorderSubtleBrush" Color="#E7EAEC"/>
- <SolidColorBrush x:Key="BrandBorderStrongBrush" Color="#CE785E"/>
+ <SolidColorBrush x:Key="BrandBorderStrongBrush" Color="{StaticResource WorkspaceActionColor}"/>
  <SolidColorBrush x:Key="BrandScrollThumbBrush" Color="#B4BEC4"/>
  <Color x:Key="BrandTextPrimaryColor">#20272C</Color>
  <SolidColorBrush x:Key="BrandTextPrimaryBrush" Color="{StaticResource BrandTextPrimaryColor}"/>
@@ -37,9 +39,9 @@
  <SolidColorBrush x:Key="BrandGainBrush" Color="#B42D38"/>
  <SolidColorBrush x:Key="BrandLossBrush" Color="#087654"/>
  <!-- 工作区操作与涨跌、告警分色，保留品牌标志和认证页原配色。 -->
- <SolidColorBrush x:Key="BrandWorkspaceActionBrush" Color="#194AFB"/>
+ <SolidColorBrush x:Key="BrandWorkspaceActionBrush" Color="{StaticResource WorkspaceActionColor}"/>
  <SolidColorBrush x:Key="BrandWorkspacePressedBrush" Color="#143EC7"/>
- <SolidColorBrush x:Key="BrandWorkspaceSelectionBrush" Color="#E7EEFF"/>
+ <SolidColorBrush x:Key="BrandWorkspaceSelectionBrush" Color="{StaticResource WorkspaceSelectionColor}"/>
  <SolidColorBrush x:Key="BrandWorkspaceTagBrush" Color="#EDF2FF"/>
  <SolidColorBrush x:Key="BrandWorkspaceLabelBrush" Color="#143EC7"/>
  <SolidColorBrush x:Key="BrandPortfolioBrush" Color="#315FE6"/>

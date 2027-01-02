@@ -1,5 +1,20 @@
 # Desktop 界面验收
 
+## 绩效子页与明细
+
+2027-01-02，Release 版 CRS.Tests.Wpf 运行 `--performance-tabs <截图目录>`。正式 PerformancePage 承载在非激活测试窗口，六个子页依次切换，使用合成资料。852×540 和 1120×680 为测试宿主尺寸。窄窗发送 96、120、144 DPI 消息并核对实际布局，结束时回到初始缩放。已修正 150% 桌面重复检查 144 而遗漏 96 的问题。
+
+- 账户汇总检查最新金额默认遮罩、展开账户明细。绩效页和汇总页的刷新图标保留命令、32 DIP 命中区域、名称及提示。检查[净值对比](desktop-ui/performance-assistant/PerformanceChartsView-dpi-96.png)子页签空态和补录展开后的输入项名称与最后一项。未执行联网更新或补录。
+- [原币资产](desktop-ui/performance-assistant/PerformanceExposureView-dpi-96.png)、[资金流与异常](desktop-ui/performance-assistant/PerformanceFlowsView-dpi-96.png)、[绩效历史](desktop-ui/performance-assistant/PerformanceHistoryView-dpi-96.png)各表 100 行。核对只读、虚拟化、冻结身份列、完整提示、末行末列、长负金额右对齐、缺失报告金额和锁定清理。原资金流事件表受修订区挤压，仅剩 48 DIP。表单独立滚动后两张表均至少 75 DIP，核对按钮可滚入视口。
+- 复跑 `--performance-component-preview`、`--plugin-management-preview` 和默认 WPF 回归。插件管理实际窗口宽度为 1040、1280、约 1297 DIP，第三档受当前屏幕限制。图表实际数据和键盘全流程另验。
+
+## 助手与动态菜单
+
+2027-01-02，运行 `--assistant-windows <截图目录>`。1040×700 主窗检查[聊天历史](desktop-ui/performance-assistant/history-dpi-96.png)、失效会话禁用、无匹配提示、继续对话和停靠。使用内存模拟模型与记录、生成的图片和五份合成文本。未发送网络请求、截取桌面或删除记录。
+
+- 470×650 浮窗和 410×380 最小浮窗。原长草稿叠加图片及附件时发送按钮底部达到 626 DIP，面板只有 341 DIP。现固定输入及操作区，预览单独滚动。最小浮窗和主窗均核对三档 DPI 消息。[草稿](desktop-ui/performance-assistant/draft-dpi-96.png)保留附件数量和截图标记，滚到最后一个附件后，[请求进度与取消](desktop-ui/performance-assistant/pending.png)仍可见。取消恢复编辑，重新停靠保留附件，锁定清空输入、预览和记录。
+- 使用正式浮窗工厂，验证默认置顶、所有者和任务栏属性后，在显示前取消置顶与激活。测试手动迁移同一面板。动态创建的[折叠导航菜单行](desktop-ui/performance-assistant/navigation-rows.png)单独挂载，核对当前项与勾选。未模拟系统级前台交互，实际置顶切换、原生菜单捕获与 Esc 回焦、读屏、系统高对比及物理跨屏仍待验。
+
 ## 市场研究页面与查询取消
 
 2027-01-02 在 Windows 上使用 Release 构建的 CRS.Tests.Wpf。下列三节均用合成资料、非激活 WPF 窗口和内容区截图。缩放检查向独立窗口发送 120、144、96 DPI 消息并核对实际变换与布局。未更新安装版，未接入生产 Worker。

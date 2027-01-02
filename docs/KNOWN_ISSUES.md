@@ -14,7 +14,7 @@
 
 - [ ] **概览投资账户卡（DEV-CRS-08 补充）**：只显示每币种最近有效资产快照及实际日期、覆盖情况；不随税务年度切换，不再罗列历史金额，默认遮罩。与当前界面维护一起验收。详细关闭条件见下方 DEV-CRS-08。
 
-- [ ] [全界面按钮语义统一](validation/DESKTOP_UI_ACCEPTANCE.md#按钮语义与市场研究)优先。已统一共享操作色、ETF 两页签及部分动态按钮。[市场研究与插件导航](validation/DESKTOP_UI_ACCEPTANCE.md#市场研究页面与查询取消)、[雪球市场分区与原帖](validation/DESKTOP_UI_ACCEPTANCE.md#雪球市场分区与原帖)和[六个独立窗口](validation/DESKTOP_UI_ACCEPTANCE.md#导入与工具弹窗)已做合成实窗局部复核。继续核验有数据的图表与明细、原帖加载和会话中断、绩效子页、保险库维护、助手及动态弹窗，重点核对同屏多主按钮、键盘焦点、危险操作和禁用状态。2027-01-02 用户确认：同批按[工具栏图标与文字规范](implementation/BRAND_VISUAL_SYSTEM.md#工具栏图标与文字2027-01-02-用户确认)选择性图标化高频次要操作，主操作与危险操作保留明确文字；验证提示、可访问名称、命中区域、键盘、最小窗口和现有命令行为。
+- [ ] [全界面按钮语义统一](validation/DESKTOP_UI_ACCEPTANCE.md#按钮语义与市场研究)优先。已统一共享操作色、ETF 两页签及部分动态按钮。[市场研究与插件导航](validation/DESKTOP_UI_ACCEPTANCE.md#市场研究页面与查询取消)、[雪球市场分区与原帖](validation/DESKTOP_UI_ACCEPTANCE.md#雪球市场分区与原帖)和[六个独立窗口](validation/DESKTOP_UI_ACCEPTANCE.md#导入与工具弹窗)已做合成实窗局部复核。[绩效六个子页](validation/DESKTOP_UI_ACCEPTANCE.md#绩效子页与明细)和[助手及动态菜单](validation/DESKTOP_UI_ACCEPTANCE.md#助手与动态菜单)已做合成实窗首轮。继续核验有数据的图表与明细、原帖加载和会话中断、保险库维护、实际前台菜单及动态弹窗，重点核对同屏多主按钮、键盘焦点、危险操作和禁用状态。2027-01-02 用户确认：同批按[工具栏图标与文字规范](implementation/BRAND_VISUAL_SYSTEM.md#工具栏图标与文字2027-01-02-用户确认)选择性图标化高频次要操作，主操作与危险操作保留明确文字；验证提示、可访问名称、命中区域、键盘、最小窗口和现有命令行为。
 
 - [x] 第一阶段用真实 MainWindow、绩效工作台、概览和交易记录验证原生概念稿。小财牛右侧显示当前路径，复用标题栏并让出插件菜单位置。[实窗证据与限制](validation/DESKTOP_UI_ACCEPTANCE.md#原生概念稿与标题栏路径)。
 - [x] 第二阶段核心三页及共享样式已落到正式 WPF 工程，见[合成数据实窗验收](validation/DESKTOP_UI_ACCEPTANCE.md#正式客户端三页验收)。

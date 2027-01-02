@@ -10,7 +10,7 @@
 
 - 按内容优先级分配空间。首行交代范围和操作，第二层展示汇总或筛选，余下高度给主表或图表。详情、分页和确认按钮保留在滚动区外。只在需要独立交互边界时使用容器，连续数据优先用 UiDivider 分隔。
 - 尺寸按 DIP 计算。UiPageInset 为左右 18、上下 12，分区间距采用 4、8、12、16、24。主标题 21、正文 13 至 14、提示 12。工作台四列摘要采用 19，长金额可换行。中文优先 Microsoft YaHei UI，数值用 UiNumberFont 和等宽数字。
-- 工作区标签沿用 UiWorkspaceTab。工具区常规按钮最小高度 32，当前动作可使用 UiPrimaryButton，次要动作使用 UiSecondaryButton。禁用遵循命令和权限，确认或取消在原流程内完成。键盘焦点、悬停、按下和禁用样式由共享模板控制。
+- 工作区标签沿用 UiWorkspaceTab。工具区常规按钮最小高度 32，独立次要图标使用 UiToolbarIconButton 和 17 DIP 线性图标，当前动作可使用 UiPrimaryButton，次要动作使用 UiSecondaryButton。禁用遵循命令和权限，确认或取消在原流程内完成。键盘焦点、悬停、按下和禁用样式由共享模板控制。
 - 只读、可筛选、紧凑和编辑表格分别使用 UiReadOnlyDataGrid、UiFilterableDataGrid、UiDenseDataGrid、UiEditableDataGrid。数据行通常 36，密集行 30，交易与 ETF 行 32。保留排序、过滤、复制和虚拟化。UiGridText 垂直居中，UiNumericCell 数值右对齐。未知金额与零严格区分，格式遵循[金额规则](AMOUNT_PRESENTATION.md)。
 - 缺少数据时把 UiEmptyHint 的 DataContext 绑定到同一表格或标签控件，按照过滤后的 HasItems 决定是否显示。状态说明和取消入口不覆盖可读数据。失败保留具体错误与恢复入口，不用零替代缺失值。业务盈亏使用 BrandGainBrush 与 BrandLossBrush 并带正负号，净划入、现金流和交易扣款保持中性。趋势组合用 BrandPortfolioBrush 实线，基准用 BrandBenchmarkBrush 虚线。
 - 应用末尾的 HighContrastPalette 在系统高对比度下覆盖共享画刷。主操作前景取 BrandOnAccentBrush，工作区根容器直接绑定 BrandCanvasBrush，避免窗口初始化写入固定背景。选中行使用 BrandPressedSurfaceBrush 与 BrandSelectionTextBrush，系统对比度下配对映射到 HighlightBrush 和 HighlightTextBrush。次要信息使用 UiGridSecondaryText，选中时跟随行文字。退出高对比度后清空覆盖。第三方控件、图表缓存和系统模式切换要另做实机复核。
@@ -39,13 +39,13 @@
 | 状态 | 子项反馈 |
 | --- | --- |
 | 默认 | 常规字重，避免继承所选分类的粗体 |
-| 当前页 | BrandAccentPaleBrush 底色、BrandAccentDarkBrush 半粗文字、右侧勾选。移动指针或焦点不取消勾选 |
+| 当前页 | BrandWorkspaceTagBrush 底色、BrandWorkspaceLabelBrush 半粗文字、右侧勾选。移动指针或焦点不取消勾选 |
 | 悬停 | BrandHoverSurfaceBrush 灰底，保留当前页勾选 |
 | 键盘焦点 | 指针不在该行时，使用 2 DIP 的 BrandAccentBrush 轮廓，区别于仅悬停 |
 | 按住 | BrandAccentBrush 实色底，BrandOnAccentBrush 文字，勾选标记跟随前景色。松开后由原生命令决定后续状态 |
 | 禁用 | 降低不透明度，沿用原生禁用行为 |
 
-分类标题与箭头使用同一前景色，当前分类使用 BrandAccentDarkBrush。按住分类时配对使用 BrandPressedSurfaceBrush 和 BrandSelectionTextBrush。系统配色下悬停底色可能和面板相同，因此分类和子项都使用 BrandMenuHoverBorderBrush，默认透明，系统对比度映射为 WindowTextBrush。子项键盘焦点仍优先使用强调色轮廓。
+分类标题与箭头使用同一前景色，当前分类使用 BrandWorkspaceLabelBrush。按住分类时配对使用 BrandWorkspaceSelectionBrush 和 BrandSelectionTextBrush。系统配色下悬停底色可能和面板相同，因此分类和子项都使用 BrandMenuHoverBorderBrush，默认透明，系统对比度映射为 WindowTextBrush。子项键盘焦点仍优先使用强调色轮廓。
 
 读屏接口通过 ItemStatus 分别标记“当前分类”和“当前页面”。悬停、聚焦、展开其他分类不改变当前位置。名称只含功能标题，操作提示和数据说明保留在 HelpText。
 
@@ -75,10 +75,10 @@
 | 主要操作 | BrandWorkspaceActionBrush / BrandWorkspacePressedBrush | 蓝底白字，悬停、按下时加深。原生 PrimaryAction、UiPrimaryButton、UiFinanceAction 与 Wpf.Ui 的 Primary 共用 |
 | 次要操作 | UiSecondaryButton / UiGhostButton | 中性的刷新、取消、暂停、普通查询和配置操作，沿用原有命令和权限 |
 | 不可逆操作 | UiDangerButton | 仅永久删除等危险操作使用红色，仍须走原确认流程 |
-| 聚焦与悬停 | BrandAccentDarkBrush / BrandBorderStrongBrush | 键盘焦点、悬停强调 |
+| 聚焦与悬停 | BrandWorkspaceLabelBrush / BrandBorderStrongBrush | 键盘焦点、悬停强调 |
 | 页面背景 | BrandCanvasBrush | 主窗口、插件承载层、设置及辅助窗口 |
 | 内容卡片 | BrandSurfaceBrush / BrandSurfaceAltBrush | 卡片、信息面板和次级表面 |
-| 低强调底色 | BrandAccentPaleBrush / BrandAccentSoftBrush | 摘要、说明、选中背景 |
+| 低强调底色 | BrandWorkspaceTagBrush / BrandPressedSurfaceBrush | 摘要、说明、选中背景 |
 | 分隔线 | BrandBorderBrush / BrandBorderSubtleBrush | 卡片、表格、列表分隔 |
 | 品牌字体 | BrandTextPrimaryBrush / BrandTextSecondaryBrush / BrandTextMutedBrush | 主要、辅助和弱提示文字 |
 

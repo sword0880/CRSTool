@@ -113,16 +113,7 @@ public partial class MainWindow
         };
         foreach(var item in group.MenuItems.OfType<NavigationViewItem>())
         {
-            var row=new MenuItem
-            {
-                Header=item.Content,Tag=item,IsChecked=ReferenceEquals(item,activeNavigationItem),
-                Style=(Style)FindResource("CompactNavigationMenuItem")
-            };
-            row.SetBinding(IsEnabledProperty,new System.Windows.Data.Binding(nameof(IsEnabled)){Source=item});
-            // 图标创建新实例，原菜单仍由 NavigationView 持有。
-            if(item.Icon is SymbolIcon symbol)row.Icon=new SymbolIcon{Symbol=symbol.Symbol,FontSize=18};
-            row.Click+=(_,_)=>InvokeCompactNavigationItem(item);
-            menu.Items.Add(row);
+            menu.Items.Add(CreateCompactNavigationRow(item));
         }
         compactNavigationMenu=menu;compactNavigationGroup=group;
         menu.Closed+=(_,_)=>
@@ -142,6 +133,20 @@ public partial class MainWindow
                 ?? menu.Items.OfType<MenuItem>().FirstOrDefault(x=>x.IsEnabled))?.Focus();
         };
         menu.IsOpen=true;
+    }
+
+    internal MenuItem CreateCompactNavigationRow(NavigationViewItem item)
+    {
+        var row=new MenuItem
+        {
+            Header=item.Content,Tag=item,IsChecked=ReferenceEquals(item,activeNavigationItem),
+            Style=(Style)FindResource("CompactNavigationMenuItem")
+        };
+        row.SetBinding(IsEnabledProperty,new System.Windows.Data.Binding(nameof(IsEnabled)){Source=item});
+        // 图标创建新实例，原菜单仍由 NavigationView 持有。
+        if(item.Icon is SymbolIcon symbol)row.Icon=new SymbolIcon{Symbol=symbol.Symbol,FontSize=18};
+        row.Click+=(_,_)=>InvokeCompactNavigationItem(item);
+        return row;
     }
 
     private void InvokeCompactNavigationItem(NavigationViewItem item)
