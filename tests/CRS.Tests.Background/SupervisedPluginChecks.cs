@@ -173,6 +173,34 @@ internal static class SupervisedPluginChecks
         Check((await runtime.HandleAsync(crashRequest,caller,default)).Code=="Accepted","持久受理即将发生子进程崩溃的执行");
         using(var activeDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(10)))
             while(contexts["crs.good"].Active==0)await Task.Delay(25,activeDeadline.Token);
+        // 从任务中心使用的只读入口核对宿主聚合结果，避免仅验证进程内部计数。
+        async Task<BackgroundTaskActivityRow?> ActivityAsync(CancellationToken token)
+        {
+            var reply=await runtime.HandleAsync(new(WorkerProtocol.Version,Guid.NewGuid(),"GetTaskActivity"),
+                caller with {CanManage=false},token);
+            if(reply.Code!="Ok" || reply.TaskActivity is null || reply.NextCursor is not null)
+                throw new Exception("无法回读隔离任务快照。");
+            return reply.TaskActivity.Rows.SingleOrDefault(row=>row.RequestId==crashRequest.RequestId);
+        }
+        BackgroundTaskActivityRow? initialActivity=null;
+        if(verifyPulse)
+        {
+            using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(50));
+            do
+            {
+                initialActivity=await ActivityAsync(deadline.Token);
+                if(initialActivity is {State:"Running",LastProgressAt:not null,RunnerContactAt:not null,LatestProgress.Stage:"RangeStarted"})break;
+                await Task.Delay(250,deadline.Token);
+            }while(true);
+            while(proxies["crs.good"].LastRunnerPulse is not { } pulse || pulse<=initialActivity.RunnerContactAt)
+                await Task.Delay(500,deadline.Token);
+            var next=await ActivityAsync(deadline.Token);
+            Check(next is {State:"Running",LatestProgress.Stage:"RangeStarted"} &&
+                next.ExecutionId==initialActivity.ExecutionId && next.RunnerContactAt>initialActivity.RunnerContactAt &&
+                next.LastProgressAt==initialActivity.LastProgressAt &&
+                repository.FindExecution(next.ExecutionId!)?.Progress?.Count==1,
+                "任务中心只读快照收到下一次 Runner 通信，业务阶段时间和持久进度条数未变");
+        }
         try{await proxies["crs.good"].QueryAsync("crash",default);throw new Exception("未触发真实崩溃");}catch(RunnerOutcomeUnknownException){}
         using(var crashDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(10)))
         {
@@ -187,6 +215,20 @@ internal static class SupervisedPluginChecks
             "执行中真实崩溃保存Failed和结果未知标记，回收额度，不伪报Succeeded");
         var health=await runtime.HandleAsync(new(WorkerProtocol.Version,Guid.NewGuid(),"GetHealth"),caller,default);
         Check(health.Code=="Ok"&&health.Health?.ProcessId==Environment.ProcessId&&health.Health.State=="Degraded","故障仅使健康显示降级，Worker原进程继续响应");
+        if(verifyPulse)
+        {
+            Check(receipt.ExecutionId==initialActivity!.ExecutionId && await ActivityAsync(default) is null &&
+                proxies["crs.good"].LastRunnerPulse is null && proxies["crs.good"].LastRunnerContact is null,
+                "崩溃后原请求移出活动队列，失联进程的通信和心跳不再可见");
+            clock.Advance();
+            var newProcess=await catalog.QueryAsync("crs.good","pid",default);
+            var saved=await runtime.HandleAsync(new(WorkerProtocol.Version,Guid.NewGuid(),"GetCommand",
+                RelatedRequestId:crashRequest.RequestId),caller,default);
+            Check(newProcess!=healthy && proxies["crs.good"].LastRunnerPulse is null &&
+                saved.Receipt is {State:"Completed",Code:"Failed"} && saved.Receipt.ExecutionId==receipt.ExecutionId &&
+                await ActivityAsync(default) is null && contexts["crs.good"].Active==0,
+                "新一代 Runner 恢复查询，不继承旧心跳，不重放已失败命令");
+        }
         var stopPackage=WorkerRemediationChecks.Package(root,("crs.stop-hang","HangingStopEntry"));
         await using(var stopCatalog=new BackgroundPluginCatalog(processSessions:p=>new IsolatedPluginSession(runner,stopPackage.Root,stopPackage.Trust,p,
             new Context(p.Id,Path.Combine(root,p.Id)))))
