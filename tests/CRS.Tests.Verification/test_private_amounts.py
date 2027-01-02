@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 from tempfile import TemporaryDirectory
 
-from private_amounts import D, Statement, Trade, fifo, futu_files, compare
+from private_amounts import D, Statement, Trade, fifo, futu_files, compare, ibkr_reconciliations
 
 
 class AnnualBoundary(unittest.TestCase):
@@ -111,6 +111,9 @@ class EvidenceScope(unittest.TestCase):
         raw.income = [("USD", D(5), D(0))]
         raw.paid[raw.account, "USD"] = D(1)
         raw.cash["USD"] = raw.balances["USD"] = D(-6)
+        raw.cash_open["USD"], raw.cash_close["USD"] = D(10), D(4)
+        cash = dict(Account="DEMO", Currency="USD", Start="2025-01-01", End="2025-12-31", Starting=10,
+                    Movement=-6, CalculatedEnding=4, ReportedEnding=4, Difference=0, Status="一致")
         detail = dict(Trades=[dict(Id="A", TradeDate="2025-01-01", Account="DEMO", Currency="USD", Instrument="1",
                                    Market="", Side="BUY", Quantity=1, Gross=9, Fee=1, Net=-10)],
                       Matches=[], Lots=[dict(Buy="A", BuyDate="2025-01-01", Account="DEMO", Currency="USD",
@@ -119,14 +122,41 @@ class EvidenceScope(unittest.TestCase):
                       Withholding=[dict(Account="DEMO", Year=2025, Currency="USD", Amount=1)],
                       Rates=[dict(Currency="USD", Value=7, SourceConfirmed=True, Provisional=False)],
                       Estimated=None, CanCarry=False)
-        actual = dict(Broker="IBKR", Details=detail, Issues=[], splitMatches=0, Complete=False, EstimatedTopUpCny=None,
+        actual = dict(Broker="IBKR", Details=detail, Cash=[cash], Pnl=[], Issues=[],
+                      splitMatches=0, Complete=False, EstimatedTopUpCny=None,
                       Summary=dict(DividendCny=35, InterestCny=0, GainCny=0, DividendInterestTax=7, GainTax=0,
                                    ForeignCredit=7, SupplementTax=0, EstimatedTopUpCny=None))
         self.assertEqual(compare(raw, actual)["differences"], {})
+        for rows in ([], [cash, cash], [dict(cash, Starting=11, CalculatedEnding=5, ReportedEnding=5)],
+                     [dict(cash, Start="2025-01-02")], [dict(cash, Currency="HKD")], [dict(cash, Status="无法核对")]):
+            with patch.dict(actual, Cash=rows):
+                self.assertIn("cashRows", compare(raw, actual)["differences"])
         for group, field, value in (("Trades", "TradeDate", "2025-01-02"), ("Lots", "BuyDate", "2024-12-31"),
                                     ("Income", "Year", 2024), ("Income", "Account", "OTHER"), ("Withholding", "Year", 2024)):
             with self.subTest(group=group, field=field), patch.dict(detail[group][0], {field: value}):
                 self.assertIn(group.lower(), compare(raw, actual)["differences"])
+
+
+    def test_pnl_requires_complete_quantity_even_for_zero_profit(self):
+        raw = Statement(2025)
+        raw.periods = [["20250101", "20251231"]]
+        raw.account = "DEMO"
+        key = (raw.account, "USD", "1", "")
+        sell = Trade("S", key, "20250103", 3, "SELL", D(2), D(20), D(0), D(20))
+        raw.trades = [Trade(str(i), key, f"2025010{i}", i, "BUY", D(1), D(10), D(0), D(-10))
+                      for i in (1, 2)] + [sell]
+        raw.reported["S"] = D(0)
+        matches = fifo(raw, {"USD": D(7)})[0]
+        self.assertEqual(len(matches), 2)
+        def rows(subset):
+            return ibkr_reconciliations(raw, raw.trades, subset)[1]
+        self.assertEqual(rows(matches), [("DEMO", "USD", "S", 0, 0, 0, "一致")])
+        for incomplete in ([], matches[:1]):
+            self.assertEqual(rows(incomplete), [("DEMO", "USD", "S", None, 0, None, "成本不完整")])
+        raw.reported["S"] = D(".02")
+        self.assertEqual(rows(matches)[0][-1], "一致")
+        raw.reported["S"] = D(".03")
+        self.assertEqual(rows(matches)[0][-1], "存在差异")
 
 
 class IncomeLayout(unittest.TestCase):

@@ -29,6 +29,10 @@ internal sealed record RealAmountDetails(RealTrade[] Trades, RealMatch[] Matches
             throw new InvalidDataException("加密保存后冻结输入、成交笔数或汇总不一致。");
         var expected = From(initial);
         expected.VerifyAmounts(From(stored));
+        Compare(initial.CashChecks.ToArray(), stored.CashChecks.ToArray(), "落库现金对账");
+        Compare(initial.PnlChecks.ToArray(), stored.PnlChecks.ToArray(), "落库损益对账");
+        Compare(initial.CashChecks.ToArray(), replay.CashChecks.ToArray(), "重放现金对账");
+        Compare(initial.PnlChecks.ToArray(), replay.PnlChecks.ToArray(), "重放损益对账");
         expected.Verify(From(replay));
     }
 
@@ -81,6 +85,11 @@ internal sealed record RealAmountDetails(RealTrade[] Trades, RealMatch[] Matches
             Console.WriteLine(JsonSerializer.Serialize(new
             {
                 request.Broker, request.Year, splitMatches, Details = From(result), result.Summary,
+                // 只在管道内比对，排除原件路径和诊断文本。
+                Cash = result.CashChecks.Select(c => new { c.Account, c.Currency, c.Start, c.End, c.Starting,
+                    c.Movement, c.CalculatedEnding, c.ReportedEnding, c.Difference, c.Status }),
+                Pnl = result.PnlChecks.Select(p => new { p.Account, p.Currency, p.TradeId, p.Calculated,
+                    p.Reported, p.Difference, p.Status }),
                 Issues = result.Issues.Select(i => i.Code).Distinct().Order().ToArray(),
                 result.EstimatedTopUpCny, result.Complete
             }));

@@ -117,7 +117,9 @@ class Statement:
                 continue
             self.trades.append(trade)
             if r["buySell"] == "SELL":
-                self.reported[r["tradeID"]] = D(r["fifoPnlRealized"])
+                if trade.id in self.reported:
+                    raise ValueError("卖出编号重复，不能合并核算收益")
+                self.reported[trade.id] = D(r["fifoPnlRealized"])
         for p in doc.iter("OpenPosition"):
             if p.get("levelOfDetail") == "SUMMARY" and p.get("assetCategory") == "STK":
                 self.closing[p.get("accountId"), p.get("currency"), p.get("conid"), ""] += D(p.get("position"))
@@ -129,6 +131,8 @@ class Statement:
             self.cash[pair[1]] += D(row.get("amount"))
         for row in doc.findall(".//CashReport/*"):
             if row.get("levelOfDetail") == "Currency":
+                if [row.get("fromDate"), row.get("toDate")] != self.periods[0]:
+                    raise ValueError("现金汇总期间与报告不一致")
                 currency = row.attrib["currency"]
                 if currency in self.balances:
                     raise ValueError("现金余额币种重复")
@@ -347,6 +351,37 @@ def fifo(raw, rates):
     return matches, lots, cross, missing, qty_difference, boundary_gaps
 
 
+def ibkr_reconciliations(raw, trades, matches):
+    # 只比对本期。现金用原件的两腿、佣金和收支重算，不能由期末倒推净变动。
+    start, end = (date.fromisoformat(day).isoformat() for day in raw.periods[-1])
+    cash = []
+    for cur, opening in raw.cash_open.items():
+        movement = raw.cash[cur]
+        calculated = opening + movement
+        reported = raw.cash_close[cur]
+        diff = calculated - reported
+        cash.append((raw.account, cur, start, end, opening, movement, calculated, reported, diff,
+                     "一致" if abs(diff) <= D(".02") else "存在差异"))
+
+    # 按卖出编号汇总原币收益。即使券商报告零损益，缺少匹配数量也不能按零成本通过。
+    sold, gains = Counter(), Counter()
+    for match in matches:
+        sale, qty, gain = match[1], match[-7], match[-2]
+        sold[sale] += qty
+        gains[sale] += gain
+    pnl = []
+    for trade in trades:
+        if trade.side != "SELL":
+            continue
+        reported = raw.reported[trade.id]
+        complete = sold[trade.id] == trade.qty
+        gain = gains[trade.id] if complete else None
+        diff = gain - reported if complete else None
+        status = "成本不完整" if not complete else ("一致" if abs(diff) <= D(".02") else "存在差异")
+        pnl.append((trade.key[0], trade.key[1], trade.id, gain, reported, diff, status))
+    return cash, pnl
+
+
 def compare(raw, actual):
     data = actual["Details"]
     rates = {r["Currency"]: r["Value"] for r in data["Rates"]}
@@ -397,10 +432,14 @@ def compare(raw, actual):
     if any((actual["Complete"], data["CanCarry"])) or any(v is not None for v in (
             data["Estimated"], actual["EstimatedTopUpCny"], actual["Summary"]["EstimatedTopUpCny"])):
         diffs["eligibility"] = True
-    pnl = Counter()
-    for row in matches:
-        pnl[row[1]] += row[-2]
-    pnl_diff = sum(abs(pnl[k] - v) > D(".02") for k, v in raw.reported.items())
+    pnl_diff = 0
+    if ibkr:
+        cash_rows, pnl_rows = ibkr_reconciliations(raw, trades, matches)
+        check("cashRows", cash_rows, [tuple(r[k] for k in ("Account", "Currency", "Start", "End", "Starting",
+              "Movement", "CalculatedEnding", "ReportedEnding", "Difference", "Status")) for r in actual["Cash"]])
+        check("pnlRows", pnl_rows, [tuple(r[k] for k in ("Account", "Currency", "TradeId", "Calculated",
+              "Reported", "Difference", "Status")) for r in actual["Pnl"]])
+        pnl_diff = sum(row[-1] != "一致" for row in pnl_rows)
     net_diff = sum(abs(t.net - ((-t.gross if t.side == "BUY" else t.gross) - t.fee)) > D(".02") for t in trades)
     if cross != actual["splitMatches"]:
         diffs["annualSplit"] = True
