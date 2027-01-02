@@ -316,7 +316,7 @@ public partial class PerformanceViewModel : ObservableObject
                 DashboardReturn.Read(snapshot.Data, today, cancellation)), cancellation);
             if (!DashboardIsCurrent(read, cancellation)) return;
             dashboardReturn = performance;
-            ApplyDashboard(data, latest);
+            ApplyDashboard(data, latest, today);
         }
         catch (OperationCanceledException) { }
         catch (Exception error)

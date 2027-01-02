@@ -11,9 +11,92 @@ using CRS.Application.Abstractions;
 using CRS.DesktopClient.ViewModels;
 using CRS.DesktopClient.Views.Pages;
 using CRS.Domain;
+using CRS.Domain.Performance;
 
 internal static class DashboardInteractionChecks
 {
+    internal static async Task SnapshotsAsync(string directory)
+    {
+        var today = DateOnly.FromDateTime(CRS.Timing.BeijingClock.Today);
+        var day = today.AddDays(-2);
+        var old = day.AddYears(-1);
+        ValuationSnapshot Cash(string id, string account, DateOnly date, string currency, decimal amount) =>
+            new(id, account, new(date.ToDateTime(new(23, 59)), TimeSpan.Zero), date, ValuationMoment.EndOfDay,
+                [new("Cash", currency, amount)], new("SYNTHETIC", id));
+        var cases = new PerformanceInteractionChecks.Cases
+        {
+            Data = new()
+            {
+                Accounts = [new("A", "IBKR", "样本一", "USD", old), new("B", "IBKR", "样本二", "USD", old),
+                    new("C", "FUTU", "样本三", "USD", old), new("D", "FUTU", "样本四", "HKD", old),
+                    new("E", "FUTU", "未覆盖", "CNY", old), new("F", "IBKR", "样本五", "EUR", old),
+                    new("G", "IBKR", "样本六", "JPY", old)],
+                Valuations = [Cash("prior", "A", old, "USD", 111), Cash("new", "A", day, "USD", 123456789000m),
+                    Cash("same", "B", day, "USD", 12.34m), Cash("early", "C", old, "USD", 555),
+                    Cash("hkd", "D", day.AddDays(-5), "HKD", 0), Cash("future", "E", today.AddDays(1), "CNY", 888),
+                    Cash("eur", "F", today, "EUR", 3), Cash("jpy", "G", day, "JPY", -2)]
+            }
+        };
+        var first = Create("FUTU", 2023, 1);
+        var second = Create("IBKR", 2022, 2);
+        var tax = new DashboardCases(first, second) { Rows = [Row(first), Row(second)] };
+        var shell = new ShellViewModel(tax, new SilentInteraction(), new OverviewPreference(), performance: cases);
+        var vm = shell.Performance;
+        var window = new CRS.DesktopClient.Views.MainWindow(shell, false, () => true, _ => { })
+        {
+            Width = 1040, Height = 700, ShowInTaskbar = false, ShowActivated = false, Opacity = 0
+        };
+        window.Show();
+        if (!window.Navigate("dashboard")) throw new Exception("无法进入概览");
+        async Task Settle() => await window.Dispatcher.InvokeAsync(() => window.UpdateLayout(), DispatcherPriority.ApplicationIdle);
+        await Settle();
+        await vm.RefreshAccountBrokerSummaryAsync(default);
+        await Settle();
+        var page = WorkspaceWindowChecks.Find<DashboardPage>(window)!;
+        var toggle = WatchEditorChecks.Elements<Button>(page).Single(b => ReferenceEquals(b.Command, vm.ToggleDashboardAmountsCommand));
+        void Masked()
+        {
+            Check(vm.DashboardRows.Length == 4 && vm.DashboardRows.All(r => r.Cash == "••••••") &&
+                vm.DashboardCoverage.Contains("6/7") && !vm.DashboardFigures.Contains("CNY") &&
+                System.Windows.Automation.AutomationProperties.GetName(toggle) == "显示金额", "币种、覆盖或默认遮罩");
+        }
+        await WorkspaceWindowChecks.CheckCompactDpiAsync(window, directory, "latest", Masked);
+        vm.ToggleDashboardAmountsCommand.Execute(null);
+        await Settle();
+        var usd = vm.DashboardRows.Single(r => r.Period.StartsWith("USD"));
+        var hkd = vm.DashboardRows.Single(r => r.Period.StartsWith("HKD"));
+        Check(usd.Cash == 123456789012.34m.ToString("N2") && usd.Period.Contains(day.ToString("yyyy-MM-dd")) &&
+              usd.Period.Contains("2/3") && usd.Period.Contains("距今 2 天") &&
+              hkd.Cash == 0m.ToString("N2") && hkd.Period.Contains("距今 7 天") &&
+              !vm.DashboardFigures.Contains(old.ToString("yyyy-MM-dd")) && Equals(toggle.ToolTip, "隐藏金额"), "同币种跨期错加或异币种日期错误");
+        WorkspaceWindowChecks.Capture(window, Path.Combine(directory, "revealed.png"));
+        var shown = vm.DashboardFigures;
+        await shell.Dashboard.SelectYearAsync(2022);
+        await Settle();
+        Check(shell.Dashboard.SelectedYear == 2022, "未切换税务年度");
+        Masked();
+        vm.ToggleDashboardAmountsCommand.Execute(null);
+        Check(vm.DashboardFigures == shown, "税务年度影响账户摘要");
+        await vm.RefreshAccountBrokerSummaryAsync(default);
+        await Settle();
+        Masked();
+        vm.ToggleDashboardAmountsCommand.Execute(null);
+        if (!window.Navigate("trades")) throw new Exception("未离开概览");
+        await Settle();
+        Check(vm.DashboardRows.Length == 0 && !vm.DashboardRevealed, "离开后仍有可见金额");
+        if (!window.Navigate("dashboard")) throw new Exception("未重入概览");
+        await Settle();
+        await vm.RefreshAccountBrokerSummaryAsync(default);
+        await Settle();
+        Masked();
+        cases.Data = cases.Data with { Valuations = [] };
+        await vm.RefreshAccountBrokerSummaryAsync(default);
+        if (vm.DashboardRows.Length != 0 || vm.ToggleDashboardAmountsCommand.CanExecute(null))
+            throw new Exception("空资料仍显示旧金额或允许查看");
+        window.PrepareLock();
+        window.Close();
+    }
+
     internal static async Task RunAsync()
     {
         var source = Create("FUTU", 2023, 0);

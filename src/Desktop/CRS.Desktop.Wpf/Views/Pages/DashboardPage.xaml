@@ -20,8 +20,20 @@
       </ComboBox.ItemTemplate>
      </ComboBox>
     </StackPanel>
-    <ui:Button DockPanel.Dock="Right" Content="{Binding Performance.DashboardAction}" Command="{Binding Performance.ToggleDashboardAmountsCommand}"
-               Visibility="{Binding Performance.Available, Converter={StaticResource BooleanVisibility}}" Margin="0,0,14,0" Padding="12,4"/>
+    <Button DockPanel.Dock="Right" Style="{StaticResource UiToolbarIconButton}" Command="{Binding Performance.ToggleDashboardAmountsCommand}"
+            ToolTip="{Binding Performance.DashboardAction}" AutomationProperties.Name="{Binding Performance.DashboardAction}"
+            Visibility="{Binding Performance.Available, Converter={StaticResource BooleanVisibility}}" Margin="0,0,14,0">
+     <ui:SymbolIcon FontSize="17">
+      <ui:SymbolIcon.Style>
+       <Style TargetType="ui:SymbolIcon">
+        <Setter Property="Symbol" Value="EyeOff24"/>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding Performance.DashboardRevealed}" Value="True"><Setter Property="Symbol" Value="Eye24"/></DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </ui:SymbolIcon.Style>
+     </ui:SymbolIcon>
+    </Button>
     <TextBlock Text="概览" Style="{StaticResource PageTitle}" Margin="0" VerticalAlignment="Center"/>
    </DockPanel>
    <Grid Margin="0,0,0,12" Visibility="{Binding Performance.Available, Converter={StaticResource BooleanVisibility}}">
@@ -40,14 +52,14 @@
          <Grid Margin="0,8,0,0">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-          <TextBlock Grid.ColumnSpan="2" Text="{Binding Period}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+          <TextBlock Grid.ColumnSpan="2" Text="{Binding Period}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,4"/>
           <StackPanel Grid.Row="1" Margin="0,0,6,0">
            <TextBlock Text="{Binding AssetsLabel}" Style="{StaticResource UiHintText}"/>
-           <TextBlock Text="{Binding Assets}" Style="{StaticResource UiFinanceMetric}" FontSize="16" Margin="0,2,0,0"/>
+           <TextBlock Text="{Binding Assets}" Style="{StaticResource UiFinanceMetric}" TextWrapping="Wrap" FontSize="16" Margin="0,2,0,0"/>
           </StackPanel>
           <StackPanel Grid.Row="1" Grid.Column="1" Margin="6,0,0,0">
            <TextBlock Text="{Binding CashLabel}" Style="{StaticResource UiHintText}"/>
-           <TextBlock Text="{Binding Cash}" Style="{StaticResource UiFinanceMetric}" FontSize="16" Margin="0,2,0,0"/>
+           <TextBlock Text="{Binding Cash}" Style="{StaticResource UiFinanceMetric}" TextWrapping="Wrap" FontSize="16" Margin="0,2,0,0"/>
           </StackPanel>
          </Grid>
         </DataTemplate>
@@ -112,7 +124,7 @@
     <DockPanel>
      <ui:Button x:Name="ReturnToYearOverviewButton" DockPanel.Dock="Right" Appearance="Transparent" Padding="8,4"
                 Content="查看本年度概览" Command="{Binding ReturnToYearOverviewCommand}"
-                Foreground="{DynamicResource BrandAccentBrush}"
+                Foreground="{DynamicResource BrandTextPrimaryBrush}"
                 Visibility="{Binding IsViewingHistory, Converter={StaticResource BooleanVisibility}}"/>
      <StackPanel>
       <TextBlock Text="{Binding ScopeTitle}" FontSize="16" FontWeight="SemiBold"/>
@@ -125,7 +137,7 @@
     <DockPanel Margin="0,4,0,10">
      <ui:Button x:Name="AccountCoverageToggle" DockPanel.Dock="Right" Appearance="Transparent" Padding="8,4"
                 Content="{Binding CoverageToggleLabel}" Command="{Binding ToggleCoverageCommand}"
-                Foreground="{DynamicResource BrandAccentBrush}" ToolTip="本次税务结果覆盖的账户"
+                Foreground="{DynamicResource BrandTextPrimaryBrush}" ToolTip="本次税务结果覆盖的账户"
                 Visibility="{Binding HasAccountCoverage, Converter={StaticResource BooleanVisibility}}"/>
      <TextBlock Text="{Binding CoverageSummary}" Foreground="{DynamicResource BrandTextHintBrush}"
                 TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>

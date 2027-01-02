@@ -1,5 +1,11 @@
 # Desktop 界面验收
 
+## 概览最新币种快照
+
+2027-01-02，Release 版 CRS.Tests.Wpf 运行 `--dashboard-snapshots <截图目录>`。正式主窗口 1040×700，发送 96、120、144 DPI 消息。七个合成账户中六户有有效金额，四个币种分别显示最近日末，美元只合计同日两户并注明另一户日期较早，未来记录排除。按实际日期显示距今天数，零值与缺失分开。切换税务年度、刷新及离开后重入核对遮罩。未接入真实账户，实账与物理跨屏仍待核。
+
+[默认遮罩](desktop-ui/performance-assistant/dashboard-latest-dpi-96.png) · [合成金额展开](desktop-ui/performance-assistant/dashboard-revealed.png)
+
 ## 绩效子页与明细
 
 2027-01-02，Release 版 CRS.Tests.Wpf 运行 `--performance-tabs <截图目录>`。正式 PerformancePage 承载在非激活测试窗口，六个子页依次切换，使用合成资料。852×540 和 1120×680 为测试宿主尺寸。窄窗发送 96、120、144 DPI 消息并核对实际布局，结束时回到初始缩放。已修正 150% 桌面重复检查 144 而遗漏 96 的问题。

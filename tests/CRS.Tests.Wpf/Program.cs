@@ -130,6 +130,7 @@ if(args is ["--worker-status-preview",var workerDirectory]){WorkerStatusPreview.
 if(args is ["--performance-component-preview",var componentDirectory]){PerformanceComponentPreview.Run(componentDirectory);return;}
 if(args is ["--date-picker-style"]){DatePickerStyleChecks.Run();return;}
 if(args is ["--screening-window",var screeningAssembly,var screeningOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>ScreeningWindowChecks.RunAsync(screeningAssembly,screeningOutput));return;}
+if(args is ["--dashboard-snapshots",var snapshotOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>DashboardInteractionChecks.SnapshotsAsync(snapshotOutput));return;}
 if(args is ["--assistant-windows",var assistantOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>AssistantWindowChecks.RunAsync(assistantOutput));return;}
 if(args is ["--performance-tabs",var tabsOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>PerformanceTabChecks.RunAsync(tabsOutput));return;}
 if(args is ["--utility-dialogs",var utilityDialogOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>UtilityDialogChecks.RunAsync(utilityDialogOutput));return;}

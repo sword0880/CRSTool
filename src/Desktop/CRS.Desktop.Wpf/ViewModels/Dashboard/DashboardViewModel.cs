@@ -122,6 +122,8 @@ public partial class DashboardViewModel : ObservableObject
         navigate("performance");
     }
 
+    partial void OnSelectedYearChanged(int? value) => Performance.HideDashboardAmounts();
+
     internal void ShowOpenedHistory(HistoryItem task, CalculationResult opened)
     {
         if (lifetime.IsCancellationRequested) return;

@@ -19,7 +19,7 @@ public sealed record PerformanceAccountOverviewTotal(
                     Sum(netAssets), netAssets.Length, Sum(cash), cash.Length);
             }).ToArray();
 
-    private static IEnumerable<(DateOnly Date, string Currency, bool IsNetAssets, decimal Amount)> Amounts(PerformanceAccountOverviewRow account)
+    internal static IEnumerable<(DateOnly Date, string Currency, bool IsNetAssets, decimal Amount)> Amounts(PerformanceAccountOverviewRow account)
     {
         if (account.Date is not { } date) yield break;
         foreach (var amount in DisplayedAmounts(account.Currency, account.NetAssets, account.NetAssetsByCurrency))
