@@ -89,10 +89,67 @@ internal static class AssistantWindowChecks
         await Settle();
         resume.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Settle();
+        var launcher = (UiButton)owner.FindName("AiAssistantLauncher");
         var dock = (Border)owner.FindName("AiAssistantDock");
         var host = (ContentControl)owner.FindName("AiAssistantDockContent");
         var panel = (AiAssistantPanel)host.Content;
         if (!dock.IsVisible || !panel.IsVisible) throw new Exception("无法恢复停靠助手");
+        void CheckLauncher(bool open)
+        {
+            var name = open ? "收起小财牛助手" : "打开小财牛助手";
+            var symbol = open ? Wpf.Ui.Controls.SymbolRegular.ChevronDown20 : Wpf.Ui.Controls.SymbolRegular.Chat24;
+            var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(launcher)!;
+            if (!launcher.IsVisible || !launcher.IsEnabled || !launcher.Focusable || !launcher.IsTabStop ||
+                launcher.ActualWidth < 32 || launcher.ActualHeight < 28 || !Equals(launcher.ToolTip, name) ||
+                peer.GetName() != name || launcher.Icon is not Wpf.Ui.Controls.SymbolIcon icon || icon.Symbol != symbol ||
+                dock.IsVisible != open || panel.IsVisible != open)
+                throw new Exception($"助手入口状态不符，预期 {name}，实际 {peer.GetName()} / {launcher.ToolTip}");
+        }
+
+        static void Invoke(UiButton button)
+        {
+            var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(button)!;
+            ((System.Windows.Automation.Provider.IInvokeProvider)peer.GetPattern(
+                System.Windows.Automation.Peers.PatternInterface.Invoke)!).Invoke();
+        }
+
+        CheckLauncher(true);
+        var collapse = (UiButton)panel.FindName("CollapseButton");
+        var prompt = (TextBox)panel.FindName("PromptInput");
+        foreach (var (width, height) in new[] { (1040, 640), (1280, 800) })
+        {
+            owner.Width = width;
+            owner.Height = height;
+            await Settle();
+            Invoke(collapse);
+            await Settle();
+            CheckLauncher(false);
+            if (System.Windows.Input.FocusManager.GetFocusedElement(owner) != launcher)
+                throw new Exception("收起助手后逻辑焦点未回到入口");
+            WorkspaceWindowChecks.Capture(owner, Path.Combine(directory, $"closed-{width}.png"));
+            Invoke(launcher);
+            await Settle();
+            CheckLauncher(true);
+            if (System.Windows.Input.FocusManager.GetFocusedElement(owner) != prompt)
+                throw new Exception("打开助手后逻辑焦点未进入输入框");
+            WorkspaceWindowChecks.Capture(owner, Path.Combine(directory, $"open-{width}.png"));
+            Invoke(launcher);
+            await Settle();
+            CheckLauncher(false);
+            owner.OpenAiAssistant();
+            collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Settle();
+            CheckLauncher(false);
+            if (System.Windows.Input.FocusManager.GetFocusedElement(owner) != launcher)
+                throw new Exception("迟到的输入框聚焦抢走入口焦点");
+            Invoke(launcher);
+            await Settle();
+            CheckLauncher(true);
+        }
+        Console.WriteLine("PASS 助手入口 1040/1280 DIP：历史恢复、UIA 开关、图标、提示、名称、逻辑焦点和快速收起");
+        owner.Width = 1040;
+        owner.Height = 640;
+        await Settle();
         WorkspaceWindowChecks.Capture(owner, Path.Combine(directory, "dock.png"));
         // 用正式窗口构造逻辑，显示前取消置顶与激活，避免接管用户桌面。
         dock.Visibility = Visibility.Collapsed;
@@ -196,6 +253,8 @@ internal static class AssistantWindowChecks
         CheckRemovers(true);
         Console.WriteLine("PASS 助手同名附件、UIA 调用、忙碌禁用与移除后重新编号");
         owner.PrepareLock();
+        await Settle();
+        if (launcher.IsVisible) throw new Exception("锁定仍显示助手入口");
         if (model.HasScreenshot || model.Attachments.Count != 0 || model.Entries.Count != 0 ||
             model.Prompt != "" || shell.AiHistory.Items.Count != 0 || dock.IsVisible) throw new Exception("锁定未清空助手");
         owner.Close();

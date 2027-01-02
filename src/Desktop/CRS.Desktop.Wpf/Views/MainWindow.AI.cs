@@ -26,6 +26,7 @@ public partial class MainWindow
         if (aiLocked) return;
         if (aiFloating is { } floating) { floating.Show(); floating.Activate(); }
         else AiAssistantDock.Visibility = Visibility.Visible;
+        SetAiLauncherState(true);
         aiPanel?.FocusPrompt();
     }
 
@@ -35,10 +36,22 @@ public partial class MainWindow
         else OpenAiAssistant();
     }
 
-    private void CollapseAiAssistant()
+    private void SetAiLauncherState(bool open)
+    {
+        AiAssistantLauncher.ToolTip = open ? "收起小财牛助手" : "打开小财牛助手";
+        ((Wpf.Ui.Controls.SymbolIcon)AiAssistantLauncher.Icon!).Symbol = open
+            ? Wpf.Ui.Controls.SymbolRegular.ChevronDown20
+            : Wpf.Ui.Controls.SymbolRegular.Chat24;
+    }
+
+    private void CollapseAiAssistant(bool returnFocus = true)
     {
         AiAssistantDock.Visibility = Visibility.Collapsed;
         aiFloating?.Hide();
+        SetAiLauncherState(false);
+        // 切换浮窗或锁定时不要把焦点移回即将隐藏的入口。
+        if (returnFocus && !aiLocked && AiAssistantLauncher.IsVisible)
+            System.Windows.Input.FocusManager.SetFocusedElement(this, AiAssistantLauncher);
     }
 
     private void ToggleAiFloating()
@@ -58,7 +71,7 @@ public partial class MainWindow
         }
 
         // 同一面板在停靠区与置顶窗口之间迁移，不重建聊天内容。
-        CollapseAiAssistant();
+        CollapseAiAssistant(returnFocus: false);
         AiAssistantDockContent.Content = null;
         aiPanel.SetDetached(true);
         aiFloating = CreateAiFloatingWindow(aiPanel);
@@ -80,9 +93,9 @@ public partial class MainWindow
 
     private void OnAiFloatingClosing(object? sender, CancelEventArgs e)
     {
-        if (aiLocked || sender is not Window window) return;
+        if (aiLocked || !ReferenceEquals(sender, aiFloating)) return;
         e.Cancel = true;
-        window.Hide();
+        CollapseAiAssistant();
     }
 
     private async void CaptureAiPage(ShellViewModel shell)

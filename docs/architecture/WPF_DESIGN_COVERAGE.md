@@ -23,8 +23,8 @@
 | 资料与税务 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#导入与工具弹窗) | `src/Desktop/CRS.Desktop.Wpf/Views/HistoricalRecalculationWindow.xaml` |
 | 资料与税务 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#导入与工具弹窗) | `src/Desktop/CRS.Desktop.Wpf/Views/ImportHistoryComparisonWindow.xaml` |
 | 资料与税务 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#导入与工具弹窗) | `src/Desktop/CRS.Desktop.Wpf/Views/ImportReviewWindow.xaml` |
-| 助手 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#助手与动态菜单) | `src/Desktop/CRS.Desktop.Wpf/Views/MainWindow.AI.cs` |
-| 主框架与资源 | 路径已实现，其他待验 | `src/Desktop/CRS.Desktop.Wpf/Views/MainWindow.xaml` |
+| 助手 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#助手入口状态和逻辑焦点) | `src/Desktop/CRS.Desktop.Wpf/Views/MainWindow.AI.cs` |
+| 主框架与资源 | 路径已实现，[助手入口](../validation/DESKTOP_UI_ACCEPTANCE.md#助手入口状态和逻辑焦点)局部复核 | `src/Desktop/CRS.Desktop.Wpf/Views/MainWindow.xaml` |
 | 设置、安全与服务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#计划窗口)  | `src/Desktop/CRS.Desktop.Wpf/Views/MaintenancePlanWindow.xaml` |
 | 助手 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#助手与动态菜单) | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/AI/AiChatHistoryPage.xaml` |
 | 设置、安全与服务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#设置和任务中心)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/BackgroundServicePage.xaml` |

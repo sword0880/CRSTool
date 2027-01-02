@@ -1,5 +1,11 @@
 # Desktop 界面验收
 
+## 助手入口状态和逻辑焦点
+
+2027-01-02，Release `CRS.Tests.Wpf --assistant-windows <输出目录>`，隔离应用数据和临时目录，测试模型与历史均为合成。修复前从历史继续对话后，入口仍报告“打开或收起小财牛助手”，提示仅为“小财牛助手”。修复后检查 [1040×700 展开](desktop-ui/assistant-toggle/open-1040.png) 和 [收起](desktop-ui/assistant-toggle/closed-1040.png)，另测 1280×800。两档实窗均为 144 DPI。
+
+[测试记录](desktop-ui/assistant-toggle/verification.txt)覆盖从历史恢复、UIA Invoke 开关、图标和可访问名称同步、提示、Tab 可达属性、输入框与入口逻辑焦点、同轮快速开关、锁定隐藏、附件及取消。窗口不主动激活，浮窗沿用手动迁移。尚未验证实体键盘、真实置顶窗关闭回焦、Narrator、系统高对比及物理跨屏。未调用在线模型。
+
 ## 顶栏插件菜单前台复验
 
 2027-01-02 晚，基于 `149a25c5` 的 Release 测试宿主，使用独立的应用数据目录、临时目录和合成插件，不连接正式后台。在可取得焦点的 Windows 前台运行一次 `--plugin-menu-focus <输出目录>`，退出码 0，[18 项记录](desktop-ui/plugin-focus-20270102/verification.txt)均通过，`FocusVerification=Verified`。此前同日未保持展开的现象在本次未复现，未修改产品代码或断言。

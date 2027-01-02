@@ -168,8 +168,8 @@
                 AutomationProperties.Name="查看后台运行与排队任务" Padding="10,3" FontSize="12"/>
     </Border>
   <ui:Button x:Name="AiAssistantLauncher" Grid.Column="4" Margin="8,0,0,0" Width="32" Height="28" MinHeight="0" Padding="0" Appearance="Transparent"
-             Icon="{ui:SymbolIcon Chat24}" Click="OnAiLauncherClick" ToolTip="小财牛助手"
-             AutomationProperties.Name="打开或收起小财牛助手"/>
+             Icon="{ui:SymbolIcon Chat24}" Click="OnAiLauncherClick" ToolTip="打开小财牛助手"
+             AutomationProperties.Name="{Binding ToolTip,RelativeSource={RelativeSource Self}}"/>
     <ui:Button x:Name="FooterIssuesButton" Grid.Column="3" Appearance="Transparent"
                Click="OnFooterIssuesClick" ToolTip="{Binding StatusBar.AttentionDetail}"
                AutomationProperties.Name="查看后台运行异常" Padding="10,3" FontSize="12">

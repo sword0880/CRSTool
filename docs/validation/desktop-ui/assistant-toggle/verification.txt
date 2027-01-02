@@ -1,0 +1,17 @@
+navigation-rows.png 460x320 DPI=144
+history-dpi-120.png 1040x700 DPI=120
+history-dpi-96.png 1040x700 DPI=96
+history-dpi-144.png 1040x700 DPI=144
+closed-1040.png 1040x700 DPI=144
+open-1040.png 1040x700 DPI=144
+closed-1280.png 1280x800 DPI=144
+open-1280.png 1280x800 DPI=144
+PASS 助手入口 1040/1280 DIP：历史恢复、UIA 开关、图标、提示、名称、逻辑焦点和快速收起
+dock.png 1040x700 DPI=144
+floating.png 470x650 DPI=144
+draft-dpi-120.png 410.4x380 DPI=120
+draft-dpi-96.png 410x380 DPI=96
+draft-dpi-144.png 410x380 DPI=144
+attachments-end.png 410x380 DPI=144
+pending.png 410x380 DPI=144
+PASS 助手同名附件、UIA 调用、忙碌禁用与移除后重新编号

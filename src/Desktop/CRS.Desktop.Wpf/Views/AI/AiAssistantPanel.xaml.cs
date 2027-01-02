@@ -35,7 +35,11 @@ public partial class AiAssistantPanel : UserControl
         if (sender is TextBlock { Text.Length: > 0 }) PreviewScroll.ScrollToTop();
     }
 
-    public void FocusPrompt() => Dispatcher.BeginInvoke(() => PromptInput.Focus());
+    public void FocusPrompt() => Dispatcher.BeginInvoke(() =>
+    {
+        // 打开后可能在本次调度前已收起、锁定或切换宿主。
+        if (PromptInput.IsVisible && PromptInput.IsEnabled) PromptInput.Focus();
+    });
     public void SetDetached(bool detached)
     {
         var action = detached ? "停靠回主窗口" : "弹出置顶窗口";
