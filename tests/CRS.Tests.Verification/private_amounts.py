@@ -222,6 +222,9 @@ def fifo(raw, rates):
     blocked = set(raw.opening)
     upgrades = (len(raw.account_labels) == len(raw.income_labels) > 0 and
                 set(raw.account_labels) == raw.income_labels)
+    # 同日既转仓又买卖时没有可靠的日内顺序，不能靠先执行转仓来认定成本。
+    trade_days = {(trade.time.replace("-", "")[:8], trade.key) for trade in raw.trades}
+    movement_counts = Counter((day, key) for day, key, *_ in raw.movements)
     groups = defaultdict(list)
     for day, key, direction, kind, qty in raw.movements:
         groups[day, key[1:], qty].append((key, direction, kind))
@@ -229,7 +232,9 @@ def fifo(raw, rates):
     for (day, _, qty), records in groups.items():
         incoming = [k for k, d, t in records if (d, t) == ("In", "账户升级")]
         outgoing = [k for k, d, t in records if (d, t) == ("Out", "资产进出")]
-        if upgrades and len(records) == 2 and len(incoming) == len(outgoing) == 1:
+        if (upgrades and len(records) == 2 and len(incoming) == len(outgoing) == 1 and qty > 0
+                and incoming[0][0] != outgoing[0][0] and all(incoming[0][2:])
+                and all(movement_counts[day, k] == 1 and (day, k) not in trade_days for k, _, _ in records)):
             transfers.append((day, outgoing[0], incoming[0], qty))
         else:
             # 进出记录的币种不明时，同账户同证券全部列为无法证实成本。
@@ -256,7 +261,10 @@ def fifo(raw, rates):
                     ledger[new] = ledger.pop(old)
 
     # 独立按交易时间向前滚动，每个年度边界直接与原表库存比较。
-    prior = 0
+    years = [int(start[:4]) for start, _ in raw.periods]
+    if not years or years != list(range(years[0], raw.year + 1)):
+        raise ValueError("核验年度缺失、重复或顺序异常")
+    prior = years[0]
     boundary_gaps = 0
 
     def reconcile(year):
@@ -275,9 +283,12 @@ def fifo(raw, rates):
 
     for trade in sorted(raw.trades, key=lambda t: (t.time, t.row)):
         current = int(trade.time[:4])
-        if prior and current != prior:
+        if not prior <= current <= raw.year:
+            raise ValueError("成交年份超出核验范围")
+        # 年报有持仓但无成交时，仍要核对该年期末及下一年期初。
+        while prior < current:
             boundary_gaps += reconcile(prior)
-        prior = current
+            prior += 1
         move(trade.time.replace("-", "")[:8])
         key = trade.key
         if key in blocked:
@@ -314,6 +325,9 @@ def fifo(raw, rates):
             accumulated_gain += gain
             cross += int(int(buy.time[:4]) < raw.year)
             matches.append((buy.id, trade.id, *key, qty, *costs, revenue, fee, gain, cny))
+    while prior < raw.year:
+        boundary_gaps += reconcile(prior)
+        prior += 1
     move("99999999")
     lots = []
     for key, queue in positions.items():

@@ -19,10 +19,27 @@ internal sealed record RealAmountDetails(RealTrade[] Trades, RealMatch[] Matches
         run.Summary.DividendInterestTax, run.Summary.GainTax, run.Summary.ForeignCredit,
         run.Trust.EstimatedTopUpCny, run.Trust.CanCarry);
 
+    internal static void VerifyRoundTrip(CalculationResult initial, CalculationResult stored, CalculationResult replay)
+    {
+        // SessionTrades 仅在会话内存在。落库比对冻结输入，重放时逐笔核对从该输入恢复的成交。
+        if (!stored.IsFrozen || !stored.IsReplayable || stored.SessionTrades.Count != 0 ||
+            stored.CanonicalInputDigest != initial.CanonicalInputDigest || stored.CanonicalInputJson != initial.CanonicalInputJson ||
+            stored.ImportedTradeCount != initial.ImportedTradeCount || stored.Summary != initial.Summary)
+            throw new InvalidDataException("加密保存后冻结输入、成交笔数或汇总不一致。");
+        var expected = From(initial);
+        expected.VerifyAmounts(From(stored));
+        expected.Verify(From(replay));
+    }
+
     // 允许底稿顺序不同，逐行比较且保留重复次数。错误文本不输出身份和金额。
     internal void Verify(RealAmountDetails actual)
     {
         Compare(Trades, actual.Trades, "成交和费用");
+        VerifyAmounts(actual);
+    }
+
+    private void VerifyAmounts(RealAmountDetails actual)
+    {
         Compare(Matches, actual.Matches, "逐批成本与收益");
         Compare(Lots, actual.Lots, "期末库存");
         Compare(Withholding, actual.Withholding, "原币预扣税");

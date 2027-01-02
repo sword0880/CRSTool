@@ -42,6 +42,47 @@ class AnnualBoundary(unittest.TestCase):
                 self.current.prepend_ibkr(self.old)
 
 
+class FutuInventory(unittest.TestCase):
+    def setUp(self):
+        self.raw = Statement(2025)
+        self.raw.periods = [[f"{year}0101", f"{year}1231"] for year in range(2023, 2026)]
+        self.old = ("FUTU:A", "USD", "ABC", "US")
+        self.new = ("FUTU:B", "USD", "ABC", "US")
+        self.raw.trades = [Trade("A", self.old, "20231201", 1, "BUY", D(1), D(9), D(1), D(-10))]
+        for year in (2023, 2024):
+            self.raw.end[year][self.old] = self.raw.begin[year + 1][self.old] = D(1)
+
+    def test_quiet_year_mismatch_blocks_future_sale(self):
+        self.raw.trades.append(Trade("B", self.old, "20250103", 2, "SELL", D(1), D(15), D(1), D(14)))
+        result = fifo(self.raw, {"USD": D(7)})
+        self.assertEqual((len(result[0]), result[2], result[-1]), (1, 1, 0))
+        self.raw.end[2024][self.old] = D(2)
+        matches, _, cross, _, _, gaps = fifo(self.raw, {"USD": D(7)})
+        self.assertEqual((matches, cross, gaps), ([], 0, 1))
+
+    def test_no_trade_after_last_boundary(self):
+        self.raw.begin[2025][self.old] = D(2)
+        _, lots, _, _, _, gaps = fifo(self.raw, {})
+        self.assertEqual((lots, gaps), ([], 1))
+
+    def test_missing_year_is_not_a_zero_balance(self):
+        del self.raw.periods[1]
+        with self.assertRaises(ValueError):
+            fifo(self.raw, {})
+
+    def test_upgrade_and_same_day_trade(self):
+        self.raw.account_labels = ["A", "B"]
+        self.raw.income_labels = {"A", "B"}
+        self.raw.movements = [("20250102", self.old, "Out", "资产进出", D(1)),
+                              ("20250102", self.new, "In", "账户升级", D(1))]
+        sell = Trade("B", self.new, "20250103", 2, "SELL", D(1), D(15), D(1), D(14))
+        self.raw.trades.append(sell)
+        matches = fifo(self.raw, {"USD": D(7)})[0]
+        self.assertEqual(matches, [("A", "B", *self.new, 1, 10, 1, 15, 1, 4, 28)])
+        with patch.object(sell, "time", "20250102"):
+            self.assertEqual(fifo(self.raw, {"USD": D(7)})[0], [])
+
+
 class IncomeLayout(unittest.TestCase):
     def parse(self, rows):
         with patch("private_amounts.PdfReader") as reader:

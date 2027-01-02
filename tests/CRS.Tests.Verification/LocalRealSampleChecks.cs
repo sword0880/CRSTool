@@ -22,6 +22,7 @@ internal static class LocalRealSampleChecks
             // 未获期初及账户范围确认，始终保持待复核；程序结果不能当作独立人工基准。
             var result=calculator.Calculate([income,activity],year,false,false,saveCanonicalSnapshot:true);
             store.Save(result); var loaded=store.Load(result.SnapshotId); var replay=calculator.Replay(loaded); store.Save(replay);
+            RealAmountDetails.VerifyRoundTrip(result, loaded, replay);
             if(result.Summary!=replay.Summary || !result.Matches.SequenceEqual(replay.Matches)
                 || result.EstimatedTopUpCny is not null || result.Complete || !loaded.IsFrozen)
                 throw new Exception("真实样本持久化、复算或未确认范围门槛不一致。");

@@ -91,7 +91,10 @@ internal static class FutuVerification
             Assert(r.Broker == "FUTU" && !r.Complete && r.EstimatedTopUpCny is null && r.ReconciliationStatus == ReconciliationStatus.NotVerifiable
                 && r.Issues.Any(i => i.Code == "TAX_CREDIT_UNVERIFIED") && r.Issues.Any(i => i.Code == "FUTU_CASH_EVIDENCE"));
             var replay = calculator.Replay(r); Assert(replay.Summary == r.Summary && replay.FundMovements.Count == r.FundMovements.Count && replay.TradeAmountChecks.Count == 3);
-            var store = TestStores.Create(Path.Combine(workspace, "futu-db")); store.Save(r); Assert(store.Load(r.SnapshotId).AnnualIncome.Count == 1);
+            var store = TestStores.Create(Path.Combine(workspace, "futu-db")); store.Save(r);
+            var stored = store.Load(r.SnapshotId);
+            Assert(stored.AnnualIncome.Count == 1);
+            RealAmountDetails.VerifyRoundTrip(r, stored, calculator.Replay(stored));
             var report = Path.Combine(workspace, "futu-report.xlsx"); ExcelReports.Export(report, r);
             Assert(CRS.Documents.Excel.ExcelReader.ReadSheet(report, "年度收入主表").Count == 2 && CRS.Documents.Excel.ExcelReader.ReadSheet(report, "成交金额核对").Count == 4);
         });

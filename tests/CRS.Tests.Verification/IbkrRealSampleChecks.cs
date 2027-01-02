@@ -33,6 +33,7 @@ internal static class IbkrRealSampleChecks
                 store.Save(result);
                 var loaded = store.Load(result.SnapshotId);
                 var replay = calculator.Replay(loaded); store.Save(replay);
+                RealAmountDetails.VerifyRoundTrip(result, loaded, replay);
                 if (result.Summary != replay.Summary || !result.Matches.SequenceEqual(replay.Matches)
                     || !Rows(result.PnlChecks).SequenceEqual(Rows(replay.PnlChecks))
                     || !Rows(result.CashChecks).SequenceEqual(Rows(replay.CashChecks))
