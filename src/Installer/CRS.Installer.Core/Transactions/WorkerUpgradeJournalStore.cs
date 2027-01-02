@@ -10,6 +10,12 @@ namespace CRS.Installer.Core.Transactions;
 public sealed class WorkerUpgradeJournalStore(string dataDirectory)
 {
     private const int MaximumBytes = 16 * 1024;
+    // 不能把缺失的 NewFactsPossible 按 false 解释，也不能让重复字段覆盖写入边界。
+    internal static JsonSerializerOptions ReadOptions { get; } = new()
+    {
+        RespectRequiredConstructorParameters = true,
+        AllowDuplicateProperties = false
+    };
     private static readonly HashSet<string> Stages = new(StringComparer.Ordinal)
     {
         "Prepared", "BackedUp", "Staged", "Switched", "Starting", "Healthy",
@@ -28,7 +34,7 @@ public sealed class WorkerUpgradeJournalStore(string dataDirectory)
             throw new InvalidDataException("Worker upgrade journal is empty or exceeds 16 KB.");
         await using var input = new FileStream(_path, FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        var record = await JsonSerializer.DeserializeAsync<WorkerUpgradeRecord>(input, cancellationToken: cancellationToken)
+        var record = await JsonSerializer.DeserializeAsync<WorkerUpgradeRecord>(input, ReadOptions, cancellationToken)
             ?? throw new InvalidDataException("Worker upgrade journal is invalid.");
         Validate(record);
         return record;

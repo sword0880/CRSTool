@@ -35,7 +35,7 @@ public sealed class LegacyUpgradeJournalReader
 
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
             4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        using var document = await JsonDocument.ParseAsync(stream, new() { AllowDuplicateProperties = false }, cancellationToken);
         var root = document.RootElement;
 
         if (!TryInt(root, "Format", out var format) || format != 1 ||

@@ -57,6 +57,7 @@ internal static class UpgradeExecutionChecks
         Denied("program", 101, false);
         Denied("program", 100, true);
         int passed = 5;
+        passed += await CheckDamagedJournalAsync(root);
         foreach (var scenario in new[] { "NoSpace", "LockSpace", "StoppedSpace", "Stopped", "BackupCopied",
             "BackedUp", "PartialCopy", "Staged", "PreviousMoved", "CandidateMoved", "Switched",
             "ChangedData", "BrokenOriginal", "FailHealth", "Committed" })
@@ -452,6 +453,50 @@ internal static class UpgradeExecutionChecks
         await coordinator.UpgradeAsync(candidate, UpgradeFiles.Hash(Path.Combine(candidate, "release.json")), program, data,
             TimeSpan.FromMinutes(5));
         throw new Exception("Crash checkpoint not reached.");
+    }
+
+    private static async Task<int> CheckDamagedJournalAsync(string root)
+    {
+        var dir = Path.Combine(root, "journal-" + Guid.NewGuid().ToString("N"));
+        var program = Path.Combine(dir, "Background");
+        var data = Path.Combine(dir, "data");
+        var store = new WorkerUpgradeJournalStore(data);
+        var platform = new FakePlatform(store);
+        var coordinator = new UpgradeCoordinator(platform, new WorkerPackageVerifier());
+        var current = new WorkerUpgradeRecord(1, Guid.NewGuid().ToString("N"), new string('A', 64),
+            Package(program, "2.0.5", "candidate"), "2.0.4", "2.0.5", "NeedsManualRepair", true, DateTimeOffset.UtcNow,
+            new string('B', 64));
+        await store.WriteAsync(current);
+        var path = Path.Combine(data, "maintenance", "upgrade.json");
+        var original = await File.ReadAllTextAsync(path);
+        var timeout = TimeSpan.FromMinutes(5);
+        Check(await coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.Status, timeout) == current,
+            "状态查询未读取有效的待修复日志。");
+        const string boundary = "\"NewFactsPossible\":true,";
+        var cases = new[] { original.Replace(boundary, ""), original.Replace(boundary, boundary + "\"NewFactsPossible\":false,"),
+            original[..^1], "" };
+        foreach (var damaged in cases)
+        {
+            Check(damaged != original, "未生成日志异常样本。");
+            await File.WriteAllTextAsync(path, damaged);
+            try
+            {
+                await coordinator.RecoverAsync(program, data, UpgradeRecoveryAction.RestorePrevious, timeout);
+                throw new Exception("日志损坏时仍允许回退。");
+            }
+            catch (Exception error) when (error is InvalidDataException or JsonException) { }
+            try
+            {
+                await new LegacyUpgradeJournalReader().ReadAsync(data);
+                throw new Exception("旧版状态查询不应接受损坏的写入边界。");
+            }
+            catch (Exception error) when (error is InvalidDataException or JsonException) { }
+            Check(platform.PauseCalls == 0 && platform.StopCalls == 0 && platform.StartCalls == 0 &&
+                await File.ReadAllTextAsync(path) == damaged, "写入边界不明时不得暂停清理、停服或改写日志。");
+        }
+        await File.WriteAllTextAsync(path, original);
+        Check(await store.ReadAsync() == current, "恢复有效日志后记录不一致。");
+        return cases.Length;
     }
 
     private static async Task Reject(Func<Task<WorkerUpgradeRecord>> action)

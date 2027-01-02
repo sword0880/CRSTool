@@ -97,7 +97,8 @@ public sealed class UpgradeCoordinator(IUpgradePlatform platform, WorkerPackageV
             var archive = UpgradeFiles.Child(data, "maintenance/" + existing.Id + ".json");
             if (File.Exists(archive))
             {
-                var archived = System.Text.Json.JsonSerializer.Deserialize<WorkerUpgradeRecord>(File.ReadAllBytes(archive));
+                var archived = System.Text.Json.JsonSerializer.Deserialize<WorkerUpgradeRecord>(File.ReadAllBytes(archive),
+                    WorkerUpgradeJournalStore.ReadOptions);
                 Require(archived == existing, "Previous journal archive conflicts.");
             }
             else UpgradeFiles.WriteNewJson(archive, existing);
