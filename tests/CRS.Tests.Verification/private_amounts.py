@@ -67,6 +67,7 @@ class Statement:
         self.opening = set()
         self.movements = []
         self.closing = defaultdict(D)
+        self.position_values = {}
         self.reported = {}
         self.periods = []
         self.accounts = set()
@@ -122,7 +123,13 @@ class Statement:
                 self.reported[trade.id] = D(r["fifoPnlRealized"])
         for p in doc.iter("OpenPosition"):
             if p.get("levelOfDetail") == "SUMMARY" and p.get("assetCategory") == "STK":
-                self.closing[p.get("accountId"), p.get("currency"), p.get("conid"), ""] += D(p.get("position"))
+                key = p.get("accountId"), p.get("currency"), p.get("conid"), ""
+                if (key in self.position_values or p.get("reportDate") != self.periods[0][1]
+                        or D(p.attrib["multiplier"]) != 1 or p.get("side") != "Long"):
+                    raise ValueError("期末持仓重复、日期不符或非普通多头，需单独核验")
+                self.closing[key] = D(p.attrib["position"])
+                self.position_values[key] = tuple(D(p.attrib[k]) for k in
+                                                   ("costBasisMoney", "markPrice", "positionValue", "fifoPnlUnrealized"))
         amounts = defaultdict(Counter)
         for row in doc.iter("CashTransaction"):
             self.in_lieu_count += int(row.get("type") == "Payment In Lieu Of Dividends")
@@ -346,9 +353,33 @@ def fifo(raw, rates):
         for buy, used in queue:
             qty = buy.qty - used
             lots.append((buy.id, buy.day, *key, qty, buy.gross * qty / buy.qty, buy.fee * qty / buy.qty))
-    qty_difference = sum(sum(t.qty - u for t, u in positions[k]) != raw.closing[k]
+    # 已清仓证券不在期末表。核对时不能向原件持仓集合补写零数量记录。
+    qty_difference = sum(sum(t.qty - u for t, u in positions.get(k, ())) != raw.closing.get(k, 0)
                          for k in set(raw.closing) | set(positions) if k not in blocked)
     return matches, lots, cross, missing, qty_difference, boundary_gaps
+
+
+def position_differences(raw, lots):
+    # 原币逐证券核对，不允许不同证券的成本差额互相抵消。
+    quantities, costs = Counter(), Counter()
+    for _, _, account, currency, instrument, market, qty, gross, fee in lots:
+        key = account, currency, instrument, market
+        quantities[key] += qty
+        costs[key] += gross + fee
+    errors = Counter()
+    for key in set(quantities) | set(raw.position_values) | set(raw.closing):
+        if key not in raw.position_values or key not in quantities or key not in raw.closing:
+            errors["coverage"] += 1
+            continue
+        qty = raw.closing[key]
+        basis, price, value, unrealized = raw.position_values[key]
+        if quantities[key] != qty:
+            errors["quantity"] += 1
+        for label, difference in (("basis", costs[key] - basis), ("value", qty * price - value),
+                                  ("unrealized", value - basis - unrealized)):
+            if abs(difference) > D(".02"):
+                errors[label] += 1
+    return dict(errors)
 
 
 def ibkr_reconciliations(raw, trades, matches):
@@ -434,6 +465,8 @@ def compare(raw, actual):
         diffs["eligibility"] = True
     pnl_diff = 0
     if ibkr:
+        if errors := position_differences(raw, lots):
+            diffs["brokerPositions"] = errors
         cash_rows, pnl_rows = ibkr_reconciliations(raw, trades, matches)
         check("cashRows", cash_rows, [tuple(r[k] for k in ("Account", "Currency", "Start", "End", "Starting",
               "Movement", "CalculatedEnding", "ReportedEnding", "Difference", "Status")) for r in actual["Cash"]])
@@ -458,7 +491,7 @@ def compare(raw, actual):
                 splitMatches=actual["splitMatches"], boundaryGaps=gaps, unconfirmedRates=[r["Currency"] for r in data["Rates"] if not r["SourceConfirmed"]],
                 provisionalRates=[r["Currency"] for r in data["Rates"] if r["Provisional"]],
                 ratesConfirmed=all(r["SourceConfirmed"] and not r["Provisional"] for r in data["Rates"]),
-                brokerPnlCount=len(raw.reported), brokerPnlDifferences=pnl_diff, netDifferences=net_diff,
+                brokerPositions=len(raw.position_values), brokerPnlCount=len(raw.reported), brokerPnlDifferences=pnl_diff, netDifferences=net_diff,
                 positionDifferences=position_diff, missingInventory=missing, differences=diffs, issues=actual["Issues"])
 
 

@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 from tempfile import TemporaryDirectory
 
-from private_amounts import D, Statement, Trade, fifo, futu_files, compare, ibkr_reconciliations
+from private_amounts import D, Statement, Trade, fifo, futu_files, compare, ibkr_reconciliations, position_differences
 
 
 class AnnualBoundary(unittest.TestCase):
@@ -108,6 +108,7 @@ class EvidenceScope(unittest.TestCase):
         key = (raw.account, "USD", "1", "")
         raw.trades = [Trade("A", key, "2025-01-01 23:52:00", 1, "BUY", D(1), D(9), D(1), D(-10))]
         raw.closing[key] = D(1)
+        raw.position_values[key] = (D(10), D(12), D(12), D(2))
         raw.income = [("USD", D(5), D(0))]
         raw.paid[raw.account, "USD"] = D(1)
         raw.cash["USD"] = raw.balances["USD"] = D(-6)
@@ -137,6 +138,23 @@ class EvidenceScope(unittest.TestCase):
                 self.assertIn(group.lower(), compare(raw, actual)["differences"])
 
 
+    def test_cost_by_instrument_includes_fees_and_disallows_offsetting_differences(self):
+        raw = Statement(2025)
+        keys = [("DEMO", "USD", symbol, "") for symbol in ("1", "2")]
+        lots = []
+        for key in keys:
+            raw.closing[key] = D(2)
+            raw.position_values[key] = (D(20), D(11), D(22), D(2))
+            lots.extend((str(i), "2024-12-31", *key, D(1), D(9), D(1)) for i in range(2))
+        self.assertEqual(position_differences(raw, lots), {})
+        self.assertEqual(position_differences(raw, lots[:2]), {"coverage": 1})
+        for key, delta in zip(keys, (D(".03"), D("-.03"))):
+            raw.position_values[key] = (D(20) + delta, D(11), D(22), D(2) - delta)
+        self.assertEqual(position_differences(raw, lots), {"basis": 2})
+        del raw.position_values[keys[1]]
+        raw.position_values[keys[0]] = (D("20.02"), D(11), D(23), D(1))
+        self.assertEqual(position_differences(raw, lots), {"coverage": 1, "value": 1, "unrealized": 1})
+
     def test_pnl_requires_complete_quantity_even_for_zero_profit(self):
         raw = Statement(2025)
         raw.periods = [["20250101", "20251231"]]
@@ -148,6 +166,8 @@ class EvidenceScope(unittest.TestCase):
         raw.reported["S"] = D(0)
         matches = fifo(raw, {"USD": D(7)})[0]
         self.assertEqual(len(matches), 2)
+        self.assertFalse(raw.closing)
+        self.assertEqual(position_differences(raw, []), {})
         def rows(subset):
             return ibkr_reconciliations(raw, raw.trades, subset)[1]
         self.assertEqual(rows(matches), [("DEMO", "USD", "S", 0, 0, 0, "一致")])

@@ -25,9 +25,18 @@ internal static class IbkrRealSampleChecks
             try
             {
                 var parsed = new IbkrXmlParser().Parse(sample.Files);
-                var periods = parsed.Sources.Where(s => s.Start.Year == sample.Year && s.End.Year == sample.Year)
-                    .Select(s => new { start = s.Start, end = s.End }).Distinct().ToArray();
-                if (periods.Length == 0) throw new Exception("报告正文年度不符合用户提供的年度。");
+                var currentSources = parsed.Sources.Where(s => s.Start.Year == sample.Year && s.End.Year == sample.Year).ToArray();
+                var periods = currentSources.Select(s => new { start = s.Start, end = s.End }).Distinct().ToArray();
+                if (periods.Length != 1 || parsed.Sources.Count != sample.Files.Length)
+                    throw new Exception("报告正文年度或原件范围不符。");
+                var currentAccount = currentSources.Select(s => s.Account).Distinct().Single();
+                var prior = parsed.Sources.Where(s => s.End.Year == sample.Year - 1).ToArray();
+                // 同日余额或证券相同不能证明账户相同。历史组合与连续成本链分别记录。
+                var historyScope = sample.Files.Length == 1 ? "None" :
+                    prior.Length != 1 || prior[0].Account != currentAccount ? "UnmatchedAccount" :
+                    prior[0].End.AddDays(1) != periods[0].start ? "PeriodGap" : "Continuous";
+                if (sample.Kind == "year_to_date_with_previous_history" && historyScope != "Continuous")
+                    throw new Exception("跨年损益验证缺少同账户连续历史。");
                 var calculator = CalculationServices.Create(WorkerExchangeRateLoader.Load(sample.Year), "IBKR", sample.Year);
                 var result = calculator.Calculate(sample.Files, sample.Year, false, false, saveCanonicalSnapshot: true);
                 store.Save(result);
@@ -51,7 +60,12 @@ internal static class IbkrRealSampleChecks
                     (result.Issues.Any(i => i.Code == "MISSING_COST") || result.PnlChecks.Count == 0
                      || result.PnlChecks.Any(p => p.Status != "一致")))
                     throw new Exception("历史补齐后券商收益核对未闭合。");
-                rows.Add(new { year = sample.Year, kind = sample.Kind, periods,
+                if (historyScope == "UnmatchedAccount" &&
+                    (result.CashChecks.Any(c => c.Account != currentAccount) ||
+                     result.Matches.Any(m => m.Key.Account == currentAccount && m.BuyDate.Year < sample.Year) ||
+                     result.EndingLots.Any(l => l.Key.Account == currentAccount && l.BuyTime.Year < sample.Year)))
+                    throw new Exception("其他账户历史混入本期现金或成本。");
+                rows.Add(new { year = sample.Year, kind = sample.Kind, periods, historyScope,
                     // IBKR 收入事实来自现金记录，AnnualIncome 是富途主表，不能用它表示 IBKR 收入是否存在。
                     trades = result.ImportedTradeCount, matches = result.Matches.Count, incomeRows = result.TaxInputs?.Income.Count ?? 0,
                     cashRows = parsed.Cash.Count(c => c.Date.Year == sample.Year), provisional = result.Provisional,
