@@ -1,0 +1,100 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using CRS.Worker.Service;
+using static CRS.Worker.Service.WindowsSnapshotFormat;
+
+// 合成演练中两个进程独立开库。只切换同卷的一层父目录，不触碰安装目录或现有服务。
+internal static partial class WindowsActivationChecks
+{
+    internal static async Task RunJointAsync(string extracted, Guid bundle, string source, byte[] key, byte[] secret,
+        WindowsSnapshotFacts before, CancellationToken token)
+    {
+        var id = Guid.NewGuid();
+        var root = TestRoot(id);
+        StorageSecurity.Prepare(root, true);
+        try
+        {
+            var output = Path.Combine(root, "cut");
+            StorageSecurity.Prepare(output, true);
+            await VaultProcessAsync(id, "create", token);
+            var approval = new Approval(id, bundle, source, new string('A', 64),
+                Convert.ToHexString(await HashFileAsync(Path.Combine(extracted, Manifest), token)), before)
+            {
+                DesktopArchive = await ArchiveHashAsync(id, token)
+            };
+            await PrepareAsync(extracted, output, approval, approval, key, secret, true, token);
+            var pending = Path.Combine(output, "pending");
+            var active = Path.Combine(output, "active");
+            // 各自缺件时都不得切换。再模拟同名桌面文件内容变化，避免只检查存在性。
+            foreach (var path in new[] { Path.Combine(pending, "desktop", "vault.json"), Path.Combine(pending, "service-key.dpapi") })
+            {
+                File.Move(path, path + ".held");
+                try
+                {
+                    try { await PromoteAsync(output, approval, secret, true, token); throw new Exception("缺件仍然提交。"); }
+                    catch (Exception e) when (e is FileNotFoundException or InvalidDataException) { }
+                    Require(!Path.Exists(active) && !Path.Exists(path));
+                }
+                finally { File.Move(path + ".held", path); }
+            }
+            var envelope = Path.Combine(pending, "desktop", "vault.json");
+            var original = await File.ReadAllBytesAsync(envelope, token);
+            await File.AppendAllTextAsync(envelope, " ", token);
+            await Reject<CryptographicException>(() => PromoteAsync(output, approval, secret, true, token));
+            Require(!Path.Exists(active));
+            await File.WriteAllBytesAsync(envelope, original, token);
+
+            await CrashAsync(id, "promoted", 77, token, approval, secret);
+            await VerifyAsync(output, approval, secret, true, token);
+            await VaultProcessAsync(id, "active", token);
+            await VaultProcessAsync(id, "source", token);
+            Require(await ArchiveHashAsync(id, token) == approval.DesktopArchive);
+            Require(!Directory.Exists(pending) && Directory.Exists(Path.Combine(active, "desktop")));
+            Console.WriteLine("PASS 联合恢复：桌面备份故障重试、恢复后强退、两侧缺件及替换拒绝、同卷切换后强退、五库复验和绩效冻结重放。");
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static async Task RestoreDesktopAsync(string output, Approval approval, CancellationToken token)
+    {
+        var id = approval.Request;
+        Require(output == Path.Combine(TestRoot(id), "cut") && await ArchiveHashAsync(id, token) == approval.DesktopArchive);
+        await VaultProcessAsync(id, "restore-cut", token);
+        var pending = Path.Combine(output, "pending");
+        Require(!Path.Exists(Path.Combine(output, "active")) && !Path.Exists(Path.Combine(pending, "proof.bin")));
+        Require(await ArchiveHashAsync(id, token) == approval.DesktopArchive);
+        await VaultProcessAsync(id, "pending", token);
+    }
+
+    private static async Task<string> ArchiveHashAsync(Guid id, CancellationToken token) =>
+        Convert.ToHexString(await HashFileAsync(Path.Combine(TestRoot(id), "vault.crsbak"), token));
+
+    private static async Task<SortedDictionary<string, string>> DesktopInventoryAsync(string directory, CancellationToken token)
+    {
+        var root = Path.Combine(directory, "desktop");
+        CheckEntry(root, true);
+        var hashes = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var item in Directory.EnumerateFileSystemEntries(root))
+        {
+            CheckEntry(item, false);
+            hashes.Add(Path.GetFileName(item), Convert.ToHexString(await HashFileAsync(item, token)));
+        }
+        Require(hashes.ContainsKey("vault.json") && hashes.ContainsKey("crs.db"));
+        return hashes;
+    }
+
+    private static async Task VaultProcessAsync(Guid id, string phase, CancellationToken token)
+    {
+        // 限定使用同一构建配置下的验收程序。命令行不传口令、密钥或任意文件路径。
+        var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
+        var dll = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../CRS.Tests.Verification/bin",
+            configuration, "net10.0-windows", "CRS.Tests.Verification.dll"));
+        if (!File.Exists(dll)) throw new FileNotFoundException("请先生成同配置的 Verification 验收程序。");
+        var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true };
+        foreach (var arg in new[] { dll, "--joint-vault-fixture", id.ToString("N"), phase }) start.ArgumentList.Add(arg);
+        using var child = Process.Start(start) ?? throw new InvalidOperationException();
+        try { await child.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(90), token); }
+        finally { if (!child.HasExited) { child.Kill(); await child.WaitForExitAsync(); } }
+        Require(child.ExitCode == (phase == "restore-cut" ? 78 : 0));
+    }
+}

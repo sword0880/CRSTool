@@ -13,7 +13,15 @@ Windows Worker 升级前的重启文件冲突及插件运行程序缺失处置�
 - 在合成计划库限制页数，并在更新命令时制造空间压力。实际收到 SQLite 错误 13，未生成激活回执或可用目录。重开后仍有 1 个启用计划、1 条运行中记录和 2 条在途命令。保留故障目录，换新目录重试。
 - 子进程在 SQLite 提交前退出（76），检查回滚日志存在并重开核对。重试时在目录改名后、正常应答前退出（77），另一进程复验新目录，确认没有启用计划、运行中记录或未完成命令。密钥封装 345 项、授权 126 项、持久化 63 项通过。
 
-双机脚本增加 `activation-full`、`activation-prepare`、`activation-cut`、`activation-verify`。本次通过宿主编译和脚本语法检查，尚未在两台干净 Windows 机器上执行新增步骤。此前 `003d0ed6` 的双机记录只覆盖暂存。本次没有生产授权或启用调度，没有实测硬断电、活动卷写满或联合恢复。
+2027-01-02，`e0ff8b06` 的[核心业务 CI](https://github.com/sword0880/CRSTool/actions/runs/53279278885)和[双机工作流](https://github.com/sword0880/CRSTool/actions/runs/53279286842)通过。[源机导出](https://github.com/sword0880/CRSTool/actions/runs/53279286842/job/164998033257)及[目标机复验](https://github.com/sword0880/CRSTool/actions/runs/53279286842/job/164998597186)均成功。目标机 16 条 LocalService 记录包括独立 96 MiB VHD 实际写满时的 `activation-full`，释放空间后在同卷新目录执行 `activation-prepare`，目录切换后退出 `activation-cut`，新进程重新开钥并检查五库 `activation-verify`。仍为合成测试宿主，未启动生产调度。
+
+## 同卷联合恢复演练
+
+2027-01-02，本机以 Release 模式依次编译 `tests/CRS.Tests.Verification` 和 `tests/CRS.Tests.Background`，执行 `dotnet run --project tests/CRS.Tests.Background -c Release --no-build -- --joint-recovery`。退出码 0。桌面进程使用合成 SQLCipher 保险库，在线备份步进时注入错误 112，未留下快照或发布备份。同路径重试生成加密容器，恢复后进程退出（78）。此时没有活动目录或联合回执。
+
+重新验证还原副本的绩效输入、合成收益及冻结重放。目标回执同时绑定桌面备份、还原后的文件清单和 Worker 五库证据。移走桌面封套、移走 Worker 密钥或改变同名文件内容时均拒绝提交。还原异常样本后同卷改名并强退（77）。重启复验目标五库、桌面历史及源保险库，原备份摘要未变。只在验收进程中装配，未把桌面程序集引入 Worker 服务。
+
+故障注入和进程退出未覆盖物理断电、活动卷实际写满。此次联合演练没有跨机传输真实保险库，未验证生产授权、跨卷切换、生产数据同一时间点冻结或实际服务接管，继续阻断发布。
 
 ## Worker 恢复缓存提交前中断
 

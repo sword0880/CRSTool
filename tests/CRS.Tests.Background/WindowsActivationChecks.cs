@@ -8,10 +8,14 @@ using Microsoft.Data.Sqlite;
 using static CRS.Worker.Service.WindowsSnapshotFormat;
 
 // 仅在验收宿主中装配合成恢复副本。没有生产安装、调度或自动启用计划的入口。
-internal static class WindowsActivationChecks
+internal static partial class WindowsActivationChecks
 {
     internal sealed record Approval(Guid Request, Guid Bundle, string Source, string Target, string ManifestHash,
-        WindowsSnapshotFacts Before);
+        WindowsSnapshotFacts Before)
+    {
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? DesktopArchive { get; init; }
+    }
 
     internal static async Task RunAsync(string extracted, Guid bundle, string source, byte[] key, byte[] secret,
         WindowsSnapshotFacts before, CancellationToken token)
@@ -114,6 +118,8 @@ internal static class WindowsActivationChecks
             CheckOriginalSchedule(root, key);
         }
         Suspend(data, key, token, full);
+        if (expected.DesktopArchive is not null)
+            await RestoreDesktopAsync(root, expected, token);
         var digest = await BindingAsync(pending, expected, key, token);
         Write(Path.Combine(pending, "proof.bin"), ServiceKeyRecoveryEnvelope.Seal(key, secret, expected.Bundle, digest));
         StorageSecurity.Validate(root, console, token);
@@ -176,6 +182,12 @@ internal static class WindowsActivationChecks
         Require(Convert.ToInt64(check.ExecuteScalar()) == 0);
         check.CommandText = "SELECT COUNT(*) FROM command_request WHERE state='Completed' AND code='Interrupted'";
         Require(Convert.ToInt64(check.ExecuteScalar()) >= expected.Before.PendingCommands);
+        if (expected.DesktopArchive is not null)
+        {
+            var desktop = await DesktopInventoryAsync(directory, token);
+            return SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Format = 2, expected, after, Schedule = files[Scheduler], desktop }));
+        }
+        Require(!Path.Exists(Path.Combine(directory, "desktop")));
         return SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Format = 1, expected, after, Schedule = files[Scheduler] }));
     }
 

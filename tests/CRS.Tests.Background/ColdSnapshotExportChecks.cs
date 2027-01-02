@@ -18,7 +18,7 @@ internal static class ColdSnapshotExportChecks
 {
     private static readonly BackgroundCaller Admin = new("S-1-5-21-1-2-3-1000", true);
 
-    internal static async Task RunAsync(string? package = null)
+    internal static async Task RunAsync(string? package = null, bool joint = false)
     {
         var root = Path.Combine(Path.GetTempPath(), "CRS.ColdSnapshotExport", Guid.NewGuid().ToString("N"));
         var source = Path.Combine(root, "source");
@@ -133,7 +133,10 @@ internal static class ColdSnapshotExportChecks
                 var facts = WindowsSnapshotDatabaseChecks.Read(data, files, recoveredKey, token);
                 Require(facts == export.Facts && facts is { TaskPlans: 1, EnabledPlans: 1, BudgetRows: 1, PostLeads: 1,
                     MarketFetches: 1, UnresolvedEvidenceHashes: 0, MarketSourcePolicyRows: 1 }, $"合成冷备业务对账不符。{facts}");
-                await WindowsActivationChecks.RunAsync(extracted, bundleId, release, recoveredKey, secret, facts, token);
+                if (joint)
+                    await WindowsActivationChecks.RunJointAsync(extracted, bundleId, release, recoveredKey, secret, facts, token);
+                else
+                    await WindowsActivationChecks.RunAsync(extracted, bundleId, release, recoveredKey, secret, facts, token);
             }
             finally { CryptographicOperations.ZeroMemory(recoveredKey); }
 

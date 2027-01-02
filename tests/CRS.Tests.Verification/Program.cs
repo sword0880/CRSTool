@@ -4,6 +4,12 @@ using CRS.Domain;
 using CRS.Infrastructure;
 using CRS.Worker.Ipc;
 
+if (args is ["--joint-vault-fixture", var fixtureId, var phase])
+{
+    JointVaultFixture.RunAsync(Guid.ParseExact(fixtureId, "N"), phase).GetAwaiter().GetResult();
+    return;
+}
+
 // 使用独立控制台验证金额与状态，不需要启动桌面窗口。
 var workspace = Path.Combine(Path.GetTempPath(), "CRS-Verification-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(workspace);
