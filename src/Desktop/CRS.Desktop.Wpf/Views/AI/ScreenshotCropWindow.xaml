@@ -13,7 +13,7 @@
         LostMouseCapture="OnCaptureLost" SizeChanged="OnSurfaceSizeChanged" AutomationProperties.Name="拖动选择截图范围">
    <Image x:Name="Preview" Stretch="Uniform" IsHitTestVisible="False"/>
    <Canvas IsHitTestVisible="False">
-    <Rectangle x:Name="SelectionBorder" Stroke="{DynamicResource BrandAccentBrush}" StrokeThickness="2" Visibility="Collapsed"/>
+    <Rectangle x:Name="SelectionBorder" Stroke="{DynamicResource BrandWorkspaceActionBrush}" StrokeThickness="2" Visibility="Collapsed"/>
    </Canvas>
   </Grid>
   <DockPanel Grid.Row="2" Margin="16,8,16,14">

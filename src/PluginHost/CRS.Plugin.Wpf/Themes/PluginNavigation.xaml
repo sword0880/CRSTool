@@ -19,14 +19,14 @@
    </Popup>
    </Grid>
    <ControlTemplate.Triggers>
-    <Trigger Property="Tag" Value="Selected"><Setter Property="Foreground" Value="{DynamicResource BrandAccentDarkBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+    <Trigger Property="Tag" Value="Selected"><Setter Property="Foreground" Value="{DynamicResource BrandWorkspaceLabelBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
     <Trigger Property="IsMouseOver" Value="True">
      <Setter Property="Background" Value="{DynamicResource BrandHoverSurfaceBrush}"/>
      <Setter Property="BorderBrush" Value="{DynamicResource BrandMenuHoverBorderBrush}"/>
     </Trigger>
-    <Trigger Property="IsSubmenuOpen" Value="True"><Setter Property="Background" Value="{DynamicResource BrandAccentPaleBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandBorderStrongBrush}"/></Trigger>
-    <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/></Trigger>
-    <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{DynamicResource BrandPressedSurfaceBrush}"/><Setter Property="Foreground" Value="{DynamicResource BrandSelectionTextBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/></Trigger>
+    <Trigger Property="IsSubmenuOpen" Value="True"><Setter Property="Background" Value="{DynamicResource BrandWorkspaceTagBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandBorderStrongBrush}"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource BrandWorkspaceActionBrush}"/></Trigger>
+    <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{DynamicResource BrandWorkspaceSelectionBrush}"/><Setter Property="Foreground" Value="{DynamicResource BrandSelectionTextBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BrandWorkspaceActionBrush}"/></Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
    </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
@@ -48,8 +48,8 @@
    <ControlTemplate.Triggers>
     <Trigger Property="IsChecked" Value="True">
      <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
-     <Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandAccentPaleBrush}"/>
-     <Setter Property="Foreground" Value="{DynamicResource BrandAccentDarkBrush}"/>
+     <Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandWorkspaceTagBrush}"/>
+     <Setter Property="Foreground" Value="{DynamicResource BrandWorkspaceLabelBrush}"/>
      <Setter Property="FontWeight" Value="SemiBold"/>
     </Trigger>
     <Trigger Property="IsHighlighted" Value="True">
@@ -61,10 +61,10 @@
       <Condition Property="IsKeyboardFocused" Value="True"/>
       <Condition Property="IsMouseOver" Value="False"/>
      </MultiTrigger.Conditions>
-     <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/>
+     <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
     </MultiTrigger>
     <Trigger Property="IsPressed" Value="True">
-     <Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandAccentBrush}"/>
+     <Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
      <Setter Property="Foreground" Value="{DynamicResource BrandOnAccentBrush}"/>
     </Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>

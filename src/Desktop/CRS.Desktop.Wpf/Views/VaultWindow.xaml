@@ -16,13 +16,13 @@
   </StackPanel>
   <!-- 品牌固定在滚动区上方，输入框自动获得焦点或扫码内容较长时也不会把 Logo 滚走。 -->
  <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"><StackPanel Margin="28,0,28,24" MaxWidth="472" HorizontalAlignment="Stretch" IsEnabled="{Binding IsIdle}">
-  <Border Background="White" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="1" CornerRadius="20" Padding="24">
+  <Border Background="{DynamicResource BrandSurfaceBrush}" BorderBrush="{DynamicResource BrandBorderBrush}" BorderThickness="1" CornerRadius="20" Padding="24">
   <StackPanel>
-  <Border Background="{DynamicResource BrandAccentPaleBrush}" CornerRadius="10" Padding="10,6" HorizontalAlignment="Left" Margin="0,0,0,16">
-   <StackPanel Orientation="Horizontal"><ui:SymbolIcon Symbol="LockClosed24" Foreground="{DynamicResource BrandAccentDarkBrush}" FontSize="14" VerticalAlignment="Center"/><TextBlock Text="安全访问" Foreground="{DynamicResource BrandAccentDarkBrush}" FontSize="12" FontWeight="SemiBold" Margin="6,0,0,0"/></StackPanel>
+  <Border Background="{DynamicResource BrandWorkspaceTagBrush}" CornerRadius="10" Padding="10,6" HorizontalAlignment="Left" Margin="0,0,0,16">
+   <StackPanel Orientation="Horizontal"><ui:SymbolIcon Symbol="LockClosed24" Foreground="{DynamicResource BrandWorkspaceLabelBrush}" FontSize="14" VerticalAlignment="Center"/><TextBlock Text="安全访问" Foreground="{DynamicResource BrandWorkspaceLabelBrush}" FontSize="12" FontWeight="SemiBold" Margin="6,0,0,0"/></StackPanel>
   </Border>
   <TextBlock Text="{Binding PageHeading}" FontSize="26" FontWeight="SemiBold"/>
-  <TextBlock Text="{Binding PageDescription}" Foreground="#64748B" Margin="0,8,0,22" TextWrapping="Wrap" LineHeight="22"/>
+  <TextBlock Text="{Binding PageDescription}" Foreground="{DynamicResource BrandTextSecondaryBrush}" Margin="0,8,0,22" TextWrapping="Wrap" LineHeight="22"/>
   <!-- 日常手机验证不展示数据库路径；首次创建和用户主动选择位置时才展开。 -->
   <StackPanel x:Name="DirectoryPanel" Visibility="{Binding ShowDirectoryEntry,Converter={StaticResource ShowWhenTrue}}">
    <TextBlock Text="保险库目录（新建必须是空目录）"/><TextBox Text="{Binding Directory, UpdateSourceTrigger=PropertyChanged}" Margin="0,6"/>
@@ -30,12 +30,29 @@
   <!-- 主密码只在首次设置或本机凭证恢复时显示，日常登录不重复要求输入。 -->
   <StackPanel Visibility="{Binding ShowPasswordEntry,Converter={StaticResource ShowWhenTrue}}">
    <TextBlock Text="{Binding PasswordEntryLabel}" TextWrapping="Wrap"/><PasswordBox x:Name="PasswordInput" PasswordChanged="OnPassword" Margin="0,6"/>
-   <TextBlock Text="主密码用于保护数据库资料和换电脑恢复，请离线妥善保存。" TextWrapping="Wrap" Foreground="#64748B"/>
+   <TextBlock Text="主密码用于保护数据库资料和换电脑恢复，请离线妥善保存。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextSecondaryBrush}"/>
   </StackPanel>
   <Button Content="首次创建并加密" Style="{StaticResource PrimaryAction}" Command="{Binding CreateCommand}" Visibility="{Binding IsNewVault,Converter={StaticResource ShowWhenTrue}}" Margin="0,12,0,8"/>
   <!-- 首次扫码只显示内存素材，不提供二维码保存或复制按钮。 -->
-  <Border Background="{DynamicResource BrandSurfaceAltBrush}" BorderBrush="{DynamicResource BrandBorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,8"><StackPanel>
-   <TextBlock Text="{Binding AuthenticationHint}" Foreground="#475569" TextWrapping="Wrap" LineHeight="22" Margin="0,0,0,8"/>
+  <Border Background="{DynamicResource BrandSurfaceAltBrush}" BorderBrush="{DynamicResource BrandBorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,8">
+   <!-- 主密码或目录尚待确认时不显示下一步的验证码和过时提示。错误反馈留在下方。 -->
+   <Border.Style>
+    <Style TargetType="Border">
+     <Style.Triggers>
+      <DataTrigger Binding="{Binding IsNewVault}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+      <MultiDataTrigger>
+       <MultiDataTrigger.Conditions>
+        <Condition Binding="{Binding ShowTotp}" Value="False"/>
+        <Condition Binding="{Binding ShowHelloVerification}" Value="False"/>
+        <Condition Binding="{Binding IsUnlocked}" Value="False"/>
+       </MultiDataTrigger.Conditions>
+       <Setter Property="Visibility" Value="Collapsed"/>
+      </MultiDataTrigger>
+     </Style.Triggers>
+    </Style>
+   </Border.Style>
+   <StackPanel>
+   <TextBlock Text="{Binding AuthenticationHint}" Foreground="{DynamicResource BrandTextPrimaryBrush}" TextWrapping="Wrap" LineHeight="22" Margin="0,0,0,8"/>
    <!-- 只有首次未绑定状态出现替代方式；验证器故障不会自动降级。 -->
    <StackPanel Visibility="{Binding ShowHelloChoice,Converter={StaticResource ShowWhenTrue}}" Margin="0,6,0,12">
     <TextBlock Text="默认使用下方 TOTP。首次没有验证器时，请先保存下方数据库恢复密钥，再明确选择 Windows Hello（PIN、指纹或人脸）。" TextWrapping="Wrap"/>
@@ -47,7 +64,7 @@
    <TextBlock Text="手机验证码" FontWeight="SemiBold" Margin="0,8,0,8"/>
    <PasswordBox x:Name="CodeInput" PasswordChanged="OnCode" MaxLength="6" FontSize="24" Height="54" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" AutomationProperties.Name="六位手机验证码" ToolTip="请输入验证器中的六位代码"/>
    <Button Content="验证并解锁" Style="{StaticResource PrimaryAction}" Command="{Binding VerifyCodeCommand}" Margin="0,14,0,12"/>
-   <TextBlock Text="请打开手机验证器，输入当前六位代码。同一代码只能使用一次。" Foreground="#64748B" FontSize="12" TextWrapping="Wrap" LineHeight="19"/>
+   <TextBlock Text="请打开手机验证器，输入当前六位代码。同一代码只能使用一次。" Foreground="{DynamicResource BrandTextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" LineHeight="19"/>
    <StackPanel Visibility="{Binding HasMfaRecoveryCodes,Converter={StaticResource ShowWhenTrue}}">
     <TextBox Text="{Binding MfaRecoveryCodes,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" Margin="0,8"/>
     <CheckBox Content="我已离线保存八条手机恢复码" IsChecked="{Binding MfaRecoverySaved}"/>
@@ -56,10 +73,10 @@
    </StackPanel>
   </StackPanel></Border>
   <!-- 反馈保留在验证区下方；准备与进入命令继续沿用原有权限及可执行条件。 -->
-  <Border Background="{DynamicResource BrandAccentSoftBrush}" CornerRadius="8" Padding="12,10" Margin="0,0,0,14" Visibility="{Binding ShowStatus,Converter={StaticResource ShowWhenTrue}}"><TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="#475569" LineHeight="20"/></Border>
+  <Border Background="{DynamicResource BrandWorkspaceTagBrush}" CornerRadius="8" Padding="12,10" Margin="0,0,0,14" Visibility="{Binding ShowStatus,Converter={StaticResource ShowWhenTrue}}"><TextBlock AutomationProperties.LiveSetting="Polite" Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextPrimaryBrush}" LineHeight="20"/></Border>
   <!-- 已经准备好的日常验证不再重复显示准备按钮；可进入时才显示工作区入口。 -->
   <WrapPanel Visibility="{Binding IsExistingVault,Converter={StaticResource ShowWhenTrue}}">
-   <Button Content="{Binding UnlockLabel}" Command="{Binding UnlockCommand}" Margin="0,0,8,8"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Style.Triggers>
+   <Button Content="{Binding UnlockLabel}" Command="{Binding UnlockCommand}" Margin="0,0,8,8"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource PrimaryAction}"><Style.Triggers>
     <DataTrigger Binding="{Binding ShowTotp}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
     <DataTrigger Binding="{Binding ShowHelloVerification}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
     <DataTrigger Binding="{Binding ShowPasswordEntry}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
@@ -86,15 +103,15 @@
    <TextBlock Text="恢复凭证（恢复密钥，或备份时的主密码）"/><PasswordBox x:Name="SecretInput" PasswordChanged="OnSecret" Margin="0,6"/>
    <WrapPanel Margin="0,8"><Button Content="验证旧密码并改密" Command="{Binding ChangePasswordCommand}" Margin="0,0,8,0"/><Button Content="用恢复密钥重设主密码" Command="{Binding ResetPasswordCommand}"/></WrapPanel>
    <!-- 容量只在已认证会话显示，接近上限时明确提示，避免直到升级时才发现无法备份。 -->
-   <TextBlock Text="{Binding BackupCapacityHint}" TextWrapping="Wrap" Foreground="#92400E" Margin="0,6"/>
+   <TextBlock Text="{Binding BackupCapacityHint}" TextWrapping="Wrap" Foreground="{DynamicResource BrandStatusWarningBrush}" Margin="0,6"/>
    <TextBlock Text="备份路径（.crsbak）"/><DockPanel Margin="0,6"><Button DockPanel.Dock="Right" Content="选择" Click="OnSelectBackup" Margin="8,0,0,0"/><TextBox Text="{Binding BackupPath, UpdateSourceTrigger=PropertyChanged}"/></DockPanel>
    <Button Content="创建加密备份（不覆盖已有文件）" Command="{Binding BackupCommand}" HorizontalAlignment="Left" Margin="0,6"/>
    <TextBlock Text="恢复目标（新的空目录）"/><TextBox Text="{Binding TargetDirectory, UpdateSourceTrigger=PropertyChanged}" Margin="0,6"/>
    <CheckBox Content="使用恢复密钥解封备份；未勾选时使用备份时主密码" IsChecked="{Binding UseRecovery}" Margin="0,6"/>
    <Button Content="验证并恢复到新位置" Command="{Binding RestoreCommand}" HorizontalAlignment="Left" Margin="0,6"/>
-   <TextBlock Text="旧备份会带回当时的手机绑定和恢复码记录，不能保证旧凭证全局撤销。" TextWrapping="Wrap" Foreground="#64748B"/>
+   <TextBlock Text="旧备份会带回当时的手机绑定和恢复码记录，不能保证旧凭证全局撤销。" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextSecondaryBrush}"/>
   </StackPanel></Expander>
-  <TextBlock Text="旧明文库不会迁移或删除。原始报表、Excel 和结转导出仍需自行妥善管理。" Visibility="{Binding ShowMaintenance,Converter={StaticResource ShowWhenTrue}}" TextWrapping="Wrap" Foreground="#64748B"/>
+  <TextBlock Text="旧明文库不会迁移或删除。原始报表、Excel 和结转导出仍需自行妥善管理。" Visibility="{Binding ShowMaintenance,Converter={StaticResource ShowWhenTrue}}" TextWrapping="Wrap" Foreground="{DynamicResource BrandTextSecondaryBrush}"/>
   <Button Content="锁定保险库" Visibility="{Binding IsUnlocked,Converter={StaticResource ShowWhenTrue}}" Command="{Binding LockCommand}" HorizontalAlignment="Left" Margin="0,14"/>
   </StackPanel></Border>
   <StackPanel HorizontalAlignment="Center" Margin="0,18,0,0">

@@ -1,5 +1,26 @@
 # Desktop 界面验收
 
+## 市场研究页面与查询取消
+
+2027-01-02 在 Windows 上使用 Release 构建的 CRS.Tests.Wpf。下列三节均用合成资料、非激活 WPF 窗口和内容区截图。缩放检查向独立窗口发送 120、144、96 DPI 消息并核对实际变换与布局。未更新安装版，未接入生产 Worker。
+
+- 运行 `--research-pages <CRS.Plugins.NationalTeamWatch.dll 路径> <截图目录>`。在 1040×640 加载机构直接持股及方向、南向、行业估值、指数、退出预警、联合退出、板块研究、市场周期、市场宽度和市场活跃度知识共 11 个视图。检查初始或取消后的布局及可见按钮横向边界。使用只读模拟接口，未加载真实明细、提交采集或验证管理权限组合。
+- [南向](desktop-ui/research-dialogs/Southbound-dpi-96.png)、行业估值和[指数](desktop-ui/research-dialogs/IndexResearch-dpi-96.png)原先空闲仍能点击取消，南向还会清空图表。取消现在只在忙碌时可用。每页连续两次开始查询、取消等待并检查查询重新可用。南向空态只保留一份取消提示。
+- [1280×800 共享分类菜单](desktop-ui/research-dialogs/research-navigation.png)选中分类改用工作区蓝色，展开、按下和焦点使用配套资源。两组模拟路由验证移出和放回顶栏、分类选中、页面创建失败后路径与选中项一致。复跑 `--button-roles` 的共享按钮状态和 ETF 双页签。1040/1280 前台首次展开、方向键和 Esc 仍待验。
+
+## 雪球市场分区与原帖
+
+- 运行 `--watch-surfaces <CRS.Plugins.XueqiuWatch.Wpf.dll 路径> <截图目录>` 和已有 `--watch-panes` 回归。[股票分区](desktop-ui/research-dialogs/stocks-dpi-96.png)实测 460×480，100 个长名称、五位提及计数，检查虚拟化、可访问名称、追加去重、末页和空态。刷新后在隐藏能力撤销或原行已移除时，旧菜单点击不再发出隐藏事件。选中标识改蓝色，加载更多使用次要按钮。
+- [原帖窗口](desktop-ui/research-dialogs/cancelled-browser-dpi-96.png)实测 420×300，后退与刷新使用中性样式。会话已取消时显示明确提示并保持操作禁用，初始化过程增加取消检查。只复测进入时已取消的分支，未调用真实站点、会话凭据或 WebView2 导航。正常加载、中途失效及重试仍待验。
+
+## 导入与工具弹窗
+
+- 运行 `--import-dialogs <截图目录>`。用 8 个长文件名检查[重复报表](desktop-ui/research-dialogs/Identical-dpi-96.png)、部分相同和期间重叠三种默认操作、取消和按钮位置，先按内容测高再固定实测高度检查缩放。历史重算测试常用尺寸与 570×420 的[缺少原件](desktop-ui/research-dialogs/missing-dpi-96.png)和原件就绪状态。两窗均留出滚动条间隙。没有导入、重算或保存。
+- [同批对比](desktop-ui/research-dialogs/comparison-dpi-96.png)在 1020×500 和 660×350 打开 100 条合成记录。冻结首列任务编号并保留完整提示，金额前移、右对齐，检查长负数的两位小数、空金额占位、行虚拟化和[末行末列](desktop-ui/research-dialogs/comparison-end.png)的多行差异。
+- 运行 `--utility-dialogs <截图目录>`。[运行日志](desktop-ui/research-dialogs/log-dpi-96.png)使用独立测试管道和 90 条进度，720×500 检查只读、滚动、单一主操作、搜索与清空、取消会话自动关闭。关闭按钮支持取消语义。[截图选区](desktop-ui/research-dialogs/selection-dpi-96.png)使用生成色块，在 420×320 注入选区坐标，检查过小选区、反向越界、确认状态和尺寸变化清除选区。未捕获桌面或发送附件。
+- 保险库在 480×500 使用内存模拟服务测试首次设置、[日常验证码](desktop-ui/research-dialogs/vault-daily-dpi-96.png)、Windows Hello 和[主密码恢复](desktop-ui/research-dialogs/vault-recovery-dpi-96.png)四个入口。恢复主操作、提示与背景使用共享资源。首次创建前及等待主密码时隐藏未就绪的验证区，模拟创建后验证码入口出现且仍须完成验证。检查每种状态只有一个可用蓝色主操作、日常不显示目录或主密码、锁定清除临时输入。截图在模拟输入前生成。没有访问真实保险库、系统认证或备份。
+- 默认 WPF 回归通过。真实多屏、系统高对比度、完整键盘、读屏、真实权限和插件带数据的子状态继续待核。
+
 ## 按钮语义与市场研究
 
 2027-01-02 复核本机 1.0.53 之后的源码。原先原生主按钮使用品牌橘红，部分财务按钮使用蓝色，Wpf.Ui 又受启动主题影响。统一到工作区操作色，保留独立风险、涨跌与品牌资源。未替换已安装客户端。

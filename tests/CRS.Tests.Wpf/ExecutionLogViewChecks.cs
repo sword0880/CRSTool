@@ -212,7 +212,7 @@ internal static class ExecutionLogViewChecks
         thread.SetApartmentState(ApartmentState.STA);thread.Start();thread.Join();
         if(failure is not null)throw new InvalidOperationException("执行日志窗口验收失败。",failure);
     }
-    private sealed class FixtureControl:IBackgroundControl
+    internal sealed class FixtureControl:IBackgroundControl
     {
         public TaskDefinition Plan {get;}=new("crs.national-team","official-share-sync","官方ETF份额同步","0 15 23 * * ?","China Standard Time",true,7,false);
         public string ScheduleCode {get;set;}="Ok";

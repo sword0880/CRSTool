@@ -9,7 +9,7 @@
      <Track.Resources><sys:Double x:Key="{x:Static SystemParameters.VerticalScrollBarButtonHeightKey}">80</sys:Double></Track.Resources>
      <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton>
      <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton>
-     <Track.Thumb><Thumb MinHeight="40"><Thumb.Style><Style TargetType="Thumb"><Setter Property="Background" Value="{DynamicResource BrandScrollThumbBrush}"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Border Background="{TemplateBinding Background}" CornerRadius="5" Margin="2,1"/></ControlTemplate></Setter.Value></Setter><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandScrollThumbBrush}"/></Trigger><Trigger Property="IsDragging" Value="True"><Setter Property="Background" Value="{DynamicResource BrandAccentBrush}"/></Trigger></Style.Triggers></Style></Thumb.Style></Thumb></Track.Thumb>
+     <Track.Thumb><Thumb MinHeight="40"><Thumb.Style><Style TargetType="Thumb"><Setter Property="Background" Value="{DynamicResource BrandScrollThumbBrush}"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Border Background="{TemplateBinding Background}" CornerRadius="5" Margin="2,1"/></ControlTemplate></Setter.Value></Setter><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource BrandScrollThumbBrush}"/></Trigger><Trigger Property="IsDragging" Value="True"><Setter Property="Background" Value="{DynamicResource BrandWorkspaceActionBrush}"/></Trigger></Style.Triggers></Style></Thumb.Style></Thumb></Track.Thumb>
     </Track>
    </Border></ControlTemplate></Setter.Value></Setter>
   </Style>
@@ -56,7 +56,7 @@
   </Border>
   <Grid Grid.Row="3" Margin="18,10,18,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <TextBlock Text="{Binding Status}" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource BrandTextHintBrush}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0"/>
-   <StackPanel Grid.Column="1" Orientation="Horizontal"><Button Style="{StaticResource UiPrimaryButton}" Content="刷新日志" Command="{Binding RefreshCommand}"/><Button x:Name="CloseButton" Style="{StaticResource UiSecondaryButton}" Content="关闭" Click="OnClose" Margin="10,0,0,0"/></StackPanel>
+   <StackPanel Grid.Column="1" Orientation="Horizontal"><Button Style="{StaticResource UiPrimaryButton}" Content="刷新日志" Command="{Binding RefreshCommand}"/><Button x:Name="CloseButton" IsCancel="True" Style="{StaticResource UiSecondaryButton}" Content="关闭" Click="OnClose" Margin="10,0,0,0"/></StackPanel>
   </Grid>
  </Grid>
 </ui:FluentWindow>

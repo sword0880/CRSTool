@@ -12,6 +12,6 @@
    </lvc:CartesianChart>
    <TextBlock Text="{Binding Status}" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasValues}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
   </Grid>
-  <StackPanel Grid.Row="4" Margin="0,10,0,0"><TextBlock Text="{Binding Status}" TextWrapping="Wrap"/><TextBlock Text="{Binding TaskStatus}" TextWrapping="Wrap" Margin="0,4,0,0"/><TextBlock Text="来源：东方财富整理数据。逐年累计成交净买额，非额度净流入；所示范围仅为港股通南向交易。" Opacity="0.65" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"/></StackPanel>
+  <StackPanel Grid.Row="4" Margin="0,10,0,0"><TextBlock Text="{Binding Status}" TextWrapping="Wrap" Visibility="{Binding HasValues, Converter={StaticResource BoolVisibility}}"/><TextBlock Text="{Binding TaskStatus}" TextWrapping="Wrap" Margin="0,4,0,0"/><TextBlock Text="来源：东方财富整理数据。逐年累计成交净买额，非额度净流入；所示范围仅为港股通南向交易。" Opacity="0.65" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"/></StackPanel>
  </Grid>
 </UserControl>

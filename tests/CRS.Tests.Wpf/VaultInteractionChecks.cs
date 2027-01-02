@@ -209,7 +209,7 @@ internal static class VaultInteractionChecks
         public void Lock() {IsUnlocked=false; Authentication=AuthenticationState.Locked;}
         public void Dispose()=>Lock();
     }
-    private sealed class Settings : IDesktopSettingsService
+    internal sealed class Settings : IDesktopSettingsService
     {
         public DesktopSettings Current {get;private set;}=new("D:/synthetic-vault","D:/synthetic-logs");
         public DesktopSettings Load()=>Current;

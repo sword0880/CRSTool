@@ -13,7 +13,7 @@
                        IsDefault="True" Click="OpenExisting"/>
         </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="390">
-            <StackPanel>
+            <StackPanel Margin="0,0,16,0">
                 <TextBlock x:Name="Heading" Style="{StaticResource PageTitle}" TextWrapping="Wrap"/>
                 <TextBlock x:Name="Existing" Margin="0,12,0,0" TextWrapping="Wrap"/>
                 <TextBlock x:Name="Files" Margin="0,8,0,0" TextWrapping="Wrap"/>

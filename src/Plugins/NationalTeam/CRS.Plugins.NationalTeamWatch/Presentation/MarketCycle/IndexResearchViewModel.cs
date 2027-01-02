@@ -19,7 +19,7 @@ public partial class IndexResearchViewModel(IMarketCycleWorkspace workspace,Canc
     [ObservableProperty]private DateTime? from=CRS.Timing.BeijingClock.Now.Date.AddYears(-1);
     [ObservableProperty]private DateTime? through=CRS.Timing.BeijingClock.Now.Date;
     [ObservableProperty]private DateTime? snapshotDate=CRS.Timing.BeijingClock.Now.Date;
-    [ObservableProperty]private bool busy;
+    [ObservableProperty,NotifyCanExecuteChangedFor(nameof(CancelCommand))]private bool busy;
     [ObservableProperty]private bool refreshSource;
     [ObservableProperty]private string status="等待查询已登记的指数资料。";
     [ObservableProperty]private string caption="价格、PB历史与覆盖均待核验。";
@@ -98,7 +98,7 @@ public partial class IndexResearchViewModel(IMarketCycleWorkspace workspace,Canc
             :receipt.Code is "Rejected" or "AlreadyRunning"?$"本次未确认新增采集（{receipt.Code}），请核对原任务。":"任务已受理，尚未确认完成；关闭页面不影响后台执行。";
         TaskStatus=requestScope+"："+message;
     }
-    [RelayCommand]private void Cancel()=>operation?.Cancel();
+    [RelayCommand(CanExecute=nameof(Busy))]private void Cancel()=>operation?.Cancel();
     private void Clear(){Report=null;Rows.Clear();Series=[];HasChartValues=false;XAxes=[];YAxes=[];priceCollectionAllowed=false;valuationCollectionAllowed=false;SourceStatus="来源用途许可待核验，当前只查询已登记资料。";Caption="本次未取得可用的指数研究报告。";QueuePricesCommand.NotifyCanExecuteChanged();QueueValuationCommand.NotifyCanExecuteChanged();}
     private void Rebuild()
     {

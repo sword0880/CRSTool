@@ -17,7 +17,7 @@ public partial class SouthboundViewModel:ObservableObject
     public SouthboundAnnualReport? Report {get;private set;}
     public IReadOnlyList<SouthboundYearSelection> Years {get;}
     public bool CanManage=>workspace.CanManage;
-    [ObservableProperty]private bool busy;
+    [ObservableProperty,NotifyCanExecuteChangedFor(nameof(CancelCommand))]private bool busy;
     [ObservableProperty]private bool hasValues;
     [ObservableProperty]private string status="等待查询南向净买入历史。";
     [ObservableProperty]private string caption="每年一条折线，按相同月日对齐；单位：亿港元。";
@@ -70,7 +70,7 @@ public partial class SouthboundViewModel:ObservableObject
             :receipt.State=="Completed"&&receipt.Code=="Succeeded"?"更新完成，点击“刷新曲线”读取最新数据。"
             :receipt.State=="Completed"?"更新已结束（"+receipt.Code+"），请到任务中心核查。":"更新已受理，后台正在采集；可点击“查看更新进度”。";
     }
-    [RelayCommand]public void Cancel(){version++;operation?.Cancel();Clear();Status="已取消等待；后台已受理的采集继续运行。";}
+    [RelayCommand(CanExecute=nameof(Busy))]public void Cancel(){version++;operation?.Cancel();Clear();Status="已取消等待；后台已受理的采集继续运行。";}
     private void Clear(){Report=null;Series=[];HasValues=false;ResetZoom();Caption="每年一条折线，按相同月日对齐；单位：亿港元。";}
 }
 

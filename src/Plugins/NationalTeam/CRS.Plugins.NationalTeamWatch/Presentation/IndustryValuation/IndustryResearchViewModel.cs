@@ -38,7 +38,7 @@ public partial class IndustryResearchViewModel(IIndustryValuationWorkspace works
     [ObservableProperty] private ISeries[] series=[];
     [ObservableProperty] private Axis[] xAxes=[];
     [ObservableProperty] private Axis[] yAxes=[];
-    [ObservableProperty,NotifyPropertyChangedFor(nameof(CanQuery)),NotifyPropertyChangedFor(nameof(CanManage)),NotifyCanExecuteChangedFor(nameof(QueryCommand)),NotifyCanExecuteChangedFor(nameof(RecentCommand)),NotifyCanExecuteChangedFor(nameof(QueueCommand)),NotifyCanExecuteChangedFor(nameof(RefreshTaskCommand))]
+    [ObservableProperty,NotifyPropertyChangedFor(nameof(CanQuery)),NotifyPropertyChangedFor(nameof(CanManage)),NotifyCanExecuteChangedFor(nameof(QueryCommand)),NotifyCanExecuteChangedFor(nameof(RecentCommand)),NotifyCanExecuteChangedFor(nameof(QueueCommand)),NotifyCanExecuteChangedFor(nameof(RefreshTaskCommand)),NotifyCanExecuteChangedFor(nameof(CancelCommand))]
     private bool busy;
     partial void OnMetricChanged(string value)=>Rebuild();
     partial void OnOnlyDualLowChanged(bool value)=>Rebuild();
@@ -107,7 +107,7 @@ public partial class IndustryResearchViewModel(IIndustryValuationWorkspace works
             :receipt.State=="Completed"?$"采集命令已结束，结果为{receipt.Code}；请核查任务详情及已登记日期，不代表全部采集成功。"
             :receipt.Code is "Rejected" or "AlreadyRunning"?$"本次未新增可用采集任务（{receipt.Code}），请到任务中心核对原任务与输入。":"任务已受理，尚未确认采集完成；关闭页面不影响后台执行。";
     }
-    [RelayCommand]private void Cancel()=>operation?.Cancel();
+    [RelayCommand(CanExecute=nameof(Busy))]private void Cancel()=>operation?.Cancel();
     private void Clear()
     {
         HasReport=false;QueryFailed=true;HasChartValues=false;ChartHint="";

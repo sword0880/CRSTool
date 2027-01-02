@@ -8,13 +8,13 @@
     <DockPanel Margin="24">
         <TextBlock DockPanel.Dock="Top" Text="以所选任务为基准比较，最多显示 100 条同批记录。" TextWrapping="Wrap" Margin="0,0,0,14"/>
         <ui:Button DockPanel.Dock="Bottom" Content="关闭" IsCancel="True" IsDefault="True" HorizontalAlignment="Right" Margin="0,14,0,0"/>
-        <DataGrid x:Name="ComparisonGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
+        <DataGrid x:Name="ComparisonGrid" RowHeight="NaN" MinRowHeight="36" FrozenColumnCount="1" AutomationProperties.Name="同批任务差异" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
             <DataGrid.Columns>
-                <DataGridTextColumn Header="保存时间（北京）" Binding="{Binding SavedAt}" Width="153"/>
-                <DataGridTextColumn Header="任务编号" Binding="{Binding Id}" Width="145"/>
-                <DataGridTextColumn Header="结果状态" Binding="{Binding Status}" Width="145"/>
-                <DataGridTextColumn Header="已核算收益（元）" Binding="{Binding RealizedGainCny, StringFormat=N2, TargetNullValue=—}" Width="130"/>
-                <DataGridTextColumn Header="预计补税（元）" Binding="{Binding EstimatedTopUpCny, StringFormat=N2, TargetNullValue=—}" Width="125"/>
+                <DataGridTextColumn Header="任务编号" Binding="{Binding Id}" ElementStyle="{StaticResource UiEllipsisCell}" Width="145" MinWidth="145"/>
+                <DataGridTextColumn Header="已核算收益（元）" Binding="{Binding RealizedGainCny, StringFormat=N2, TargetNullValue=—}" Width="Auto" MinWidth="165" ElementStyle="{StaticResource UiNumericCell}"/>
+                <DataGridTextColumn Header="预计补税（元）" Binding="{Binding EstimatedTopUpCny, StringFormat=N2, TargetNullValue=—}" Width="Auto" MinWidth="165" ElementStyle="{StaticResource UiNumericCell}"/>
+                <DataGridTextColumn Header="保存时间（北京）" Binding="{Binding SavedAt}" ElementStyle="{StaticResource UiGridText}" Width="Auto" MinWidth="153"/>
+                <DataGridTextColumn Header="结果状态" Binding="{Binding Status}" ElementStyle="{StaticResource UiEllipsisCell}" Width="154" MinWidth="154"/>
                 <DataGridTextColumn Header="与所选任务的差异" Binding="{Binding Differences}" Width="*" MinWidth="165">
                     <DataGridTextColumn.ElementStyle>
                         <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="4"/></Style>

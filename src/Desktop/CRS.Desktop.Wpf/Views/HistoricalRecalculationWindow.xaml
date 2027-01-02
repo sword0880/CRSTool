@@ -11,7 +11,7 @@
             <ui:Button x:Name="CalculateButton" Content="重新计算并另存" Appearance="Primary" IsDefault="True" Click="Calculate"/>
         </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <StackPanel>
+            <StackPanel Margin="0,0,16,0">
                 <TextBlock x:Name="Heading" Style="{StaticResource PageTitle}" TextWrapping="Wrap"/>
                 <TextBlock x:Name="Basis" Margin="0,8,0,12" TextWrapping="Wrap"/>
                 <TextBlock Text="保险库原件会在计算时核对内容。请补选缺失文件；文件改名后也可按原内容校验。"

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using CRS.Plugins.XueqiuWatch.Core;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -50,12 +51,16 @@ internal sealed class PostBrowser : Window
         SetResourceReference(BackgroundProperty, "BrandCanvasBrush");
 
         var back = new Button { Content = "后退", IsEnabled = false, Margin = new(0, 0, 8, 0) };
+        back.SetResourceReference(StyleProperty, "UiSecondaryButton");
         back.Click += (_, _) => browser.GoBack();
         var reload = new Button { Content = "刷新", IsEnabled = false };
+        reload.SetResourceReference(StyleProperty, "UiSecondaryButton");
         reload.Click += (_, _) => browser.Reload();
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(10, 6, 10, 6) };
         toolbar.Children.Add(back);
         toolbar.Children.Add(reload);
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        status.SetResourceReference(StyleProperty, "UiStatusText");
         status.Margin = new(10, 6, 10, 6);
 
         var panel = new DockPanel();
@@ -68,26 +73,35 @@ internal sealed class PostBrowser : Window
 
         Loaded += async (_, _) =>
         {
+            if (lifetime.IsCancellationRequested)
+            {
+                ShowStatus("会话已结束，请关闭窗口后重新打开原帖。");
+                return;
+            }
             ShowStatus("正在打开雪球原帖…");
             try
             {
                 var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CRS", "WebView2", "Xueqiu"));
                 if (closed) return;
+                lifetime.ThrowIfCancellationRequested();
                 var options = environment.CreateCoreWebView2ControllerOptions();
                 options.IsInPrivateModeEnabled = true;
                 await browser.EnsureCoreWebView2Async(environment, options);
                 if (closed) return;
+                lifetime.ThrowIfCancellationRequested();
 
                 var core = browser.CoreWebView2;
                 core.Settings.AreHostObjectsAllowed = false;
                 core.Settings.IsWebMessageEnabled = false;
                 var session = (await client.AskAsync(new("browser-cookie"), lifetime)).BrowserSession;
                 if (closed) return;
+                lifetime.ThrowIfCancellationRequested();
                 ApplyCookies(core.CookieManager, session?.Cookie);
                 if (selectors.Length > 0)
                     await core.AddScriptToExecuteOnDocumentCreatedAsync(PostStylesScript(selectors));
                 if (closed) return;
+                lifetime.ThrowIfCancellationRequested();
 
                 core.HistoryChanged += (_, _) => back.IsEnabled = core.CanGoBack;
                 core.NavigationStarting += (_, e) =>
@@ -107,6 +121,10 @@ internal sealed class PostBrowser : Window
                 };
                 reload.IsEnabled = true;
                 core.Navigate(url);
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+            {
+                if (!closed) ShowStatus("会话已结束，请关闭窗口后重新打开原帖。");
             }
             catch (WebView2RuntimeNotFoundException)
             {

@@ -75,6 +75,8 @@ public partial class MarketStockSection : UserControl
 
     private void HideStock(object sender, RoutedEventArgs e)
     {
-        if (sender is MenuItem { DataContext: StockSummary stock }) StockHidden?.Invoke(stock.Security);
+        // 右键菜单可能比当前批次存活更久，刷新后不能对旧行发出隐藏请求。
+        if (CanHideStocks && sender is MenuItem { DataContext: StockSummary stock } &&
+            stocks.Any(item => ReferenceEquals(item, stock))) StockHidden?.Invoke(stock.Security);
     }
 }

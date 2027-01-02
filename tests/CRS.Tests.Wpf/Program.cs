@@ -130,6 +130,10 @@ if(args is ["--worker-status-preview",var workerDirectory]){WorkerStatusPreview.
 if(args is ["--performance-component-preview",var componentDirectory]){PerformanceComponentPreview.Run(componentDirectory);return;}
 if(args is ["--date-picker-style"]){DatePickerStyleChecks.Run();return;}
 if(args is ["--screening-window",var screeningAssembly,var screeningOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>ScreeningWindowChecks.RunAsync(screeningAssembly,screeningOutput));return;}
+if(args is ["--utility-dialogs",var utilityDialogOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>UtilityDialogChecks.RunAsync(utilityDialogOutput));return;}
+if(args is ["--import-dialogs",var importDialogOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>ImportDialogChecks.RunAsync(importDialogOutput));return;}
+if(args is ["--watch-surfaces",var surfaceAssembly,var surfaceOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>WatchSurfaceChecks.RunAsync(surfaceAssembly,surfaceOutput));return;}
+if(args is ["--research-pages",var researchAssembly,var researchOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>ResearchPageChecks.RunAsync(researchAssembly,researchOutput));return;}
 if(args is ["--button-roles",var marketAssembly,var buttonOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>ButtonRoleChecks.RunAsync(marketAssembly,buttonOutput));return;}
 if(args is ["--watch-settings",var settingsAssembly,var settingsOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>WatchSettingsChecks.RunAsync(settingsAssembly,settingsOutput));return;}
 if(args is ["--watch-editors",var editorAssembly,var editorOutput]){Environment.ExitCode=RunHotSwapOnSta(()=>WatchEditorChecks.RunAsync(editorAssembly,editorOutput));return;}
