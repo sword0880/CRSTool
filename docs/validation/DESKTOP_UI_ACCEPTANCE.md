@@ -1,5 +1,11 @@
 # Desktop 界面验收
 
+## 当前任务刷新与等待时间
+
+2027-01-02，Release `CRS.Tests.Wpf --task-activity-window <输出目录>`，以合成命名管道加载正式任务中心，窗口不主动激活。[1040×700](desktop-ui/task-refresh/tasks-1040.png) 和 [1280×800](desktop-ui/task-refresh/tasks-1280.png) 均为 144 DPI。[实窗记录](desktop-ui/task-refresh/verification.txt)核对共享刷新图标、原命令、Tab 可达属性、UIA 名称与调用、32 DIP 命中范围及忙碌禁用提示。失败保留上次快照，通过同一按钮重试，空结果清除旧记录。
+
+刷新与摘要共用一行。窄窗进展列显示来源冷却或访问额度的等待时间，到期未收到新阶段时提示待确认。分开核对业务阶段回报和插件通信，检查 UTC 输入跨北京零点后的宿主采样、重试时刻、表格冻结和行虚拟化。`--task-activity-checks` 20 项、`--task-center-refresh-checks` 3 项、`--task-button-checks` 35 项通过。未触发实际采集、清理或修改计划，真实长任务和辅助功能实测待验。
+
 ## 助手入口状态和逻辑焦点
 
 2027-01-02，Release `CRS.Tests.Wpf --assistant-windows <输出目录>`，隔离应用数据和临时目录，测试模型与历史均为合成。修复前从历史继续对话后，入口仍报告“打开或收起小财牛助手”，提示仅为“小财牛助手”。修复后检查 [1040×700 展开](desktop-ui/assistant-toggle/open-1040.png) 和 [收起](desktop-ui/assistant-toggle/closed-1040.png)，另测 1280×800。两档实窗均为 144 DPI。

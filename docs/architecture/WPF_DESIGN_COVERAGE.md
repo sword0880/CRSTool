@@ -27,7 +27,7 @@
 | 主框架与资源 | 路径已实现，[助手入口](../validation/DESKTOP_UI_ACCEPTANCE.md#助手入口状态和逻辑焦点)局部复核 | `src/Desktop/CRS.Desktop.Wpf/Views/MainWindow.xaml` |
 | 设置、安全与服务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#计划窗口)  | `src/Desktop/CRS.Desktop.Wpf/Views/MaintenancePlanWindow.xaml` |
 | 助手 | [合成实窗局部复核](../validation/DESKTOP_UI_ACCEPTANCE.md#助手与动态菜单) | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/AI/AiChatHistoryPage.xaml` |
-| 设置、安全与服务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#设置和任务中心)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/BackgroundServicePage.xaml` |
+| 设置、安全与服务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#设置和任务中心) · [当前任务](../validation/DESKTOP_UI_ACCEPTANCE.md#当前任务刷新与等待时间) | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/BackgroundServicePage.xaml` |
 | 账户与绩效 | 正式实现，合成实窗已验 | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/DashboardPage.xaml` |
 | 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/ExchangeRatesPage.xaml` |
 | 资料与税务 | [合成实窗首轮](../validation/DESKTOP_UI_ACCEPTANCE.md#投资账户与税务结果)  | `src/Desktop/CRS.Desktop.Wpf/Views/Pages/FifoPage.xaml` |

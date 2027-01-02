@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CRS.Worker.Ipc;
+using CRS.Timing;
 using CRS.Worker.Abstractions;
 using CRS.DesktopClient.Services;
 namespace CRS.DesktopClient.ViewModels;
@@ -33,7 +34,7 @@ public partial class BackgroundServiceViewModel
             var rows=snapshot.Rows;
             Replace(RunningTasks,"Running");Replace(WaitingTasks,"Waiting");Replace(PendingTasks,"Pending");
             UpdateCleanupRow();
-            ActivityStatus=$"执行中 {RunningTasks.Count} · 排队中 {WaitingTasks.Count} · 待执行请求 {PendingTasks.Count} · 宿主采样 {snapshot.ObservedAt:yyyy-MM-dd HH:mm:ss}（北京时间）";
+            ActivityStatus=$"执行中 {RunningTasks.Count} · 排队中 {WaitingTasks.Count} · 待执行请求 {PendingTasks.Count} · 宿主采样 {BeijingClock.Normalize(snapshot.ObservedAt):yyyy-MM-dd HH:mm:ss}（北京时间）";
             if(cleanup?.TasksAvailable==true&&!cleanup.TaskStatusKnown)ActivityStatus+=" · 清理状态未确认，清理任务如有显示则为上次快照。";
             void Replace(ObservableCollection<TaskActivityItem> target,string state)
             {target.Clear();foreach(var row in rows.Where(x=>x.State==state))target.Add(new(row) { ObservedAt=snapshot.ObservedAt });}
@@ -68,12 +69,12 @@ public sealed record TaskActivityItem(BackgroundTaskActivityRow Row,string? Prog
             var elapsed = now - started;
             var duration = $"{Math.Max(0,(long)elapsed.TotalHours):00}:{Math.Max(0,elapsed.Minutes):00}:{Math.Max(0,elapsed.Seconds):00}";
             var last = Row.LastProgressAt;
-            var label = last is null ? "暂无阶段回报" : $"阶段回报 {last.Value.ToOffset(TimeSpan.FromHours(8)):HH:mm:ss}";
+            var label = last is null ? "暂无阶段回报" : $"阶段回报 {BeijingClock.Normalize(last.Value):HH:mm:ss}";
             var quiet = now - (last ?? started);
             var threshold=Math.Clamp(Row.QuietAfterSeconds ?? 180,60,86400);
-            var contact=Row.RunnerContactAt is { } at ? $" · 插件通信 {at.ToOffset(TimeSpan.FromHours(8)):HH:mm:ss}" : "";
+            var contact=Row.RunnerContactAt is { } at ? $" · 插件通信 {BeijingClock.Normalize(at):HH:mm:ss}" : "";
             return $"{duration} · {label}" + contact +
-                (quiet >= TimeSpan.FromSeconds(threshold) ? $" · {(int)quiet.TotalMinutes} 分钟无新回报" : "");
+                (quiet >= TimeSpan.FromSeconds(threshold) ? $" · 业务阶段 {(int)quiet.TotalMinutes} 分钟无新回报" : "");
         }
     }
     internal static string WorkText(WorkProgress work)
@@ -94,11 +95,21 @@ public sealed record TaskActivityItem(BackgroundTaskActivityRow Row,string? Prog
     }
     public string ReasonText=>ProgressText??(Row.Reason switch
     {
-        "Executing"=>ExecutionText(Row.LatestProgress), "Cooldown"=>"执行中，等待来源冷却", "RateWait"=>"执行中，等待来源访问额度",
+        "Executing"=>ExecutionText(Row.LatestProgress), "Cooldown"=>SourceWait("来源冷却"), "RateWait"=>SourceWait("等待来源访问额度"),
         "PluginBusy"=>"等待同插件前序任务结束", "AwaitingCapacity"=>"等待可用执行名额", "RetryDeferred"=>"已尝试执行，等待重试时间",
         "AwaitingDispatch"=>"已受理，等待调度", "Maintenance"=>"后台维护中", "ServiceFault"=>"后台故障，需修复后恢复",
         "RestartRequired"=>"插件异常，等待后台重启", "JobUnavailable"=>"插件或任务不可用", _=>"状态待确认"
     });
+    // 在进展列补充等待时间，窄窗无需横向滚动就能区分正常等待与到期后尚无新回报。
+    private string SourceWait(string reason)
+    {
+        if (Row.NotBefore is not { } until) return $"执行中，{reason}";
+        var time = BeijingClock.Normalize(until);
+        return ObservedAt >= until
+            ? $"{reason} · 已到等待时间 {time:MM-dd HH:mm:ss}（北京），后续进度待确认"
+            : $"{reason}至 {time:MM-dd HH:mm:ss}（北京）";
+    }
+
     private static string ExecutionText(BackgroundProgress? progress)
     {
         if (progress?.Work is { } work) return WorkText(work);
@@ -132,5 +143,5 @@ public sealed record TaskActivityItem(BackgroundTaskActivityRow Row,string? Prog
         "MarketDayCompleted"=>"单日处理完成", "RangeCompleted" or "MarketRangeCompleted"=>"区间处理完成",
         _=>"正在执行"
     };
-    public string EarliestText=>Row.NotBefore?.ToString("yyyy-MM-dd HH:mm:ss")??"就绪后尽快执行";
+    public string EarliestText=>Row.NotBefore is { } at ? BeijingClock.Normalize(at).ToString("yyyy-MM-dd HH:mm:ss") : "就绪后尽快执行";
 }
