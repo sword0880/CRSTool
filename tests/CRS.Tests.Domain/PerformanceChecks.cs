@@ -91,11 +91,36 @@ internal static class PerformanceChecks
         Equal(Metric(result,"Profit"),420,"两期损益");
         Equal(Metric(result,"Twr"),.32m,"两期链接");
         Near(Metric(result,"Xirr"),.15801278403287222m,.000000001m,"两期资金加权");
+        CheckFlowTiming(data,end);
         if(XirrSolver.Solve([(From,-100m),(To,100m),(end,-100m)]).Rate.HasValue)
             throw new Exception("负判别式无实根仍输出收益率。");
         var missing=PerformanceCalculator.Calculate(Base(),Request());
         if(missing.Metrics.Any(m=>m.Id is "Twr" or "Xirr" && m.Quality==PerformanceQuality.Verified))
             throw new Exception("缺少独立损益依据时不得标为已核实。");
+    }
+
+    private static void CheckFlowTiming(PerformanceData data,DateOnly end)
+    {
+        foreach(var (priorClose,expectedDaily) in new[] {(1100m,.32m),(1000m,.28m)})
+        {
+            var snapshots=data.Valuations.Append(Nav("A",To.AddDays(-1),priorClose))
+                .Append(Nav("A",To,1600)).OrderBy(v=>v.AsOf).ToArray();
+            var exact=PerformanceCalculator.Calculate(data with {Valuations=snapshots},Request() with {To=end});
+            Equal(Metric(exact,"Profit"),420,"增加日终快照后的损益");
+            Equal(Metric(exact,"Twr"),.32m,"流量时点链接不受前一日收盘影响");
+            Near(Metric(exact,"Xirr"),.15801278403287222m,.000000001m,"现金流日期与金额不变");
+
+            // 独立日度工作表只取收盘值。无流量区间合并，唯一一笔入金按日初处理。
+            var closes=snapshots.Where(v=>v.Moment==ValuationMoment.EndOfDay).ToArray();
+            var factor=1m;
+            foreach(var (previous,current) in closes.Zip(closes.Skip(1)))
+            {
+                var incoming=data.Events.Where(e=>e.Date==current.Date && e.Kind==InvestmentEventKind.Deposit).Sum(e=>e.Amount);
+                factor*=current.StatementNav!.Value/(previous.StatementNav!.Value+incoming);
+            }
+            Near(factor-1,expectedDaily,.000000000001m,"按日初入金链接");
+        }
+        Console.WriteLine("绩效时点核对通过：前收 1100 / 1000，精确 TWR 均 32%，日度分别 32% / 28%，XIRR 均约 15.8012784033%。");
     }
 
     private static void CheckAccountBridges(PerformanceData transfer)
