@@ -73,9 +73,14 @@ internal sealed record IndependentReview(string Reviewer, bool SignedOff, bool I
     string WorkpaperPath, string WorkpaperSha256, string[] SourceSha256,
     string[] Accounts, CashReconciliation[] Cash, PnlReconciliation[] Pnl)
 {
+    // 空文件也有合法摘要。即使清单逐字匹配，零字节文件也不能充当原件或独立底稿。
+    private static readonly string EmptyFileSha256 = Convert.ToHexString(SHA256.HashData(ReadOnlySpan<byte>.Empty));
+
     internal void VerifySources(string[] sources, string workpaper)
     {
         var comparer = StringComparer.OrdinalIgnoreCase;
+        if (sources.Length == 0 || sources.Contains(EmptyFileSha256, comparer) || comparer.Equals(workpaper, EmptyFileSha256))
+            throw new InvalidDataException("签认所需的原件或独立底稿为空。");
         if (!SignedOff || !IndependentRates || string.IsNullOrWhiteSpace(Reviewer) ||
             !comparer.Equals(WorkpaperSha256, workpaper) || sources.Contains(workpaper, comparer) ||
             sources.Distinct(comparer).Count() != sources.Length || !sources.SequenceEqual(SourceSha256, comparer))

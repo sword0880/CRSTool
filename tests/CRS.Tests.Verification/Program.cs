@@ -63,6 +63,38 @@ Check("REAL-REVIEW-001 原件、底稿、汇率、账户及现金损益签认", 
         throw new Exception("错误的独立复核依据被接受");
     }
 });
+Check("REAL-REVIEW-002 签认拒绝摘要匹配的空底稿、空原件及重复证据", () =>
+{
+    // 在独立证据检查处结束，既不启动计算，也不访问本机账单或汇率库。
+    string Digest(string name, string content)
+    {
+        var path = Path.Combine(workspace, name);
+        File.WriteAllText(path, content);
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+    }
+    var source = Digest("synthetic-source.txt", "synthetic source");
+    var paper = Digest("synthetic-review.txt", "synthetic independent review");
+    var empty = Digest("synthetic-empty.txt", "");
+    void Verify(string[] sources, string digest)
+    {
+        var review = new IndependentReview("DEMO", true, true, "fixture", digest.ToLowerInvariant(),
+            sources, ["A"], [], []);
+        review.VerifySources(sources, digest);
+    }
+    Verify([source], paper);
+    void Reject(string[] sources, string digest, string reason)
+    {
+        try { Verify(sources, digest); }
+        catch (InvalidDataException) { return; }
+        throw new Exception($"证据检查误收{reason}");
+    }
+    Reject([source], empty, "零字节底稿");
+    Reject([source,empty], paper, "包含空文件的原件组");
+    Reject([], paper, "空原件组");
+    Reject([source], source, "使用原件充当底稿");
+    Reject([source,source], paper, "重复原件");
+});
 Check("REAL-DETAIL-001 独立核对忽略行序但拒绝重复、费用、预扣税、库存与预计金额差异", () =>
 {
     var a = new RealTrade("A","DEMO","USD","BUY",1,10,1,-11);
