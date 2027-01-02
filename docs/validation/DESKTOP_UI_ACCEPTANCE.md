@@ -64,7 +64,14 @@
 2027-01-02 用 Release 版 CRS.Tests.Wpf 运行 `--screening-window <CRS.Plugins.EquityResearch.Wpf.dll 路径> <截图目录>`。独立加载正式选股插件，注入只读合成回复。
 
 - [后台维护](desktop-ui/screening/maintenance-dpi-96.png)时原先会误报暂无影子组合。现在提示尚未读取，保留刷新，禁用筛选和导出。1040×640 实窗发送 120、144、96 DPI 消息。
-- 恢复后[确认为空](desktop-ui/screening/empty.png)的 A 股筛选记录另行提示。1280×800 保留组合页签切换港股，重测维护和恢复。仅收到 5 次 QueryPlugin 读取。未提交筛选、导出或修改持仓，有数据的批次、实际后台与证据卡待验。
+- 恢复后[确认为空](desktop-ui/screening/empty.png)的 A 股筛选记录另行提示。1280×800 保留组合页签切换港股，重测维护和恢复。前段只收到 5 次 QueryPlugin 读取。
+
+同日追加合成批次，继续使用上述入口。模拟回复经实际 ScreeningClient 和分页命令读取，后台每次最多返回 50 行，前台每页最多 250 行。未连接真实后台或提交真实任务。
+
+- 1280×800 [205 只单页](desktop-ui/screening/feedback-single.png)只保留计数。820×540 [A 股多页](desktop-ui/screening/feedback-pages-dpi-96.png)和[港股](desktop-ui/screening/feedback-hk.png)的说明在左，计数及导航在右。两市场覆盖 0、205、501 只，A 股走到第 501 只后返回中间页。核对首尾禁用、按钮 32 DIP、名称、提示、可聚焦属性及表格边界。蓝色文字主操作分别提交原有的 A 股筛选和港股同步筛选任务，市场选择与入选数取消橙红强调。
+- [规则与参数](desktop-ui/screening/feedback-rules-dpi-96.png)默认折叠，展开后原单位及阈值仍用原格式化函数。未知参数保留键值。切换市场验证重新折叠、版本和港股说明。窄窗分页和规则表发送 96、120、144 DPI 消息，展开参数后规则表仍至少 84 DIP 高。
+- [观点说明与权限拒绝](desktop-ui/screening/feedback-voice-denied.png)同时可见，信息按钮含完整提示和 UIA 帮助文字，点击可收起。[恢复为空](desktop-ui/screening/feedback-voice.png)保留查询区间和未见提及提示。另运行 CRS.Tests.EquityResearch.Wpf 的 68 项检查，含任务路由与权限、旧清单保留、导出和取消。
+- 本轮按钮触发使用 WPF 路由事件。完整前台键盘与读屏、物理跨屏、高对比度、真实后台和证据卡实窗仍待核。
 
 ## 雪球编辑器与作者选择
 

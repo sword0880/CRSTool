@@ -40,11 +40,11 @@
        <Trigger Property="IsSelected" Value="True">
         <Setter TargetName="Segment" Property="Background" Value="{DynamicResource BrandSurfaceBrush}"/>
         <Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource BrandBorderBrush}"/>
-        <Setter Property="Foreground" Value="{DynamicResource BrandAccentDarkBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
        </Trigger>
        <Trigger Property="IsKeyboardFocused" Value="True">
-        <Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource BrandAccentBrush}"/>
+        <Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource BrandWorkspaceActionBrush}"/>
        </Trigger>
        <Trigger Property="IsEnabled" Value="False">
         <Setter TargetName="Segment" Property="Opacity" Value="0.55"/>
@@ -56,18 +56,18 @@
    </Setter>
   </Style>
   <DataTemplate x:Key="VoiceNameLink">
-   <Button Content="{Binding Stock.Name}" Click="OpenSelectedVoice" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandPortfolioBrush}" ToolTip="{Binding Stock.Name}"/>
+   <Button Content="{Binding Stock.Name}" Click="OpenSelectedVoice" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandWorkspaceActionBrush}" ToolTip="{Binding Stock.Name}"/>
   </DataTemplate>
   <DataTemplate x:Key="VoiceCountLink">
-   <Button Content="{Binding People}" Click="OpenSelectedVoice" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandPortfolioBrush}" AutomationProperties.Name="按提及作者数查看观点"/>
+   <Button Content="{Binding People}" Click="OpenSelectedVoice" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandWorkspaceActionBrush}" AutomationProperties.Name="按提及作者数查看观点"/>
   </DataTemplate>
   <DataTemplate x:Key="VoiceDetailLink">
-   <Button Content="查看观点" Click="OpenSelectedVoice" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandPortfolioBrush}"/>
+   <Button Content="查看观点" Click="OpenSelectedVoice" Style="{DynamicResource UiGhostButton}" Foreground="{DynamicResource BrandWorkspaceActionBrush}"/>
   </DataTemplate>
   <DataTemplate x:Key="VoiceButton">
    <Button Content="{Binding Voice}" Click="StockVoiceClick" Padding="5,1" Margin="2,0"
            VerticalAlignment="Center" HorizontalAlignment="Left" MinHeight="24" FontSize="12"
-           Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource BrandPortfolioBrush}"
+           Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource BrandWorkspaceActionBrush}"
            MaxWidth="170" ToolTip="{Binding VoiceTip}" AutomationProperties.Name="{Binding VoiceTip}"/>
   </DataTemplate>
   <DataTemplate x:Key="ResultBadge">
@@ -116,12 +116,9 @@
        <ListBoxItem Content="港股" ToolTip="港股 · 港元柜台"/>
       </ListBox>
       <Button x:Name="RunScreen" Click="RunScreenClick" Style="{DynamicResource UiPrimaryButton}"
-              Width="32" Height="32" Padding="0" Margin="12,0,6,0" ToolTip="运行 A 股筛选"
-              AutomationProperties.Name="{Binding ToolTip,RelativeSource={RelativeSource Self}}">
-       <Path Data="M1,1 L12,8 1,15 Z" Fill="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"
-             Margin="2,0,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-      </Button>
-      <Button x:Name="Refresh" Click="RefreshClick" Width="32" Height="32" Padding="0"
+              Content="运行筛选" Height="32" Padding="12,4" Margin="12,0,6,0" ToolTip="运行 A 股筛选"
+              AutomationProperties.Name="{Binding ToolTip,RelativeSource={RelativeSource Self}}"/>
+      <Button x:Name="Refresh" Click="RefreshClick" Style="{DynamicResource UiToolbarIconButton}"
               ToolTip="刷新筛选结果" AutomationProperties.Name="刷新筛选结果">
        <Path Data="M14,6 A6.5,6.5 0 1 0 14,10 M14,1.5 V6 H9.5" StrokeThickness="1.6"
              Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"
@@ -150,7 +147,7 @@
        <StackPanel Orientation="Horizontal">
         <Border Style="{StaticResource MetricDivider}"/>
         <TextBlock x:Name="EligibleTitle" Text="入选" Style="{StaticResource MeasureLabel}"/>
-        <TextBlock x:Name="Eligible" Style="{StaticResource MeasureValue}" Foreground="{DynamicResource BrandAccentBrush}"/>
+        <TextBlock x:Name="Eligible" Style="{StaticResource MeasureValue}" Foreground="{DynamicResource BrandWorkspaceActionBrush}"/>
         <TextBlock Text="只" Style="{StaticResource MeasureLabel}"/>
         <TextBlock x:Name="EligibleRate" Style="{StaticResource MeasureLabel}" Margin="8,0,0,0" ToolTip="入选股占全部证券的比例"/>
        </StackPanel>
@@ -206,7 +203,7 @@
             </TextBlock.Style>
            </TextBlock>
           </Grid>
-          <Button Click="SearchClick" Width="32" Height="32" Padding="0" Margin="4,0,0,0"
+          <Button Click="SearchClick" Style="{DynamicResource UiToolbarIconButton}" Margin="4,0,0,0"
                   VerticalAlignment="Center" ToolTip="查找证券" AutomationProperties.Name="查找证券">
            <Path Data="M12,6.5 A5.5,5.5 0 1 1 1,6.5 A5.5,5.5 0 1 1 12,6.5 M10.5,10.5 L15,15"
                  StrokeThickness="1.6" StrokeEndLineCap="Round" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/>
@@ -215,10 +212,22 @@
          <CheckBox x:Name="CycleOnly" Content="仅周期复核" Margin="0,2,10,2" VerticalAlignment="Center"/>
         </WrapPanel>
        </DockPanel>
-       <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-        <Button DockPanel.Dock="Right" x:Name="Next" Click="NextClick" Content="下一页" Margin="8,0,0,0"/>
-        <Button DockPanel.Dock="Right" x:Name="Previous" Click="PreviousClick" Content="上一页" Margin="8,0,0,0"/>
-        <TextBlock x:Name="Range" VerticalAlignment="Center" HorizontalAlignment="Right" Style="{DynamicResource UiHintText}"/>
+       <DockPanel DockPanel.Dock="Bottom" Margin="0,5,0,0">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
+         <TextBlock x:Name="Range" VerticalAlignment="Center" Style="{DynamicResource UiHintText}" AutomationProperties.LiveSetting="Polite"/>
+         <StackPanel x:Name="Pager" Orientation="Horizontal" Visibility="Collapsed">
+          <Button x:Name="Previous" Click="PreviousClick" Style="{DynamicResource UiToolbarIconButton}" Margin="6,0,0,0"
+                  ToolTip="上一页" AutomationProperties.Name="上一页">
+           <Path Data="M7,1 L1,7 7,13" StrokeThickness="1.6" StrokeLineJoin="Round" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/>
+          </Button>
+          <Button x:Name="Next" Click="NextClick" Style="{DynamicResource UiToolbarIconButton}" Margin="6,0,0,0"
+                  ToolTip="下一页" AutomationProperties.Name="下一页">
+           <Path Data="M1,1 L7,7 1,13" StrokeThickness="1.6" StrokeLineJoin="Round" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/>
+          </Button>
+         </StackPanel>
+        </StackPanel>
+        <TextBlock x:Name="ListHint" Style="{DynamicResource UiHintText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                   ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{Binding Text,RelativeSource={RelativeSource Self}}"/>
        </DockPanel>
        <Grid>
         <DataGrid x:Name="Stocks" Style="{DynamicResource UiDenseDataGrid}" MouseDoubleClick="StockDoubleClick"
@@ -237,18 +246,49 @@
         <Button x:Name="VoiceBatch" Content="刷新有提及的入选股" Click="VoiceReadClick" Margin="8,0,0,0" IsEnabled="{Binding IsEnabled,ElementName=ExportChecks}"/>
         <Button x:Name="VoiceSingle" Content="查看所选股观点" Click="OpenSelectedVoice" IsEnabled="False" Margin="8,0,0,0"/>
         <Button x:Name="VoiceExport" Content="导出观点明细" Click="VoiceExportClick" Margin="8,0,0,0" IsEnabled="False"/>
+        <Button x:Name="VoiceInfo" Style="{DynamicResource UiToolbarIconButton}" Click="VoiceInfoClick" Margin="8,0,0,0"
+                ToolTip="{Binding Text,ElementName=VoiceHelp}" AutomationProperties.Name="展开雪球观点说明"
+                AutomationProperties.HelpText="{Binding Text,ElementName=VoiceHelp}">
+         <Path Data="M8,1 A7,7 0 1 1 7.99,1 M8,7 L8,11 M8,4.5 L8,4.7" StrokeThickness="1.5"
+               StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/>
+        </Button>
 
        </WrapPanel>
        <TextBlock x:Name="VoiceHint" DockPanel.Dock="Top" TextWrapping="Wrap" Style="{DynamicResource UiBodyText}" Margin="0,0,0,6"/>
-       <TextBlock DockPanel.Dock="Bottom" Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,5,0,0"
-          Text="按发表时间从新到旧显示原文摘录。提及不代表推荐，已有立场标注见个股明细。"/>
+       <TextBlock x:Name="VoiceHelp" DockPanel.Dock="Top" Style="{DynamicResource UiHintText}" TextWrapping="Wrap" Margin="0,0,0,6"
+                  Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
+                  Text="按发表时间从新到旧显示原文摘录。提及不代表推荐，已有立场标注见个股明细。只读取本机已收录的内容。未见记录可能源于采集缺口，不能据此判断作者态度。"/>
        <DataGrid x:Name="VoiceStocks" Style="{DynamicResource UiDenseDataGrid}" SelectionMode="Single"
                  AutomationProperties.Name="雪球观点按股汇总" SelectionChanged="VoiceStockSelected" PreviewKeyDown="VoiceStockKey"/>
       </DockPanel>
      </TabItem>
      <TabItem Header="规则与参数" Style="{DynamicResource UiWorkspaceTab}">
       <DockPanel Margin="8">
-       <TextBlock x:Name="Parameters" DockPanel.Dock="Top" Style="{DynamicResource UiBodyText}" Margin="0,0,0,8"/>
+       <Expander x:Name="ParameterPanel" DockPanel.Dock="Top" IsExpanded="False" Margin="0,0,0,6"
+                 AutomationProperties.Name="{Binding Text,ElementName=Parameters}">
+        <Expander.Header>
+         <TextBlock x:Name="Parameters" Style="{DynamicResource UiBodyText}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                    TextWrapping="NoWrap" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+        </Expander.Header>
+        <ScrollViewer MaxHeight="132" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+         <StackPanel Margin="8,6">
+          <ItemsControl x:Name="ParameterGroups">
+           <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate>
+           </ItemsControl.ItemsPanel>
+           <ItemsControl.ItemTemplate>
+            <DataTemplate>
+             <StackPanel Margin="0,0,10,4">
+              <TextBlock Text="{Binding Title}" Style="{DynamicResource UiBodyText}" FontWeight="SemiBold"/>
+              <TextBlock Text="{Binding Values}" Style="{DynamicResource UiHintText}" TextWrapping="Wrap"/>
+             </StackPanel>
+            </DataTemplate>
+           </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock x:Name="MarketNote" Style="{DynamicResource UiHintText}" TextWrapping="Wrap"/>
+         </StackPanel>
+        </ScrollViewer>
+       </Expander>
        <TextBlock DockPanel.Dock="Top" Text="同一只股票可命中多条规则。缺失与未采集分列，R15 仅标记复核。" Style="{DynamicResource UiHintText}" Margin="0,0,0,8"/>
        <DataGrid x:Name="Counts" Style="{DynamicResource UiDenseDataGrid}" AutomationProperties.Name="规则统计"/>
       </DockPanel>

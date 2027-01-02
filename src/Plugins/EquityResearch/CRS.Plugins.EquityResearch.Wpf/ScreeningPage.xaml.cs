@@ -191,7 +191,10 @@ internal partial class ScreeningPage : UserControl
         AsOf.Text = HongKong ? "港股 · 港元柜台    ·    仅供研究" : "沪深 A 股    ·    仅供研究";
         Total.Text = Eligible.Text = Missing.Text = "—";
         Portfolio.Text = "—";
-        Parameters.Text = ChangeHint.Text = CoverageHint.Text = "";
+        ParameterPanel.IsExpanded = false;
+        ParameterPanel.Visibility = Visibility.Collapsed;
+        ParameterGroups.ItemsSource = null;
+        Parameters.Text = MarketNote.Text = ListHint.Text = ChangeHint.Text = CoverageHint.Text = "";
         EligibleRate.Text = "";
         Notice.Visibility = Visibility.Collapsed;
         Counts.ItemsSource = Changes.ItemsSource = Datasets.ItemsSource = null;
@@ -232,6 +235,15 @@ internal partial class ScreeningPage : UserControl
         if (summary is not null) await RefreshPortfolioAsync(token);
     });
 
+    // 仅按展示用途分组。未知版本的参数仍按原键和值展示。
+    private static string ParameterGroup(string key) => key.ToLowerInvariant() switch
+    {
+        "minhkdcap" or "minmarketcap" or "minturnover" or "maxpe" or "maxpb" => "估值与流动性",
+        "minyield" or "minpayout" or "minpayoutfinancial" or "maxreceivablegap" or "troughyieldflag" or "roecap" => "分红与财务",
+        "portfoliosize" or "minportfoliosize" or "maxperindustry" or "keeprank" or "swapgap" => "组合约束",
+        _ => "其他参数"
+    };
+
     private void ShowSummary(RunSummary summary)
     {
         if (string.IsNullOrWhiteSpace(summary.RunId) || summary.Total < 0 ||
@@ -247,8 +259,15 @@ internal partial class ScreeningPage : UserControl
         Portfolio.Text = summary.PortfolioBuilt ? "已建立" : summary.PreviewReason is null ? "仅候选清单" : "暂未建立";
         Preview.Text = summary.PreviewReason ?? "";
         Notice.Visibility = summary.PreviewReason is null ? Visibility.Collapsed : Visibility.Visible;
-        Parameters.Text = string.Join("    ·    ", summary.Parameters.Select(p => Display.Parameter(p.Key, p.Value))
-            .Prepend(summary.RuleVersion));
+        ParameterPanel.Visibility = Visibility.Visible;
+        Parameters.Text = $"筛选参数 · {summary.RuleVersion}";
+        ParameterGroups.ItemsSource = summary.Parameters.GroupBy(p => ParameterGroup(p.Key))
+            .Select(group => new
+            {
+                Title = group.Key,
+                Values = string.Join(Environment.NewLine, group.Select(p => Display.Parameter(p.Key, p.Value)))
+            }).ToArray();
+        ListHint.Text = $"{summary.RuleVersion} · 按筛选日数据判定，缺失与未采集项需人工核对。";
         Counts.ItemsSource = summary.Counts.Select(c => new
         {
             Rule = Display.Rule(c.RuleId), c.Failed, c.Missing, c.NotCollected
@@ -272,6 +291,7 @@ internal partial class ScreeningPage : UserControl
         page = null;
         previousOffsets.Clear();
         Stocks.ItemsSource = null;
+        Pager.Visibility = Visibility.Collapsed;
         Previous.IsEnabled = Next.IsEnabled = Export.IsEnabled = false;
         Range.Text = Empty.Text = "";
         Filters.IsEnabled = run is not null;
@@ -307,6 +327,7 @@ internal partial class ScreeningPage : UserControl
         Range.Text = data.Total == 0 ? "共 0 只" : $"{offset + 1}–{end} / 共 {data.Total:N0} 只";
         Previous.IsEnabled = previousOffsets.Count > 0;
         Next.IsEnabled = end < data.Total;
+        Pager.Visibility = previousOffsets.Count > 0 || end < data.Total ? Visibility.Visible : Visibility.Collapsed;
         Export.IsEnabled = data.Total > 0;
         Message(data.Total == 0 ? "请尝试其他筛选条件。" : "");
     }

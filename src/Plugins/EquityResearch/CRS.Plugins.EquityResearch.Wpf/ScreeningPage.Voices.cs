@@ -46,6 +46,13 @@ internal partial class ScreeningPage
         VoiceHint.Text = "读取本批次入选股，或在筛选清单中点击提及人数查看单股观点。";
     }
 
+    private void VoiceInfoClick(object sender, RoutedEventArgs e)
+    {
+        var expand = VoiceHelp.Visibility != Visibility.Visible;
+        VoiceHelp.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
+        System.Windows.Automation.AutomationProperties.SetName(VoiceInfo, expand ? "收起雪球观点说明" : "展开雪球观点说明");
+    }
+
     private void StopVoiceCounts()
     {
         countRequest?.Cancel();
@@ -133,8 +140,10 @@ internal partial class ScreeningPage
             VoiceHint.Text = $"{result.From:yyyy-MM-dd} 至 {result.AsOf:yyyy-MM-dd} · 查询 {result.Rows.Length} 只 · 有提及 {visible.Count(x => x.People > 0)} 只";
             if (visible.Length == 0) VoiceHint.Text += " · 所选时段内未见追踪作者提及。";
             VoiceExport.IsEnabled = visible.Length != 0;
-            Message("只读取本机已收录的内容。未见记录可能源于采集缺口，不能据此判断作者态度。");
+            Message("");
         }, reading:true);
+        if (current == run && voiceReport is null && !lifetime.IsCancellationRequested)
+            VoiceHint.Text = "本次未取得完整结果，请重新读取。";
         RefreshVoiceCounts();
     }
 

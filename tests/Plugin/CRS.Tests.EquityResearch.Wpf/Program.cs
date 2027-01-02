@@ -45,8 +45,8 @@ internal static class Program
         Check(view.Market.Items.Count == 2
             && view.Market.Items[0] is ListBoxItem { Content: "A股", IsEnabled: true }
             && view.Market.Items[1] is ListBoxItem { Content: "港股", IsEnabled: true }
-            && view.Refresh.Content is System.Windows.Shapes.Path && view.RunScreen.Content is System.Windows.Shapes.Path,
-            "仅显示 A 股和港股，运行和刷新使用图标");
+            && view.Refresh.Content is System.Windows.Shapes.Path && Equals(view.RunScreen.Content, "运行筛选"),
+            "仅显示 A 股和港股，运行主操作使用文字，刷新使用图标");
         Click(view.RunScreen);
         Check(lastScreenJob == "run-screening" && Equals(view.RunScreen.ToolTip, "运行 A 股筛选"), "A 股运行按钮路由");
         Click(view.Next);
@@ -114,8 +114,8 @@ internal static class Program
         view.Market.SelectedIndex = 1;
         Check(view.PortfolioTab.IsSelected, "查看影子组合时切到港股仍停留在持仓页");
         Click(view.RunScreen);
-        Check(lastScreenJob == "screen-hk" && Equals(view.RunScreen.ToolTip, "同步并筛选港股")
-            && view.RunScreen.Content is System.Windows.Shapes.Path, "切换港股保留图标并更新提示和任务");
+        Check(lastScreenJob == "screen-hk" && Equals(view.RunScreen.Content, "同步并筛选") && Equals(view.RunScreen.ToolTip, "同步并筛选港股")
+            && view.Refresh.Content is System.Windows.Shapes.Path, "切换港股更新运行文字、提示和任务，刷新仍使用图标");
         Check(view.Status.Text.Contains("已提交港股行情同步"), "港股提交成功提示");
         screenBusy = true;
         Click(view.RunScreen);

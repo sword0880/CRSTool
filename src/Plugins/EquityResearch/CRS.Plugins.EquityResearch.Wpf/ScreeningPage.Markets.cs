@@ -50,6 +50,7 @@ internal partial class ScreeningPage
         SetFailedRules();
         FailedRule.Visibility = Visibility.Collapsed;
         CycleOnly.IsChecked = false;
+        RunScreen.Content = HongKong ? "同步并筛选" : "运行筛选";
         RunScreen.ToolTip = HongKong ? "同步并筛选港股" : "运行 A 股筛选";
         SearchText.Text = "";
         search = null;
@@ -149,7 +150,7 @@ internal partial class ScreeningPage
             AsOf.Text = $"目录获取日 {summary.AsOf:yyyy-MM-dd}    ·    港股    ·    未筛选";
             Counts.ItemsSource = null;
         }
-        Parameters.Text = "港元主板与创业板 · 上市满 3 年 · " + Parameters.Text + " · PB 和当日成交额仅列示" +
+        MarketNote.Text = "港元主板与创业板 · 上市满 3 年 · PB 和当日成交额仅列示" +
             (summary.RuleVersion == "hk-value-v1" ? " · 本批次未含财报规则" : " · 财报规则只淘汰“不通过”，缺数据转人工");
         if (state.Status != "Succeeded")
         {
@@ -158,7 +159,9 @@ internal partial class ScreeningPage
         }
         await LoadAsync(0, token);
         await RefreshPortfolioAsync(token);
-        Message(message, state.Status is not ("Succeeded" or "Running"));
+        if (catalog) ListHint.Text = "仅展示港元股票目录，尚未筛选。";
+        else if (state.Status == "Succeeded") ListHint.Text = message;
+        if (state.Status != "Succeeded") Message(message, state.Status != "Running");
     }
 
     private void UpdateReviewRow(string id, string code)
