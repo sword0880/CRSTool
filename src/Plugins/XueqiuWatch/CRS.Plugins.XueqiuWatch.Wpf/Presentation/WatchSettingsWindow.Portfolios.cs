@@ -12,6 +12,7 @@ internal partial class WatchSettingsWindow
 {
     private PortfolioHeader[] managed = [];
     private PortfolioImportRow[] pendingImport = [];
+    private int importAdded, importExisting;
     internal bool PortfoliosChanged { get; private set; }
     internal string? LocateSymbol { get; private set; }
     private bool ArchivedScope => ManageScope.SelectedIndex == 1;
@@ -149,6 +150,7 @@ internal partial class WatchSettingsWindow
     private void ResetPortfolioImport()
     {
         pendingImport = [];
+        importAdded = importExisting = 0;
         ImportPreview.ItemsSource = null;
         ImportPanel.Visibility = Visibility.Collapsed;
         ManageBody.Visibility = Visibility.Visible;
@@ -164,10 +166,9 @@ internal partial class WatchSettingsWindow
     {
         var rows = pendingImport.Where(x => x.Allowed && x.Selected).ToArray();
         if (rows.Length == 0) throw new ArgumentException("请先勾选需要添加的组合。");
-        var added = 0;
         LocateSymbol = null;
         var processed = 0;
-        var canSync = false;
+        var restricted = false;
         try
         {
             foreach (var row in rows)
@@ -179,8 +180,10 @@ internal partial class WatchSettingsWindow
                 var index = Array.IndexOf(pendingImport, row);
                 pendingImport[index] = row with { Selected = false, Result = reply.Created ? "已添加预览" : "已存在" };
                 processed++;
-                if (reply.Created) { added++; PortfoliosChanged = true; }
-                canSync |= reply.Created && reply.RestrictedUntil == null;
+                // 累计同一预览中已收到的回执。最后一次响应反映当前账号的同步限制。
+                if (reply.Created) { importAdded++; PortfoliosChanged = true; }
+                else importExisting++;
+                restricted = reply.RestrictedUntil != null;
                 MergeManaged(header, refresh:false);
             }
         }
@@ -190,9 +193,20 @@ internal partial class WatchSettingsWindow
             ImportPreview.Items.Refresh();
             ImportSummary.Text = $"本次已处理 {processed} 行 · 未确认 {rows.Length-processed} 行，重试仅提交勾选的有效行";
         }
+        var summary = $"已添加 {importAdded} 个预览，跳过 {importExisting} 个已有组合。";
+        var canSync = importAdded > 0 && !restricted;
         ResetPortfolioImport();
-        if (canSync) await client.RequestPortfolioSyncAsync(lifetime);
-        Feedback.Text = $"已添加 {added} 个预览，跳过 {rows.Length - added} 个已有组合。后台分批核对，请稍后刷新。";
+        if (canSync)
+        {
+            try { await client.RequestPortfolioSyncAsync(lifetime); }
+            catch (IOException error) when (error is not WatchAccessException { Code: "Forbidden" })
+            {
+                // 预览已有回执。同步回包可能丢失，不能自动重发或提示重新导入。
+                Feedback.Text = summary + "即时同步未确认，请稍后刷新组合清单。";
+                return;
+            }
+        }
+        Feedback.Text = summary + (restricted ? "当前同步受限，请稍后刷新。" : "后台分批核对，请稍后刷新。");
     });
 
     private void UpdateSelectionSummary()
