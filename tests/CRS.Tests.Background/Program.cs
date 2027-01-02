@@ -93,6 +93,11 @@ if(args is ["--activation-fixture-child", var activationId, var cutPoint])
     return;
 }
 if(args is ["--joint-recovery"]){await ColdSnapshotExportChecks.RunAsync(joint: true);return;}
+if(args is ["--joint-recovery-volume", var scratchVolume])
+{
+    await ColdSnapshotExportChecks.RunAsync(joint: true, scratchVolume: Guid.ParseExact(scratchVolume, "N"));
+    return;
+}
 if(args is ["--cold-snapshot-export"]){await ColdSnapshotExportChecks.RunAsync();return;}
 if(args is ["--cold-recovery-package", var coldRecoveryPackage]){await ColdSnapshotExportChecks.RunAsync(coldRecoveryPackage);return;}
 if (args is ["--windows-stage-fixture", var fixtureDirectory, var fixtureHash])
